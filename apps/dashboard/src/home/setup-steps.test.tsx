@@ -1064,7 +1064,9 @@ describe("setup steps", () => {
             id: CONTACT_ID,
             subscriptions: [
               {
+                consentExpiresAt: null,
                 consentSource: "member",
+                legalBasis: "express",
                 consentedAt: "2026-12-05T10:00:00.000Z",
                 createdAt: "2026-12-05T10:00:00.000Z",
                 listId: LIST_ID,

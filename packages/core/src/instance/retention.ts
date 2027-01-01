@@ -33,6 +33,7 @@ export interface OperationalRetentionPruneResult {
   readonly billingWebhookEvents: number;
   readonly campaignRecipientLinkClicks: number;
   readonly confirmationDeliveries: number;
+  readonly consentExpiredEvents?: number | undefined;
   readonly contactImportSkippedRows: number;
   readonly mcpApprovalRequests?: number | undefined;
   readonly mcpOAuthCodes?: number | undefined;

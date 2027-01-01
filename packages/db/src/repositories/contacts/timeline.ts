@@ -115,6 +115,18 @@ const consentTitleFor = (action: string, listName: string | null) => {
       : `Confirmed subscription to ${listName}`;
   }
 
+  if (action === "reconfirmed") {
+    return listName === null
+      ? "Express consent re-confirmed"
+      : `Express consent re-confirmed for ${listName}`;
+  }
+
+  if (action === "consent_expired") {
+    return listName === null
+      ? "Implied consent expired"
+      : `Implied consent expired for ${listName}`;
+  }
+
   if (action === "unsubscribed") {
     return listName === null
       ? "Unsubscribed from list"
@@ -142,7 +154,9 @@ const CONSENT_SOURCE_TEXT = {
   member: "By team member",
   "one-click": "Via one-click unsubscribe header",
   preferences: "Via preference center",
+  "reconfirm-link": "Via re-confirmation link",
   "signup-form": "Via signup form",
+  system: "Automatic expiry sweep",
   "unsubscribe-link": "Via unsubscribe link",
 } as const satisfies Record<ConsentEventSource, string>;
 

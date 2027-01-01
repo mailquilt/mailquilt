@@ -618,4 +618,33 @@ describe("segment-summary campaign activity and contact date predicates", () => 
       "Open pixel allowed, Click tracking blocked"
     );
   });
+
+  it("maps and summarizes legal_basis and consent_expires_within_days predicates", () => {
+    expect(valueInputKind("legal_basis", "eq", CONTEXT.fields)).toBe(
+      "legal_basis"
+    );
+    expect(
+      valueInputKind(
+        "consent_expires_within_days",
+        "within_days",
+        CONTEXT.fields
+      )
+    ).toBe("days");
+
+    const definition = decodeDefinition({
+      match: "all",
+      rules: [
+        { kind: "legal_basis", operator: "eq", value: "implied_purchase" },
+        {
+          days: 30,
+          kind: "consent_expires_within_days",
+          operator: "within_days",
+        },
+      ],
+    });
+
+    expect(summarizeSegmentDefinition(definition, CONTEXT)).toBe(
+      "Legal basis is Implied purchase, Consent expires within next 30 days"
+    );
+  });
 });

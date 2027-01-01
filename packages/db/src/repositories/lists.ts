@@ -109,7 +109,9 @@ const decodeBlockingIncomingWebhooks = Schema.decodeUnknownEffect(
 );
 
 const countWithStatus = (status: string) =>
-  sql<number>`(count(${subscriptions.status}) filter (where ${subscriptions.status} = ${status}))::int`;
+  status === "subscribed"
+    ? sql<number>`(count(${subscriptions.status}) filter (where ${subscriptions.status} = 'subscribed' and (${subscriptions.consentExpiresAt} is null or ${subscriptions.consentExpiresAt} > now())))::int`
+    : sql<number>`(count(${subscriptions.status}) filter (where ${subscriptions.status} = ${status}))::int`;
 
 const listColumns = {
   confirmationBody: lists.confirmationBody,
@@ -423,7 +425,14 @@ export const ListsLive = Layer.effect(
         .pipe(Effect.orDie);
 
     return {
-      addContacts: (listId, contactIds, onPending, rawSource, onSubscribed) =>
+      addContacts: (
+        listId,
+        contactIds,
+        onPending,
+        rawSource,
+        onSubscribed,
+        consent
+      ) =>
         db
           .transaction(() =>
             Effect.gen(function* addContacts() {
@@ -492,15 +501,30 @@ export const ListsLive = Layer.effect(
                   : yield* db
                       .insert(subscriptions)
                       .values(
-                        toAdd.map((contactId, index) => ({
-                          consentSource: list.doubleOptIn ? null : source,
-                          consentedAt: list.doubleOptIn ? null : sql`now()`,
-                          contactId,
-                          id: ids[index] ?? "",
-                          listId,
-                          organizationId: organization,
-                          status: list.doubleOptIn ? "pending" : "subscribed",
-                        }))
+                        toAdd.map((contactId, index) => {
+                          const legalBasis = list.doubleOptIn
+                            ? "express"
+                            : (consent?.legalBasis ?? "express");
+
+                          const consentExpiresAt =
+                            list.doubleOptIn ||
+                            consent?.consentExpiresAt === undefined ||
+                            consent.consentExpiresAt === null
+                              ? null
+                              : DateTime.toDateUtc(consent.consentExpiresAt);
+
+                          return {
+                            consentExpiresAt,
+                            consentSource: list.doubleOptIn ? null : source,
+                            consentedAt: list.doubleOptIn ? null : sql`now()`,
+                            contactId,
+                            id: ids[index] ?? "",
+                            legalBasis,
+                            listId,
+                            organizationId: organization,
+                            status: list.doubleOptIn ? "pending" : "subscribed",
+                          };
+                        })
                       )
                       .onConflictDoNothing({
                         target: [subscriptions.listId, subscriptions.contactId],

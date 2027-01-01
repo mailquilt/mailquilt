@@ -32,7 +32,9 @@ const makeSubscription = (
   status: "pending" | "subscribed" | "unsubscribed"
 ) =>
   Schema.decodeUnknownSync(Subscription)({
+    consentExpiresAt: null,
     consentSource: status === "pending" ? null : "member",
+    legalBasis: "express",
     consentedAt:
       status === "pending"
         ? null

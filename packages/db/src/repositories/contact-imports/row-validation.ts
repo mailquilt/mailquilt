@@ -5,6 +5,7 @@ import type {
 } from "@repo/core";
 import type {
   AddressFlag,
+  ConsentLegalBasis,
   ContactFieldType,
   ContactImportMapping,
   ContactImportRowDisposition,
@@ -15,14 +16,18 @@ import type {
 } from "@repo/domain";
 import {
   addressBlockedImportReason,
+  legalBasisRank,
+  legalBasisSupportsExpiry,
   mergeRowDisposition,
   normalizeRecipientLocale,
+  parseCsvConsentExpiresAtValue,
+  parseCsvLegalBasisValue,
   parseCsvTrackingConsentValue,
   parseListmonkAttributesCell,
   parsePlatformFieldValue,
   parsePlatformTagsCell,
 } from "@repo/domain";
-import { Result } from "effect";
+import { DateTime, Result } from "effect";
 
 import {
   ALL_FLAG_ORDER,
@@ -207,15 +212,77 @@ const mergeTrackingConsentValue = (
   return next;
 };
 
+const isLaterImpliedExpiry = (
+  existingExpiry: DateTime.Utc | null | undefined,
+  nextExpiry: DateTime.Utc | null | undefined
+) => {
+  if (nextExpiry === undefined || nextExpiry === null) {
+    return false;
+  }
+
+  return (
+    existingExpiry === undefined ||
+    existingExpiry === null ||
+    DateTime.isGreaterThan(nextExpiry, existingExpiry)
+  );
+};
+
+const mergeConsentBasisAndExpiry = (
+  existing: MergedImportContact,
+  nextBasis: ConsentLegalBasis | null | undefined,
+  nextExpiresAt: DateTime.Utc | null | undefined
+) => {
+  if (nextBasis === undefined || nextBasis === null) {
+    if (
+      nextExpiresAt !== undefined &&
+      nextExpiresAt !== null &&
+      existing.legalBasis !== undefined &&
+      existing.legalBasis !== null &&
+      legalBasisSupportsExpiry(existing.legalBasis)
+    ) {
+      existing.consentExpiresAt = nextExpiresAt;
+    }
+
+    return;
+  }
+
+  if (existing.legalBasis === undefined || existing.legalBasis === null) {
+    existing.legalBasis = nextBasis;
+    existing.consentExpiresAt = legalBasisSupportsExpiry(nextBasis)
+      ? (nextExpiresAt ?? null)
+      : null;
+
+    return;
+  }
+
+  const existingRank = legalBasisRank(existing.legalBasis);
+  const nextRank = legalBasisRank(nextBasis);
+
+  if (nextRank > existingRank) {
+    existing.legalBasis = nextBasis;
+    existing.consentExpiresAt = legalBasisSupportsExpiry(nextBasis)
+      ? (nextExpiresAt ?? null)
+      : null;
+  } else if (
+    nextRank === existingRank &&
+    legalBasisSupportsExpiry(nextBasis) &&
+    isLaterImpliedExpiry(existing.consentExpiresAt, nextExpiresAt)
+  ) {
+    existing.consentExpiresAt = nextExpiresAt;
+  }
+};
+
 const mergeValidatedContactRow = (
   mergedByLowerEmail: Map<string, MergedImportContact>,
   entry: {
     readonly addressFlags: readonly AddressFlag[];
     readonly clickProfilingAllowed?: boolean | null | undefined;
+    readonly consentExpiresAt?: DateTime.Utc | null | undefined;
     readonly disposition: ContactImportRowDisposition;
     readonly email: string;
     readonly fields: Map<string, TypedContactFieldValue>;
     readonly hasAddressCheck: boolean;
+    readonly legalBasis?: ConsentLegalBasis | null | undefined;
     readonly locale?: RecipientLocale | undefined;
     readonly lowerEmail: string;
     readonly openPixelAllowed?: boolean | null | undefined;
@@ -235,10 +302,12 @@ const mergeValidatedContactRow = (
     mergedByLowerEmail.set(entry.lowerEmail, {
       addressFlags: entry.addressFlags,
       clickProfilingAllowed: entry.clickProfilingAllowed,
+      consentExpiresAt: entry.consentExpiresAt,
       disposition: entry.disposition,
       email: entry.email,
       fields: entry.fields,
       hasAddressCheck: entry.hasAddressCheck,
+      legalBasis: entry.legalBasis,
       locale: entry.locale,
       lowerEmail: entry.lowerEmail,
       openPixelAllowed: entry.openPixelAllowed,
@@ -268,6 +337,12 @@ const mergeValidatedContactRow = (
   if (entry.locale !== undefined) {
     existing.locale = entry.locale;
   }
+
+  mergeConsentBasisAndExpiry(
+    existing,
+    entry.legalBasis,
+    entry.consentExpiresAt
+  );
 
   existing.openPixelAllowed = mergeTrackingConsentValue(
     existing.openPixelAllowed,
@@ -349,6 +424,75 @@ const validateRowTrackingConsentCell = (
   };
 };
 
+const validateRowCaslConsentCells = (
+  cells: readonly string[],
+  mapping: ContactImportMapping,
+  shouldApplyAddressBlock: boolean
+) => {
+  let legalBasis: ConsentLegalBasis | null = null;
+  let consentExpiresAt: DateTime.Utc | null = null;
+
+  if (
+    mapping.legalBasisColumn !== undefined &&
+    mapping.legalBasisColumn !== null
+  ) {
+    const parsedBasis = parseCsvLegalBasisValue(
+      cells[mapping.legalBasisColumn] ?? ""
+    );
+
+    if (!parsedBasis.ok) {
+      return shouldApplyAddressBlock
+        ? { ok: false as const, reason: parsedBasis.detail }
+        : { consentExpiresAt: null, legalBasis: null, ok: true as const };
+    }
+
+    legalBasis = parsedBasis.value;
+  }
+
+  if (
+    mapping.consentExpiresAtColumn !== undefined &&
+    mapping.consentExpiresAtColumn !== null
+  ) {
+    const parsedExpiry = parseCsvConsentExpiresAtValue(
+      cells[mapping.consentExpiresAtColumn] ?? ""
+    );
+
+    if (!parsedExpiry.ok) {
+      return shouldApplyAddressBlock
+        ? { ok: false as const, reason: parsedExpiry.detail }
+        : { consentExpiresAt: null, legalBasis, ok: true as const };
+    }
+
+    consentExpiresAt = parsedExpiry.value;
+  }
+
+  if (consentExpiresAt !== null && legalBasis === null) {
+    return shouldApplyAddressBlock
+      ? {
+          ok: false as const,
+          reason:
+            "Provide an implied_purchase or implied_inquiry legal basis when setting consent_expires_at.",
+        }
+      : { consentExpiresAt: null, legalBasis: null, ok: true as const };
+  }
+
+  if (
+    consentExpiresAt !== null &&
+    legalBasis !== null &&
+    !legalBasisSupportsExpiry(legalBasis)
+  ) {
+    return shouldApplyAddressBlock
+      ? {
+          ok: false as const,
+          reason:
+            "Consent expiry can only be set for implied_purchase or implied_inquiry legal bases.",
+        }
+      : { consentExpiresAt: null, legalBasis, ok: true as const };
+  }
+
+  return { consentExpiresAt, legalBasis, ok: true as const };
+};
+
 const validateRowTrackingConsentCells = (
   cells: readonly string[],
   mapping: ContactImportMapping,
@@ -380,6 +524,51 @@ const validateRowTrackingConsentCells = (
     clickProfilingAllowed: clickProfilingCheck.value,
     ok: true as const,
     openPixelAllowed: openPixelCheck.value,
+  };
+};
+
+const resolveRowExtras = (
+  cells: readonly string[],
+  mapping: ContactImportMapping,
+  shouldApplyAddressBlock: boolean
+) => {
+  const localeCheck = validateRowLocaleCell(
+    cells,
+    mapping,
+    shouldApplyAddressBlock
+  );
+
+  if (!localeCheck.ok) {
+    return localeCheck;
+  }
+
+  const trackingCheck = validateRowTrackingConsentCells(
+    cells,
+    mapping,
+    shouldApplyAddressBlock
+  );
+
+  if (!trackingCheck.ok) {
+    return trackingCheck;
+  }
+
+  const caslCheck = validateRowCaslConsentCells(
+    cells,
+    mapping,
+    shouldApplyAddressBlock
+  );
+
+  if (!caslCheck.ok) {
+    return caslCheck;
+  }
+
+  return {
+    clickProfilingAllowed: trackingCheck.clickProfilingAllowed,
+    consentExpiresAt: caslCheck.consentExpiresAt,
+    legalBasis: caslCheck.legalBasis,
+    locale: localeCheck.value,
+    ok: true as const,
+    openPixelAllowed: trackingCheck.openPixelAllowed,
   };
 };
 
@@ -485,33 +674,16 @@ export const validateBatchRows = (
       continue;
     }
 
-    const localeCheck = validateRowLocaleCell(
+    const extrasCheck = resolveRowExtras(
       cells,
       mapping,
       shouldApplyAddressBlock
     );
 
-    if (!localeCheck.ok) {
+    if (!extrasCheck.ok) {
       skipped.push({
         email,
-        reason: localeCheck.reason,
-        rowNumber: row.rowNumber,
-      });
-      continue;
-    }
-
-    const rowLocale = localeCheck.value;
-
-    const trackingCheck = validateRowTrackingConsentCells(
-      cells,
-      mapping,
-      shouldApplyAddressBlock
-    );
-
-    if (!trackingCheck.ok) {
-      skipped.push({
-        email,
-        reason: trackingCheck.reason,
+        reason: extrasCheck.reason,
         rowNumber: row.rowNumber,
       });
       continue;
@@ -524,14 +696,16 @@ export const validateBatchRows = (
 
     mergeValidatedContactRow(mergedByLowerEmail, {
       addressFlags,
-      clickProfilingAllowed: trackingCheck.clickProfilingAllowed,
+      clickProfilingAllowed: extrasCheck.clickProfilingAllowed,
+      consentExpiresAt: extrasCheck.consentExpiresAt,
       disposition,
       email,
       fields: fieldsResult.fields,
       hasAddressCheck: shouldApplyAddressBlock,
-      locale: rowLocale,
+      legalBasis: extrasCheck.legalBasis,
+      locale: extrasCheck.locale,
       lowerEmail,
-      openPixelAllowed: trackingCheck.openPixelAllowed,
+      openPixelAllowed: extrasCheck.openPixelAllowed,
       rowTags,
       verification,
     });

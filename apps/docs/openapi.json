@@ -10571,6 +10571,18 @@
                           }
                         ]
                       },
+                      "consentExpiresAtColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "emailColumn": {
                         "type": "integer",
                         "minimum": 0,
@@ -10583,6 +10595,18 @@
                           "minimum": 0,
                           "exclusiveMaximum": 100
                         }
+                      },
+                      "legalBasisColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "localeColumn": {
                         "anyOf": [
@@ -11270,13 +11294,16 @@
             }
           },
           "422": {
-            "description": "AddressBlocked | InvalidContactFieldValue",
+            "description": "AddressBlocked | InvalidConsentExpiry | InvalidContactFieldValue",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/AddressBlockedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidConsentExpiryEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/InvalidContactFieldValueEncoded"
@@ -11343,6 +11370,16 @@
                       }
                     ]
                   },
+                  "consentExpiresAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "consentManagerId": {
                     "type": "string"
                   },
@@ -11371,6 +11408,15 @@
                         }
                       ]
                     }
+                  },
+                  "legalBasis": {
+                    "type": "string",
+                    "enum": [
+                      "express",
+                      "implied_purchase",
+                      "implied_inquiry",
+                      "legitimate_interest"
+                    ]
                   },
                   "listIds": {
                     "type": "array",
@@ -12633,11 +12679,18 @@
             }
           },
           "422": {
-            "description": "AddressBlocked",
+            "description": "AddressBlocked | InvalidConsentExpiry",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AddressBlockedEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AddressBlockedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidConsentExpiryEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -12842,6 +12895,382 @@
         },
         "summary": "Export a Contact's data (JSON)",
         "description": "Downloads a single-Contact GDPR JSON export containing the Contact's profile, custom fields, Tags, Subscriptions, Opt-out and Suppression status, engagement summary, full consent history, retained delivery events, and retained Contact Events. Does not require a recent sign-in.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` and `events:read` scopes."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/consent": {
+      "put": {
+        "tags": ["contacts"],
+        "operationId": "contacts.updateSubscriptionConsent",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Contact identifier (`cnt_…`).",
+            "example": "cnt_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "listId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "List identifier (`lst_…`).",
+            "example": "lst_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactNotFound | ListNotFound | SubscriptionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SubscriptionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SubscriptionNotSubscribed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionNotSubscribedEncoded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "InvalidConsentExpiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidConsentExpiryEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "consentExpiresAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legalBasis": {
+                    "type": "string",
+                    "enum": [
+                      "express",
+                      "implied_purchase",
+                      "implied_inquiry",
+                      "legitimate_interest"
+                    ]
+                  }
+                },
+                "required": ["legalBasis"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update Subscription consent",
+        "description": "Updates a Subscription's legal basis and optional CASL expiry timestamp (for example upgrading an implied Subscription to `express` and clearing `consentExpiresAt`).\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/contacts/{contactId}/lists/{listId}/reconfirm": {
+      "post": {
+        "tags": ["contacts"],
+        "operationId": "contacts.sendReconfirmation",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Contact identifier (`cnt_…`).",
+            "example": "cnt_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "listId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "List identifier (`lst_…`).",
+            "example": "lst_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | OrganizationSuspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | SubscriptionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SubscriptionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PlanVolumeLimitReached | SubscriptionNotSubscribed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SubscriptionNotSubscribedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "SendFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendFailedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send a consent re-confirmation email",
+        "description": "Sends a cookieless HMAC-signed CASL re-confirmation email for an active implied-consent Subscription so the recipient can upgrade to express consent.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/unsubscribe": {
@@ -15639,6 +16068,16 @@
               }
             }
           },
+          "422": {
+            "description": "InvalidConsentExpiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidConsentExpiryEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -15686,6 +16125,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "consentExpiresAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "contactIds": {
                     "type": "array",
                     "prefixItems": [
@@ -15700,6 +16149,15 @@
                       "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
                     },
                     "maxItems": 50
+                  },
+                  "legalBasis": {
+                    "type": "string",
+                    "enum": [
+                      "express",
+                      "implied_purchase",
+                      "implied_inquiry",
+                      "legitimate_interest"
+                    ]
                   }
                 },
                 "required": ["contactIds"],
@@ -63960,6 +64418,9 @@
             "$ref": "#/components/schemas/CampaignActivitySegmentPredicate"
           },
           {
+            "$ref": "#/components/schemas/ConsentExpiresWithinDaysSegmentPredicate"
+          },
+          {
             "$ref": "#/components/schemas/ContactDateSegmentPredicate"
           },
           {
@@ -63970,6 +64431,9 @@
           },
           {
             "$ref": "#/components/schemas/FieldSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/LegalBasisSegmentPredicate"
           },
           {
             "$ref": "#/components/schemas/LocaleSegmentPredicate"
@@ -64473,6 +64937,31 @@
         "additionalProperties": false,
         "description": "Locale Single Segment Predicate schema."
       },
+      "LegalBasisSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["legal_basis"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq"]
+          },
+          "value": {
+            "type": "string",
+            "enum": [
+              "express",
+              "implied_purchase",
+              "implied_inquiry",
+              "legitimate_interest"
+            ]
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Matches Contacts holding an active (non-expired) subscribed Subscription with the given CASL/GDPR legal basis."
+      },
       "FieldSegmentPredicate": {
         "anyOf": [
           {
@@ -64687,6 +65176,27 @@
         "required": ["days", "field", "kind", "operator"],
         "additionalProperties": false,
         "description": "Matches a Contact's `created_at` timestamp or earliest active subscription date (`subscribed_at`, computed per Contact as `MIN(COALESCE(consented_at, created_at))` across active `subscribed` Subscriptions) against a relative day window."
+      },
+      "ConsentExpiresWithinDaysSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["consent_expires_within_days"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["within_days"]
+          }
+        },
+        "required": ["days", "kind", "operator"],
+        "additionalProperties": false,
+        "description": "Matches Contacts with at least one active subscribed Subscription whose CASL implied consent expires after `now()` and within the next `days` days."
       },
       "CampaignActivitySegmentPredicate": {
         "type": "object",
@@ -65094,6 +65604,25 @@
             "type": "string",
             "enum": ["subscribed", "pending", "unsubscribed"]
           },
+          "legalBasis": {
+            "type": "string",
+            "enum": [
+              "express",
+              "implied_purchase",
+              "implied_inquiry",
+              "legitimate_interest"
+            ]
+          },
+          "consentExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "consentSource": {
             "anyOf": [
               {
@@ -65106,6 +65635,7 @@
                   "incoming-webhook",
                   "member",
                   "preferences",
+                  "reconfirm-link",
                   "signup-form"
                 ]
               },
@@ -65135,6 +65665,8 @@
           "listId",
           "listName",
           "status",
+          "legalBasis",
+          "consentExpiresAt",
           "consentSource",
           "consentedAt",
           "createdAt",
@@ -66092,6 +66624,21 @@
         "additionalProperties": false,
         "description": "Subscription Not Pending schema."
       },
+      "InvalidConsentExpiryEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidConsentExpiry"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Invalid Consent Expiry schema."
+      },
       "AddedToListEncoded": {
         "type": "object",
         "properties": {
@@ -66718,6 +67265,33 @@
         "additionalProperties": false,
         "description": "Contacts Tagged schema."
       },
+      "SubscriptionNotSubscribedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SubscriptionNotSubscribed"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Subscription Not Subscribed schema."
+      },
+      "SubscriptionNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SubscriptionNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Returned with `404` when the requested Subscription does not exist in this scope."
+      },
       "ContactAlreadyExistsEncoded": {
         "type": "object",
         "properties": {
@@ -66943,6 +67517,8 @@
             "enum": [
               "subscribed",
               "confirmed",
+              "reconfirmed",
+              "consent_expired",
               "unsubscribed",
               "opted_out",
               "opt_out_lifted",
@@ -67085,6 +67661,7 @@
             "enum": [
               "signup-form",
               "double-opt-in",
+              "reconfirm-link",
               "import",
               "member",
               "preferences",
@@ -67093,7 +67670,8 @@
               "api",
               "incoming-webhook",
               "automation",
-              "consent-manager"
+              "consent-manager",
+              "system"
             ]
           },
           "userAgent": {
@@ -67182,7 +67760,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["signup_form", "double_opt_in"]
+            "enum": ["signup_form", "double_opt_in", "reconfirm"]
           },
           "payload": {
             "type": "object",
@@ -67272,7 +67850,7 @@
               },
               "kind": {
                 "type": "string",
-                "enum": ["signup_form", "double_opt_in"]
+                "enum": ["signup_form", "double_opt_in", "reconfirm"]
               },
               "legalFooter": {
                 "anyOf": [
@@ -67390,6 +67968,16 @@
       "SegmentIdentifyPayload": {
         "type": "object",
         "properties": {
+          "consentExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "consentManagerId": {
             "type": "string"
           },
@@ -67398,6 +67986,15 @@
           },
           "externalRef": {
             "type": "string"
+          },
+          "legalBasis": {
+            "type": "string",
+            "enum": [
+              "express",
+              "implied_purchase",
+              "implied_inquiry",
+              "legitimate_interest"
+            ]
           },
           "listIds": {
             "type": "array",
@@ -68336,6 +68933,8 @@
                       "enum": [
                         "subscribed",
                         "confirmed",
+                        "reconfirmed",
+                        "consent_expired",
                         "unsubscribed",
                         "opted_out",
                         "opt_out_lifted",
@@ -68383,6 +68982,7 @@
                       "enum": [
                         "signup-form",
                         "double-opt-in",
+                        "reconfirm-link",
                         "import",
                         "member",
                         "preferences",
@@ -68391,7 +68991,8 @@
                         "api",
                         "incoming-webhook",
                         "automation",
-                        "consent-manager"
+                        "consent-manager",
+                        "system"
                       ]
                     }
                   },
@@ -68852,6 +69453,18 @@
                       }
                     ]
                   },
+                  "consentExpiresAtColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "emailColumn": {
                     "type": "integer",
                     "minimum": 0,
@@ -68864,6 +69477,18 @@
                       "minimum": 0,
                       "exclusiveMaximum": 100
                     }
+                  },
+                  "legalBasisColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "localeColumn": {
                     "anyOf": [
@@ -69296,6 +69921,18 @@
                       }
                     ]
                   },
+                  "consentExpiresAtColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "emailColumn": {
                     "type": "integer",
                     "minimum": 0,
@@ -69308,6 +69945,18 @@
                       "minimum": 0,
                       "exclusiveMaximum": 100
                     }
+                  },
+                  "legalBasisColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "localeColumn": {
                     "anyOf": [

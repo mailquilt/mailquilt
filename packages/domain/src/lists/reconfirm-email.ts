@@ -1,0 +1,140 @@
+import { normalizeLegalFooter } from "../campaigns/campaign-footer.ts";
+import {
+  DEFAULT_RECIPIENT_LOCALE,
+  textDirectionOf,
+} from "../i18n/recipient-locales.ts";
+import type { RecipientLocale } from "../i18n/recipient-locales.ts";
+import { escapeHtml } from "../shared/html-scan.ts";
+
+interface ReconfirmEmailCopy {
+  readonly body: string;
+  readonly browserLinkHint: string;
+  readonly buttonLabel: string;
+  readonly expiryLine: (formattedDate: string) => string;
+  readonly subject: (listName: string) => string;
+}
+
+const ENGLISH_COPY: ReconfirmEmailCopy = {
+  body: "You have been receiving emails from us under implied consent. Confirm below to keep receiving updates with express consent.",
+  browserLinkHint:
+    "If the button does not work, open this link in your browser:",
+  buttonLabel: "Confirm express consent",
+  expiryLine: (formattedDate) =>
+    `If you do not confirm by ${formattedDate}, you will be excluded from marketing emails automatically.`,
+  subject: (listName) => `Confirm you still want emails from ${listName}`,
+};
+
+const FRENCH_COPY: ReconfirmEmailCopy = {
+  body: "Vous recevez nos messages sur la base d’un consentement tacite. Confirmez ci-dessous pour continuer à les recevoir avec un consentement exprès.",
+  browserLinkHint:
+    "Si le bouton ne fonctionne pas, ouvrez ce lien dans votre navigateur :",
+  buttonLabel: "Confirmer mon consentement exprès",
+  expiryLine: (formattedDate) =>
+    `Sans confirmation avant le ${formattedDate}, vous serez automatiquement exclu des envois marketing.`,
+  subject: (listName) =>
+    `Confirmez que vous souhaitez toujours recevoir les messages de ${listName}`,
+};
+
+const FRENCH_CA_COPY: ReconfirmEmailCopy = {
+  ...FRENCH_COPY,
+  body: "Vous recevez nos courriels sur la base d’un consentement tacite. Confirmez ci-dessous pour continuer à les recevoir avec un consentement exprès.",
+  subject: (listName) =>
+    `Confirmez que vous souhaitez toujours recevoir les courriels de ${listName}`,
+};
+
+const COPY_BY_LOCALE: Readonly<
+  Partial<Record<RecipientLocale, ReconfirmEmailCopy>>
+> = {
+  en: ENGLISH_COPY,
+  fr: FRENCH_COPY,
+  "fr-CA": FRENCH_CA_COPY,
+};
+
+/** Returns localized copy for a CASL re-confirmation email (English fallback). */
+export const reconfirmEmailCopy = (
+  locale: RecipientLocale = DEFAULT_RECIPIENT_LOCALE
+) => COPY_BY_LOCALE[locale] ?? ENGLISH_COPY;
+
+/** Content required to render a CASL implied-to-express re-confirmation email. */
+export interface ReconfirmEmailContent {
+  readonly addressLine: string | null;
+  readonly expiresDateLabel: string | null;
+  readonly legalFooter?: string | null | undefined;
+  readonly listName: string;
+  readonly locale?: RecipientLocale | undefined;
+  readonly organizationName: string;
+  readonly reconfirmUrl: string;
+}
+
+const FONT = "font-family:Arial,sans-serif;";
+
+/** Renders the HTML part of a CASL re-confirmation email with all values escaped. */
+export const reconfirmEmailHtml = (content: ReconfirmEmailContent) => {
+  const locale = content.locale ?? DEFAULT_RECIPIENT_LOCALE;
+  const dir = textDirectionOf(locale);
+  const copy = reconfirmEmailCopy(locale);
+  const escapedUrl = escapeHtml(content.reconfirmUrl);
+  const legalLines = normalizeLegalFooter(content.legalFooter);
+
+  const rtlContainerStyle =
+    dir === "rtl" ? "direction:rtl;text-align:right;" : "";
+
+  const expiryParagraph =
+    content.expiresDateLabel === null
+      ? ""
+      : `<p style="margin:0 0 16px;${FONT}font-size:15px;line-height:1.5;color:#52525b">${escapeHtml(copy.expiryLine(content.expiresDateLabel))}</p>`;
+
+  const address =
+    content.addressLine === null
+      ? ""
+      : `<p style="margin:24px 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b">${escapeHtml(content.addressLine)}</p>`;
+
+  const legal =
+    legalLines === null
+      ? ""
+      : `<p style="margin:${content.addressLine === null ? "24px" : "8px"} 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b">${legalLines.map(escapeHtml).join("<br>")}</p>`;
+
+  return [
+    `<!doctype html><html lang="${locale}" dir="${dir}"><head><meta charset="utf-8"></head>`,
+    `<body dir="${dir}" style="margin:0;padding:32px 16px;background:#ffffff;${FONT}color:#111113">`,
+    `<div style="max-width:560px;margin:0 auto;${rtlContainerStyle}">`,
+    `<p style="margin:0 0 8px;${FONT}font-size:14px;line-height:1.4;color:#52525b">${escapeHtml(content.organizationName)}</p>`,
+    `<h1 style="margin:0 0 20px;${FONT}font-size:22px;line-height:1.3;color:#111113">${escapeHtml(content.listName)}</h1>`,
+    `<p style="margin:0 0 16px;${FONT}font-size:16px;line-height:1.6;color:#27272a">${escapeHtml(copy.body)}</p>`,
+    expiryParagraph,
+    `<p style="margin:24px 0"><a href="${escapedUrl}" style="display:inline-block;padding:12px 20px;background:#111113;color:#ffffff;text-decoration:none;border-radius:6px;${FONT}font-size:15px;font-weight:600">${escapeHtml(copy.buttonLabel)}</a></p>`,
+    `<p style="margin:16px 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b;word-break:break-all">${escapeHtml(copy.browserLinkHint)}<br><a href="${escapedUrl}" style="color:#52525b;direction:ltr;unicode-bidi:embed">${escapedUrl}</a></p>`,
+    address,
+    legal,
+    "</div></body></html>",
+  ].join("");
+};
+
+/** Renders the plain-text part of a CASL re-confirmation email. */
+export const reconfirmEmailText = (content: ReconfirmEmailContent) => {
+  const locale = content.locale ?? DEFAULT_RECIPIENT_LOCALE;
+  const copy = reconfirmEmailCopy(locale);
+  const legalLines = normalizeLegalFooter(content.legalFooter);
+
+  const parts = [
+    `${content.organizationName} — ${content.listName}`,
+    "",
+    copy.body,
+  ];
+
+  if (content.expiresDateLabel !== null) {
+    parts.push("", copy.expiryLine(content.expiresDateLabel));
+  }
+
+  parts.push("", `${copy.buttonLabel}:`, content.reconfirmUrl);
+
+  if (content.addressLine !== null) {
+    parts.push("", content.addressLine);
+  }
+
+  if (legalLines !== null) {
+    parts.push("", legalLines.join("\n"));
+  }
+
+  return parts.join("\n");
+};

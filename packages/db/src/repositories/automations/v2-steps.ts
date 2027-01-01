@@ -1176,7 +1176,10 @@ export const makeV2StepMethods = (deps: {
 
           if (suppression === undefined) {
             const [existingSub] = yield* db
-              .select({ status: subscriptions.status })
+              .select({
+                consentExpiresAt: subscriptions.consentExpiresAt,
+                status: subscriptions.status,
+              })
               .from(subscriptions)
               .where(
                 and(
@@ -1197,6 +1200,20 @@ export const makeV2StepMethods = (deps: {
             }
 
             if (existingSub?.status === "subscribed") {
+              const expired =
+                existingSub.consentExpiresAt !== null &&
+                existingSub.consentExpiresAt.getTime() <= Date.now();
+
+              if (expired) {
+                return {
+                  changed: false,
+                  detail:
+                    "Implied consent for this list has expired; contact must re-confirm express consent.",
+                  pendingConfirmation: false,
+                  stepStatus: "skipped" as const,
+                };
+              }
+
               return {
                 changed: false,
                 detail: "Already subscribed to list.",

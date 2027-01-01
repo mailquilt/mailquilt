@@ -20,6 +20,7 @@ import {
   newContactId,
   newSubscriptionId,
   newTagId,
+  resolveConsentExpiryInput,
 } from "@repo/domain";
 import {
   and,
@@ -339,6 +340,78 @@ const insertTrackingEventsForNewContacts = (
       `)
       .pipe(Effect.orDie);
   });
+
+const buildConsentByContactId = (
+  mergedByLowerEmail: ReadonlyMap<
+    string,
+    {
+      readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+      readonly disposition: string;
+      readonly legalBasis?:
+        | "express"
+        | "implied_inquiry"
+        | "implied_purchase"
+        | "legitimate_interest"
+        | null
+        | undefined;
+      readonly lowerEmail: string;
+    }
+  >,
+  contactByLowerEmail: ReadonlyMap<
+    string,
+    { readonly id: string; optedOut: boolean }
+  >,
+  suppressionsByLowerEmail: ReadonlyMap<string, unknown>,
+  now: DateTime.Utc
+) => {
+  const consentByContactId = new Map<
+    string,
+    {
+      readonly consentExpiresAt: string | null;
+      readonly hasExplicitBasis: boolean;
+      readonly legalBasis: string;
+    }
+  >();
+
+  for (const entry of mergedByLowerEmail.values()) {
+    if (
+      entry.disposition !== "subscribed" ||
+      suppressionsByLowerEmail.has(entry.lowerEmail)
+    ) {
+      continue;
+    }
+
+    const resolvedContact = contactByLowerEmail.get(entry.lowerEmail);
+
+    if (resolvedContact === undefined || resolvedContact.optedOut) {
+      continue;
+    }
+
+    const hasExplicitBasis =
+      entry.legalBasis !== undefined && entry.legalBasis !== null;
+
+    const resolvedConsent = resolveConsentExpiryInput(
+      entry.legalBasis ?? "express",
+      entry.consentExpiresAt,
+      now
+    );
+
+    if (!resolvedConsent.ok) {
+      continue;
+    }
+
+    consentByContactId.set(resolvedContact.id, {
+      consentExpiresAt:
+        resolvedConsent.consentExpiresAt === null
+          ? null
+          : DateTime.formatIso(resolvedConsent.consentExpiresAt),
+      hasExplicitBasis,
+      legalBasis: resolvedConsent.legalBasis,
+    });
+  }
+
+  return consentByContactId;
+};
 
 export const makeBatchProcessingMethods = ({
   cipher,
@@ -1466,6 +1539,15 @@ export const makeBatchProcessingMethods = ({
         return { pendingCount: 0, pendingToEnqueue: emptyPending };
       }
 
+      const now = yield* DateTime.now;
+
+      const consentByContactId = buildConsentByContactId(
+        mergedByLowerEmail,
+        contactByLowerEmail,
+        suppressionsByLowerEmail,
+        now
+      );
+
       const doubleOptInListIds = new Set<string>();
 
       for (const list of targetLists) {
@@ -1527,8 +1609,31 @@ export const makeBatchProcessingMethods = ({
           pair.doubleOptIn ? "false" : "true"
         );
 
+        const legalBases = chunk.map((pair) => {
+          if (pair.doubleOptIn) {
+            return "express";
+          }
+
+          return (
+            consentByContactId.get(pair.contactId)?.legalBasis ?? "express"
+          );
+        });
+
+        const consentExpiries = chunk.map((pair) => {
+          if (pair.doubleOptIn) {
+            return null;
+          }
+
+          return (
+            consentByContactId.get(pair.contactId)?.consentExpiresAt ?? null
+          );
+        });
+
         const { rows: insertedSubs } = yield* db
-          .execute<{ readonly contactId: string; readonly listId: string }>(
+          .execute<{
+            readonly contactId: string;
+            readonly listId: string;
+          }>(
             sql`
               insert into subscriptions (
                 id,
@@ -1536,6 +1641,8 @@ export const makeBatchProcessingMethods = ({
                 list_id,
                 contact_id,
                 status,
+                legal_basis,
+                consent_expires_at,
                 consent_source,
                 consented_at
               )
@@ -1545,6 +1652,8 @@ export const makeBatchProcessingMethods = ({
                 u.list_id,
                 u.contact_id,
                 u.status,
+                u.legal_basis,
+                u.consent_expires_at,
                 u.consent_source,
                 case when u.has_consent then now() else null end
               from unnest(
@@ -1552,18 +1661,156 @@ export const makeBatchProcessingMethods = ({
                 ${sql.param(listIds)}::text[],
                 ${sql.param(contactIds)}::text[],
                 ${sql.param(statuses)}::text[],
+                ${sql.param(legalBases)}::text[],
+                ${sql.param(consentExpiries)}::timestamptz[],
                 ${sql.param(consentSources)}::text[],
                 ${sql.param(hasConsents)}::boolean[]
-              ) as u(id, list_id, contact_id, status, consent_source, has_consent)
+              ) as u(
+                id,
+                list_id,
+                contact_id,
+                status,
+                legal_basis,
+                consent_expires_at,
+                consent_source,
+                has_consent
+              )
               on conflict (list_id, contact_id) do nothing
-              returning contact_id as "contactId", list_id as "listId"
+              returning
+                contact_id as "contactId",
+                list_id as "listId"
             `
           )
           .pipe(Effect.orDie);
 
-        if (insertedSubs.length > 0) {
-          const insertedContactIds = insertedSubs.map((row) => row.contactId);
-          const insertedListIds = insertedSubs.map((row) => row.listId);
+        const insertedKeys = new Set(
+          insertedSubs.map((row) => `${row.listId}:${row.contactId}`)
+        );
+
+        const upgradePairs = chunk.filter(
+          (pair) =>
+            !pair.doubleOptIn &&
+            !insertedKeys.has(`${pair.listId}:${pair.contactId}`) &&
+            consentByContactId.get(pair.contactId)?.hasExplicitBasis === true
+        );
+
+        let upgradedSubs: readonly {
+          readonly contactId: string;
+          readonly listId: string;
+        }[] = [];
+
+        if (upgradePairs.length > 0) {
+          const upListIds = upgradePairs.map((pair) => pair.listId);
+          const upContactIds = upgradePairs.map((pair) => pair.contactId);
+
+          const upLegalBases = upgradePairs.map(
+            (pair) =>
+              consentByContactId.get(pair.contactId)?.legalBasis ?? "express"
+          );
+
+          const upConsentExpiries = upgradePairs.map(
+            (pair) =>
+              consentByContactId.get(pair.contactId)?.consentExpiresAt ?? null
+          );
+
+          const { rows: updatedRows } = yield* db
+            .execute<{
+              readonly contactId: string;
+              readonly listId: string;
+            }>(
+              sql`
+                update subscriptions as s
+                set legal_basis = u.legal_basis,
+                    consent_expires_at = u.consent_expires_at,
+                    consent_expired_recorded_at = case
+                      when u.legal_basis = 'express'
+                        or u.consent_expires_at is null
+                        or u.consent_expires_at > now()
+                      then null
+                      else s.consent_expired_recorded_at
+                    end,
+                    consent_source = case
+                      when u.legal_basis = 'express' then 'import'
+                      else s.consent_source
+                    end,
+                    consented_at = case
+                      when u.legal_basis = 'express' then now()
+                      else s.consented_at
+                    end,
+                    updated_at = now()
+                from unnest(
+                  ${sql.param(upListIds)}::text[],
+                  ${sql.param(upContactIds)}::text[],
+                  ${sql.param(upLegalBases)}::text[],
+                  ${sql.param(upConsentExpiries)}::timestamptz[]
+                ) as u(
+                  list_id,
+                  contact_id,
+                  legal_basis,
+                  consent_expires_at
+                )
+                where s.organization_id = ${organization}
+                  and s.list_id = u.list_id
+                  and s.contact_id = u.contact_id
+                  and s.status = 'subscribed'
+                  and (
+                    (
+                      case u.legal_basis
+                        when 'express' then 3
+                        when 'legitimate_interest' then 2
+                        when 'implied_purchase' then 1
+                        else 0
+                      end
+                    ) > (
+                      case s.legal_basis
+                        when 'express' then 3
+                        when 'legitimate_interest' then 2
+                        when 'implied_purchase' then 1
+                        else 0
+                      end
+                    )
+                    or (
+                      u.legal_basis = s.legal_basis
+                      and u.legal_basis in ('implied_purchase', 'implied_inquiry')
+                      and u.consent_expires_at is not null
+                      and (
+                        s.consent_expires_at is null
+                        or u.consent_expires_at > s.consent_expires_at
+                      )
+                    )
+                  )
+                returning
+                  s.contact_id as "contactId",
+                  s.list_id as "listId"
+              `
+            )
+            .pipe(Effect.orDie);
+
+          upgradedSubs = updatedRows;
+        }
+
+        const eventRows = [
+          ...insertedSubs.map((row) => ({
+            contactId: row.contactId,
+            eventAction: "subscribed" as const,
+            listId: row.listId,
+          })),
+          ...upgradedSubs
+            .filter(
+              (row) =>
+                consentByContactId.get(row.contactId)?.legalBasis === "express"
+            )
+            .map((row) => ({
+              contactId: row.contactId,
+              eventAction: "reconfirmed" as const,
+              listId: row.listId,
+            })),
+        ];
+
+        if (eventRows.length > 0) {
+          const eventContactIds = eventRows.map((row) => row.contactId);
+          const eventListIds = eventRows.map((row) => row.listId);
+          const eventActions = eventRows.map((row) => row.eventAction);
 
           yield* db
             .execute(sql`
@@ -1580,14 +1827,15 @@ export const makeBatchProcessingMethods = ({
                 ${organization},
                 u.contact_id,
                 u.list_id,
-                'subscribed',
+                u.action,
                 'import',
                 null,
                 null
               from unnest(
-                ${sql.param(insertedContactIds)}::text[],
-                ${sql.param(insertedListIds)}::text[]
-              ) as u(contact_id, list_id)
+                ${sql.param(eventContactIds)}::text[],
+                ${sql.param(eventListIds)}::text[],
+                ${sql.param(eventActions)}::text[]
+              ) as u(contact_id, list_id, action)
             `)
             .pipe(Effect.orDie);
         }

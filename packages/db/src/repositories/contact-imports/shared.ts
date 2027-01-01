@@ -4,6 +4,7 @@ import type {
 } from "@repo/core";
 import type {
   AddressFlag,
+  ConsentLegalBasis,
   ContactFieldType,
   ContactImportRowDisposition,
   RecipientLocale,
@@ -126,8 +127,10 @@ const StoredMappingJsonSchema = Schema.Union([
     clickProfilingAllowedColumn: Schema.optionalKey(
       Schema.NullOr(Schema.Number)
     ),
+    consentExpiresAtColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     emailColumn: Schema.Number,
     fields: Schema.Record(Schema.String, Schema.Number),
+    legalBasisColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     localeColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     openPixelAllowedColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     tagsColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
@@ -148,8 +151,10 @@ export const normalizeStoredMapping = (row: { readonly mapping: unknown }) => {
   return {
     attributesColumn: parsed.attributesColumn ?? null,
     clickProfilingAllowedColumn: parsed.clickProfilingAllowedColumn ?? null,
+    consentExpiresAtColumn: parsed.consentExpiresAtColumn ?? null,
     emailColumn: parsed.emailColumn,
     fields: parsed.fields,
+    legalBasisColumn: parsed.legalBasisColumn ?? null,
     localeColumn: parsed.localeColumn ?? null,
     openPixelAllowedColumn: parsed.openPixelAllowedColumn ?? null,
     tagsColumn: parsed.tagsColumn ?? null,
@@ -211,6 +216,8 @@ export interface MergedImportContact {
   readonly email: string;
   hasAddressCheck: boolean;
   clickProfilingAllowed?: boolean | null | undefined;
+  consentExpiresAt?: DateTime.Utc | null | undefined;
+  legalBasis?: ConsentLegalBasis | null | undefined;
   locale?: RecipientLocale | undefined;
   openPixelAllowed?: boolean | null | undefined;
   readonly lowerEmail: string;

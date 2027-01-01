@@ -57,7 +57,9 @@ const CONSENT_SOURCE_LABELS: Record<ConsentEventSource, string> = {
   member: "Team member",
   "one-click": "One-click header",
   preferences: "Preferences page",
+  "reconfirm-link": "Re-confirmation link",
   "signup-form": "Signup form",
+  system: "Automatic expiry",
   "unsubscribe-link": "Unsubscribe link",
 };
 

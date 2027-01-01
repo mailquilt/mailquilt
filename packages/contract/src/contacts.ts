@@ -1,6 +1,7 @@
 import {
   ConsentEvent,
   ConsentExternalRef,
+  ConsentLegalBasisSchema,
   ConsentManagerId,
   Contact,
   ContactEmail,
@@ -37,13 +38,19 @@ import {
   ContactNotFoundError,
   ContactTagLimitReachedError,
   InsufficientScopeError,
+  InvalidConsentExpiryError,
   InvalidContactFieldValueError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationSuspendedError,
   OrganizationTwoFactorRequiredError,
+  PlanVolumeLimitReachedError,
   RateLimitedError,
   RecentSignInRequiredError,
+  SendFailedError,
   SignInRequiredError,
+  SubscriptionNotFoundError,
+  SubscriptionNotSubscribedError,
   TagNotFoundError,
 } from "./errors.ts";
 import { organizationParams, singleCursorFilter } from "./params.ts";
@@ -219,6 +226,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         AddressBlockedError,
         ContactAlreadyExistsError,
         ListNotFoundError,
+        InvalidConsentExpiryError,
         InvalidContactFieldValueError,
       ],
       params: organizationParams,
@@ -226,10 +234,12 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         clickProfilingAllowed: Schema.optionalKey(
           Schema.NullOr(Schema.Boolean)
         ),
+        consentExpiresAt: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
         consentManagerId: Schema.optionalKey(ConsentManagerId),
         email: ContactEmail,
         externalRef: Schema.optionalKey(ConsentExternalRef),
         fields: Schema.optionalKey(ContactFieldsInput),
+        legalBasis: Schema.optionalKey(ConsentLegalBasisSchema),
         listIds: Schema.optionalKey(
           Schema.Array(ListIdSchema).check(
             Schema.isMaxLength(MAX_LISTS_FOR_NEW_CONTACT)
@@ -321,6 +331,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           AddressBlockedError,
           ContactNotFoundError,
           ListNotFoundError,
+          InvalidConsentExpiryError,
         ],
         params: organizationParams,
         payload: SegmentIdentifyPayload,
@@ -377,6 +388,58 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           openPixelAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
         }),
         success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateSubscriptionConsent",
+      "/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/consent",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          ContactNotFoundError,
+          ListNotFoundError,
+          SubscriptionNotFoundError,
+          SubscriptionNotSubscribedError,
+          InvalidConsentExpiryError,
+        ],
+        params: contactSubscriptionParams,
+        payload: Schema.Struct({
+          consentExpiresAt: Schema.optionalKey(
+            Schema.NullOr(Schema.DateTimeUtc)
+          ),
+          legalBasis: ConsentLegalBasisSchema,
+        }),
+        success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "sendReconfirmation",
+      "/organizations/:organizationId/contacts/:contactId/lists/:listId/reconfirm",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          OrganizationSuspendedError,
+          PlanVolumeLimitReachedError,
+          RateLimitedError,
+          SubscriptionNotFoundError,
+          SubscriptionNotSubscribedError,
+          SendFailedError,
+        ],
+        params: contactSubscriptionParams,
+        success: HttpApiSchema.NoContent,
       }
     )
   )

@@ -69,7 +69,9 @@ const ADA_CONTACT = {
   clickProfilingAllowed: null,
   subscriptions: [
     {
+      consentExpiresAt: null,
       consentSource: "member",
+      legalBasis: "express",
       consentedAt: "2026-11-10T09:00:00.000Z",
       createdAt: "2026-11-10T09:00:00.000Z",
       listId: WEEKLY_LIST.id,

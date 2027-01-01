@@ -113,6 +113,7 @@ const buildActiveCountQuery = ({
             where s.organization_id = ${organizationId}
               and s.contact_id = c.id
               and s.status = 'subscribed'
+              and (s.consent_expires_at is null or s.consent_expires_at > now())
           )
           and not exists (
             select 1
@@ -137,6 +138,7 @@ const buildActiveCountQuery = ({
         where s.organization_id = ${organizationId}
           and s.list_id = ${listId}
           and s.status = 'subscribed'
+          and (s.consent_expires_at is null or s.consent_expires_at > now())
           and c.opted_out_at is null
           and not exists (
             select 1
@@ -179,7 +181,13 @@ const buildBaselineActiveQuery = ({
               and s.contact_id = c.id
               and s.created_at < ${startTimestampIso}::timestamptz
               and (
-                s.status = 'subscribed'
+                (
+                  s.status = 'subscribed'
+                  and (
+                    s.consent_expires_at is null
+                    or s.consent_expires_at >= ${startTimestampIso}::timestamptz
+                  )
+                )
                 or (
                   s.status = 'unsubscribed'
                   and s.updated_at >= ${startTimestampIso}::timestamptz
@@ -211,7 +219,13 @@ const buildBaselineActiveQuery = ({
           and s.list_id = ${listId}
           and s.created_at < ${startTimestampIso}::timestamptz
           and (
-            s.status = 'subscribed'
+            (
+              s.status = 'subscribed'
+              and (
+                s.consent_expires_at is null
+                or s.consent_expires_at >= ${startTimestampIso}::timestamptz
+              )
+            )
             or (
               s.status = 'unsubscribed'
               and s.updated_at >= ${startTimestampIso}::timestamptz

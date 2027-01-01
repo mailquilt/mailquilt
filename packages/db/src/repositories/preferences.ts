@@ -60,7 +60,17 @@ export const PreferencesLive = Layer.effect(
               coalesce(
                 (
                   select json_agg(
-                    json_build_object('id', l.id, 'name', l.name, 'status', s.status)
+                    json_build_object(
+                      'id', l.id,
+                      'name', l.name,
+                      'status', case
+                        when s.status = 'subscribed'
+                          and s.consent_expires_at is not null
+                          and s.consent_expires_at <= now()
+                        then 'unsubscribed'
+                        else s.status
+                      end
+                    )
                     order by l.name, l.id
                   )
                   from subscriptions s
@@ -136,11 +146,13 @@ export const PreferencesLive = Layer.effect(
 
               const { rows } = yield* db.execute<{
                 readonly did_lift: boolean;
+                readonly did_reconfirm: boolean;
                 readonly did_subscribe: boolean;
                 readonly unsubscribed_list_ids: readonly string[];
               }>(sql`
                 with chosen as (
-                  select 1 from subscriptions
+                  select status, legal_basis
+                  from subscriptions
                   where organization_id = ${organization}
                     and contact_id = ${contactId}
                     and list_id = ${listId}
@@ -165,17 +177,33 @@ export const PreferencesLive = Layer.effect(
                 resubscribed as (
                   update subscriptions
                   set status = 'subscribed',
+                      legal_basis = 'express',
+                      consent_expires_at = null,
+                      consent_expired_recorded_at = null,
                       consent_source = 'preferences',
                       consented_at = now(),
                       updated_at = now()
                   where organization_id = ${organization}
                     and contact_id = ${contactId}
                     and list_id = ${listId}
-                    and (status <> 'subscribed' or exists (select 1 from lifted))
+                    and (
+                      status <> 'subscribed'
+                      or legal_basis <> 'express'
+                      or consent_expires_at is not null
+                      or exists (select 1 from lifted)
+                    )
                   returning list_id
                 )
                 select
                   exists(select 1 from lifted) as did_lift,
+                  (
+                    exists(select 1 from resubscribed)
+                    and exists(
+                      select 1 from chosen
+                      where status = 'subscribed' and legal_basis <> 'express'
+                    )
+                    and not exists(select 1 from lifted)
+                  ) as did_reconfirm,
                   exists(select 1 from resubscribed) as did_subscribe,
                   coalesce(array(select list_id from others order by list_id), '{}'::text[]) as unsubscribed_list_ids
               `);
@@ -222,7 +250,7 @@ export const PreferencesLive = Layer.effect(
 
               if (outcome.did_subscribe) {
                 events.push({
-                  action: "subscribed",
+                  action: outcome.did_reconfirm ? "reconfirmed" : "subscribed",
                   contactId,
                   ipAddress: proof.ipAddress,
                   listId,

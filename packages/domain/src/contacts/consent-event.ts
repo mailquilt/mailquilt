@@ -154,6 +154,8 @@ export const EMPTY_CONSENT_PROOF: ConsentProof = {
 export const ConsentEventActionSchema = Schema.Literals([
   "subscribed",
   "confirmed",
+  "reconfirmed",
+  "consent_expired",
   "unsubscribed",
   "opted_out",
   "opt_out_lifted",
@@ -166,6 +168,7 @@ export type ConsentEventAction = typeof ConsentEventActionSchema.Type;
 export const ConsentEventSourceSchema = Schema.Literals([
   "signup-form",
   "double-opt-in",
+  "reconfirm-link",
   "import",
   "member",
   "preferences",
@@ -175,6 +178,7 @@ export const ConsentEventSourceSchema = Schema.Literals([
   "incoming-webhook",
   "automation",
   "consent-manager",
+  "system",
 ]);
 
 export type ConsentEventSource = typeof ConsentEventSourceSchema.Type;

@@ -1,0 +1,89 @@
+import { assert, describe, it } from "@effect/vitest";
+import { DateTime } from "effect";
+
+import {
+  rateLimitedReconfirmPage,
+  reconfirmConsentPage,
+  reconfirmedConsentPage,
+  unavailableReconfirmLinkPage,
+} from "./pages.ts";
+
+const baseReconfirmation = {
+  consentExpiresAt: DateTime.makeUnsafe("2027-04-15T00:00:00.000Z"),
+  email: "reader@example.ca",
+  legalBasis: "implied_purchase" as const,
+  listName: "Roast <Releases>",
+  optedOut: false,
+  organizationName: "Fernhill & Co",
+  preferencesPath: "/preferences?token=pref",
+  recipientLocale: "en" as const,
+  status: "subscribed" as const,
+};
+
+describe("reconfirm public pages", () => {
+  it("renders ask-first confirmation page with escaped text and primary button", () => {
+    const html = reconfirmConsentPage(
+      baseReconfirmation,
+      "/reconfirm?token=test"
+    );
+
+    assert.include(html, "Confirm you still want our emails");
+    assert.include(html, "Roast &lt;Releases&gt;");
+    assert.include(html, "Fernhill &amp; Co");
+    assert.include(html.replaceAll("<wbr/>", ""), "reader@example.ca");
+    assert.include(html, "Apr 15, 2027");
+    assert.include(html, "Confirm express consent");
+    assert.include(html, 'action="/reconfirm?token=test"');
+  });
+
+  it("renders confirmed state with full-width mq-notice banner", () => {
+    const html = reconfirmedConsentPage({
+      ...baseReconfirmation,
+      consentExpiresAt: null,
+      legalBasis: "express",
+    });
+
+    assert.include(html, "Express consent recorded");
+    assert.include(html, 'class="mq-notice"');
+    assert.include(html, 'role="status"');
+    assert.include(html, "no automatic expiry");
+    assert.include(html, "/preferences?token=pref");
+  });
+
+  it("renders French Canada copy cleanly", () => {
+    const html = reconfirmConsentPage(
+      { ...baseReconfirmation, recipientLocale: "fr-CA" },
+      "/reconfirm?token=test"
+    );
+
+    assert.include(html, 'lang="fr-CA"');
+    assert.include(
+      html,
+      "Confirmez que vous souhaitez toujours recevoir nos courriels"
+    );
+    assert.include(html, "Confirmer mon consentement exprès");
+  });
+
+  it("renders unavailable link and rate-limited fallback pages", () => {
+    const unavailable = unavailableReconfirmLinkPage();
+
+    assert.include(unavailable, "Link unavailable");
+    assert.include(unavailable, "No changes were made");
+
+    const limited = rateLimitedReconfirmPage();
+
+    assert.include(limited, "Too many requests");
+  });
+
+  it("renders past-tense expiry copy when implied consent has already expired", () => {
+    const html = reconfirmConsentPage(
+      {
+        ...baseReconfirmation,
+        consentExpiresAt: DateTime.makeUnsafe("2020-01-15T00:00:00.000Z"),
+      },
+      "/reconfirm?token=test"
+    );
+
+    assert.include(html, "Current implied consent expired on Jan 15, 2020.");
+  });
+});

@@ -388,6 +388,7 @@ export {
   removeContact,
   unsubscribeContactFromList,
   updateContact,
+  updateSubscriptionConsent,
 } from "./contacts/contacts.ts";
 
 export type {
@@ -493,6 +494,15 @@ export {
   Confirmations,
   confirmSubscription,
 } from "./lists/confirmations.ts";
+
+export {
+  Reconfirmations,
+  reconfirmationPage,
+  reconfirmSubscription,
+  sendReconfirmationEmail,
+} from "./lists/reconfirmations.ts";
+
+export type { ReconfirmationPage } from "./lists/reconfirmations.ts";
 
 export type {
   ConfirmationPage,

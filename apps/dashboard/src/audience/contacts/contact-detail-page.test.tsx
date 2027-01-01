@@ -93,6 +93,23 @@ const WHOLESALE_TAG = {
 
 const EMPTY_TRACKING = { clickProfilingAllowed: null, openPixelAllowed: null };
 
+const makeSub = (
+  list: { readonly id: string; readonly name: string },
+  status: "pending" | "subscribed" | "unsubscribed",
+  createdAt: string,
+  updatedAt = createdAt
+) => ({
+  consentExpiresAt: null,
+  consentSource: status === "pending" ? null : ("member" as const),
+  consentedAt: status === "pending" ? null : createdAt,
+  createdAt,
+  legalBasis: "express" as const,
+  listId: list.id,
+  listName: list.name,
+  status,
+  updatedAt,
+});
+
 const ACTIVE_CONTACT = {
   ...EMPTY_TRACKING,
   addressFlags: [],
@@ -115,33 +132,14 @@ const ACTIVE_CONTACT = {
   id: CONTACT_ID,
   optedOutAt: null,
   subscriptions: [
-    {
-      consentSource: "member",
-      consentedAt: "2026-03-18T09:00:00.000Z",
-      createdAt: "2026-03-18T09:00:00.000Z",
-      listId: WEEKLY_LIST.id,
-      listName: WEEKLY_LIST.name,
-      status: "subscribed",
-      updatedAt: "2026-03-18T09:00:00.000Z",
-    },
-    {
-      consentSource: null,
-      consentedAt: null,
-      createdAt: "2026-11-12T09:00:00.000Z",
-      listId: WHOLESALE_LIST.id,
-      listName: WHOLESALE_LIST.name,
-      status: "pending",
-      updatedAt: "2026-11-12T09:00:00.000Z",
-    },
-    {
-      consentSource: "member",
-      consentedAt: "2026-05-01T09:00:00.000Z",
-      createdAt: "2026-05-01T09:00:00.000Z",
-      listId: FLASH_LIST.id,
-      listName: FLASH_LIST.name,
-      status: "unsubscribed",
-      updatedAt: "2026-10-14T09:00:00.000Z",
-    },
+    makeSub(WEEKLY_LIST, "subscribed", "2026-03-18T09:00:00.000Z"),
+    makeSub(WHOLESALE_LIST, "pending", "2026-11-12T09:00:00.000Z"),
+    makeSub(
+      FLASH_LIST,
+      "unsubscribed",
+      "2026-05-01T09:00:00.000Z",
+      "2026-10-14T09:00:00.000Z"
+    ),
   ],
   suppression: null,
   tags: [{ id: VIP_TAG.id, name: VIP_TAG.name }],
@@ -1193,24 +1191,8 @@ describe("Contact detail page", () => {
     const pendingContact = {
       ...ACTIVE_CONTACT,
       subscriptions: [
-        {
-          consentSource: null,
-          consentedAt: null,
-          createdAt: "2026-11-12T09:00:00.000Z",
-          listId: WHOLESALE_LIST.id,
-          listName: WHOLESALE_LIST.name,
-          status: "pending",
-          updatedAt: "2026-11-12T09:00:00.000Z",
-        },
-        {
-          consentSource: null,
-          consentedAt: null,
-          createdAt: "2026-11-13T09:00:00.000Z",
-          listId: FLASH_LIST.id,
-          listName: FLASH_LIST.name,
-          status: "pending",
-          updatedAt: "2026-11-13T09:00:00.000Z",
-        },
+        makeSub(WHOLESALE_LIST, "pending", "2026-11-12T09:00:00.000Z"),
+        makeSub(FLASH_LIST, "pending", "2026-11-13T09:00:00.000Z"),
       ],
     };
 

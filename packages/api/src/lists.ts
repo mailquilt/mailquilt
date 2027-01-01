@@ -64,7 +64,10 @@ export const ListsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("addContacts", ({ params, payload }) =>
-        addToList(params.listId, payload.contactIds).pipe(
+        addToList(params.listId, payload.contactIds, {
+          consentExpiresAt: payload.consentExpiresAt,
+          legalBasis: payload.legalBasis,
+        }).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",

@@ -158,7 +158,9 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
       },
     ]),
   ],
+  ["contacts.sendReconfirmation", requireScope("contacts:write")],
   ["contacts.unsubscribe", requireScope("contacts:write")],
+  ["contacts.updateSubscriptionConsent", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
   [
     "contentBlocks.create",
@@ -1466,6 +1468,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Updates a Contact's email address (rejecting case-insensitive duplicates with `409 ContactAlreadyExists` while preserving Subscriptions, custom fields, and Opt-out) and/or merges updates to custom field values (`null` clears a field; omitted keys stay unchanged).",
       summary: "Update a Contact",
+    },
+  ],
+  [
+    "contacts.sendReconfirmation",
+    {
+      description:
+        "Sends a cookieless HMAC-signed CASL re-confirmation email for an active implied-consent Subscription so the recipient can upgrade to express consent.",
+      summary: "Send a consent re-confirmation email",
+    },
+  ],
+  [
+    "contacts.updateSubscriptionConsent",
+    {
+      description:
+        "Updates a Subscription's legal basis and optional CASL expiry timestamp (for example upgrading an implied Subscription to `express` and clearing `consentExpiresAt`).",
+      summary: "Update Subscription consent",
     },
   ],
   [

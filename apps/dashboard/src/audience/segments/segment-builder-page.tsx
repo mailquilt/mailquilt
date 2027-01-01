@@ -416,6 +416,19 @@ const STATIC_PICKER_CONFIGS = {
     searchPlaceholder: "Search…",
     triggerClassName: "h-9 max-sm:w-full sm:min-w-[9rem] text-base",
   },
+  legal_basis: {
+    defaultEmpty: false,
+    fallbackLabel: "Implied purchase",
+    label: "Legal basis",
+    options: [
+      { id: "express", label: "Express" },
+      { id: "implied_purchase", label: "Implied purchase" },
+      { id: "implied_inquiry", label: "Implied inquiry" },
+      { id: "legitimate_interest", label: "Legitimate interest" },
+    ],
+    searchPlaceholder: "Search…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[10rem] text-base",
+  },
   tracking_allowed: {
     defaultEmpty: false,
     fallbackLabel: "Allowed",
@@ -476,6 +489,7 @@ const PickerRuleValueControl = ({
   kind:
     | "address_flag"
     | "campaign"
+    | "legal_basis"
     | "list"
     | "tag"
     | "opted_out"
@@ -579,6 +593,7 @@ const PICKER_VALUE_KINDS = new Set([
   "address_flag",
   "boolean",
   "campaign",
+  "legal_basis",
   "list",
   "opted_out",
   "tag",
@@ -591,6 +606,7 @@ const isPickerValueKind = (
   | "address_flag"
   | "boolean"
   | "campaign"
+  | "legal_basis"
   | "list"
   | "opted_out"
   | "tag"
@@ -1801,6 +1817,8 @@ const RuleRow = ({
         nextValue = "false";
       } else if (nextKind === "tracking_allowed") {
         nextValue = "true";
+      } else if (nextKind === "legal_basis") {
+        nextValue = "implied_purchase";
       } else if (nextKind === "address_flag") {
         nextValue = "disposable";
       } else if (prevKind === "locale_single" && nextKind === "locale_multi") {

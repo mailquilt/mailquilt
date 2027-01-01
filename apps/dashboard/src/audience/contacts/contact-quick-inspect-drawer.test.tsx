@@ -82,7 +82,9 @@ const CHRIS = {
   clickProfilingAllowed: null,
   subscriptions: [
     {
+      consentExpiresAt: null,
       consentSource: "double-opt-in",
+      legalBasis: "express",
       consentedAt: "2026-02-14T09:00:00.000Z",
       createdAt: "2026-02-14T09:00:00.000Z",
       listId: NEWS_ID,
@@ -91,7 +93,9 @@ const CHRIS = {
       updatedAt: "2026-02-14T09:00:00.000Z",
     },
     {
+      consentExpiresAt: null,
       consentSource: "member",
+      legalBasis: "express",
       consentedAt: "2026-03-03T09:00:00.000Z",
       createdAt: "2026-03-03T09:00:00.000Z",
       listId: RELEASES_ID,
@@ -135,7 +139,9 @@ const SAM = {
   clickProfilingAllowed: null,
   subscriptions: [
     {
+      consentExpiresAt: null,
       consentSource: "member",
+      legalBasis: "express",
       consentedAt: "2026-01-09T09:00:00.000Z",
       createdAt: "2026-01-09T09:00:00.000Z",
       listId: NEWS_ID,

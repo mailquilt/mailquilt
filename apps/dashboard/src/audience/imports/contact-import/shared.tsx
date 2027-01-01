@@ -92,6 +92,8 @@ export const SuppressionsFirstCallout = ({
 export const SKIP_COLUMN = "__skip__";
 export const EMAIL_TARGET = "__email__";
 export const LOCALE_TARGET = "__locale__";
+export const LEGAL_BASIS_TARGET = "__legal_basis__";
+export const CONSENT_EXPIRES_AT_TARGET = "__consent_expires_at__";
 export const TAGS_TARGET = "__tags__";
 export const ATTRIBUTES_TARGET = "__attributes__";
 export const CREATE_FIELD_TARGET = "__create_field__";
@@ -592,6 +594,8 @@ export const initialMappingFor = (
 
   const usedFields = new Set<string>();
   let usedLocale = false;
+  let usedLegalBasis = false;
+  let usedConsentExpiresAt = false;
 
   const LOCALE_HEADERS = new Set([
     "locale",
@@ -599,6 +603,14 @@ export const initialMappingFor = (
     "lang",
     "preferred_language",
     "preferred_locale",
+  ]);
+
+  const LEGAL_BASIS_HEADERS = new Set(["legal_basis", "consent_basis"]);
+
+  const CONSENT_EXPIRES_AT_HEADERS = new Set([
+    "consent_expires_at",
+    "consent_expiry",
+    "consent_expires",
   ]);
 
   const entries = headers.map((rawHeader, index) => {
@@ -618,6 +630,24 @@ export const initialMappingFor = (
       usedLocale = true;
 
       return [index, LOCALE_TARGET] as const;
+    }
+
+    if (
+      !usedLegalBasis &&
+      LEGAL_BASIS_HEADERS.has(normalizeAttrKey(rawHeader))
+    ) {
+      usedLegalBasis = true;
+
+      return [index, LEGAL_BASIS_TARGET] as const;
+    }
+
+    if (
+      !usedConsentExpiresAt &&
+      CONSENT_EXPIRES_AT_HEADERS.has(normalizeAttrKey(rawHeader))
+    ) {
+      usedConsentExpiresAt = true;
+
+      return [index, CONSENT_EXPIRES_AT_TARGET] as const;
     }
 
     const matchedKey = suggestPlatformFieldKey(

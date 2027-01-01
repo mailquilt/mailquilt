@@ -13,6 +13,8 @@ export { interpolateNodes, interpolateText } from "./i18n-types.ts";
 
 export { SIGNUP_V2_COPY } from "./locales/signup-v2.ts";
 
+export { reconfirmPageCopy } from "./locales/reconfirm.ts";
+
 export { trackingPrivacyCopy } from "./locales/tracking-privacy.ts";
 
 export type { PublicPagesCopy } from "./i18n-types.ts";

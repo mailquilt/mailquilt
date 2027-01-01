@@ -1,0 +1,203 @@
+import { assert, describe, it } from "@effect/vitest";
+import { DateTime } from "effect";
+
+import { reconfirmEmailHtml, reconfirmEmailText } from "./reconfirm-email.ts";
+import {
+  daysUntilConsentExpiry,
+  defaultConsentExpiresAt,
+  isSubscriptionActive,
+  isSubscriptionConsentExpired,
+  legalBasisRank,
+  parseCsvConsentExpiresAtValue,
+  parseCsvLegalBasisValue,
+  resolveConsentExpiryInput,
+} from "./subscription.ts";
+
+describe("CASL implied-consent expiry helpers", () => {
+  it("computes +24 months for implied_purchase and +6 months for implied_inquiry with month-end clamping", () => {
+    const start = DateTime.makeUnsafe("2026-08-31T12:00:00.000Z");
+    const purchaseExpiry = defaultConsentExpiresAt("implied_purchase", start);
+    const inquiryExpiry = defaultConsentExpiresAt("implied_inquiry", start);
+
+    assert.isNotNull(purchaseExpiry);
+    assert.strictEqual(
+      DateTime.formatIso(purchaseExpiry),
+      "2028-08-31T12:00:00.000Z"
+    );
+
+    assert.isNotNull(inquiryExpiry);
+    assert.strictEqual(
+      DateTime.formatIso(inquiryExpiry),
+      "2027-02-28T12:00:00.000Z"
+    );
+
+    const leapDay = DateTime.makeUnsafe("2024-02-29T00:00:00.000Z");
+    const leapPurchase = defaultConsentExpiresAt("implied_purchase", leapDay);
+
+    assert.isNotNull(leapPurchase);
+    assert.strictEqual(
+      DateTime.formatIso(leapPurchase),
+      "2026-02-28T00:00:00.000Z"
+    );
+
+    assert.isNull(defaultConsentExpiresAt("express", start));
+    assert.isNull(defaultConsentExpiresAt("legitimate_interest", start));
+  });
+
+  it("allows explicit overrides for implied bases and rejects expiry on express or legitimate_interest", () => {
+    const now = DateTime.makeUnsafe("2027-01-01T00:00:00.000Z");
+    const custom = DateTime.makeUnsafe("2027-09-15T00:00:00.000Z");
+
+    const impliedOverride = resolveConsentExpiryInput(
+      "implied_purchase",
+      custom,
+      now
+    );
+
+    assert.isTrue(impliedOverride.ok);
+
+    if (impliedOverride.ok) {
+      assert.strictEqual(
+        impliedOverride.consentExpiresAt === null
+          ? null
+          : DateTime.formatIso(impliedOverride.consentExpiresAt),
+        "2027-09-15T00:00:00.000Z"
+      );
+    }
+
+    const expressWithExpiry = resolveConsentExpiryInput("express", custom, now);
+
+    assert.isFalse(expressWithExpiry.ok);
+
+    const legitimateWithExpiry = resolveConsentExpiryInput(
+      "legitimate_interest",
+      custom,
+      now
+    );
+
+    assert.isFalse(legitimateWithExpiry.ok);
+  });
+
+  it("evaluates active, expired, and days remaining accurately", () => {
+    const now = DateTime.makeUnsafe("2027-01-10T00:00:00.000Z");
+
+    assert.isFalse(
+      isSubscriptionConsentExpired({ consentExpiresAt: null }, now)
+    );
+    assert.isTrue(
+      isSubscriptionActive(
+        { consentExpiresAt: null, status: "subscribed" },
+        now
+      )
+    );
+    assert.isTrue(isSubscriptionConsentExpired({ consentExpiresAt: now }, now));
+    assert.isFalse(
+      isSubscriptionActive({ consentExpiresAt: now, status: "subscribed" }, now)
+    );
+
+    const in14Days = DateTime.makeUnsafe("2027-01-24T00:00:00.000Z");
+
+    assert.strictEqual(
+      daysUntilConsentExpiry({ consentExpiresAt: in14Days }, now),
+      14
+    );
+
+    const expiredYesterday = DateTime.makeUnsafe("2027-01-09T00:00:00.000Z");
+
+    assert.strictEqual(
+      daysUntilConsentExpiry({ consentExpiresAt: expiredYesterday }, now),
+      -1
+    );
+  });
+
+  it("orders legal basis ranks monotonically so express outranks implied bases", () => {
+    assert.isAbove(
+      legalBasisRank("express"),
+      legalBasisRank("legitimate_interest")
+    );
+    assert.isAbove(
+      legalBasisRank("legitimate_interest"),
+      legalBasisRank("implied_purchase")
+    );
+    assert.isAbove(
+      legalBasisRank("implied_purchase"),
+      legalBasisRank("implied_inquiry")
+    );
+  });
+
+  it("parses CSV legal basis and expiry cells cleanly while treating blanks as null", () => {
+    assert.deepStrictEqual(parseCsvLegalBasisValue(""), {
+      ok: true,
+      value: null,
+    });
+    assert.deepStrictEqual(parseCsvLegalBasisValue("Implied Purchase"), {
+      ok: true,
+      value: "implied_purchase",
+    });
+    assert.deepStrictEqual(parseCsvLegalBasisValue("double-opt-in"), {
+      ok: true,
+      value: "express",
+    });
+    assert.isFalse(parseCsvLegalBasisValue("magic").ok);
+
+    assert.deepStrictEqual(parseCsvConsentExpiresAtValue("   "), {
+      ok: true,
+      value: null,
+    });
+    const parsedDate = parseCsvConsentExpiresAtValue("2028-04-15");
+
+    assert.isTrue(parsedDate.ok);
+
+    if (parsedDate.ok && parsedDate.value !== null) {
+      assert.strictEqual(
+        DateTime.formatIso(parsedDate.value),
+        "2028-04-15T00:00:00.000Z"
+      );
+    }
+
+    assert.isFalse(parseCsvConsentExpiresAtValue("2027-02-30").ok);
+    assert.isFalse(parseCsvConsentExpiresAtValue("not-a-date").ok);
+  });
+
+  it("renders localized re-confirmation emails with escaped HTML content", () => {
+    const html = reconfirmEmailHtml({
+      addressLine: "North Co, 123 Rue Saint-Paul",
+      expiresDateLabel: "Apr 15, 2027",
+      listName: "Roast <Releases>",
+      locale: "fr-CA",
+      organizationName: "Café & Co",
+      reconfirmUrl: "https://public.example/reconfirm?token=abc&v=1",
+    });
+
+    assert.include(html, 'lang="fr-CA"');
+    assert.include(html, "Roast &lt;Releases&gt;");
+    assert.include(html, "Café &amp; Co");
+    assert.include(html, "Apr 15, 2027");
+    const hrefMatch = /href="(?<href>[^"]+)"/u.exec(html);
+    assert.strictEqual(
+      hrefMatch?.groups?.href,
+      "https://public.example/reconfirm?token=abc&amp;v=1"
+    );
+
+    const text = reconfirmEmailText({
+      addressLine: "North Co, 123 Rue Saint-Paul",
+      expiresDateLabel: "Apr 15, 2027",
+      listName: "Roast Releases",
+      locale: "en",
+      organizationName: "North Co",
+      reconfirmUrl: "https://public.example/reconfirm?token=abc",
+    });
+
+    assert.include(text, "Confirm express consent:");
+
+    const textUrlLine = text
+      .split("\n")
+      .find((line) => line.startsWith("https://"));
+
+    assert.strictEqual(
+      textUrlLine,
+      "https://public.example/reconfirm?token=abc"
+    );
+    assert.include(text, "North Co, 123 Rue Saint-Paul");
+  });
+});

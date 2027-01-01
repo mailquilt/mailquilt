@@ -66,7 +66,9 @@ const ADA = {
   clickProfilingAllowed: null,
   subscriptions: [
     {
+      consentExpiresAt: null,
       consentSource: "member",
+      legalBasis: "express",
       consentedAt: "2026-11-20T09:00:00.000Z",
       createdAt: "2026-11-20T09:00:00.000Z",
       listId: NEWS.id,

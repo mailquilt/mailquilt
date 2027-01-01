@@ -37,6 +37,7 @@ export type TokenPurpose =
   | "onboarding-unsubscribe"
   | "preferences"
   | "confirmation"
+  | "reconfirmation"
   | "invitation"
   | "organization-transfer"
   | "ses-notifications"

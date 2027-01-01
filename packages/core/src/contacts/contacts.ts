@@ -1,6 +1,7 @@
 import type {
   AddressFlag,
   ConsentEvent,
+  ConsentLegalBasis,
   Contact,
   ContactAlreadyExists,
   ContactCsvRow,
@@ -14,11 +15,14 @@ import type {
   ContactPage,
   ContactTimelineCategory,
   ContactTimelinePage,
+  InvalidConsentExpiry,
   InvalidContactFieldValue,
   JsonValue,
   ListId,
   ListNotFound,
   RecipientLocale,
+  SubscriptionNotFound,
+  SubscriptionNotSubscribed,
   SubscriptionStatus,
   TagId,
   TagNotFound,
@@ -26,9 +30,11 @@ import type {
 import {
   formatContactCsvHeader,
   formatContactCsvRows,
+  InvalidConsentExpiry as InvalidConsentExpiryError,
+  resolveConsentExpiryInput,
   resolveSegmentIdentifyTarget,
 } from "@repo/domain";
-import { Context, Effect, Option, Stream } from "effect";
+import { Context, DateTime, Effect, Option, Stream } from "effect";
 
 import { checkRecentSignIn } from "../account/recent-sign-in.ts";
 import { checkContactEmail } from "../address-checks/address-checks.ts";
@@ -131,7 +137,9 @@ export interface ConsentManagerRef {
 /** Repository input for Segment-compatible Contact upsert (`/identify`). */
 export interface IdentifyContactInput {
   readonly addressFlags?: readonly AddressFlag[] | undefined;
+  readonly consentExpiresAt?: DateTime.Utc | null | undefined;
   readonly consentManagerRef?: ConsentManagerRef | null | undefined;
+  readonly legalBasis?: ConsentLegalBasis | undefined;
   readonly listIds: readonly ListId[];
   readonly onPending: (
     pending: readonly PendingSubscription[]
@@ -178,6 +186,8 @@ export class Contacts extends Context.Service<
       locale?: RecipientLocale | null,
       tracking?: {
         readonly clickProfilingAllowed?: boolean | null | undefined;
+        readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+        readonly legalBasis?: ConsentLegalBasis | undefined;
         readonly openPixelAllowed?: boolean | null | undefined;
       },
       consentManagerRef?: ConsentManagerRef | null
@@ -288,6 +298,28 @@ export class Contacts extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Updates a Contact's Subscription legal basis and optional CASL expiry
+     * timestamp (for example upgrading an implied Subscription to `express`
+     * and clearing `consentExpiresAt`).
+     */
+    readonly updateSubscriptionConsent?: (
+      id: ContactId,
+      listId: ListId,
+      consent: {
+        readonly consentExpiresAt: DateTime.Utc | null;
+        readonly legalBasis: ConsentLegalBasis;
+      },
+      source?: MembershipActor
+    ) => Effect.Effect<
+      Contact,
+      | ContactNotFound
+      | ListNotFound
+      | SubscriptionNotFound
+      | SubscriptionNotSubscribed
+      | InvalidConsentExpiry,
+      CurrentOrganization
+    >;
+    /**
      * Permanently deletes a Contact in one transaction: inserts a non-removable
      * `unsubscribed` Suppression if the Contact had an Opt-out or any
      * `unsubscribed` Subscription (unless already Suppressed with a
@@ -354,7 +386,9 @@ export const createContact = (
   fields: ContactFieldsPatch = {},
   options?: {
     readonly clickProfilingAllowed?: boolean | null | undefined;
+    readonly consentExpiresAt?: DateTime.Utc | null | undefined;
     readonly consentManagerRef?: ConsentManagerRef | null | undefined;
+    readonly legalBasis?: ConsentLegalBasis | undefined;
     readonly locale?: RecipientLocale | null | undefined;
     readonly openPixelAllowed?: boolean | null | undefined;
     readonly testContact?: boolean | undefined;
@@ -366,6 +400,19 @@ export const createContact = (
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
     const source = yield* currentConsentActor;
+    const now = yield* DateTime.now;
+
+    const resolvedConsent = resolveConsentExpiryInput(
+      options?.legalBasis ?? "express",
+      options?.consentExpiresAt,
+      now
+    );
+
+    if (!resolvedConsent.ok) {
+      return yield* new InvalidConsentExpiryError({
+        detail: resolvedConsent.detail,
+      });
+    }
 
     const settings = yield* organizations.addressCheckSettings;
     const addressFlags = yield* checkContactEmail(email, settings, "api");
@@ -402,6 +449,8 @@ export const createContact = (
       options?.locale ?? null,
       {
         clickProfilingAllowed: options?.clickProfilingAllowed,
+        consentExpiresAt: resolvedConsent.consentExpiresAt,
+        legalBasis: resolvedConsent.legalBasis,
         openPixelAllowed: options?.openPixelAllowed,
       },
       options?.consentManagerRef ?? null
@@ -483,8 +532,10 @@ export const getContactTimeline = (
  * Opt-out or re-subscribing an unsubscribed Contact.
  */
 export const identifyContact = (input: {
+  readonly consentExpiresAt?: DateTime.Utc | null | undefined;
   readonly consentManagerRef?: ConsentManagerRef | null | undefined;
   readonly email?: string | undefined;
+  readonly legalBasis?: ConsentLegalBasis | undefined;
   readonly listIds?: readonly ListId[] | undefined;
   readonly traits?: Readonly<Record<string, JsonValue>> | undefined;
   readonly userId?: string | undefined;
@@ -503,6 +554,19 @@ export const identifyContact = (input: {
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
     const source = yield* currentConsentActor;
+    const now = yield* DateTime.now;
+
+    const resolvedConsent = resolveConsentExpiryInput(
+      input.legalBasis ?? "express",
+      input.consentExpiresAt,
+      now
+    );
+
+    if (!resolvedConsent.ok) {
+      return yield* new InvalidConsentExpiryError({
+        detail: resolvedConsent.detail,
+      });
+    }
 
     let addressFlags: readonly AddressFlag[] | undefined;
 
@@ -520,7 +584,9 @@ export const identifyContact = (input: {
 
     const outcome = yield* contacts.identify({
       addressFlags,
+      consentExpiresAt: resolvedConsent.consentExpiresAt,
       consentManagerRef: input.consentManagerRef ?? null,
+      legalBasis: resolvedConsent.legalBasis,
       listIds: input.listIds ?? [],
       onPending: (pending) =>
         Effect.gen(function* enqueueIdentifyConfirmations() {
@@ -667,6 +733,47 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
     }
 
     return updated;
+  });
+
+/** Updates a Subscription's legal basis and optional CASL expiry timestamp. */
+export const updateSubscriptionConsent = (
+  contactId: ContactId,
+  listId: ListId,
+  input: {
+    readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+    readonly legalBasis: ConsentLegalBasis;
+  }
+) =>
+  Effect.gen(function* updateOrganizationSubscriptionConsent() {
+    const contacts = yield* Contacts;
+    const source = yield* currentConsentActor;
+    const now = yield* DateTime.now;
+
+    const resolved = resolveConsentExpiryInput(
+      input.legalBasis,
+      input.consentExpiresAt,
+      now
+    );
+
+    if (!resolved.ok) {
+      return yield* new InvalidConsentExpiryError({ detail: resolved.detail });
+    }
+
+    if (contacts.updateSubscriptionConsent === undefined) {
+      return yield* Effect.die(
+        new Error("Contacts.updateSubscriptionConsent is not implemented")
+      );
+    }
+
+    return yield* contacts.updateSubscriptionConsent(
+      contactId,
+      listId,
+      {
+        consentExpiresAt: resolved.consentExpiresAt,
+        legalBasis: resolved.legalBasis,
+      },
+      source
+    );
   });
 
 /** Manually unsubscribes a Contact from a List in the Organization this request acts in. */

@@ -265,6 +265,7 @@ const ALL_PURPOSE_MAP = {
   "organization-transfer": true,
   "postmark-notifications": true,
   preferences: true,
+  reconfirmation: true,
   "sendgrid-notifications": true,
   "ses-notifications": true,
   "smtp-bounce": true,
@@ -285,13 +286,13 @@ const PAYLOAD = "org_01h455vb4pex5vsknk084sn02q.cnt_01h455vb4pex5vsknk084sn02q";
 
 describe(nodeSignedTokensLayer, () => {
   it.effect(
-    "enforces the exhaustive 21x21 cross-purpose refusal matrix and matches WebCrypto signedTokensLayer wire format",
+    "enforces the exhaustive 22x22 cross-purpose refusal matrix and matches WebCrypto signedTokensLayer wire format",
     () =>
       Effect.gen(function* verifyNodeMatrixAndWireCompat() {
         const nodeLayer = nodeSignedTokensLayer(Redacted.make(KEY_1));
         const webCryptoLayer = signedTokensLayer(Redacted.make(KEY_1));
 
-        assert.strictEqual(ALL_PURPOSES.length, 21);
+        assert.strictEqual(ALL_PURPOSES.length, 22);
 
         for (const signPurpose of ALL_PURPOSES) {
           const nodeToken = yield* Effect.gen(function* signWithNode() {

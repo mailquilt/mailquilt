@@ -23,6 +23,7 @@ import {
   TagIdSchema,
 } from "../ids.ts";
 import type { CampaignId, ListId, TagId } from "../ids.ts";
+import { ConsentLegalBasisSchema } from "../lists/subscription.ts";
 import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
@@ -158,6 +159,16 @@ const ClickProfilingAllowedSegmentPredicateSchema = Schema.Struct({
   identifier: "ClickProfilingAllowedSegmentPredicate",
 });
 
+const LegalBasisSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("legal_basis"),
+  operator: Schema.Literals(["eq", "neq"]),
+  value: ConsentLegalBasisSchema,
+}).annotate({
+  description:
+    "Matches Contacts holding an active (non-expired) subscribed Subscription with the given CASL/GDPR legal basis.",
+  identifier: "LegalBasisSegmentPredicate",
+});
+
 const EngagementCountMetricSchema = Schema.Literals([
   "sent_count",
   "opened_count",
@@ -187,6 +198,16 @@ const RelativeDaysValue = Schema.Int.check(
     message: `Use at most ${MAX_SEGMENT_RELATIVE_DAYS} days.`,
   })
 );
+
+const ConsentExpiresWithinDaysSegmentPredicateSchema = Schema.Struct({
+  days: RelativeDaysValue,
+  kind: Schema.Literal("consent_expires_within_days"),
+  operator: Schema.Literal("within_days"),
+}).annotate({
+  description:
+    "Matches Contacts with at least one active subscribed Subscription whose CASL implied consent expires after `now()` and within the next `days` days.",
+  identifier: "ConsentExpiresWithinDaysSegmentPredicate",
+});
 
 const SegmentIsoDate = Schema.Trim.check(
   Schema.makeFilter(isValidIsoDate, {
@@ -371,10 +392,12 @@ const LocaleSegmentPredicateSchema = Schema.Union([
 export const SegmentPredicateSchema = Schema.Union([
   AddressFlagSegmentPredicateSchema,
   CampaignActivitySegmentPredicateSchema,
+  ConsentExpiresWithinDaysSegmentPredicateSchema,
   ContactDateSegmentPredicateSchema,
   EmailSegmentPredicateSchema,
   EventSegmentPredicateSchema,
   FieldSegmentPredicateSchema,
+  LegalBasisSegmentPredicateSchema,
   LocaleSegmentPredicateSchema,
   TagSegmentPredicateSchema,
   ListSubscriptionSegmentPredicateSchema,
