@@ -37,6 +37,8 @@ export const nodeCredentialCipherLayer = (keys: Redacted.Redacted<string>) =>
       }
 
       return {
+        newestKeyVersion: newestVersion,
+
         open: (sealed, context) =>
           Effect.suspend(() => {
             const key = byVersion.get(sealed.keyVersion);

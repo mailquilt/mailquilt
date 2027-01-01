@@ -69,6 +69,8 @@ export { DatabaseLive } from "./database.ts";
 
 export { DeliveryEventPartitionsLive } from "./partitions/delivery-event-partitions.ts";
 
+export { resealEncryptionKeys } from "./helpers/reseal-encryption-keys.ts";
+
 export { OperationalRetentionLive } from "./repositories/retention.ts";
 
 /**

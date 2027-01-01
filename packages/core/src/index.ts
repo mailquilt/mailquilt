@@ -680,8 +680,9 @@ export {
   generateConsentManagerSecret,
   getConsentManagerSecretStatus,
   processConsentManagerWithdrawal,
-  processSignedConsentManagerWithdrawal,
+  processVerifiedConsentManagerWithdrawal,
   rotateConsentManagerSecret,
+  verifyConsentManagerWebhook,
 } from "./contacts/consent-manager.ts";
 
 export { parseEncryptionKeys } from "./security/encryption-keys.ts";

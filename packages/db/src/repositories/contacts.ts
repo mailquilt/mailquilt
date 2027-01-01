@@ -1380,7 +1380,7 @@ const initialConsentEvents = (input: {
 
   return [
     {
-      action: "subscribed" as const,
+      action: "consent_manager_linked" as const,
       consentManagerId: input.consentManagerRef.consentManagerId,
       contactId: input.contactId,
       externalRef: input.consentManagerRef.externalRef,

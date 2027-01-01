@@ -797,20 +797,46 @@ const subscribeIdentifiedContact = (
     const recordCmRefLink =
       consentManagerRef === null
         ? Effect.void
-        : db
-            .insert(contactConsentEvents)
-            .values({
-              action: "subscribed",
-              consentManagerId: consentManagerRef.consentManagerId,
-              contactId: contact.id,
-              externalRef: consentManagerRef.externalRef,
-              ipAddress: null,
-              listId: null,
-              organizationId: organization,
-              source,
-              userAgent: null,
-            })
-            .pipe(Effect.orDie);
+        : Effect.gen(function* linkConsentManagerRefOnce() {
+            const [existingLink] = yield* db
+              .select({ id: contactConsentEvents.id })
+              .from(contactConsentEvents)
+              .where(
+                and(
+                  eq(contactConsentEvents.organizationId, organization),
+                  eq(contactConsentEvents.contactId, contact.id),
+                  eq(
+                    contactConsentEvents.consentManagerId,
+                    consentManagerRef.consentManagerId
+                  ),
+                  eq(
+                    contactConsentEvents.externalRef,
+                    consentManagerRef.externalRef
+                  )
+                )
+              )
+              .limit(1)
+              .pipe(Effect.orDie);
+
+            if (existingLink !== undefined) {
+              return;
+            }
+
+            yield* db
+              .insert(contactConsentEvents)
+              .values({
+                action: "consent_manager_linked",
+                consentManagerId: consentManagerRef.consentManagerId,
+                contactId: contact.id,
+                externalRef: consentManagerRef.externalRef,
+                ipAddress: null,
+                listId: null,
+                organizationId: organization,
+                source,
+                userAgent: null,
+              })
+              .pipe(Effect.orDie);
+          });
 
     if (
       contact.optedOutAt !== null ||

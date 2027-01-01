@@ -107,7 +107,11 @@
     },
     "@repo/core#test": {
       "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/infra/cloudformation/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/infra/cloudformation/**",
+        "$TURBO_ROOT$/infra/domain-connect/**"
+      ]
     },
     "@repo/runtime-node#test": {
       "dependsOn": ["transit"],
@@ -135,6 +139,13 @@
     "mailquilt#test": {
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/docs/public/install.sh"]
+    },
+    "server#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/dashboard/public/robots.txt"
+      ]
     },
     "dashboard#test": {
       "dependsOn": ["transit"],

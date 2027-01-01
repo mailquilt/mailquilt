@@ -76,11 +76,16 @@ layer(TestApp, { timeout: 60_000 })("tracking privacy (Postgres)", (test) => {
         );
 
         assert.isDefined(trackingEvent);
-        assert.strictEqual(trackingEvent?.metadata?.openPixelAllowed, true);
-        assert.strictEqual(
-          trackingEvent?.metadata?.clickProfilingAllowed,
-          true
-        );
+        assert.isNotNull(trackingEvent.metadata);
+        assert.isTrue("openPixelAllowed" in trackingEvent.metadata);
+
+        if ("openPixelAllowed" in trackingEvent.metadata) {
+          assert.strictEqual(trackingEvent.metadata.openPixelAllowed, true);
+          assert.strictEqual(
+            trackingEvent.metadata.clickProfilingAllowed,
+            true
+          );
+        }
 
         const allowedSegment = yield* ownerClient.segments.preview({
           params: { organizationId: org.id },

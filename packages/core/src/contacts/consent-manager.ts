@@ -90,6 +90,31 @@ const lookupHeader = (
   }
 };
 
+const normalizeHmacSignatureHex = (rawSignature: string) =>
+  (rawSignature.toLowerCase().startsWith("v1=")
+    ? rawSignature.slice(3).trim()
+    : rawSignature.trim()
+  ).toLowerCase();
+
+const consentManagerHmacReplayKey = (
+  headers: Readonly<Record<string, string | undefined>>
+) => {
+  const rawTimestamp = lookupHeader(headers, CONSENT_MANAGER_TIMESTAMP_HEADER);
+  const rawSignature = lookupHeader(headers, CONSENT_MANAGER_SIGNATURE_HEADER);
+
+  if (rawTimestamp === undefined || rawSignature === undefined) {
+    return;
+  }
+
+  const normalizedSig = normalizeHmacSignatureHex(rawSignature);
+
+  const digest = createHash("sha256")
+    .update(`${rawTimestamp}.${normalizedSig}`, "utf-8")
+    .digest("hex");
+
+  return `hmac:${digest}`;
+};
+
 /**
  * Verifies a Consent Manager withdrawal webhook HMAC-SHA256 signature over
  * `${timestamp}.${rawBody}` within a ±5-minute replay window using
@@ -131,15 +156,13 @@ export const verifyConsentManagerSignature = (input: {
       return false;
     }
 
-    const normalizedSig = rawSignature.toLowerCase().startsWith("v1=")
-      ? rawSignature.slice(3).trim()
-      : rawSignature.trim();
+    const normalizedSig = normalizeHmacSignatureHex(rawSignature);
 
     if (!HEX_SHA256_PATTERN.test(normalizedSig)) {
       return false;
     }
 
-    const tag = Hex.decode(normalizedSig.toLowerCase());
+    const tag = Hex.decode(normalizedSig);
 
     if (Result.isFailure(tag) || tag.success.byteLength !== 32) {
       return false;
@@ -189,7 +212,10 @@ export class ConsentManager extends Context.Service<
      */
     readonly withdraw: (
       request: ConsentManagerWithdrawalRequestValue,
-      occurredAt: DateTime.Utc
+      occurredAt: DateTime.Utc,
+      options?: {
+        readonly replayKey?: string | undefined;
+      }
     ) => Effect.Effect<
       ConsentManagerWithdrawResult,
       never,
@@ -240,7 +266,11 @@ export const rotateConsentManagerSecret = Effect.gen(
   }
 );
 
-const verifyConsentManagerWebhook = (input: {
+/**
+ * Verifies a Consent Manager webhook HMAC-SHA256 signature against
+ * `organizationId`'s sealed signing secret.
+ */
+export const verifyConsentManagerWebhook = (input: {
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly organizationId: OrganizationId;
   readonly rawBody: string;
@@ -275,7 +305,10 @@ const isFutureOccurredAt = (
 
 const runWithdrawalForOrganization = (
   organizationId: OrganizationId,
-  request: ConsentManagerWithdrawalRequestValue
+  request: ConsentManagerWithdrawalRequestValue,
+  options?: {
+    readonly replayKey?: string | undefined;
+  }
 ) =>
   Effect.gen(function* runWithdrawal() {
     const consentManager = yield* ConsentManager;
@@ -288,7 +321,7 @@ const runWithdrawalForOrganization = (
     const effectiveAt = request.occurredAt ?? now;
 
     const outcome = yield* consentManager
-      .withdraw(request, effectiveAt)
+      .withdraw(request, effectiveAt, options)
       .pipe(Effect.provideService(CurrentOrganization, { id: organizationId }));
 
     for (const contact of outcome.newlyOptedOut) {
@@ -331,6 +364,32 @@ export const processConsentManagerWithdrawal = (
   });
 
 /**
+ * Processes an already-signature-verified HMAC Consent Manager withdrawal
+ * request, decoding the payload and recording replay-protected opt-outs.
+ */
+export const processVerifiedConsentManagerWithdrawal = (input: {
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly organizationId: OrganizationId;
+  readonly parsePayload: (
+    rawBody: string
+  ) => Option.Option<ConsentManagerWithdrawalRequestValue>;
+  readonly rawBody: string;
+}) =>
+  Effect.gen(function* parseAndWithdrawVerified() {
+    const parsed = input.parsePayload(input.rawBody);
+
+    if (Option.isNone(parsed)) {
+      return { _tag: "InvalidPayload" as const };
+    }
+
+    return yield* runWithdrawalForOrganization(
+      input.organizationId,
+      parsed.value,
+      { replayKey: consentManagerHmacReplayKey(input.headers) }
+    );
+  });
+
+/**
  * Processes an HMAC-SHA256-authenticated Consent Manager withdrawal request
  * after verifying the webhook signature once against `organizationId`'s sealed
  * secret, then decoding the payload.
@@ -354,14 +413,5 @@ export const processSignedConsentManagerWithdrawal = (input: {
       return { _tag: "InvalidSignature" as const };
     }
 
-    const parsed = input.parsePayload(input.rawBody);
-
-    if (Option.isNone(parsed)) {
-      return { _tag: "InvalidPayload" as const };
-    }
-
-    return yield* runWithdrawalForOrganization(
-      input.organizationId,
-      parsed.value
-    );
+    return yield* processVerifiedConsentManagerWithdrawal(input);
   });

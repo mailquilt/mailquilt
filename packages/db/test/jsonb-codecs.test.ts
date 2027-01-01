@@ -13,6 +13,7 @@ import {
   CampaignWarmupRamp,
   ClickBotReasonSchema,
   ConsentArtifactPayloadSchema,
+  ConsentEventMetadataSchema,
   ConsentUtmSchema,
   ContactFieldKey,
   ContactImport,
@@ -45,7 +46,6 @@ import {
   TemplateDocument,
   TemplateLocaleVariant,
   TemplateVariables,
-  TrackingConsentEventMetadataSchema,
   TransactionalAttachmentMetadata,
   TransactionalCustomHeaders,
   UtmConfigSchema,
@@ -54,6 +54,7 @@ import { getTableConfig } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Schema } from "effect";
 
 import { makeJsonbCodec } from "../src/helpers/jsonb-codec.ts";
+import { PendingSignupStateSchema } from "../src/helpers/pending-signup-state.ts";
 import {
   decodeAutomationDefinition,
   decodeAutomationGoal,
@@ -808,14 +809,18 @@ const JSONB_COLUMN_REGISTRY = {
     ),
   },
   "contact_consent_events.metadata": {
-    roundTrip: Effect.asVoid(
-      roundTripSchema(Schema.NullOr(TrackingConsentEventMetadataSchema), {
+    roundTrip: Effect.all([
+      roundTripSchema(Schema.NullOr(ConsentEventMetadataSchema), {
         clickProfilingAllowed: true,
         openPixelAllowed: false,
         previousClickProfilingAllowed: null,
         previousOpenPixelAllowed: null,
-      })
-    ),
+      }),
+      roundTripSchema(Schema.NullOr(ConsentEventMetadataSchema), {
+        reason: "User withdrew consent via DPDPA portal",
+        withdrawalId: "wd_01",
+      }),
+    ]).pipe(Effect.asVoid),
   },
   "contact_consent_events.utm": {
     roundTrip: Effect.asVoid(
@@ -1053,30 +1058,13 @@ const JSONB_COLUMN_REGISTRY = {
   },
   "subscriptions.pending_signup_state": {
     roundTrip: Effect.asVoid(
-      roundTripSchema(
-        Schema.NullOr(
-          Schema.Struct({
-            customFields: Schema.optional(
-              Schema.Record(
-                Schema.String,
-                Schema.Union([
-                  Schema.String,
-                  Schema.Number,
-                  Schema.Boolean,
-                  Schema.Null,
-                ])
-              )
-            ),
-            locale: Schema.optional(Schema.NullOr(Schema.String)),
-            trackingOptIn: Schema.optional(Schema.Boolean),
-          })
-        ),
-        {
-          customFields: { company: "Acme", opted: true, seats: 5 },
-          locale: "fr-CA",
-          trackingOptIn: true,
-        }
-      )
+      roundTripSchema(Schema.NullOr(PendingSignupStateSchema), {
+        contactCreated: true,
+        customFields: { company: "Acme", opted: true, seats: 5 },
+        locale: "fr-CA",
+        trackingOptIn: true,
+        upgradeToExpress: true,
+      })
     ),
   },
   "transactional_messages.custom_headers": {

@@ -72,7 +72,7 @@ Mailquilt runs Drizzle schema migrations and `pg-boss` schema/index upgrades aut
 
 1. **Back up PostgreSQL first** using the `pg_dump` command above.
 2. **Check the release notes** on GitHub for any new environment variables or breaking changes.
-3. **Pin the new release tag** in `.env` (for example `MAILQUILT_VERSION=0.12.0`, or `0.12.0-aot` for the experimental Bun AOT image).
+3. **Pin the new release tag** in `.env` (for example `MAILQUILT_VERSION=0.13.0`, or `0.13.0-aot` for the experimental Bun AOT image).
 4. **Pull and recreate** the application container:
 
    ```bash
@@ -82,6 +82,13 @@ Mailquilt runs Drizzle schema migrations and `pg-boss` schema/index upgrades aut
    curl -fsS https://mail.example.com/health
    ```
 
+<Callout type="warning" title="Upgrading from v0.12.0 to v0.13.0">
+  Stop all `v0.12.0` `app`, `api`, and `worker` replicas before running the
+  `v0.13.0` migration. `v0.13.0` drops `NOT NULL` on `suppressions.email` and
+  writes `NULL` emails for GDPR-erased keyed-hash suppressions, so do not run a
+  mixed-version `v0.12.0`/`v0.13.0` rolling deploy.
+</Callout>
+
 ### Rollbacks
 
 Mailquilt uses expand-then-contract migrations and does **not** run automatic down-migrations on startup. If a release includes a schema migration and you need to roll back to an older image tag, **restore the pre-upgrade PostgreSQL backup** before starting the older container—pointing an older binary at a migrated schema can fail on renamed or tightened columns and constraints.
@@ -90,7 +97,9 @@ Mailquilt uses expand-then-contract migrations and does **not** run automatic do
 
 ### Rotating `ENCRYPTION_KEYS`
 
-`ENCRYPTION_KEYS` accepts a comma-separated list of `<version>:<32-byte-base64-key>` entries (`<version>` is a positive integer from `1` to `999999999`, and each base64 key decodes to exactly 32 bytes). Mailquilt always encrypts new credentials (AES-256-GCM with row-binding AAD) and signs new tokens (HKDF-SHA-256) with the **highest version number** in the list, while continuing to decrypt stored credentials and verify existing signed links using any older version still present.
+`ENCRYPTION_KEYS` accepts a comma-separated list of `<version>:<32-byte-base64-key>` entries (`<version>` is a positive integer from `1` to `999999999`, and each base64 key decodes to exactly 32 bytes). Mailquilt encrypts new secrets with AES-256-GCM (row-bound AAD) and signs new tokens with HKDF-SHA-256 under the **highest version number** in the list, while continuing to decrypt stored secrets and verify existing signed links under any older version still listed.
+
+`ENCRYPTION_KEYS` seals 11 database columns across 9 tables: Provider Connection credentials and SMTP webhook signing secrets, System Mailer credentials, BYO address-verifier Integration keys, SMTP bounce mailbox IMAP credentials, Incoming Webhook and Outbound Webhook signing secrets, Organization AI writing assistant API keys, Provider Setup Session external IDs, Organization Consent Manager webhook signing secrets, and per-Organization GDPR suppression hash keys.
 
 1. Generate a new 32-byte key and prepend it with a higher version number while keeping version `1`:
 
@@ -100,16 +109,17 @@ Mailquilt uses expand-then-contract migrations and does **not** run automatic do
    # ENCRYPTION_KEYS=2:<NEW_KEY>,1:<OLD_KEY>
    ```
 
-2. Restart Mailquilt (`docker compose up -d app` — or roll `api` and `worker` replicas on `compose.cloud.yaml`). Every newly saved Provider Connection, System Mailer, Integration key, and newly generated email/webhook link now uses version `2`.
+2. Restart Mailquilt (`docker compose up -d app` — or roll `api` and `worker` replicas on `compose.cloud.yaml`). Right after migrations finish, one replica acquires a Postgres advisory lock and runs an automatic, idempotent, batched in-place re-seal pass across all 11 sealed columns (`resealEncryptionKeysOnBoot`), re-wrapping version `1` ciphertexts under version `2` without changing any underlying credential or GDPR suppression hash key.
+3. Inspect the startup logs for `Completed startup ENCRYPTION_KEYS re-seal` and confirm `unreadable` is not reported (re-saving a Provider Connection or Integration in the dashboard while keeping existing credentials does **not** re-wrap stored ciphertexts on its own—rely on the boot re-seal pass).
 
 <Callout type="warning" title="Do not remove key version 1 prematurely">
-  Keep `1:<OLD_KEY>` in `ENCRYPTION_KEYS` until **every** existing Provider
-  Connection, saved System Mailer, and BYO address-verifier Integration has been
-  re-saved under version `2`, **and** any still-active signed links signed with
-  version `1` (unsubscribe links, preference center links, double opt-in
-  confirmations, click-tracking redirects, and Amazon SNS webhook URLs) have
-  expired or been re-issued. Removing an in-use key version causes decryption to
-  fail with `CredentialsUnreadable` and breaks old signed links.
+  Keep `1:<OLD_KEY>` in `ENCRYPTION_KEYS` until startup logs confirm the
+  in-place re-seal pass finished cleanly across all sealed columns **and** all
+  still-active version `1` signed links (unsubscribe, preference center, double
+  opt-in confirmation, re-confirmation, click-tracking redirects, client
+  proofing, live reports, and provider webhook URLs) have expired or been
+  re-issued. Removing an in-use key version causes decryption to fail with
+  `CredentialsUnreadable` and invalidates old signed links.
 </Callout>
 
 ### Rotating `AUTH_SECRET`

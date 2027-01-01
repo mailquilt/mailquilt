@@ -99,6 +99,10 @@ const sourceLabelFor = (
       return "Upgraded by member";
     }
 
+    if (action === "consent_manager_linked") {
+      return "Linked by member";
+    }
+
     return "Added by member";
   }
 
@@ -124,14 +128,20 @@ const listLabelFor = (event: ConsentEvent) => {
   if (
     event.action === "opted_out" ||
     event.action === "opt_out_lifted" ||
-    event.action === "tracking_consent_updated"
+    event.action === "tracking_consent_updated" ||
+    event.action === "consent_manager_linked"
   ) {
+    let text = "All marketing";
+
+    if (event.action === "tracking_consent_updated") {
+      text = "Tracking privacy";
+    } else if (event.action === "consent_manager_linked") {
+      text = "Consent Manager";
+    }
+
     return {
       muted: false,
-      text:
-        event.action === "tracking_consent_updated"
-          ? "Tracking privacy"
-          : "All marketing",
+      text,
     };
   }
 
@@ -182,6 +192,13 @@ const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
     return {
       indicator: "subscribed" as const,
       label: "Tracking consent updated",
+    };
+  }
+
+  if (event.action === "consent_manager_linked") {
+    return {
+      indicator: "subscribed" as const,
+      label: "Consent Manager linked",
     };
   }
 

@@ -67557,7 +67557,8 @@
               "unsubscribed",
               "opted_out",
               "opt_out_lifted",
-              "tracking_consent_updated"
+              "tracking_consent_updated",
+              "consent_manager_linked"
             ]
           },
           "consentArtifactId": {
@@ -67681,6 +67682,18 @@
                   "previousClickProfilingAllowed",
                   "previousOpenPixelAllowed"
                 ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "withdrawalId": {
+                    "type": "string"
+                  }
+                },
                 "additionalProperties": false
               },
               {
@@ -68973,7 +68986,8 @@
                         "unsubscribed",
                         "opted_out",
                         "opt_out_lifted",
-                        "tracking_consent_updated"
+                        "tracking_consent_updated",
+                        "consent_manager_linked"
                       ]
                     },
                     "consentArtifactId": {
