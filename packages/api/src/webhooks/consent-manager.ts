@@ -2,8 +2,9 @@ import {
   asApiKeyOf,
   consumeRateLimit,
   processConsentManagerWithdrawal,
-  processSignedConsentManagerWithdrawal,
+  processVerifiedConsentManagerWithdrawal,
   scrubLogText,
+  verifyConsentManagerWebhook,
 } from "@repo/core";
 import {
   CONSENT_MANAGER_SIGNATURE_HEADER,
@@ -29,12 +30,19 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { AuthConfig } from "../auth/config.ts";
 import { attachRateLimitHeaders } from "../auth/rate-limit-headers.ts";
+import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import { rejectUnsupportedContentEncoding } from "./content-encoding.ts";
 
 const MAX_BODY_SIZE = ByteSize.bytes(MAX_CONSENT_MANAGER_WITHDRAWAL_BODY_BYTES);
 
 const BEARER_HEADER = /^bearer\s+(?<token>\S+)$/iu;
+
+const HMAC_WITHDRAWAL_IP_LIMIT = {
+  max: 120,
+  window: Duration.minutes(1),
+} as const;
 
 const HMAC_WITHDRAWAL_LIMIT = {
   max: 120,
@@ -141,44 +149,83 @@ const receive = Effect.gen(function* handleConsentManagerWithdrawal() {
   const hmacAttempt = hasHmacHeaders(request.headers);
 
   if (hmacAttempt) {
-    const limited = yield* consumeRateLimit(
-      `consent-manager:hmac:${organizationId}`,
-      HMAC_WITHDRAWAL_LIMIT
-    ).pipe(Effect.result);
+    return yield* Effect.gen(function* handleHmacWithdrawal() {
+      const authConfig = yield* AuthConfig;
 
-    if (Result.isFailure(limited)) {
-      return jsonResponse(
-        429,
-        { error: "Too many withdrawal requests. Try again later." },
-        { "Retry-After": String(limited.failure.retryAfterSeconds) }
+      const clientIp = Option.getOrElse(
+        clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader),
+        () => "unknown"
       );
-    }
 
-    const outcome = yield* processSignedConsentManagerWithdrawal({
-      headers: request.headers,
-      organizationId,
-      parsePayload: decodePayload,
-      rawBody,
-    });
+      const ipLimited = yield* consumeRateLimit(
+        `consent-manager:hmac-ip:${clientIp}`,
+        HMAC_WITHDRAWAL_IP_LIMIT
+      ).pipe(Effect.result);
 
-    if (outcome._tag === "InvalidSignature") {
-      return jsonResponse(401, { error: "Invalid webhook signature." });
-    }
+      if (Result.isFailure(ipLimited)) {
+        return jsonResponse(
+          429,
+          { error: "Too many withdrawal requests. Try again later." },
+          { "Retry-After": String(ipLimited.failure.retryAfterSeconds) }
+        );
+      }
 
-    if (outcome._tag === "InvalidPayload") {
-      return jsonResponse(400, {
-        error:
-          "Invalid withdrawal payload. Provide consentManagerId with externalRef, or email.",
+      const valid = yield* verifyConsentManagerWebhook({
+        headers: request.headers,
+        organizationId,
+        rawBody,
       });
-    }
 
-    if (outcome._tag === "InvalidOccurredAt") {
-      return jsonResponse(400, {
-        error: "occurredAt cannot be more than 5 minutes in the future.",
+      if (!valid) {
+        return jsonResponse(401, { error: "Invalid webhook signature." });
+      }
+
+      const orgLimited = yield* consumeRateLimit(
+        `consent-manager:hmac:${organizationId}`,
+        HMAC_WITHDRAWAL_LIMIT
+      ).pipe(Effect.result);
+
+      if (Result.isFailure(orgLimited)) {
+        return jsonResponse(
+          429,
+          { error: "Too many withdrawal requests. Try again later." },
+          { "Retry-After": String(orgLimited.failure.retryAfterSeconds) }
+        );
+      }
+
+      const outcome = yield* processVerifiedConsentManagerWithdrawal({
+        headers: request.headers,
+        organizationId,
+        parsePayload: decodePayload,
+        rawBody,
       });
-    }
 
-    return jsonResponse(200, encodeReceipt(outcome.receipt));
+      if (outcome._tag === "InvalidPayload") {
+        return jsonResponse(400, {
+          error:
+            "Invalid withdrawal payload. Provide consentManagerId with externalRef, or email.",
+        });
+      }
+
+      if (outcome._tag === "InvalidOccurredAt") {
+        return jsonResponse(400, {
+          error: "occurredAt cannot be more than 5 minutes in the future.",
+        });
+      }
+
+      return jsonResponse(200, encodeReceipt(outcome.receipt));
+    }).pipe(
+      Effect.catchDefect((defect) =>
+        Effect.logError(
+          "A Consent Manager withdrawal request failed",
+          scrubLogText(Cause.pretty(Cause.die(defect)))
+        ).pipe(
+          Effect.as(
+            jsonResponse(500, { error: "Withdrawal couldn't be processed." })
+          )
+        )
+      )
+    );
   }
 
   if (authorization === undefined) {

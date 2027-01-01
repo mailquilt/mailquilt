@@ -18,6 +18,7 @@ const setupProviderSetupSessionsDatabase = Effect.gen(function* setupDb() {
   const database = DatabaseLive.pipe(Layer.provideMerge(pg));
 
   const cipher = Layer.succeed(CredentialCipher, {
+    newestKeyVersion: 1,
     open: (sealed) => Effect.succeed(Redacted.make(sealed.value)),
     seal: (plain) =>
       Effect.succeed({ keyVersion: 1, value: Redacted.value(plain) }),

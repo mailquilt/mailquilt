@@ -38,6 +38,7 @@ describe("DPDPA Rules 3 & 4 domain schemas", () => {
     assert.isFalse(
       Schema.is(PrivacyNoticeUrl)("https://acme.example/privacy\\policy")
     );
+    assert.isFalse(Schema.is(PrivacyNoticeUrl)("https:///evil.com"));
   });
 
   it("accepts https URLs, mailto addresses, or plain text for grievance officer contact and rejects unsafe schemes", () => {
@@ -55,6 +56,16 @@ describe("DPDPA Rules 3 & 4 domain schemas", () => {
     );
     assert.isTrue(
       Schema.is(GrievanceOfficerContact)("Email: grievance@acme.in")
+    );
+    assert.isTrue(Schema.is(GrievanceOfficerContact)("Data: privacy@acme.in"));
+    assert.isTrue(
+      Schema.is(GrievanceOfficerContact)(
+        "Contact for personal data: dpo@acme.in"
+      )
+    );
+    assert.isTrue(Schema.is(GrievanceOfficerContact)("File: dpo@acme.in"));
+    assert.isFalse(
+      Schema.is(GrievanceOfficerContact)("https:///evil.example/grievance")
     );
 
     const unsafeSchemes = [

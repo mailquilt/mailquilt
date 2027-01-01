@@ -35,7 +35,7 @@ export { McpCimdFetcherLive } from "./mcp-cimd-fetcher.ts";
 
 export { OutboundWebhookSenderLive } from "./outbound-webhook-sender.ts";
 
-export { migrateOnBoot } from "./migrate.ts";
+export { migrateOnBoot, resealEncryptionKeysOnBoot } from "./migrate.ts";
 
 export {
   DatabasePoolConfigFromEnv,

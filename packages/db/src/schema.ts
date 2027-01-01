@@ -1087,11 +1087,13 @@ export const lists = pgTable(
 
 /** Deferred unconfirmed double opt-in signup mutations applied only on `/confirm`. */
 interface PendingSignupState {
+  readonly contactCreated?: boolean;
   readonly customFields?: Readonly<
     Record<string, string | number | boolean | null>
   >;
   readonly locale?: string | null;
   readonly trackingOptIn?: boolean;
+  readonly upgradeToExpress?: boolean;
 }
 
 /**
@@ -1316,7 +1318,7 @@ export const contactConsentEvents = pgTable(
     }).onDelete("restrict"),
     check(
       "contact_consent_events_action_check",
-      sql`${table.action} in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated')`
+      sql`${table.action} in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated', 'consent_manager_linked')`
     ),
     check(
       "contact_consent_events_source_check",

@@ -85,6 +85,8 @@ describe("CredentialCipherFromEnv validation", () => {
           const sealedByNode = yield* Effect.gen(function* sealNode() {
             const cipher = yield* CredentialCipher;
 
+            assert.strictEqual(cipher.newestKeyVersion, 2);
+
             return yield* cipher.seal(Redacted.make(secret), aad);
           }).pipe(Effect.provide(nodeCredentialCipherLayer(rotatedKeys)));
 

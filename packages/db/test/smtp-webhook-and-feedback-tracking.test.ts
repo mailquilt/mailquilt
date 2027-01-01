@@ -57,6 +57,7 @@ const setupLayer = () =>
     const openedAads: string[] = [];
 
     const cipher = Layer.succeed(CredentialCipher, {
+      newestKeyVersion: 1,
       open: (sealed, aad) => {
         openedAads.push(aad);
 

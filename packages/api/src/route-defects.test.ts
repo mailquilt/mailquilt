@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   AbuseContact,
+  ApiKeys,
   BillingAccounts,
   BillingProvider,
   Confirmations,
+  ConsentManager,
   DeliveryFeedback,
   DeploymentMode,
   HoneypotCaptchaLive,
@@ -48,6 +50,7 @@ import {
 } from "./security-headers.ts";
 import { SignupRoutes } from "./signup/routes.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
+import { ConsentManagerWithdrawalRoutes } from "./webhooks/consent-manager.ts";
 import { CreemWebhookRoutes } from "./webhooks/creem.ts";
 import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
 import { MailgunWebhookRoutes } from "./webhooks/mailgun.ts";
@@ -282,7 +285,21 @@ describe("public-page and webhook catchDefect 500 security headers", () => {
         const deps = Layer.mergeAll(
           tokensLayer,
           Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(AuthConfig, {
+            appUrl: APP_URL,
+            clientIpHeader: Option.none(),
+            secret: Redacted.make("test-auth-secret-at-least-32-chars!!"),
+            socialProviders: {
+              github: Option.none(),
+              google: Option.none(),
+            },
+          }),
+          Layer.mock(ApiKeys, {}),
           Layer.mock(BillingAccounts, {}),
+          Layer.mock(ConsentManager, {
+            openSecret: dieDb,
+            withdraw: dieDb,
+          }),
           Layer.mock(DeliveryFeedback, {}),
           Layer.mock(IncomingWebhooks, {}),
           Layer.mock(MailgunProvider, {}),
@@ -311,6 +328,7 @@ describe("public-page and webhook catchDefect 500 security headers", () => {
         );
 
         const routes = Layer.mergeAll(
+          ConsentManagerWithdrawalRoutes,
           CreemWebhookRoutes,
           IncomingWebhookIngestionRoutes,
           MailgunWebhookRoutes,
@@ -333,6 +351,23 @@ describe("public-page and webhook catchDefect 500 security headers", () => {
             readonly request: Request;
             readonly strictCacheAndReferrer: boolean;
           }[] = [
+            {
+              label:
+                "POST /api/organizations/:organizationId/consent/withdrawals (HMAC)",
+              request: new Request(
+                `${APP_URL}/api/organizations/${ORG_ID}/consent/withdrawals`,
+                {
+                  body: JSON.stringify({ email: "ada@example.com" }),
+                  headers: {
+                    "content-type": "application/json",
+                    "x-mailquilt-signature": `v1=${"0".repeat(64)}`,
+                    "x-mailquilt-timestamp": "1735689600",
+                  },
+                  method: "POST",
+                }
+              ),
+              strictCacheAndReferrer: true,
+            },
             {
               label: "POST /api/webhooks/creem",
               request: new Request(`${APP_URL}/api/webhooks/creem`, {

@@ -1261,7 +1261,7 @@ export type ConsentArtifactEncoded = {
  * @public
  */
 export type ConsentEventEncoded = {
-  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
+  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked";
   readonly consentArtifactId: string | null;
   readonly consentManagerId: string | null;
   readonly externalRef: string | null;
@@ -1274,6 +1274,9 @@ export type ConsentEventEncoded = {
     readonly openPixelAllowed: boolean | null;
     readonly previousClickProfilingAllowed: boolean | null;
     readonly previousOpenPixelAllowed: boolean | null;
+  } | {
+    readonly reason?: string | undefined;
+    readonly withdrawalId?: string | undefined;
   } | null;
   readonly occurredAt: string;
   readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system";
@@ -1775,7 +1778,7 @@ export type ContactTimelinePageEncoded = {
     readonly summary: string | null;
     readonly title: string;
   } | {
-    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
+    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked";
     readonly consentArtifactId: string | null;
     readonly id: string;
     readonly kind: "consent_event";

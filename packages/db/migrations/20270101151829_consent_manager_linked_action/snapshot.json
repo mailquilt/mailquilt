@@ -1,0 +1,32 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4a753b19-6472-4276-bce5-ab11a82a82d6",
+  "prevIds": ["a86b4d4c-27dc-4b06-93f6-24962b2656d2"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_action_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.action",
+        "e|col|public.contact_consent_events.action"
+      ],
+      "sqlHash": "9255196a8796f37c"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_consent_events\",\"contact_consent_events_action_check\"]",
+      "set": {
+        "value": "\"action\" in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated', 'consent_manager_linked')"
+      }
+    }
+  ]
+}

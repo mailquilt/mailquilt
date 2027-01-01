@@ -10,7 +10,6 @@ import {
   BillingAccounts,
   Campaigns,
   createCampaign,
-  CredentialCipher,
   DeploymentMode,
   Invitations,
   Members,
@@ -73,7 +72,11 @@ import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { SendingDomainsLive } from "../src/repositories/sending-domains.ts";
 import { SignupFormsLive } from "../src/repositories/signup-forms.ts";
 import { TransactionalMessagesLive } from "../src/repositories/transactional-messages.ts";
-import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
+import {
+  openMigratedDatabase,
+  PostgresLive,
+  testCipherLayer,
+} from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_lock_owner");
 const MEMBER_USER_ID = UserIdSchema.make("usr_lock_member");
@@ -143,11 +146,7 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
     ),
   });
 
-  const cipher = Layer.succeed(CredentialCipher, {
-    open: (sealed) => Effect.succeed(Redacted.make(sealed.value)),
-    seal: (plain) =>
-      Effect.succeed({ keyVersion: 1, value: Redacted.value(plain) }),
-  });
+  const cipher = testCipherLayer;
 
   const repos = Layer.mergeAll(
     pg,

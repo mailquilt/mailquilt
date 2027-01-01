@@ -42,7 +42,9 @@ const MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH = 500;
 const UNKNOWN_PROTOCOL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//iu;
 
 const DANGEROUS_SCHEME_PATTERN =
-  /(?:^|\s)(?:javascript|vbscript|data|file|http|blob|ftp)\s*:/iu;
+  /(?:^|\s)(?:(?:javascript|vbscript|blob)\s*:|data:\S|(?:file|http|ftp):\/\/)/iu;
+
+const HTTPS_ORIGIN_PREFIX_PATTERN = /^https:\/\/[^/]/u;
 
 const WHITESPACE_OR_BACKSLASH_PATTERN = /[\s\\]/u;
 const FORBIDDEN_MAILTO_CHARS_PATTERN = /[\s?&#<>\\]/u;
@@ -96,7 +98,7 @@ export const isValidPrivacyNoticeUrl = (raw: string) => {
     raw.length > MAX_PRIVACY_NOTICE_URL_LENGTH ||
     hasControlCharacter(raw) ||
     WHITESPACE_OR_BACKSLASH_PATTERN.test(raw) ||
-    !raw.startsWith("https://")
+    !HTTPS_ORIGIN_PREFIX_PATTERN.test(raw)
   ) {
     return false;
   }

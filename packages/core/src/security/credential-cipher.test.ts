@@ -38,6 +38,7 @@ describe("sealing credentials", () => {
       const sealed = yield* cipher.seal(Redacted.make(SECRET), CONNECTION);
       const opened = yield* cipher.open(sealed, CONNECTION);
 
+      assert.strictEqual(cipher.newestKeyVersion, 1);
       assert.strictEqual(sealed.keyVersion, 1);
       assert.notInclude(sealed.value, SECRET);
       assert.strictEqual(Redacted.value(opened), SECRET);
@@ -57,6 +58,11 @@ describe("sealing credentials", () => {
         const after = yield* sealSecret.pipe(Effect.provide(rotated));
         const opened = yield* openSecret(before).pipe(Effect.provide(rotated));
 
+        const rotatedVersion = yield* Effect.gen(function* readVersion() {
+          return (yield* CredentialCipher).newestKeyVersion;
+        }).pipe(Effect.provide(rotated));
+
+        assert.strictEqual(rotatedVersion, 2);
         assert.strictEqual(after.keyVersion, 2);
         assert.strictEqual(Redacted.value(opened), SECRET);
       })

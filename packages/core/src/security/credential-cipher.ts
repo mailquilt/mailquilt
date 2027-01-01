@@ -28,6 +28,7 @@ export interface SealedSecret {
 export class CredentialCipher extends Context.Service<
   CredentialCipher,
   {
+    readonly newestKeyVersion: number;
     readonly seal: (
       secret: Redacted.Redacted<string>,
       context: string
@@ -75,6 +76,8 @@ export const credentialCipherLayer = (keys: Redacted.Redacted<string>) =>
       const random = yield* SecureRandom.SecureRandom;
 
       return {
+        newestKeyVersion: newest.version,
+
         open: (sealed, context) =>
           Effect.gen(function* open() {
             const key = byVersion.get(sealed.keyVersion);

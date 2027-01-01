@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { parseOptionalBooleanFlag } from "@repo/core";
+import { parseOptionalBooleanFlag, RuntimeMode } from "@repo/core";
 import { Config, Context, Effect, Layer, Option } from "effect";
 
 /** Default bind host for the optional SMTP relay (loopback-only for safety). */
@@ -301,9 +301,20 @@ export const readSmtpRelayConfig = Effect.gen(function* readRelayConfig() {
 
 /**
  * Startup validation layer providing `SmtpRelayConfig`. Fails fast on invalid
- * `SMTP_RELAY_*` settings before database migrations run.
+ * `SMTP_RELAY_*` settings before database migrations run in `all` and `api`
+ * runtime modes. In `MAILQUILT_RUNTIME_MODE=worker`, the SMTP relay server does
+ * not start, so `SMTP_RELAY_TLS_*` files are not read and `Option.none()` is
+ * provided directly.
  */
 export const SmtpRelayConfigFromEnv = Layer.effect(
   SmtpRelayConfig,
-  readSmtpRelayConfig
+  Effect.gen(function* resolveSmtpRelayConfigForMode() {
+    const runtime = yield* Effect.serviceOption(RuntimeMode);
+
+    if (Option.isSome(runtime) && runtime.value.mode === "worker") {
+      return Option.none<SmtpRelaySettings>();
+    }
+
+    return yield* readSmtpRelayConfig;
+  })
 );

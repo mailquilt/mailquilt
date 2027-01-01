@@ -612,6 +612,7 @@ export type {
 
 export {
   ConsentEvent,
+  ConsentEventMetadataSchema,
   ConsentExternalRef,
   ConsentManagerId,
   EMPTY_CONSENT_PROOF,
@@ -731,7 +732,6 @@ export {
 export {
   parseCsvTrackingConsentValue,
   resolveEffectiveTrackingConsent,
-  TrackingConsentEventMetadataSchema,
   TrackingPrivacyProfileSchema,
 } from "./organizations/tracking-privacy.ts";
 

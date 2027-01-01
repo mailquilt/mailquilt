@@ -160,6 +160,7 @@ export const ConsentEventActionSchema = Schema.Literals([
   "opted_out",
   "opt_out_lifted",
   "tracking_consent_updated",
+  "consent_manager_linked",
 ]);
 
 export type ConsentEventAction = typeof ConsentEventActionSchema.Type;
@@ -198,6 +199,17 @@ const ConsentUserAgent = Schema.String.check(
   noNulCharacters
 );
 
+const ConsentWithdrawalEventMetadataSchema = Schema.Struct({
+  reason: Schema.optionalKey(Schema.String),
+  withdrawalId: Schema.optionalKey(Schema.String),
+});
+
+/** Union of structured metadata payloads stored in `contact_consent_events.metadata`. */
+export const ConsentEventMetadataSchema = Schema.Union([
+  TrackingConsentEventMetadataSchema,
+  ConsentWithdrawalEventMetadataSchema,
+]);
+
 /**
  * One append-only consent audit entry recorded for a Contact. `listId` and
  * `listName` are `null` for Organization-wide Opt-out actions or when the
@@ -217,7 +229,7 @@ export class ConsentEvent extends Schema.Class<ConsentEvent>("ConsentEvent")({
   ipAddress: Schema.NullOr(ConsentIpAddress),
   listId: Schema.NullOr(ListIdSchema),
   listName: Schema.NullOr(ListName),
-  metadata: Schema.NullOr(TrackingConsentEventMetadataSchema),
+  metadata: Schema.NullOr(ConsentEventMetadataSchema),
   occurredAt: Schema.DateTimeUtc,
   source: ConsentEventSourceSchema,
   userAgent: Schema.NullOr(ConsentUserAgent),

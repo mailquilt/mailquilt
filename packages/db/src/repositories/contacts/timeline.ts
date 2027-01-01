@@ -141,6 +141,10 @@ const consentTitleFor = (action: string, listName: string | null) => {
     return "Tracking consent updated";
   }
 
+  if (action === "consent_manager_linked") {
+    return "Linked to Consent Manager";
+  }
+
   return "Opted out of all marketing email";
 };
 

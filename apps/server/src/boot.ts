@@ -72,6 +72,7 @@ import {
   RedisCacheInvalidationLive,
   RedisWorkerCacheInvalidationLive,
   requireDirectUrlForPooledMode,
+  resealEncryptionKeysOnBoot,
   SendGridProviderLive,
   SesNotificationsLive,
   SesProviderLive,
@@ -439,6 +440,10 @@ const WorkerProbeServerLive = HttpRouter.serve(
 
 const ApiAndSmtpServerLive = Layer.mergeAll(ServerLive, SmtpRelayServerLive);
 
+const migrateAndResealOnBoot = migrateOnBoot.pipe(
+  Effect.andThen(resealEncryptionKeysOnBoot)
+);
+
 export const boot = Effect.gen(function* bootServer() {
   const mode = yield* readRuntimeMode;
 
@@ -447,7 +452,7 @@ export const boot = Effect.gen(function* bootServer() {
   if (mode === "api") {
     return yield* runBootSequence({
       buildPorts: ApiRuntimePortsLive,
-      migrate: migrateOnBoot,
+      migrate: migrateAndResealOnBoot,
       startServer: ApiAndSmtpServerLive,
       startWorkers: Layer.empty,
       validateConfig: ConfigLive,
@@ -457,7 +462,7 @@ export const boot = Effect.gen(function* bootServer() {
   if (mode === "worker") {
     return yield* runBootSequence({
       buildPorts: WorkerRuntimePortsLive,
-      migrate: migrateOnBoot,
+      migrate: migrateAndResealOnBoot,
       startServer: WorkerProbeServerLive,
       startWorkers: QueueWorkersLive,
       validateConfig: ConfigLive,
@@ -466,7 +471,7 @@ export const boot = Effect.gen(function* bootServer() {
 
   return yield* runBootSequence({
     buildPorts: AllRuntimePortsLive,
-    migrate: migrateOnBoot,
+    migrate: migrateAndResealOnBoot,
     startServer: ApiAndSmtpServerLive,
     startWorkers: QueueWorkersLive,
     validateConfig: ConfigLive,
