@@ -226,7 +226,7 @@ export const ConsentWithdrawalSection = ({
                     {revealedSecret}
                   </code>
                   <Button
-                    className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+                    className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                     onClick={() => {
                       void copySecret(revealedSecret);
                     }}
@@ -244,7 +244,7 @@ export const ConsentWithdrawalSection = ({
                 </div>
                 <div>
                   <Button
-                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                     onClick={() => {
                       setRevealedSecret(null);
                       setSecretCopied(false);

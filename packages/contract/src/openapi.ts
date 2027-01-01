@@ -2158,7 +2158,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "securityEvents.list",
     {
       description:
-        "Returns a cursor-paged list of Organization security events retained for 90 days. Requires owner role.",
+        "Returns a cursor-paged list of Organization security events retained for 365 days by default (configurable `90`–`3650` days via `SECURITY_LOG_RETENTION_DAYS`). Requires owner role.",
       summary: "List security events",
     },
   ],
@@ -2877,7 +2877,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "securityEvents",
-    "90-day Organization security audit trail visible to Organization owners.",
+    "Organization security audit trail retained for 365 days by default (configurable via `SECURITY_LOG_RETENTION_DAYS`) and visible to Organization owners.",
   ],
   [
     "sendingDomains",
@@ -3931,7 +3931,7 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "SecurityEventEncoded",
-    "Organization security audit log entry retained for 90 days.",
+    "Organization security audit log entry retained for 365 days by default (configurable via `SECURITY_LOG_RETENTION_DAYS`).",
   ],
   [
     "SegmentDefinition",

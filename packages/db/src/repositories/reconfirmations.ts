@@ -26,10 +26,12 @@ const decodeLegalBasis = Schema.decodeUnknownEffect(ConsentLegalBasisSchema);
 interface ReconfirmRow {
   readonly consent_expires_at: Date | null;
   readonly email: string;
+  readonly grievance_officer_contact: string | null;
   readonly legal_basis: string;
   readonly list_name: string;
   readonly opted_out: boolean;
   readonly organization_name: string;
+  readonly privacy_notice_url: string | null;
   readonly recipient_locale: string;
   readonly status: string;
 }
@@ -37,12 +39,14 @@ interface ReconfirmRow {
 interface ReconfirmSendRow {
   readonly consent_expires_at: Date | null;
   readonly email: string;
+  readonly grievance_officer_contact: string | null;
   readonly legal_basis: string;
   readonly legal_footer: string | null;
   readonly list_name: string;
   readonly opted_out: boolean;
   readonly organization_name: string;
   readonly postal_address: string | null;
+  readonly privacy_notice_url: string | null;
   readonly provider_connection_id: string | null;
   readonly recipient_locale: string;
   readonly status: string;
@@ -160,8 +164,11 @@ export const ReconfirmationsLive = Layer.effect(
 
               const [listContext] = yield* db
                 .select({
+                  grievanceOfficerContact:
+                    organizations.grievanceOfficerContact,
                   legalFooter: organizations.legalFooter,
                   name: lists.name,
+                  privacyNoticeUrl: organizations.privacyNoticeUrl,
                   recipientLocale: organizations.recipientLocale,
                 })
                 .from(lists)
@@ -196,11 +203,13 @@ export const ReconfirmationsLive = Layer.effect(
                   confirmationEmail: null,
                   consentText:
                     "Subscriber confirmed express consent via re-confirmation link.",
+                  grievanceOfficerContact: listContext.grievanceOfficerContact,
                   kind: "reconfirm",
                   legalFooter: listContext.legalFooter,
                   listId,
                   listName: listContext.name,
                   locale,
+                  privacyNoticeUrl: listContext.privacyNoticeUrl,
                   version: 1,
                 };
 
@@ -236,6 +245,8 @@ export const ReconfirmationsLive = Layer.effect(
             select
               o.name as organization_name,
               o.recipient_locale,
+              o.privacy_notice_url,
+              o.grievance_officer_contact,
               l.name as list_name,
               c.email,
               s.status,
@@ -261,10 +272,12 @@ export const ReconfirmationsLive = Layer.effect(
           return Option.some({
             consentExpiresAt: toNullableUtc(row.consent_expires_at),
             email: row.email,
+            grievanceOfficerContact: row.grievance_officer_contact,
             legalBasis: yield* decodeLegalBasis(row.legal_basis),
             listName: row.list_name,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
+            privacyNoticeUrl: row.privacy_notice_url,
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             status: yield* decodeStatus(row.status),
           });
@@ -281,6 +294,8 @@ export const ReconfirmationsLive = Layer.effect(
               o.postal_address,
               o.legal_footer,
               o.recipient_locale,
+              o.privacy_notice_url,
+              o.grievance_officer_contact,
               l.name as list_name,
               s.status,
               s.legal_basis,
@@ -326,12 +341,14 @@ export const ReconfirmationsLive = Layer.effect(
           return Option.some({
             consentExpiresAt: toNullableUtc(row.consent_expires_at),
             email: row.email,
+            grievanceOfficerContact: row.grievance_officer_contact,
             legalBasis: yield* decodeLegalBasis(row.legal_basis),
             legalFooter: row.legal_footer,
             listName: row.list_name,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
             postalAddress: row.postal_address,
+            privacyNoticeUrl: row.privacy_notice_url,
             providerConnectionId:
               row.provider_connection_id === null
                 ? null

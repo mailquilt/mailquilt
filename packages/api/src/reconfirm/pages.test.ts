@@ -86,4 +86,24 @@ describe("reconfirm public pages", () => {
 
     assert.include(html, "Current implied consent expired on Jan 15, 2020.");
   });
+
+  it("renders Organization privacy notice and grievance officer links in footer", () => {
+    const html = reconfirmConsentPage(
+      {
+        ...baseReconfirmation,
+        grievanceOfficerContact: "mailto:privacy@example.ca",
+        privacyNoticeUrl: "https://example.ca/privacy",
+      },
+      "/reconfirm?token=test"
+    );
+
+    const hrefs = new Set(
+      [...html.matchAll(/href="(?<href>[^"]+)"/gu)].map(
+        (match) => match.groups?.href
+      )
+    );
+
+    assert.isTrue(hrefs.has("https://example.ca/privacy"));
+    assert.isTrue(hrefs.has("mailto:privacy@example.ca"));
+  });
 });
