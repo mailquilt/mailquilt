@@ -332,4 +332,58 @@ describe("CampaignReportSection Verified Human CTR vs Raw CTR", () => {
       )
     ).toBeDefined();
   });
+
+  it("uses trackedDeliveredCount for Opened and describes open-rate denominator on open-only campaigns", async () => {
+    const openOnlyCampaign = Schema.decodeUnknownSync(
+      Schema.toCodecJson(Campaign)
+    )({
+      ...SENT,
+      trackClicks: false,
+      trackOpens: true,
+    });
+
+    server.use(
+      http.get(REPORT_URL, () =>
+        HttpResponse.json(
+          makeReportPayload({
+            delivered: 1000,
+            opened: 180,
+            opensInflatedByPrivacyProtection: false,
+            sent: 1000,
+            trackedDeliveredCount: 900,
+            untrackedDeliveredCount: 100,
+          })
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <CampaignReportSection
+        campaign={openOnlyCampaign}
+        organizationId={ORG_ID}
+      />
+    );
+
+    const region = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await within(region).findByText("Privacy-protected (untracked)");
+    const statusNotice = within(region).getByRole("status");
+
+    expect({
+      hasCtrClaim: statusNotice.textContent.includes("Verified human CTR"),
+      hasOpenRateNotice: statusNotice.textContent.includes(
+        "Open rate uses 900 tracked deliveries as its denominator."
+      ),
+      hasTrackedOpenedDetail:
+        within(region).queryByText("180 of 900 tracked deliveries") !== null,
+      hasTrackedOpenedRate: within(region).queryByText("20.0%") !== null,
+    }).toStrictEqual({
+      hasCtrClaim: false,
+      hasOpenRateNotice: true,
+      hasTrackedOpenedDetail: true,
+      hasTrackedOpenedRate: true,
+    });
+  });
 });

@@ -19,6 +19,7 @@ import {
   TAGS_TARGET,
   validateFile,
 } from "./shared.tsx";
+import { buildMappingDraft } from "./step-mapping.tsx";
 
 const decodeImport = Schema.decodeUnknownSync(ContactImport);
 const decodeField = Schema.decodeUnknownSync(ContactField);
@@ -456,15 +457,79 @@ describe(validateFile, () => {
     expect(statusColumnIndicesFor(job)).toStrictEqual(new Set([1, 2, 3, 4]));
   });
 
-  it("auto-detects legal_basis and consent_expires_at columns in initialMappingFor", () => {
-    const mapped = initialMappingFor(
+  it("auto-detects legal_basis and consent_expires_at columns only when legal_basis is present", () => {
+    const withBoth = initialMappingFor(
       "csv",
       ["email", "legal_basis", "consent_expires_at"],
       []
     );
 
-    expect(mapped[0]).toBe(EMAIL_TARGET);
-    expect(mapped[1]).toBe(LEGAL_BASIS_TARGET);
-    expect(mapped[2]).toBe(CONSENT_EXPIRES_AT_TARGET);
+    const expiryBeforeBasis = initialMappingFor(
+      "csv",
+      ["email", "consent_expires_at", "consent_basis"],
+      []
+    );
+
+    const expiryWithoutBasis = initialMappingFor(
+      "csv",
+      ["email", "consent_expires_at", "consent_expiry", "consent_expires"],
+      []
+    );
+
+    expect({
+      expiryBeforeBasis,
+      expiryWithoutBasis,
+      withBoth,
+    }).toStrictEqual({
+      expiryBeforeBasis: {
+        0: EMAIL_TARGET,
+        1: CONSENT_EXPIRES_AT_TARGET,
+        2: LEGAL_BASIS_TARGET,
+      },
+      expiryWithoutBasis: {
+        0: EMAIL_TARGET,
+        1: SKIP_COLUMN,
+        2: SKIP_COLUMN,
+        3: SKIP_COLUMN,
+      },
+      withBoth: {
+        0: EMAIL_TARGET,
+        1: LEGAL_BASIS_TARGET,
+        2: CONSENT_EXPIRES_AT_TARGET,
+      },
+    });
+  });
+
+  it("rejects mapping consent_expires_at without legal_basis in buildMappingDraft", () => {
+    const invalid = buildMappingDraft(
+      ["email", "consent_expires_at"],
+      { 0: EMAIL_TARGET, 1: CONSENT_EXPIRES_AT_TARGET },
+      []
+    );
+
+    const valid = buildMappingDraft(
+      ["email", "legal_basis", "consent_expires_at"],
+      {
+        0: EMAIL_TARGET,
+        1: LEGAL_BASIS_TARGET,
+        2: CONSENT_EXPIRES_AT_TARGET,
+      },
+      []
+    );
+
+    expect(invalid).toStrictEqual({
+      error:
+        "Map a Legal basis column alongside Consent expires at, or skip Consent expires at.",
+      ok: false,
+    });
+    expect(valid).toStrictEqual({
+      mapping: {
+        consentExpiresAtColumn: 2,
+        emailColumn: 0,
+        fields: {},
+        legalBasisColumn: 1,
+      },
+      ok: true,
+    });
   });
 });

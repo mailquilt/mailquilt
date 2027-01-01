@@ -805,7 +805,15 @@ const resendConfirmationFailureMessage = (error: Error) =>
     },
   });
 
-const sendReconfirmationFailureMessage = (error: Error) =>
+const detailOrFallback = (error: Error, fallback: string) =>
+  Predicate.hasProperty(error, "detail") &&
+  Predicate.isString(error.detail) &&
+  error.detail.trim() !== ""
+    ? error.detail.trim()
+    : fallback;
+
+/** Maps API errors from sending a CASL re-confirmation email to user-facing copy. */
+export const sendReconfirmationFailureMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
       "Mailquilt couldn’t send the re-confirmation email. Check your connection, then try again.",
@@ -820,12 +828,16 @@ const sendReconfirmationFailureMessage = (error: Error) =>
       SendFailed:
         "Your provider refused the re-confirmation email. Check Provider settings.",
       SubscriptionNotFound: "This subscription no longer exists.",
-      SubscriptionNotSubscribed:
-        "This subscription is not eligible for a re-confirmation email.",
+      SubscriptionNotSubscribed: (failure) =>
+        detailOrFallback(
+          failure,
+          "This subscription is not eligible for a re-confirmation email."
+        ),
     },
   });
 
-const upgradeConsentFailureMessage = (error: Error) =>
+/** Maps API errors from upgrading a Subscription's consent basis to user-facing copy. */
+export const upgradeConsentFailureMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
       "Mailquilt couldn’t update consent. Check your connection, then try again.",
@@ -837,6 +849,11 @@ const upgradeConsentFailureMessage = (error: Error) =>
       ListNotFound: "This list no longer exists.",
       OrganizationNotFound: "This organization is no longer available.",
       SubscriptionNotFound: "This subscription no longer exists.",
+      SubscriptionNotSubscribed: (failure) =>
+        detailOrFallback(
+          failure,
+          "This contact is no longer subscribed to that list."
+        ),
     },
   });
 

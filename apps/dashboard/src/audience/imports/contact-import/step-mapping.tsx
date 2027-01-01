@@ -96,7 +96,8 @@ const SPECIAL_COLUMN_MAP = new Map<
   [TAGS_TARGET, { field: "tagsColumn", label: "Tags" }],
 ]);
 
-const buildMappingDraft = (
+/** Validates column targets and builds the import mapping payload. */
+export const buildMappingDraft = (
   headers: readonly string[],
   columnTargets: Readonly<Record<number, string>>,
   customFields: readonly ContactField[]
@@ -142,6 +143,17 @@ const buildMappingDraft = (
   if (emailColumn === undefined) {
     return {
       error: "Choose which column holds the Email address.",
+      ok: false as const,
+    };
+  }
+
+  if (
+    specials.has("consentExpiresAtColumn") &&
+    !specials.has("legalBasisColumn")
+  ) {
+    return {
+      error:
+        "Map a Legal basis column alongside Consent expires at, or skip Consent expires at.",
       ok: false as const,
     };
   }

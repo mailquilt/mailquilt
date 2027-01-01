@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   CaptchaWidget,
+  getOrCreateHCaptchaScript,
+  HCAPTCHA_READY_TIMEOUT_MS,
   HCAPTCHA_SCRIPT_SRC,
   HCaptchaWidget,
   resolveAuthCaptcha,
@@ -56,6 +58,7 @@ describe(HCaptchaWidget, () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     document.head.innerHTML = "";
     delete window.hcaptcha;
     delete window.__mailquiltHCaptchaOnLoad;
@@ -198,6 +201,139 @@ describe(HCaptchaWidget, () => {
     }).toStrictEqual({
       alertText: expect.stringContaining("Human verification failed to load."),
       retriedGroupVisible: true,
+    });
+  });
+
+  it("marks DOM load as script-loaded without duplicating the in-flight tag on remount", () => {
+    const created = getOrCreateHCaptchaScript();
+    created.script.removeAttribute("src");
+    document.head.append(created.script);
+
+    const first = render(
+      <CaptchaWidget
+        onToken={() => {}}
+        provider="hcaptcha"
+        resetSignal={0}
+        siteKey="hc-site-key"
+      />
+    );
+
+    act(() => {
+      created.script.dispatchEvent(new Event("load"));
+    });
+
+    const stateAfterDomLoad = created.script.dataset.state;
+    const reused = getOrCreateHCaptchaScript();
+    first.unmount();
+
+    const second = render(
+      <CaptchaWidget
+        onToken={() => {}}
+        provider="hcaptcha"
+        resetSignal={0}
+        siteKey="hc-site-key"
+      />
+    );
+
+    const scriptsAfterRemount = document.querySelectorAll<HTMLScriptElement>(
+      "#mailquilt-hcaptcha-script"
+    );
+
+    let renderedSiteKey: string | null = null;
+
+    window.hcaptcha = {
+      remove: () => {},
+      render: (_el, options) => {
+        renderedSiteKey = options.sitekey;
+
+        return "widget-remounted";
+      },
+      reset: () => {},
+    };
+
+    act(() => {
+      window.__mailquiltHCaptchaOnLoad?.();
+    });
+
+    const stateAfterOnLoad = created.script.dataset.state;
+    second.unmount();
+
+    expect({
+      isNewInitial: created.isNew,
+      isNewReused: reused.isNew,
+      renderedSiteKey,
+      sameScriptElement:
+        reused.script === created.script &&
+        scriptsAfterRemount[0] === created.script,
+      scriptCount: scriptsAfterRemount.length,
+      stateAfterDomLoad,
+      stateAfterOnLoad,
+    }).toStrictEqual({
+      isNewInitial: true,
+      isNewReused: false,
+      renderedSiteKey: "hc-site-key",
+      sameScriptElement: true,
+      scriptCount: 1,
+      stateAfterDomLoad: "script-loaded",
+      stateAfterOnLoad: "loaded",
+    });
+  });
+
+  it("recovers into retry state when api.js loads without invoking onload and mounts on retry", () => {
+    vi.useFakeTimers();
+    const blockedScript = insertInFlightHCaptchaScript();
+
+    render(
+      <CaptchaWidget
+        onToken={() => {}}
+        provider="hcaptcha"
+        resetSignal={0}
+        siteKey="hc-site-key"
+      />
+    );
+
+    act(() => {
+      blockedScript.dispatchEvent(new Event("load"));
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(HCAPTCHA_READY_TIMEOUT_MS);
+    });
+
+    const alertText = screen.getByRole("alert").textContent;
+
+    const scriptRemovedAfterTimeout =
+      document.querySelector("#mailquilt-hcaptcha-script") === null;
+
+    const retryScript = insertInFlightHCaptchaScript();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    let retriedRenderCount = 0;
+
+    window.hcaptcha = {
+      remove: () => {},
+      render: () => {
+        retriedRenderCount += 1;
+
+        return "widget-after-timeout";
+      },
+      reset: () => {},
+    };
+
+    act(() => {
+      window.__mailquiltHCaptchaOnLoad?.();
+    });
+
+    expect({
+      alertText,
+      retriedRenderCount,
+      retryScriptState: retryScript.dataset.state,
+      scriptRemovedAfterTimeout,
+    }).toStrictEqual({
+      alertText: expect.stringContaining("Human verification failed to load."),
+      retriedRenderCount: 1,
+      retryScriptState: "loaded",
+      scriptRemovedAfterTimeout: true,
     });
   });
 });

@@ -1941,8 +1941,10 @@ const summarizeListPredicate = (
   lists: readonly List[]
 ) => {
   const listName =
-    lists.find((list) => list.id === predicate.listId)?.name ??
-    "a deleted list";
+    predicate.listId === null
+      ? "an unassigned list"
+      : (lists.find((list) => list.id === predicate.listId)?.name ??
+        "a deleted list");
 
   if (predicate.operator === "subscribed") {
     return `List ${listName}`;

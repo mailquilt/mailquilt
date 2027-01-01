@@ -2,7 +2,7 @@ import {
   OrganizationIdSchema,
   OrganizationTwoFactorRequired,
 } from "@repo/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -60,6 +60,34 @@ const FailingTenantProbe = ({
   });
 
   return <p>Active org workspace</p>;
+};
+
+const FailingMutationProbe = ({
+  errorOrgId,
+}: {
+  readonly errorOrgId: string;
+}) => {
+  const mutate = useMutation({
+    mutationFn: () =>
+      Promise.reject(
+        new OrganizationTwoFactorRequired({
+          detail: "Two-factor authentication is required.",
+          organizationId: OrganizationIdSchema.make(errorOrgId),
+          organizationName: ACME.name,
+        })
+      ),
+  });
+
+  return (
+    <button
+      onClick={() => {
+        mutate.mutate();
+      }}
+      type="button"
+    >
+      Trigger write
+    </button>
+  );
 };
 
 const setupShellHandlers = (
@@ -207,9 +235,11 @@ describe("AppShell two-factor gate", () => {
       ).rejects.toBeInstanceOf(OrganizationTwoFactorRequired);
     });
 
-    await screen.findByRole("heading", {
+    const gateHeading = await screen.findByRole("heading", {
       name: "Two-factor authentication required",
     });
+
+    expect(gateHeading).toBeDefined();
 
     await waitFor(() => {
       expect(sessionFetches).toBeGreaterThan(baselineFetches);
@@ -239,9 +269,11 @@ describe("AppShell two-factor gate", () => {
 
     act(() => authClient.$store.notify("$sessionSignal"));
 
-    await screen.findByRole("heading", {
+    const gateHeading = await screen.findByRole("heading", {
       name: "Two-factor authentication required",
     });
+
+    expect(gateHeading).toBeDefined();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Switch organization" })
@@ -253,5 +285,170 @@ describe("AppShell two-factor gate", () => {
     });
 
     await screen.findByText("Workspace ready");
+  });
+
+  it("opens the gate when a mutation returns 403 OrganizationTwoFactorRequired and keeps the org blocked after switching away and back", async () => {
+    let orgEnforced = false;
+
+    setupShellHandlers([ACME, BOLT], () =>
+      HttpResponse.json(makeSession(false))
+    );
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          { ...ACME, requireTwoFactor: orgEnforced },
+          { ...BOLT, requireTwoFactor: false },
+        ])
+      )
+    );
+
+    const queryClient = createTestQueryClient({ retry: false });
+
+    renderInAppRouter(
+      <SignedInApp>
+        <AppShell>
+          <FailingMutationProbe errorOrgId={ACME.id} />
+        </AppShell>
+      </SignedInApp>,
+      {
+        initialEntries: ["/"],
+        queryClient,
+      }
+    );
+
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    const triggerButton = await screen.findByRole("button", {
+      name: "Trigger write",
+    });
+
+    orgEnforced = true;
+    fireEvent.click(triggerButton);
+
+    const gateHeading = await screen.findByRole("heading", {
+      name: "Two-factor authentication required",
+    });
+
+    expect(gateHeading).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Switch organization" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: BOLT.name }));
+
+    await screen.findByRole("button", { name: "Trigger write" });
+
+    const switcher = screen.getByRole("button", {
+      name: new RegExp(`Organization: ${BOLT.name}`, "u"),
+    });
+
+    fireEvent.click(switcher);
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", {
+        name: new RegExp(ACME.name, "u"),
+      })
+    );
+
+    const reopenedGateHeading = await screen.findByRole("heading", {
+      name: "Two-factor authentication required",
+    });
+
+    expect(reopenedGateHeading).toBeDefined();
+  });
+
+  it("skips blocked sidebar tenant queries on /account and refetches failed OrganizationTwoFactorRequired queries once 2FA is enabled", async () => {
+    let twoFactorEnabled = false;
+    let sidebarCountFetches = 0;
+    let billingFetches = 0;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json(makeSession(twoFactorEnabled))
+      ),
+      instanceStatusHandler({ hosted: true }),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([{ ...ACME, requireTwoFactor: true }]),
+      http.get(`${ORGANIZATION}/sidebar-counts`, () => {
+        sidebarCountFetches += 1;
+
+        if (!twoFactorEnabled) {
+          return HttpResponse.json(
+            {
+              _tag: "OrganizationTwoFactorRequired",
+              detail: "Two-factor authentication is required.",
+              organizationId: ACME.id,
+              organizationName: ACME.name,
+            },
+            { status: 403 }
+          );
+        }
+
+        return HttpResponse.json({
+          ...EMPTY_SIDEBAR_COUNTS,
+          contacts: 14,
+        });
+      }),
+      http.get(`${ORGANIZATION}/billing`, () => {
+        billingFetches += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: "Two-factor authentication is required.",
+            organizationId: ACME.id,
+            organizationName: ACME.name,
+          },
+          { status: 403 }
+        );
+      })
+    );
+
+    const queryClient = createTestQueryClient({ retry: false });
+
+    const RetriableProbe = () => {
+      const probe = useQuery({
+        queryFn: () => {
+          if (!twoFactorEnabled) {
+            throw new OrganizationTwoFactorRequired({
+              detail: "Two-factor authentication is required.",
+              organizationId: OrganizationIdSchema.make(ACME.id),
+              organizationName: ACME.name,
+            });
+          }
+
+          return "unlocked";
+        },
+        queryKey: ["probe-after-2fa"],
+        retry: false,
+      });
+
+      return <p>{probe.data ?? "account-enrollment-view"}</p>;
+    };
+
+    renderInAppRouter(
+      <SignedInApp>
+        <AppShell>
+          <RetriableProbe />
+        </AppShell>
+      </SignedInApp>,
+      {
+        initialEntries: ["/account"],
+        queryClient,
+      }
+    );
+
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("account-enrollment-view");
+    expect(sidebarCountFetches).toBe(0);
+    expect(billingFetches).toBe(0);
+
+    twoFactorEnabled = true;
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("unlocked");
+    await waitFor(() => {
+      expect(sidebarCountFetches).toBeGreaterThan(0);
+    });
   });
 });

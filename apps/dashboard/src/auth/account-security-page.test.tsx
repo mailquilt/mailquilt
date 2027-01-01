@@ -687,4 +687,157 @@ describe("Account security page", () => {
     expect(screen.queryByRole("tab", { name: "Emails" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
   });
+
+  it("holds SPA Return to organization until session refresh confirms 2FA and surfaces retry plus reload fallback on failure", async () => {
+    const releaseFailedRefresh = Promise.withResolvers<undefined>();
+    const releaseRetryRefresh = Promise.withResolvers<undefined>();
+    let failRefresh = true;
+    let successfulRefreshes = 0;
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          authCaptchaProvider: "none",
+          hcaptchaSiteKey: null,
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          publicPagesOrigin: null,
+          securityLogRetentionDays: 365,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      ),
+      http.post("*/api/auth/two-factor/enable", () =>
+        HttpResponse.json({
+          backupCodes: ["k91p-2m8x"],
+          totpURI:
+            "otpauth://totp/Mailquilt:priya@fernhillcoffee.com?secret=JBSWY3DPEHPK3PXP&issuer=Mailquilt",
+        })
+      ),
+      http.post("*/api/auth/two-factor/verify-totp", () =>
+        HttpResponse.json({ status: true })
+      ),
+      http.get("*/api/auth/get-session", async () => {
+        if (failRefresh) {
+          await releaseFailedRefresh.promise;
+
+          return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+        }
+
+        await releaseRetryRefresh.promise;
+        successfulRefreshes += 1;
+
+        return HttpResponse.json({
+          session: { id: "ses_1", token: "tok_1" },
+          user: {
+            email: "priya@fernhillcoffee.com",
+            id: "usr_1",
+            instanceAdmin: false,
+            name: "Priya Shah",
+            twoFactorEnabled: true,
+          },
+        });
+      })
+    );
+
+    const baseAccount: Account = {
+      email: "priya@fernhillcoffee.com",
+      id: "usr_1",
+      instanceAdmin: false,
+      name: "Priya Shah",
+      twoFactorEnabled: false,
+    };
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({
+        initialEntries: ["/account?tab=two-factor&next=%2Fcampaigns"],
+      }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: () => (
+            <AccountSecurityPage activeTab="two-factor" returnTo="/campaigns" />
+          ),
+          getParentRoute: () => root,
+          path: "/account",
+        }),
+      ]),
+    });
+
+    const queryClient = createTestQueryClient();
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <Toasty>
+          <AccountContext value={baseAccount}>
+            <RouterProvider router={router} />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up authenticator app" })
+    );
+    fireEvent.change(await screen.findByLabelText("Verification code"), {
+      target: { value: "482910" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify and enable" }));
+
+    await screen.findByText("k91p-2m8x");
+    expect(
+      screen.queryByRole("link", { name: "Return to organization" })
+    ).toBeNull();
+
+    releaseFailedRefresh.resolve(undefined);
+
+    await screen.findByText(
+      "Two-factor authentication is enabled, but Mailquilt couldn’t refresh your session."
+    );
+    expect(
+      screen.getByRole("button", { name: "Reload and return" })
+    ).toBeDefined();
+
+    failRefresh = false;
+
+    const retryButton = screen.getByRole("button", {
+      name: "Retry session refresh",
+    });
+
+    retryButton.focus();
+    fireEvent.click(retryButton);
+
+    await expect.poll(() => retryButton.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(retryButton);
+
+    releaseRetryRefresh.resolve(undefined);
+
+    await expect.poll(() => successfulRefreshes).toBeGreaterThan(0);
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <Toasty>
+          <AccountContext value={{ ...baseAccount, twoFactorEnabled: true }}>
+            <RouterProvider router={router} />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    const returnLink = await screen.findByRole("link", {
+      name: "Return to organization",
+    });
+
+    expect(returnLink.getAttribute("href")).toBe("/campaigns");
+    expect(document.activeElement).toBe(returnLink);
+  });
 });

@@ -1,4 +1,8 @@
-import { ContactIdSchema, Organization } from "@repo/domain";
+import {
+  ContactIdSchema,
+  ContactTimelinePage,
+  Organization,
+} from "@repo/domain";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -9,7 +13,10 @@ import {
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
 import { server } from "../../test-setup.ts";
-import { ContactTimelinePanel } from "./contact-timeline-panel.tsx";
+import {
+  ContactTimelinePanel,
+  timelineItemTone,
+} from "./contact-timeline-panel.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -363,5 +370,56 @@ describe(ContactTimelinePanel, () => {
     expect(screen.getByText("Scheduled").textContent).toBe("Scheduled");
     expect(screen.getByText("Cancelled").textContent).toBe("Cancelled");
     expect(screen.getByText("Sandbox").textContent).toBe("Sandbox");
+  });
+
+  it("maps consent_expired timeline events to warn tone matching consent history", () => {
+    const decodePage = Schema.decodeUnknownSync(
+      Schema.toCodecJson(ContactTimelinePage)
+    );
+
+    const makeConsentItem = (
+      action: "confirmed" | "consent_expired" | "opted_out" | "unsubscribed"
+    ) => {
+      const page = decodePage({
+        items: [
+          {
+            action,
+            consentArtifactId: null,
+            consentManagerId: null,
+            externalRef: null,
+            id: `ce:${action}`,
+            kind: "consent_event",
+            listId: "lst_01h455vb4pex5vsknk084sn02q",
+            listName: "Weekly roast notes",
+            metadata: null,
+            occurredAt: "2026-12-12T08:15:00.000Z",
+            source: "system",
+            summary: "Consent event",
+            title: "Consent event",
+          },
+        ],
+        nextCursor: null,
+      });
+
+      const [item] = page.items;
+
+      if (item === undefined) {
+        throw new Error("Expected decoded timeline item");
+      }
+
+      return item;
+    };
+
+    expect({
+      confirmed: timelineItemTone(makeConsentItem("confirmed")),
+      consentExpired: timelineItemTone(makeConsentItem("consent_expired")),
+      optedOut: timelineItemTone(makeConsentItem("opted_out")),
+      unsubscribed: timelineItemTone(makeConsentItem("unsubscribed")),
+    }).toStrictEqual({
+      confirmed: "ok",
+      consentExpired: "warn",
+      optedOut: "warn",
+      unsubscribed: "warn",
+    });
   });
 });

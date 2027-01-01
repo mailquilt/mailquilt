@@ -422,4 +422,51 @@ describe(OrganizationTwoFactorGate, () => {
       expect(leaveAttempts).toBe(2);
     });
   });
+
+  it("treats 404 OrganizationNotFound on leave as already left and exits the 2FA gate cleanly", async () => {
+    const onLeftOrganization = vi.fn<() => void>();
+
+    server.use(
+      organizationsHandler([{ ...ACME, requireTwoFactor: false }]),
+      http.delete(LEAVE_URL, () =>
+        HttpResponse.json({ _tag: "OrganizationNotFound" }, { status: 404 })
+      )
+    );
+
+    const enforcedOrg = makeOrg(BOLT, {
+      requireTwoFactor: true,
+      role: "member",
+      trackingPrivacyProfile: "standard",
+    });
+
+    const otherOrg = makeOrg(ACME, {
+      requireTwoFactor: false,
+      role: "member",
+      trackingPrivacyProfile: "standard",
+    });
+
+    renderWithAccount(
+      <OrganizationTwoFactorGate
+        account={makeAccount({ email: "member@fernhill.example" })}
+        onLeftOrganization={onLeftOrganization}
+        onSelectOrganization={noop}
+        organization={enforcedOrg}
+        organizations={[enforcedOrg, otherOrg]}
+      />,
+      {
+        account: makeAccount({ email: "member@fernhill.example" }),
+        active: enforcedOrg,
+        organizations: [enforcedOrg, otherOrg],
+      }
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Leave organization" })
+    );
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Leave organization" }));
+
+    await screen.findByText(`Left ${enforcedOrg.name}`);
+    expect(onLeftOrganization).toHaveBeenCalledOnce();
+  });
 });

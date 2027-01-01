@@ -35,6 +35,7 @@ import {
   refreshSession,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
+import { safeNextPath } from "./next-path.ts";
 import { OnboardingEmailsSection } from "./onboarding-emails-section.tsx";
 import { PasswordField } from "./password-field.tsx";
 import { encodeQrMatrix } from "./qr-code.ts";
@@ -340,7 +341,6 @@ const EnableTwoFactorSection = ({
       if (!result.error && setup) {
         toasts.add({ title: "Enabled two-factor authentication" });
         onEnabled(setup.backupCodes);
-        void refreshSession();
       }
     },
   });
@@ -794,11 +794,14 @@ const TwoFactorTab = ({
     account.twoFactorEnabled === true
   );
 
+  const [syncFailed, setSyncFailed] = useState(false);
+
   const serverEnabled = account.twoFactorEnabled === true;
 
   if (prevAccountEnabled !== serverEnabled) {
     setPrevAccountEnabled(serverEnabled);
     setLocalEnabled(null);
+    setSyncFailed(false);
 
     if (!serverEnabled) {
       setRevealedCodes(null);
@@ -811,9 +814,35 @@ const TwoFactorTab = ({
   const disableButtonRef = useRef<HTMLButtonElement>(null);
   const enablePasswordRef = useRef<HTMLInputElement>(null);
   const backupCodesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const returnLinkRef = useRef<HTMLAnchorElement>(null);
+  const retrySyncButtonRef = useRef<HTMLButtonElement>(null);
 
   const isEnabled = localEnabled ?? account.twoFactorEnabled === true;
   const previousEnabledRef = useRef(isEnabled);
+  const previousServerEnabledRef = useRef(serverEnabled);
+  const retryFocusedRef = useRef(false);
+
+  const syncSession = useMutation({
+    mutationFn: async () => {
+      const result = await refreshSession();
+
+      if (!result.ok) {
+        throw new Error("Could not refresh session");
+      }
+
+      return {
+        confirmed:
+          authClient.$store.atoms.session?.get().data?.user.twoFactorEnabled ===
+          true,
+      };
+    },
+    onError: () => {
+      setSyncFailed(true);
+    },
+    onSuccess: (data) => {
+      setSyncFailed(returnTo !== undefined && !data.confirmed);
+    },
+  });
 
   useEffect(() => {
     if (!previousEnabledRef.current && isEnabled) {
@@ -822,6 +851,133 @@ const TwoFactorTab = ({
 
     previousEnabledRef.current = isEnabled;
   }, [isEnabled]);
+
+  useEffect(() => {
+    if (!previousServerEnabledRef.current && serverEnabled) {
+      if (
+        retryFocusedRef.current ||
+        document.activeElement === null ||
+        document.activeElement === document.body
+      ) {
+        (returnLinkRef.current ?? regenButtonRef.current)?.focus();
+      }
+
+      retryFocusedRef.current = false;
+    }
+
+    previousServerEnabledRef.current = serverEnabled;
+  }, [serverEnabled]);
+
+  const sessionSyncFailed = !serverEnabled && syncFailed;
+
+  let returnToSection: React.ReactNode = null;
+
+  if (returnTo !== undefined) {
+    if (serverEnabled) {
+      returnToSection = (
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkButton
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            href={returnTo}
+            ref={returnLinkRef}
+            variant="primary"
+          >
+            Return to organization
+          </LinkButton>
+        </div>
+      );
+    } else if (sessionSyncFailed) {
+      returnToSection = (
+        <div className="flex flex-col gap-3">
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title="Two-factor authentication is enabled, but Mailquilt couldn’t refresh your session."
+            variant="error"
+          />
+          <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+            <BusyButton
+              busy={syncSession.isPending}
+              busyLabel="Refreshing session…"
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+              onBlur={() => {
+                retryFocusedRef.current = false;
+              }}
+              onClick={() => {
+                retryFocusedRef.current = true;
+                syncSession.mutate();
+              }}
+              onFocus={() => {
+                retryFocusedRef.current = true;
+              }}
+              ref={retrySyncButtonRef}
+              type="button"
+              variant="primary"
+            >
+              Retry session refresh
+            </BusyButton>
+            <Button
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+              onClick={() => {
+                window.location.assign(safeNextPath(returnTo) ?? "/");
+              }}
+              type="button"
+              variant="secondary"
+            >
+              Reload and return
+            </Button>
+          </div>
+        </div>
+      );
+    } else {
+      returnToSection = (
+        <div className="flex flex-wrap items-center gap-2">
+          <BusyButton
+            busy
+            busyLabel="Confirming session…"
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            type="button"
+            variant="primary"
+          >
+            Return to organization
+          </BusyButton>
+        </div>
+      );
+    }
+  } else if (sessionSyncFailed) {
+    returnToSection = (
+      <div className="flex flex-col gap-3">
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title="Two-factor authentication is enabled, but Mailquilt couldn’t refresh your session."
+          variant="error"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <BusyButton
+            busy={syncSession.isPending}
+            busyLabel="Refreshing session…"
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+            onBlur={() => {
+              retryFocusedRef.current = false;
+            }}
+            onClick={() => {
+              retryFocusedRef.current = true;
+              syncSession.mutate();
+            }}
+            onFocus={() => {
+              retryFocusedRef.current = true;
+            }}
+            ref={retrySyncButtonRef}
+            type="button"
+            variant="secondary"
+          >
+            Retry session refresh
+          </BusyButton>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -848,17 +1004,7 @@ const TwoFactorTab = ({
                   Authenticator app active
                 </span>
               </div>
-              {returnTo ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <LinkButton
-                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
-                    href={returnTo}
-                    variant="primary"
-                  >
-                    Return to organization
-                  </LinkButton>
-                </div>
-              ) : null}
+              {returnToSection}
               <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
                 <Button
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
@@ -887,6 +1033,7 @@ const TwoFactorTab = ({
           onEnabled={(codes) => {
             setLocalEnabled(true);
             setRevealedCodes(codes);
+            syncSession.mutate();
           }}
           passwordInputRef={enablePasswordRef}
         />
@@ -908,6 +1055,8 @@ const TwoFactorTab = ({
         onDisabled={() => {
           setLocalEnabled(false);
           setRevealedCodes(null);
+          setSyncFailed(false);
+          syncSession.reset();
           toasts.add({ title: "Disabled two-factor authentication" });
         }}
         onExited={disableDialog.handleExited}
