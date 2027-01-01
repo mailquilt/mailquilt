@@ -377,6 +377,40 @@ layer(PostgresLive, { timeout: 120_000 })(
             `;
 
             yield* sql`
+              insert into pgboss.job (name, group_id, state, retry_count, data)
+              values
+                ('provider-suppression-sync', ${ORG_ID}, 'active', 0, jsonb_build_object('providerConnectionId', ${connId}::text)),
+                ('provider-suppression-sync', ${ORG_ID}, 'active', 0, jsonb_build_object('providerConnectionId', ${connId}::text))
+            `;
+
+            yield* sql`
+              update provider_connections
+              set suppression_sync_retrying_count = 1,
+                  suppression_sync_last_error = 'transient',
+                  suppression_sync_last_error_at = now()
+              where id = ${connId}
+            `;
+
+            yield* (
+              connections.recordSuppressionSyncSuccess?.(connId, {
+                wasRetry: false,
+              }) ?? Effect.void
+            ).pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+            const afterConcurrentSuccess = yield* connections
+              .get(connId)
+              .pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+            if (afterConcurrentSuccess.provider === "ses") {
+              assert.strictEqual(
+                afterConcurrentSuccess.suppressionSync.retryingCount,
+                1
+              );
+            }
+
+            yield* sql`delete from pgboss.job`;
+
+            yield* sql`
               update provider_connections
               set suppression_sync_retrying_count = 4,
                   suppression_sync_last_error = 'transient',

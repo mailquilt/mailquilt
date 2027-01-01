@@ -68,94 +68,99 @@ const backfillLegacyHashesAndUpsert = (
   }[]
 ) => {
   const payloadJson = JSON.stringify(orderedRows);
+  const emailHashByLowerEmail = new Map<string, string>();
+  const lowerEmails: string[] = [];
+  const allHashes: string[] = [];
+
+  for (const row of orderedRows) {
+    const lower = row.email.toLowerCase();
+
+    emailHashByLowerEmail.set(lower, row.emailHash);
+    lowerEmails.push(lower);
+    allHashes.push(row.emailHash);
+  }
 
   const runAttempt = () =>
     db.transaction(() =>
       Effect.gen(function* backfillAndUpsertInTx() {
-        // WARNING: lock matching legacy `email_hash IS NULL` rows in ascending `id` order to prevent 40P01 deadlocks and merge duplicates into existing hashed siblings before backfilling `email_hash` (S3A-01, S19-01).
-        const { rows: legacyRows } = yield* db.execute<{
-          readonly legacy_id: string;
-          readonly legacy_reason: string;
-          readonly target_hash: string;
+        // WARNING: lock all matching legacy (`email_hash IS NULL`) and hashed sibling rows in ONE ascending `id` pass to prevent AB-BA 40P01 deadlocks with `ContactsLive.remove` before merging duplicates and backfilling `email_hash` (S3A-01, S19-01).
+        const { rows: lockedRows } = yield* db.execute<{
+          readonly email: string | null;
+          readonly email_hash: string | null;
+          readonly id: string;
+          readonly reason: string;
         }>(sql`
-          with input_rows as (
-            select
-              u.email,
-              u."emailHash" as email_hash
-            from jsonb_to_recordset(${payloadJson}::jsonb) as u(
-              id text,
-              email text,
-              "emailHash" text,
-              reason text
-            )
-          )
           select
-            s.id as legacy_id,
-            s.reason as legacy_reason,
-            u.email_hash as target_hash
+            s.id,
+            s.email,
+            s.email_hash,
+            s.reason
           from suppressions as s
-          inner join input_rows as u
-            on lower(s.email) = lower(u.email)
           where s.organization_id = ${organization}
-            and s.email_hash is null
+            and (
+              (
+                s.email_hash is null
+                and lower(s.email) = any(${sql.param(lowerEmails)}::text[])
+              )
+              or s.email_hash = any(${sql.param(allHashes)}::text[])
+            )
           order by s.id asc
-          for update of s
+          for update
         `);
 
-        if (legacyRows.length > 0) {
-          const targetHashes = [
-            ...new Set(legacyRows.map((row) => row.target_hash)),
-          ];
+        const legacyRows: {
+          readonly legacyId: string;
+          readonly legacyReason: SuppressionReason;
+          readonly targetHash: string;
+        }[] = [];
 
-          const { rows: siblingRows } = yield* db.execute<{
-            readonly email_hash: string;
-            readonly sibling_id: string;
-            readonly sibling_reason: string;
-          }>(sql`
-            select
-              s.id as sibling_id,
-              s.email_hash as email_hash,
-              s.reason as sibling_reason
-            from suppressions as s
-            where s.organization_id = ${organization}
-              and s.email_hash = any(${sql.param(targetHashes)}::text[])
-            order by s.id asc
-            for update
-          `);
+        const siblingByHash = new Map<
+          string,
+          { readonly id: string; reason: SuppressionReason }
+        >();
 
-          const siblingByHash = new Map<
-            string,
-            { readonly id: string; reason: SuppressionReason }
-          >();
-
-          for (const sibling of siblingRows) {
-            siblingByHash.set(sibling.email_hash, {
-              id: sibling.sibling_id,
-              reason: toSuppressionReason(sibling.sibling_reason),
+        for (const row of lockedRows) {
+          if (row.email_hash !== null) {
+            siblingByHash.set(row.email_hash, {
+              id: row.id,
+              reason: toSuppressionReason(row.reason),
             });
-          }
+          } else if (row.email !== null) {
+            const targetHash = emailHashByLowerEmail.get(
+              row.email.toLowerCase()
+            );
 
+            if (targetHash !== undefined) {
+              legacyRows.push({
+                legacyId: row.id,
+                legacyReason: toSuppressionReason(row.reason),
+                targetHash,
+              });
+            }
+          }
+        }
+
+        if (legacyRows.length > 0) {
           const duplicateLegacyIds: string[] = [];
           const siblingReasonUpgrades = new Map<string, SuppressionReason>();
           const backfillIds: string[] = [];
           const backfillHashes: string[] = [];
 
           for (const legacy of legacyRows) {
-            const sibling = siblingByHash.get(legacy.target_hash);
+            const sibling = siblingByHash.get(legacy.targetHash);
 
             if (sibling === undefined) {
-              backfillIds.push(legacy.legacy_id);
-              backfillHashes.push(legacy.target_hash);
+              backfillIds.push(legacy.legacyId);
+              backfillHashes.push(legacy.targetHash);
             } else {
-              duplicateLegacyIds.push(legacy.legacy_id);
-              const legacyReason = toSuppressionReason(legacy.legacy_reason);
+              duplicateLegacyIds.push(legacy.legacyId);
 
               if (
-                SUPPRESSION_REASON_RANK[legacyReason] >
+                SUPPRESSION_REASON_RANK[legacy.legacyReason] >
                 SUPPRESSION_REASON_RANK[sibling.reason]
               ) {
-                sibling.reason = legacyReason;
-                siblingReasonUpgrades.set(sibling.id, legacyReason);
+                sibling.reason = legacy.legacyReason;
+                siblingReasonUpgrades.set(sibling.id, legacy.legacyReason);
               }
             }
           }

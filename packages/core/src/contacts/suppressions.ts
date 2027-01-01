@@ -382,7 +382,8 @@ export const exportSuppressions = (filter: SuppressionExportFilter) =>
 /**
  * Executes a queued `SyncSesTenantSuppressions` job inside
  * `CurrentOrganization`, best-effort adding or deleting manual suppressions
- * on any SES Provider Connection that has a `tenantName` configured.
+ * on any SES Provider Connection with downstream suppression sync enabled
+ * (both tenant-scoped and account-level connections).
  */
 export const syncSesTenantSuppressions = (message: SyncSesTenantSuppressions) =>
   syncManualSuppressionsToSesTenants(message.action, message.emails);

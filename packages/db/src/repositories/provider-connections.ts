@@ -759,16 +759,10 @@ const readLivePgBossSuppressionSyncRetryingCount = (
           and data->>'providerConnectionId' = ${connectionId}
           and (
             state = 'retry'
+            or state = 'active'
             or (
               state = 'created'
               and coalesce(nullif(data->>'scheduledAttempt', '')::int, 1) > 1
-            )
-            or (
-              state = 'active'
-              and (
-                retry_count > 0
-                or coalesce(nullif(data->>'scheduledAttempt', '')::int, 1) > 1
-              )
             )
           )
       `)
@@ -2125,7 +2119,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   db,
                   organization,
                   id,
-                  input.retryingDelta < 0 ? 1 : 0
+                  1
                 )
               : null;
 
@@ -2162,7 +2156,7 @@ export const ProviderConnectionsLive = Layer.effect(
               db,
               organization,
               id,
-              input.wasRetry ? 1 : 0
+              1
             );
 
           const nextRetryingCount =
