@@ -106,7 +106,7 @@ const decodeStoredAbVariantContentSync = Schema.decodeUnknownSync(
 
 const abSummaryCodec = makeJsonbCodec(StoredAbSummary);
 
-const encodeAbSummaryJson = abSummaryCodec.encode;
+export const encodeAbSummaryJson = abSummaryCodec.encode;
 
 export const decodeAbSummaryJson = abSummaryCodec.decode;
 
@@ -308,18 +308,29 @@ export const aggregateAbMetricsFromRecipients = (
     };
   });
 
-/** Snapshots finalized per-variant A/B metrics into `campaigns.ab_summary_json` before terminal completion or pruning. */
+/**
+ * Snapshots per-variant A/B metrics into `campaigns.ab_summary_json` while
+ * recipient rows are intact (`recipients_pruning_started_at IS NULL` and
+ * `recipients_pruned_at IS NULL`). Pass `{ overwrite: true }` to refresh an
+ * existing cached summary after late clicks, bounces, or unsubscribes — never
+ * once pruning has started.
+ */
 export const snapshotAbSummaryForCampaign = (
   db: EffectPgDatabase,
   organization: OrganizationId,
-  campaignId: CampaignId
+  campaignId: CampaignId,
+  options?: { readonly overwrite?: boolean }
 ) =>
   Effect.gen(function* persistAbSummary() {
+    const overwrite = options?.overwrite === true;
+
     const [row] = yield* db
       .select({
         abHoldoutCount: campaigns.abHoldoutCount,
         abSummaryJson: campaigns.abSummaryJson,
         abTestJson: campaigns.abTestJson,
+        recipientsPrunedAt: campaigns.recipientsPrunedAt,
+        recipientsPruningStartedAt: campaigns.recipientsPruningStartedAt,
       })
       .from(campaigns)
       .where(inOrganization(organization, campaignId))
@@ -328,7 +339,9 @@ export const snapshotAbSummaryForCampaign = (
     if (
       row === undefined ||
       row.abTestJson === null ||
-      row.abSummaryJson !== null
+      row.recipientsPruningStartedAt !== null ||
+      row.recipientsPrunedAt !== null ||
+      (!overwrite && row.abSummaryJson !== null)
     ) {
       return;
     }
@@ -359,7 +372,9 @@ export const snapshotAbSummaryForCampaign = (
       .where(
         and(
           inOrganization(organization, campaignId),
-          isNull(campaigns.abSummaryJson)
+          isNull(campaigns.recipientsPruningStartedAt),
+          isNull(campaigns.recipientsPrunedAt),
+          overwrite ? undefined : isNull(campaigns.abSummaryJson)
         )
       )
       .pipe(Effect.orDie);
@@ -1161,6 +1176,7 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
           )
         )
         .returning({
+          abTestJson: campaigns.abTestJson,
           provider: sql<string | null>`(
           select pc.provider
           from ${providerConnections} pc
@@ -1172,6 +1188,14 @@ export const makeCampaignLookups = (db: EffectPgDatabase) => {
           sendingStartedAt: campaigns.sendingStartedAt,
           sentAt: campaigns.sentAt,
         });
+
+      const [finished] = rows;
+
+      if (finished !== undefined && finished.abTestJson !== null) {
+        yield* snapshotAbSummaryForCampaign(db, organization, id, {
+          overwrite: true,
+        });
+      }
 
       if (rows.length > 0 && options?.deferListStamp !== true) {
         yield* stampListsLastSentAt(organization, id);

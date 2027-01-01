@@ -61,7 +61,10 @@ import {
   computeSuppressionEmailHash,
   getOrCreateOrganizationSuppressionHashKey,
 } from "../helpers/suppression-hash.ts";
-import { SUPPRESSION_REASON_RANK } from "../helpers/suppression-rules.ts";
+import {
+  SUPPRESSION_REASON_RANK,
+  suppressionReasonRankSql,
+} from "../helpers/suppression-rules.ts";
 import {
   campaigns,
   consentArtifacts,
@@ -444,31 +447,55 @@ const hydratedFieldValuesSql = (organization: OrganizationId) =>
     '[]'::jsonb
   )`;
 
-const contactPageColumns = (organization: OrganizationId) => ({
-  ...contactColumns,
-  bouncedCount: contactEngagement.bouncedCount,
-  clickedCount: contactEngagement.clickedCount,
-  complainedCount: contactEngagement.complainedCount,
-  hydratedFieldValues: hydratedFieldValuesSql(organization),
-  hydratedSubscriptions: hydratedSubscriptionsSql(organization),
-  hydratedTags: hydratedTagsSql(organization),
-  lastClickedAt: contactEngagement.lastClickedAt,
-  lastOpenedAt: contactEngagement.lastOpenedAt,
-  lastSentAt: contactEngagement.lastSentAt,
-  openedCount: contactEngagement.openedCount,
-  sentCount: contactEngagement.sentCount,
-  suppressionCreatedAt: suppressions.createdAt,
-  suppressionId: suppressions.id,
-  suppressionReason: suppressions.reason,
-  unsubscribedCount: contactEngagement.unsubscribedCount,
-});
-
-const selectHydratedContacts = (
+const matchedSuppressionSubquery = (
   db: EffectPgDatabase,
   organization: OrganizationId
 ) =>
   db
-    .select(contactPageColumns(organization))
+    .select({
+      createdAt: suppressions.createdAt,
+      id: suppressions.id,
+      reason: suppressions.reason,
+    })
+    .from(suppressions)
+    .where(
+      and(
+        eq(suppressions.organizationId, organization),
+        sql`(lower(${suppressions.email}) = lower(${contacts.email}) or (${suppressions.emailHash} is not null and ${contacts.emailHash} is not null and ${suppressions.emailHash} = ${contacts.emailHash}))`
+      )
+    )
+    .orderBy(
+      sql`${suppressionReasonRankSql(sql`${suppressions.reason}`)} desc`,
+      asc(suppressions.id)
+    )
+    .limit(1)
+    .as("sup");
+
+const selectHydratedContacts = (
+  db: EffectPgDatabase,
+  organization: OrganizationId
+) => {
+  const matchedSuppression = matchedSuppressionSubquery(db, organization);
+
+  return db
+    .select({
+      ...contactColumns,
+      bouncedCount: contactEngagement.bouncedCount,
+      clickedCount: contactEngagement.clickedCount,
+      complainedCount: contactEngagement.complainedCount,
+      hydratedFieldValues: hydratedFieldValuesSql(organization),
+      hydratedSubscriptions: hydratedSubscriptionsSql(organization),
+      hydratedTags: hydratedTagsSql(organization),
+      lastClickedAt: contactEngagement.lastClickedAt,
+      lastOpenedAt: contactEngagement.lastOpenedAt,
+      lastSentAt: contactEngagement.lastSentAt,
+      openedCount: contactEngagement.openedCount,
+      sentCount: contactEngagement.sentCount,
+      suppressionCreatedAt: matchedSuppression.createdAt,
+      suppressionId: matchedSuppression.id,
+      suppressionReason: matchedSuppression.reason,
+      unsubscribedCount: contactEngagement.unsubscribedCount,
+    })
     .from(contacts)
     .leftJoin(
       contactEngagement,
@@ -477,13 +504,8 @@ const selectHydratedContacts = (
         eq(contactEngagement.contactId, contacts.id)
       )
     )
-    .leftJoin(
-      suppressions,
-      and(
-        eq(suppressions.organizationId, contacts.organizationId),
-        sql`(lower(${suppressions.email}) = lower(${contacts.email}) or (${suppressions.emailHash} is not null and ${contacts.emailHash} is not null and ${suppressions.emailHash} = ${contacts.emailHash}))`
-      )
-    );
+    .leftJoinLateral(matchedSuppression, sql`true`);
+};
 
 const subscriptionColumns = {
   consentExpiresAt: subscriptions.consentExpiresAt,
@@ -1227,16 +1249,12 @@ const loadFirstContactsPage = (
         left join ${contactEngagement} as ce
           on ce.organization_id = ${organization}
          and ce.contact_id = pr.id
-        left join ${suppressions} as sup
-          on sup.organization_id = ${organization}
-         and (
-           lower(sup.email) = lower(pr.email)
-           or (
-             sup.email_hash is not null
-             and pr.email_hash is not null
-             and sup.email_hash = pr.email_hash
-           )
-         )
+        left join lateral (
+          select s.id, s.reason, s.created_at from ${suppressions} as s
+          where pr.id is not null and s.organization_id = ${organization}
+          and (lower(s.email) = lower(pr.email) or (s.email_hash is not null and pr.email_hash is not null and s.email_hash = pr.email_hash))
+          order by ${suppressionReasonRankSql(sql`s.reason`)} desc, s.id asc limit 1
+        ) as sup on true
         order by pr.id desc
       `)
       .pipe(Effect.orDie);
@@ -1892,6 +1910,11 @@ export const ContactsLive = Layer.effect(
                       sql`(lower(${suppressions.email}) = lower(${created.email}) or (${suppressions.emailHash} is not null and ${suppressions.emailHash} = ${emailHash}))`
                     )
                   )
+                  .orderBy(
+                    sql`${suppressionReasonRankSql(sql`${suppressions.reason}`)} desc`,
+                    asc(suppressions.id)
+                  )
+                  .limit(1)
                   .pipe(Effect.orDie);
 
                 const valuesMap: Record<string, ContactFieldValue> = {};
@@ -2270,28 +2293,8 @@ export const ContactsLive = Layer.effect(
                         insert into suppressions (id, organization_id, email, email_hash, reason)
                         values (${newId}, ${organization}, null, ${emailHash}, ${winningReason})
                         on conflict (organization_id, email_hash) where email_hash is not null do update
-                          set
-                            email = null,
-                            reason = case
-                              when (
-                                case excluded.reason
-                                  when 'complaint' then 4
-                                  when 'hard-bounce' then 3
-                                  when 'soft-bounce' then 2
-                                  when 'unsubscribed' then 1
-                                  else 0
-                                end
-                              ) > (
-                                case suppressions.reason
-                                  when 'complaint' then 4
-                                  when 'hard-bounce' then 3
-                                  when 'soft-bounce' then 2
-                                  when 'unsubscribed' then 1
-                                  else 0
-                                end
-                              ) then excluded.reason
-                              else suppressions.reason
-                            end
+                          set email = null,
+                            reason = case when ${suppressionReasonRankSql(sql`excluded.reason`)} > ${suppressionReasonRankSql(sql`suppressions.reason`)} then excluded.reason else suppressions.reason end
                       `)
                       .pipe(Effect.orDie);
                   } else {
@@ -2327,14 +2330,39 @@ export const ContactsLive = Layer.effect(
                   }
                 }
 
+                // WARNING: backfill `campaign_recipients.email_hash` for any distinct non-null recipient email before nulling `email` so delayed provider bounces/complaints can still match via HMAC and create a keyed-hash Suppression without restoring plaintext PII (ADR 0049).
+                const unhashedRecipientEmails = yield* db
+                  .execute<{ readonly email: string }>(sql`
+select distinct email from campaign_recipients
+where organization_id = ${organization} and contact_id = ${id} and email is not null and email_hash is null`)
+                  .pipe(
+                    Effect.map((result) => result.rows),
+                    Effect.orDie
+                  );
+
+                if (unhashedRecipientEmails.length > 0) {
+                  const recipientHashPayload = JSON.stringify(
+                    unhashedRecipientEmails.map((row) => ({
+                      email: row.email,
+                      email_hash: computeSuppressionEmailHash(
+                        orgKey,
+                        row.email
+                      ),
+                    }))
+                  );
+
+                  yield* db
+                    .execute(sql`
+update campaign_recipients as r set email_hash = m.email_hash
+from jsonb_to_recordset(${recipientHashPayload}::jsonb) as m(email text, email_hash text)
+where r.organization_id = ${organization} and r.contact_id = ${id} and r.email = m.email and r.email_hash is null`)
+                    .pipe(Effect.orDie);
+                }
+
                 yield* db
                   .execute(sql`
-                    update campaign_recipients
-                    set email = null
-                    where organization_id = ${organization}
-                      and contact_id = ${id}
-                      and email is not null
-                  `)
+update campaign_recipients set email = null
+where organization_id = ${organization} and contact_id = ${id} and email is not null`)
                   .pipe(Effect.orDie);
 
                 yield* db

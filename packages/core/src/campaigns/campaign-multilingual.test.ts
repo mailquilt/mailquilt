@@ -295,21 +295,27 @@ describe("multilingual campaigns", () => {
           recipientLocale: "en",
           recipients: [
             {
+              clickProfilingAllowed: null,
               contactId: CNT_EN,
               email: "en@example.com",
               fields: {},
+              openPixelAllowed: null,
               resolvedLocale: "en",
             },
             {
+              clickProfilingAllowed: null,
               contactId: CNT_DE,
               email: "de@example.com",
               fields: {},
+              openPixelAllowed: null,
               resolvedLocale: "de",
             },
             {
+              clickProfilingAllowed: null,
               contactId: CNT_AR,
               email: "ar@example.com",
               fields: {},
+              openPixelAllowed: null,
               resolvedLocale: "ar",
             },
           ],

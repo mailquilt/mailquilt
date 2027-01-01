@@ -199,8 +199,20 @@ const makeBatch = (status: CampaignStatus = "sending") =>
     recipients:
       status === "sending"
         ? [
-            { contactId: CONTACT_1, email: "ada@example.com", fields: {} },
-            { contactId: CONTACT_2, email: "grace@example.com", fields: {} },
+            {
+              clickProfilingAllowed: null,
+              contactId: CONTACT_1,
+              email: "ada@example.com",
+              fields: {},
+              openPixelAllowed: null,
+            },
+            {
+              clickProfilingAllowed: null,
+              contactId: CONTACT_2,
+              email: "grace@example.com",
+              fields: {},
+              openPixelAllowed: null,
+            },
           ]
         : [],
     replyTo: null,
@@ -835,9 +847,11 @@ describe("campaign sending and resume reliability", () => {
         const batch: CampaignBatch = {
           ...makeBatch(),
           recipients: contactIds.map((contactId, index) => ({
+            clickProfilingAllowed: null,
             contactId,
             email: `user${index}@example.com`,
             fields: {},
+            openPixelAllowed: null,
           })),
         };
 
@@ -1144,11 +1158,13 @@ describe("campaign sending and resume reliability", () => {
     () =>
       Effect.gen(function* streamsHttpPoolWithoutBarriers() {
         const recipients = Array.from({ length: 60 }, (_, index) => ({
+          clickProfilingAllowed: null,
           contactId: ContactIdSchema.make(
             `cnt_01h455vb4pex5vsknk${String(index).padStart(8, "0")}`
           ),
           email: `user${index}@example.com`,
           fields: {},
+          openPixelAllowed: null,
         }));
 
         const fastSes: ProviderConnectionWithCredentials = {
@@ -1284,11 +1300,13 @@ describe("campaign sending and resume reliability", () => {
     () =>
       Effect.gen(function* postmarkNativeBatchIntegration() {
         const recipients = Array.from({ length: 55 }, (_, index) => ({
+          clickProfilingAllowed: null,
           contactId: ContactIdSchema.make(
             `cnt_01h455vb4pex5vskpm${String(index).padStart(8, "0")}`
           ),
           email: `pm${index}@example.com`,
           fields: {},
+          openPixelAllowed: null,
         }));
 
         const postmarkOpened: ProviderConnectionWithCredentials = {
@@ -1597,11 +1615,13 @@ describe("campaign sending and resume reliability", () => {
     () =>
       Effect.gen(function* flushBeforeSlotSleepAndBillRecordedSent() {
         const recipients = Array.from({ length: 9 }, (_, index) => ({
+          clickProfilingAllowed: null,
           contactId: ContactIdSchema.make(
             `cnt_01h455vb4pex5vsknk084sn02${String(index)}`
           ),
           email: `user${index}@example.com`,
           fields: {},
+          openPixelAllowed: null,
         }));
 
         const events: string[] = [];

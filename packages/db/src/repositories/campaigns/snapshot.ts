@@ -212,6 +212,7 @@ const snapshotAbTestInline = (options: {
           select
             r.id,
             r.email,
+            r.email_hash,
             row_number() over (
               order by hashtextextended(r.id || ':' || ${campaignId}, 0), r.id
             ) as rn
@@ -223,6 +224,7 @@ const snapshotAbTestInline = (options: {
             campaign_id,
             contact_id,
             email,
+            email_hash,
             batch,
             ab_phase,
             ab_variant_id
@@ -232,6 +234,7 @@ const snapshotAbTestInline = (options: {
             ${campaignId},
             id,
             email,
+            email_hash,
             case
               when rn <= ${split.testTotal}
                 then ((rn - 1) / ${batchSize})::int
@@ -396,19 +399,20 @@ const snapshotRecipientsInChunks = (
           readonly last_contact_id: string | null;
         }>(sql`
           with chunk as (
-            select r.id, r.email
+            select r.id, r.email, r.email_hash
             from (${recipientsQuery}) as r
             ${keysetClause}
             order by r.id asc
             limit ${chunkSize}
           ),
           inserted as (
-            insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
+            insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, email_hash, batch)
             select
               ${organization},
               ${campaignId},
               c.id,
               c.email,
+              c.email_hash,
               ${batchExpr}
             from chunk as c
             returning contact_id
@@ -475,18 +479,20 @@ const snapshotRankedSampleFirst = (options: {
           select
             r.id,
             r.email,
+            r.email_hash,
             row_number() over (
               order by hashtextextended(r.id || ':' || ${campaignId}, 0), r.id
             ) as rn
           from (${recipientsQuery}) as r
         ),
         snapshot as (
-          insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch, is_sample)
+          insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, email_hash, batch, is_sample)
           select
             ${organization},
             ${campaignId},
             id,
             email,
+            email_hash,
             case
               when rn <= ${targetSampleSize}
                 then ((rn - 1) / ${batchSize})::int
@@ -702,7 +708,7 @@ const insertSnapshotChunkNonSample = (
         readonly max_batch: number | null;
       }>(sql`
         with fetched as (
-          select r.id, r.email
+          select r.id, r.email, r.email_hash
           from (${recipientsQuery}) as r
           ${keysetClause}
           order by r.id asc
@@ -712,6 +718,7 @@ const insertSnapshotChunkNonSample = (
           select
             f.id,
             f.email,
+            f.email_hash,
             row_number() over (order by f.id asc) as rn
           from fetched as f
           order by f.id asc
@@ -723,6 +730,7 @@ const insertSnapshotChunkNonSample = (
             campaign_id,
             contact_id,
             email,
+            email_hash,
             batch,
             is_sample
           )
@@ -731,6 +739,7 @@ const insertSnapshotChunkNonSample = (
             ${campaignId},
             c.id,
             c.email,
+            c.email_hash,
             ${batchExpr},
             false
           from chunk as c
@@ -811,7 +820,7 @@ const insertSnapshotChunkSampleFirst = (
         readonly max_main_batch: number | null;
       }>(sql`
         with fetched as (
-          select r.id, r.email
+          select r.id, r.email, r.email_hash
           from (${recipientsQuery}) as r
           ${keysetClause}
           order by r.id asc
@@ -821,6 +830,7 @@ const insertSnapshotChunkSampleFirst = (
           select
             f.id,
             f.email,
+            f.email_hash,
             (
               ((hashtextextended(${campaignId} || ':' || f.id, 0) % ${SAMPLE_HASH_MODULUS}) + ${SAMPLE_HASH_MODULUS}) % ${SAMPLE_HASH_MODULUS}
             ) < ${SAMPLE_HASH_THRESHOLD} as hash_hit
@@ -832,6 +842,7 @@ const insertSnapshotChunkSampleFirst = (
           select
             c.id,
             c.email,
+            c.email_hash,
             (
               c.hash_hit
               and ${remainingSampleBudget} > 0
@@ -843,6 +854,7 @@ const insertSnapshotChunkSampleFirst = (
           select
             cl.id,
             cl.email,
+            cl.email_hash,
             cl.picked_sample,
             case
               when cl.picked_sample then
@@ -858,6 +870,7 @@ const insertSnapshotChunkSampleFirst = (
             campaign_id,
             contact_id,
             email,
+            email_hash,
             batch,
             is_sample
           )
@@ -866,6 +879,7 @@ const insertSnapshotChunkSampleFirst = (
             ${campaignId},
             n.id,
             n.email,
+            n.email_hash,
             n.batch,
             n.picked_sample
           from numbered as n
@@ -1114,7 +1128,7 @@ const insertSnapshotChunkAbTest = (options: {
         readonly max_test_batch: number | null;
       }>(sql`
         with fetched as (
-          select r.id, r.email
+          select r.id, r.email, r.email_hash
           from (${recipientsQuery}) as r
           ${keysetClause}
           order by r.id asc
@@ -1124,6 +1138,7 @@ const insertSnapshotChunkAbTest = (options: {
           select
             f.id,
             f.email,
+            f.email_hash,
             (
               (
                 ((hashtextextended(f.id || ':' || ${campaignId}, 0) % ${AB_HASH_MODULUS}) + ${AB_HASH_MODULUS}) % ${AB_HASH_MODULUS}
@@ -1137,6 +1152,7 @@ const insertSnapshotChunkAbTest = (options: {
           select
             c.id,
             c.email,
+            c.email_hash,
             c.picked_test,
             row_number() over (partition by c.picked_test order by c.id asc) as part_rn
           from chunk as c
@@ -1147,6 +1163,7 @@ const insertSnapshotChunkAbTest = (options: {
             campaign_id,
             contact_id,
             email,
+            email_hash,
             batch,
             ab_phase,
             ab_variant_id
@@ -1156,6 +1173,7 @@ const insertSnapshotChunkAbTest = (options: {
             ${campaignId},
             n.id,
             n.email,
+            n.email_hash,
             case
               when n.picked_test then
                 ((${existingTestCount} + n.part_rn - 1) / ${batchSize})::int

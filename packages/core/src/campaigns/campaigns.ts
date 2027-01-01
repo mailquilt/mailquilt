@@ -272,11 +272,11 @@ export interface CampaignDeliveryIssueFilter {
 
 interface QueuedRecipient {
   readonly abVariantId?: AbVariantId | null | undefined;
-  readonly clickProfilingAllowed?: boolean | null | undefined;
+  readonly clickProfilingAllowed: boolean | null;
   readonly contactId: ContactId;
   readonly email: string | null;
   readonly fields: ContactFields;
-  readonly openPixelAllowed?: boolean | null | undefined;
+  readonly openPixelAllowed: boolean | null;
   readonly resolvedLocale?: RecipientLocale | null | undefined;
 }
 
@@ -3157,9 +3157,11 @@ const partitionChunkClaims = (
       index,
       recipient: {
         abVariantId: recipient.abVariantId,
+        clickProfilingAllowed: recipient.clickProfilingAllowed,
         contactId: recipient.contactId,
         email: recipient.email,
         fields: recipient.fields,
+        openPixelAllowed: recipient.openPixelAllowed,
         resolvedLocale: recipient.resolvedLocale,
       },
     });
@@ -3742,6 +3744,18 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
           yield* Effect.sleep(waitDuration);
 
+          if (yield* shouldPauseBatchForOrgState) {
+            yield* Ref.set(stopped, true);
+            yield* campaigns.pause(message.campaignId).pipe(
+              Effect.catchTags({
+                CampaignNotFound: () => Effect.void,
+                CampaignNotSending: () => Effect.void,
+              })
+            );
+
+            return null;
+          }
+
           if (
             Duration.isGreaterThanOrEqualTo(
               waitDuration,
@@ -4128,6 +4142,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           ? yield* reserveChunkSlots(chunk.length)
           : null;
 
+        if (yield* Ref.get(stopped)) {
+          return;
+        }
+
         const claims = yield* campaigns.claimBatch(
           message.campaignId,
           chunk.map((recipient) => recipient.contactId),
@@ -4247,6 +4265,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       Effect.gen(function* runNativeBatchChunk() {
         if (Option.isNone(yield* Ref.get(serverFailure))) {
           yield* reserveChunkSlots(chunk.length);
+        }
+
+        if (yield* Ref.get(stopped)) {
+          return;
         }
 
         const claims = yield* campaigns.claimBatch(

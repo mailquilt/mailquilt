@@ -9,6 +9,7 @@ import type { SQL } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 
 import { Database } from "../database.ts";
+import { compareAscii } from "../helpers/compare-ascii.ts";
 
 type DatabaseService = typeof Database.Service;
 
@@ -695,68 +696,111 @@ const resolveConfirmationCutoff = (
 ) => DateTime.formatIso(confirmationRetentionCutoff ?? fixedRetentionCutoff);
 
 const recordExpiredConsentEvents = (
-  executeDeleteChunk: (query: SQL) => Effect.Effect<number>,
+  db: DatabaseService,
   nowIso: string,
   chunkSize: number,
   maxChunks: number
 ) =>
-  pruneTableInBoundedChunks(
-    () =>
-      executeDeleteChunk(sql`
-        with candidates as (
-          select
-            s.id,
-            s.organization_id,
-            s.contact_id,
-            s.list_id,
-            s.consent_expires_at
-          from subscriptions s
-          where s.status = 'subscribed'
-            and s.consent_expires_at is not null
-            and s.consent_expired_recorded_at is null
-            and s.consent_expires_at <= ${nowIso}::timestamptz
-          order by s.consent_expires_at asc, s.id asc
-          limit ${chunkSize}
-          for update of s skip locked
-        ),
-        marked as (
-          update subscriptions s
-          set consent_expired_recorded_at = ${nowIso}::timestamptz
-          from candidates c
-          where s.id = c.id
-          returning
-            s.organization_id,
-            s.contact_id,
-            s.list_id
-        ),
-        inserted as (
-          insert into contact_consent_events (
-            organization_id,
-            contact_id,
-            list_id,
-            action,
-            source,
-            ip_address,
-            user_agent,
-            occurred_at
-          )
-          select
-            m.organization_id,
-            m.contact_id,
-            m.list_id,
-            'consent_expired',
-            'system',
-            null,
-            null,
-            ${nowIso}::timestamptz
-          from marked m
-          returning 1
+  Effect.gen(function* drainExpiredConsentEvents() {
+    let totalRecorded = 0;
+
+    for (let chunk = 0; chunk < maxChunks; chunk += 1) {
+      // WARNING: lock candidate parent `contacts` then `lists` `FOR KEY SHARE SKIP LOCKED` in ascending ID order before locking `subscriptions FOR UPDATE SKIP LOCKED` and inserting `contact_consent_events` so concurrent `ContactsLive.remove` / `ListsLive.remove` (`contacts`/`lists` FOR UPDATE -> cascade `subscriptions`) never AB-BA 40P01 deadlock.
+      const { candidateCount, recorded } = yield* db
+        .transaction(() =>
+          Effect.gen(function* recordChunkInTx() {
+            const { rows: candidates } = yield* db.execute<{
+              readonly contact_id: string;
+              readonly id: string;
+              readonly list_id: string;
+            }>(sql`
+select s.id, s.contact_id, s.list_id from subscriptions s
+where s.status = 'subscribed' and s.consent_expires_at is not null and s.consent_expired_recorded_at is null and s.consent_expires_at <= ${nowIso}::timestamptz
+order by s.consent_expires_at asc, s.id asc limit ${chunkSize}`);
+
+            if (candidates.length === 0) {
+              return { candidateCount: 0, recorded: 0 };
+            }
+
+            const candidateContactIds = [
+              ...new Set(candidates.map((row) => row.contact_id)),
+            ].toSorted(compareAscii);
+
+            const { rows: lockedContacts } = yield* db.execute<{
+              readonly id: string;
+            }>(
+              sql`select c.id from contacts c where c.id = any(${sqlTextArray(candidateContactIds)}) order by c.id asc for key share of c skip locked`
+            );
+
+            const lockedContactIds = new Set(
+              lockedContacts.map((row) => row.id)
+            );
+
+            if (lockedContactIds.size === 0) {
+              return { candidateCount: candidates.length, recorded: 0 };
+            }
+
+            const candidateListIds = [
+              ...new Set(
+                candidates
+                  .filter((row) => lockedContactIds.has(row.contact_id))
+                  .map((row) => row.list_id)
+              ),
+            ].toSorted(compareAscii);
+
+            const { rows: lockedLists } = yield* db.execute<{
+              readonly id: string;
+            }>(
+              sql`select l.id from lists l where l.id = any(${sqlTextArray(candidateListIds)}) order by l.id asc for key share of l skip locked`
+            );
+
+            const lockedListIds = new Set(lockedLists.map((row) => row.id));
+
+            const eligibleSubIds = candidates
+              .filter(
+                (row) =>
+                  lockedContactIds.has(row.contact_id) &&
+                  lockedListIds.has(row.list_id)
+              )
+              .map((row) => row.id)
+              .toSorted(compareAscii);
+
+            if (eligibleSubIds.length === 0) {
+              return { candidateCount: candidates.length, recorded: 0 };
+            }
+
+            const { rows } = yield* db.execute<{
+              readonly deleted: number;
+            }>(sql`
+with locked as (
+select s.id from subscriptions s
+where s.id = any(${sqlTextArray(eligibleSubIds)}) and s.status = 'subscribed' and s.consent_expires_at is not null and s.consent_expired_recorded_at is null and s.consent_expires_at <= ${nowIso}::timestamptz
+order by s.id asc for update of s skip locked),
+marked as (
+update subscriptions s set consent_expired_recorded_at = ${nowIso}::timestamptz from locked l where s.id = l.id
+returning s.organization_id, s.contact_id, s.list_id),
+inserted as (
+insert into contact_consent_events (organization_id, contact_id, list_id, action, source, ip_address, user_agent, occurred_at)
+select m.organization_id, m.contact_id, m.list_id, 'consent_expired', 'system', null, null, ${nowIso}::timestamptz from marked m returning 1)
+select count(*)::int as deleted from inserted`);
+
+            return {
+              candidateCount: candidates.length,
+              recorded: rows[0]?.deleted ?? 0,
+            };
+          })
         )
-        select count(*)::int as deleted from inserted
-      `),
-    chunkSize,
-    maxChunks
-  );
+        .pipe(Effect.orDie);
+
+      totalRecorded += recorded;
+
+      if (recorded === 0 || candidateCount < chunkSize) {
+        return { deleted: totalRecorded, reachedLimit: false };
+      }
+    }
+
+    return { deleted: totalRecorded, reachedLimit: true };
+  });
 
 /**
  * Bounded `FOR UPDATE SKIP LOCKED` operational table retention pruner in
@@ -813,29 +857,18 @@ export const OperationalRetentionLive = Layer.effect(
           let automationDeliveriesDeleted = 0;
           let automationRunStepsDeleted = 0;
 
-          if (eventCutoff !== null) {
-            const transactionalResult = yield* pruneTableInBoundedChunks(
-              () =>
-                executeDeleteChunk(sql`
-                  with doomed as (
-                    select id
-                    from transactional_messages
-                    where status in ('sent', 'failed', 'cancelled', 'sandbox')
-                      and created_at < ${eventCutoff}::timestamptz
-                    order by created_at asc, id asc
-                    limit ${chunkSize}
-                    for update skip locked
-                  ),
-                  removed as (
-                    delete from transactional_messages
-                    where id in (select id from doomed)
-                    returning 1
-                  )
-                  select count(*)::int as deleted from removed
-                `),
+          const runChunkedDelete = (query: SQL) =>
+            pruneTableInBoundedChunks(
+              () => executeDeleteChunk(query),
               chunkSize,
               maxChunks
             );
+
+          if (eventCutoff !== null) {
+            const transactionalResult = yield* runChunkedDelete(sql`
+with doomed as (select id from transactional_messages where status in ('sent', 'failed', 'cancelled', 'sandbox') and created_at < ${eventCutoff}::timestamptz order by created_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from transactional_messages where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
             transactionalMessagesDeleted = transactionalResult.deleted;
             reachedLimit ||= transactionalResult.reachedLimit;
@@ -865,55 +898,17 @@ export const OperationalRetentionLive = Layer.effect(
             reachedLimit ||= automationHistoryResult.reachedLimit;
           }
 
-          const confirmationResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select organization_id, provider_message_id
-                  from confirmation_deliveries
-                  where created_at < ${confirmationCutoff}::timestamptz
-                  order by created_at asc, organization_id asc, provider_message_id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from confirmation_deliveries as cd
-                  using doomed as d
-                  where cd.organization_id = d.organization_id
-                    and cd.provider_message_id = d.provider_message_id
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const confirmationResult = yield* runChunkedDelete(sql`
+with doomed as (select organization_id, provider_message_id from confirmation_deliveries where created_at < ${confirmationCutoff}::timestamptz order by created_at asc, organization_id asc, provider_message_id asc limit ${chunkSize} for update skip locked),
+removed as (delete from confirmation_deliveries as cd using doomed as d where cd.organization_id = d.organization_id and cd.provider_message_id = d.provider_message_id returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= confirmationResult.reachedLimit;
 
-          const confirmationClaimsResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select organization_id, claim_id
-                  from confirmation_delivery_claims
-                  where created_at < ${confirmationCutoff}::timestamptz
-                  order by created_at asc, organization_id asc, claim_id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from confirmation_delivery_claims as cdc
-                  using doomed as d
-                  where cdc.organization_id = d.organization_id
-                    and cdc.claim_id = d.claim_id
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const confirmationClaimsResult = yield* runChunkedDelete(sql`
+with doomed as (select organization_id, claim_id from confirmation_delivery_claims where created_at < ${confirmationCutoff}::timestamptz order by created_at asc, organization_id asc, claim_id asc limit ${chunkSize} for update skip locked),
+removed as (delete from confirmation_delivery_claims as cdc using doomed as d where cdc.organization_id = d.organization_id and cdc.claim_id = d.claim_id returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= confirmationClaimsResult.reachedLimit;
 
@@ -926,226 +921,68 @@ export const OperationalRetentionLive = Layer.effect(
 
           reachedLimit ||= skippedRowsResult.reachedLimit;
 
-          const billingWebhooksResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select provider, event_id
-                  from billing_webhook_events
-                  where processed_at < ${fixedCutoff}::timestamptz
-                  order by processed_at asc, provider asc, event_id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from billing_webhook_events as bwe
-                  using doomed as d
-                  where bwe.provider = d.provider
-                    and bwe.event_id = d.event_id
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const billingWebhooksResult = yield* runChunkedDelete(sql`
+with doomed as (select provider, event_id from billing_webhook_events where processed_at < ${fixedCutoff}::timestamptz order by processed_at asc, provider asc, event_id asc limit ${chunkSize} for update skip locked),
+removed as (delete from billing_webhook_events as bwe using doomed as d where bwe.provider = d.provider and bwe.event_id = d.event_id returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= billingWebhooksResult.reachedLimit;
 
-          const outboundDeliveriesResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select id
-                  from outbound_webhook_deliveries
-                  where status in ('delivered', 'failed')
-                    and created_at < ${fixedCutoff}::timestamptz
-                  order by created_at asc, id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from outbound_webhook_deliveries
-                  where id in (select id from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const outboundDeliveriesResult = yield* runChunkedDelete(sql`
+with doomed as (select id from outbound_webhook_deliveries where status in ('delivered', 'failed') and created_at < ${fixedCutoff}::timestamptz order by created_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from outbound_webhook_deliveries where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= outboundDeliveriesResult.reachedLimit;
 
-          const providerWebhookDeliveriesResult =
-            yield* pruneTableInBoundedChunks(
-              () =>
-                executeDeleteChunk(sql`
-                  with doomed as (
-                    select id
-                    from provider_webhook_deliveries
-                    where received_at < ${fixedCutoff}::timestamptz
-                    order by received_at asc, id asc
-                    limit ${chunkSize}
-                    for update skip locked
-                  ),
-                  removed as (
-                    delete from provider_webhook_deliveries
-                    where id in (select id from doomed)
-                    returning 1
-                  )
-                  select count(*)::int as deleted from removed
-                `),
-              chunkSize,
-              maxChunks
-            );
+          const providerWebhookDeliveriesResult = yield* runChunkedDelete(sql`
+with doomed as (select id from provider_webhook_deliveries where received_at < ${fixedCutoff}::timestamptz order by received_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from provider_webhook_deliveries where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= providerWebhookDeliveriesResult.reachedLimit;
 
-          const sessionsResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select id
-                  from sessions
-                  where expires_at < ${nowIso}::timestamptz
-                  order by expires_at asc, id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from sessions
-                  where id in (select id from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const sessionsResult = yield* runChunkedDelete(sql`
+with doomed as (select id from sessions where expires_at < ${nowIso}::timestamptz order by expires_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from sessions where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= sessionsResult.reachedLimit;
 
-          const verificationsResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select id
-                  from verifications
-                  where expires_at < ${nowIso}::timestamptz
-                  order by expires_at asc, id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from verifications
-                  where id in (select id from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const verificationsResult = yield* runChunkedDelete(sql`
+with doomed as (select id from verifications where expires_at < ${nowIso}::timestamptz order by expires_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from verifications where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= verificationsResult.reachedLimit;
 
-          const altchaChallengesResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select challenge_hash
-                  from altcha_consumed_challenges
-                  where expires_at < ${nowIso}::timestamptz
-                  order by expires_at asc, challenge_hash asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from altcha_consumed_challenges
-                  where challenge_hash in (select challenge_hash from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
+          const altchaChallengesResult = yield* runChunkedDelete(sql`
+with doomed as (select challenge_hash from altcha_consumed_challenges where expires_at < ${nowIso}::timestamptz order by expires_at asc, challenge_hash asc limit ${chunkSize} for update skip locked),
+removed as (delete from altcha_consumed_challenges where challenge_hash in (select challenge_hash from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
           reachedLimit ||= altchaChallengesResult.reachedLimit;
 
           const mcpAndConsent = yield* Effect.gen(
             function* pruneMcpAndConsent() {
-              const codes = yield* pruneTableInBoundedChunks(
-                () =>
-                  executeDeleteChunk(sql`
-                    with doomed as (
-                      select id
-                      from mcp_oauth_codes
-                      where expires_at < ${nowIso}::timestamptz
-                      order by expires_at asc, id asc
-                      limit ${chunkSize}
-                      for update skip locked
-                    ),
-                    removed as (
-                      delete from mcp_oauth_codes
-                      where id in (select id from doomed)
-                      returning 1
-                    )
-                    select count(*)::int as deleted from removed
-                  `),
-                chunkSize,
-                maxChunks
-              );
+              const codes = yield* runChunkedDelete(sql`
+with doomed as (select id from mcp_oauth_codes where expires_at < ${nowIso}::timestamptz order by expires_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from mcp_oauth_codes where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
-              const tokens = yield* pruneTableInBoundedChunks(
-                () =>
-                  executeDeleteChunk(sql`
-                    with doomed as (
-                      select id
-                      from mcp_oauth_tokens
-                      where refresh_token_expires_at < ${nowIso}::timestamptz
-                        or (revoked_at is not null and revoked_at < ${fixedCutoff}::timestamptz)
-                      order by refresh_token_expires_at asc, id asc
-                      limit ${chunkSize}
-                      for update skip locked
-                    ),
-                    removed as (
-                      delete from mcp_oauth_tokens
-                      where id in (select id from doomed)
-                      returning 1
-                    )
-                    select count(*)::int as deleted from removed
-                  `),
-                chunkSize,
-                maxChunks
-              );
+              const tokens = yield* runChunkedDelete(sql`
+with doomed as (select id from mcp_oauth_tokens where refresh_token_expires_at < ${nowIso}::timestamptz or (revoked_at is not null and revoked_at < ${fixedCutoff}::timestamptz) order by refresh_token_expires_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from mcp_oauth_tokens where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
-              const approvals = yield* pruneTableInBoundedChunks(
-                () =>
-                  executeDeleteChunk(sql`
-                    with doomed as (
-                      select id
-                      from mcp_approval_requests
-                      where expires_at < ${fixedCutoff}::timestamptz
-                      order by expires_at asc, id asc
-                      limit ${chunkSize}
-                      for update skip locked
-                    ),
-                    removed as (
-                      delete from mcp_approval_requests
-                      where id in (select id from doomed)
-                      returning 1
-                    )
-                    select count(*)::int as deleted from removed
-                  `),
-                chunkSize,
-                maxChunks
-              );
+              const approvals = yield* runChunkedDelete(sql`
+with doomed as (select id from mcp_approval_requests where expires_at < ${fixedCutoff}::timestamptz order by expires_at asc, id asc limit ${chunkSize} for update skip locked),
+removed as (delete from mcp_approval_requests where id in (select id from doomed) returning 1)
+select count(*)::int as deleted from removed`);
 
               // WARNING: records one idempotent `consent_expired` audit event per expired implied Subscription without altering `status`, so Contact Detail retains list history and shows the Expired badge + Upgrade action while SQL eligibility gates automatically exclude the Contact from marketing sends.
               const consentExpired = yield* recordExpiredConsentEvents(
-                executeDeleteChunk,
+                db,
                 nowIso,
                 chunkSize,
                 maxChunks

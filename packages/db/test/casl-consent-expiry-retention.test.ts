@@ -1,7 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import { OperationalRetention } from "@repo/core";
 import { sql } from "drizzle-orm";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Database, DatabaseLive } from "../src/database.ts";
@@ -154,6 +154,119 @@ layer(retentionLayer, { timeout: 60_000 })(
           `;
 
           assert.strictEqual(events.length, 1);
+        })
+    );
+
+    test.effect(
+      "skips concurrently locked parent contacts without deadlocking or looping, while recording unlocked expired subscriptions",
+      () =>
+        Effect.gen(function* testConcurrentParentLockSkip() {
+          const pg = yield* SqlClient.SqlClient;
+          const retention = yield* OperationalRetention;
+          const futureNow = "2099-02-01T00:00:00.000Z";
+          const futureDate = DateTime.makeUnsafe(futureNow);
+          const fixedCutoff = DateTime.subtract(futureDate, { days: 90 });
+
+          yield* pg`
+            insert into organizations (id, name)
+            values ('org_casl_lock', 'CASL Lock Org')
+            on conflict (id) do nothing
+          `;
+          yield* pg`
+            insert into lists (id, organization_id, name, double_opt_in)
+            values ('lst_casl_lock', 'org_casl_lock', 'CASL Lock List', false)
+            on conflict (id) do nothing
+          `;
+          yield* pg`
+            insert into contacts (id, organization_id, email)
+            values
+              ('cnt_casl_lock_1', 'org_casl_lock', 'locked@example.ca'),
+              ('cnt_casl_lock_2', 'org_casl_lock', 'unlocked@example.ca')
+            on conflict (id) do nothing
+          `;
+          yield* pg`
+            insert into subscriptions (
+              id, organization_id, list_id, contact_id,
+              status, legal_basis, consent_expires_at,
+              consent_source, consented_at
+            )
+            values
+              (
+                'sub_casl_lock_1', 'org_casl_lock', 'lst_casl_lock', 'cnt_casl_lock_1',
+                'subscribed', 'implied_inquiry', '2099-01-10T00:00:00.000Z'::timestamptz,
+                'api', '2098-06-01T00:00:00.000Z'::timestamptz
+              ),
+              (
+                'sub_casl_lock_2', 'org_casl_lock', 'lst_casl_lock', 'cnt_casl_lock_2',
+                'subscribed', 'implied_inquiry', '2099-01-11T00:00:00.000Z'::timestamptz,
+                'api', '2098-06-01T00:00:00.000Z'::timestamptz
+              )
+            on conflict (list_id, contact_id) do nothing
+          `;
+
+          const lockAcquired = yield* Deferred.make<boolean>();
+          const releaseLock = yield* Deferred.make<boolean>();
+
+          const lockerFiber = yield* pg
+            .withTransaction(
+              Effect.gen(function* holdContactRowLock() {
+                yield* pg`
+                  select id
+                  from contacts
+                  where organization_id = 'org_casl_lock'
+                    and id = 'cnt_casl_lock_1'
+                  for update
+                `;
+                yield* Deferred.succeed(lockAcquired, true);
+                yield* Deferred.await(releaseLock);
+              })
+            )
+            .pipe(Effect.forkChild);
+
+          yield* Deferred.await(lockAcquired);
+
+          const firstSweep = yield* retention
+            .prune({
+              chunkSize: 10,
+              eventRetentionCutoff: null,
+              fixedRetentionCutoff: fixedCutoff,
+              maxChunksPerTable: 5,
+              now: futureDate,
+            })
+            .pipe(
+              Effect.ensuring(
+                Deferred.succeed(releaseLock, true).pipe(
+                  Effect.andThen(Fiber.join(lockerFiber)),
+                  Effect.ignore
+                )
+              )
+            );
+
+          assert.strictEqual(firstSweep.consentExpiredEvents, 1);
+          assert.isFalse(firstSweep.reachedLimit);
+
+          const secondSweep = yield* retention.prune({
+            chunkSize: 10,
+            eventRetentionCutoff: null,
+            fixedRetentionCutoff: fixedCutoff,
+            maxChunksPerTable: 5,
+            now: futureDate,
+          });
+
+          assert.strictEqual(secondSweep.consentExpiredEvents, 1);
+
+          const recorded = yield* pg<{ readonly contact_id: string }>`
+            select contact_id
+            from contact_consent_events
+            where organization_id = 'org_casl_lock'
+              and action = 'consent_expired'
+            order by contact_id asc
+          `;
+
+          assert.deepStrictEqual(recorded, [
+            { contact_id: "cnt_casl_lock_1" },
+            { contact_id: "cnt_casl_lock_2" },
+          ]);
         })
     );
   }
