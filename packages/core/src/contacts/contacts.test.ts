@@ -9,7 +9,9 @@ import {
   ContactIdSchema,
   DEFAULT_ADDRESS_CHECK_SETTINGS,
   ListIdSchema,
+  ListName,
   OrganizationIdSchema,
+  Subscription,
   SuppressionIdSchema,
   UserIdSchema,
 } from "@repo/domain";
@@ -18,6 +20,8 @@ import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { CurrentUser } from "../account/current-user.ts";
+import { Automations } from "../automations/automations-port.ts";
+import type { AutomationTriggerSignal } from "../automations/automations-port.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import type { SystemEmail } from "../instance/system-mailer.ts";
 import { Lists } from "../lists/lists.ts";
@@ -31,6 +35,7 @@ import { mxRecord } from "../sending-domains/scripted-dns.ts";
 import { ContactFields } from "./contact-fields.ts";
 import {
   Contacts,
+  createContact,
   exportContacts,
   identifyContact,
   unsubscribeContactFromList,
@@ -484,6 +489,118 @@ describe("updateContact email hygiene preservation", () => {
         yield* runIdentify(true);
         assert.isTrue(checkedAddressSettings);
         assert.deepStrictEqual(emittedEvents, ["contact.created"]);
+      })
+  );
+
+  it.effect(
+    "skips emitting list_joined in createContact when the Subscription's implied consent is already expired",
+    () =>
+      Effect.gen(function* testCreateContactExpiredConsentSkipsTrigger() {
+        yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
+
+        const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+        const emittedSignals: AutomationTriggerSignal[] = [];
+
+        const runCreate = (expiresAt: DateTime.Utc) =>
+          createContact(
+            "implied@example.com",
+            [listId],
+            {},
+            {
+              consentExpiresAt: expiresAt,
+              legalBasis: "implied_inquiry",
+            }
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+                Layer.mock(Contacts, {
+                  create: (
+                    _email,
+                    _lists,
+                    _fields,
+                    _flags,
+                    _onPending,
+                    _src,
+                    _loc,
+                    tracking
+                  ) =>
+                    Effect.succeed({
+                      addressFlags: [],
+                      addressVerificationStatus: null,
+                      addressVerifiedAt: null,
+                      clickProfilingAllowed: null,
+                      createdAt: NOW,
+                      email: "implied@example.com",
+                      engagement: {
+                        bounced: 0,
+                        clicked: 0,
+                        complained: 0,
+                        lastClickedAt: null,
+                        lastOpenedAt: null,
+                        lastSentAt: null,
+                        opened: 0,
+                        sent: 0,
+                        unsubscribed: 0,
+                      },
+                      fields: {},
+                      id: CONTACT_1,
+                      locale: null,
+                      openPixelAllowed: null,
+                      optedOutAt: null,
+                      subscriptions: [
+                        new Subscription({
+                          consentExpiresAt: tracking?.consentExpiresAt ?? null,
+                          consentSource: "member",
+                          consentedAt: NOW,
+                          createdAt: NOW,
+                          legalBasis: tracking?.legalBasis ?? "implied_inquiry",
+                          listId,
+                          listName: ListName.make("CASL List"),
+                          status: "subscribed",
+                          updatedAt: NOW,
+                        }),
+                      ],
+                      suppression: null,
+                      tags: [],
+                    } satisfies Contact),
+                }),
+                Layer.mock(Organizations, {
+                  addressCheckSettings: Effect.succeed(
+                    DEFAULT_ADDRESS_CHECK_SETTINGS
+                  ),
+                }),
+                Layer.mock(Automations, {
+                  enrollMatching: (signal) =>
+                    Effect.sync(() => {
+                      emittedSignals.push(signal);
+                    }),
+                }),
+                Layer.mock(OutboundWebhooks, {
+                  createDeliveriesForEvent: () => Effect.succeed(0),
+                }),
+                Layer.mock(Queue, {
+                  enqueue: () => Effect.void,
+                }),
+                Layer.succeed(
+                  Dns.Dns,
+                  Dns.make({
+                    lookup: () => Effect.succeed([]),
+                    resolve: () => Effect.succeed([mxRecord("mx.example.com")]),
+                  })
+                )
+              )
+            )
+          );
+
+        const expiredAt = DateTime.subtract(NOW, { days: 1 });
+        yield* runCreate(expiredAt);
+        assert.deepStrictEqual(emittedSignals, []);
+
+        const activeAt = DateTime.add(NOW, { days: 30 });
+        yield* runCreate(activeAt);
+        assert.strictEqual(emittedSignals.length, 1);
+        assert.strictEqual(emittedSignals[0]?.kind, "list_joined");
       })
   );
 });

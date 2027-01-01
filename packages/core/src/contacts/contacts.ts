@@ -31,6 +31,7 @@ import {
   formatContactCsvHeader,
   formatContactCsvRows,
   InvalidConsentExpiry as InvalidConsentExpiryError,
+  isSubscriptionConsentExpired,
   resolveConsentExpiryInput,
   resolveSegmentIdentifyTarget,
 } from "@repo/domain";
@@ -457,7 +458,10 @@ export const createContact = (
     );
 
     for (const subscription of created.subscriptions) {
-      if (subscription.status === "subscribed") {
+      if (
+        subscription.status === "subscribed" &&
+        !isSubscriptionConsentExpired(subscription, now)
+      ) {
         yield* emitAutomationTrigger({
           contactId: created.id,
           kind: "list_joined",

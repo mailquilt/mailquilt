@@ -429,6 +429,11 @@ export const UnsubscribesLive = Layer.effect(
               } else {
                 action = "list-unsubscribe";
 
+                // WARNING: lock all target Campaign List rows FOR KEY SHARE in ascending ID order after Contacts and before updating Subscriptions to avoid AB-BA 40P01 deadlocks with ListsLive.remove.
+                yield* db.execute(
+                  sql`select l.id from lists l where l.organization_id = ${organization} and l.id in (select cl.list_id from campaign_lists cl where cl.organization_id = ${organization} and cl.campaign_id = ${campaignId} and not cl.excluded) order by l.id asc for key share of l`
+                );
+
                 const { rows } = yield* db.execute<{
                   readonly list_id: string;
                 }>(
@@ -555,6 +560,11 @@ export const UnsubscribesLive = Layer.effect(
 
               if (isListTriggered) {
                 action = "list-unsubscribe";
+
+                // WARNING: lock the trigger List row FOR KEY SHARE after Contacts and before updating Subscriptions to avoid AB-BA 40P01 deadlocks with ListsLive.remove.
+                yield* db.execute(
+                  sql`select l.id from lists l where l.organization_id = ${organization} and l.id = ${row.trigger_list_id} order by l.id asc for key share of l`
+                );
 
                 const { rows: updated } = yield* db.execute<{
                   readonly list_id: string;
