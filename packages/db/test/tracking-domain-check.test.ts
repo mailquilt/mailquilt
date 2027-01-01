@@ -9,7 +9,11 @@ import { SqlClient } from "effect/sql";
 import { DatabaseLive } from "../src/database.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
+import {
+  openMigratedDatabase,
+  PostgresLive,
+  testCipherLayer,
+} from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_tdc_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -69,7 +73,7 @@ const setupDatabase = Effect.gen(function* setupTrackingDomainDatabase() {
     pg,
     sessions,
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database))

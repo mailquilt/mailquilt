@@ -1,4 +1,5 @@
 import {
+  CredentialCipher,
   currentOrganizationId,
   currentRole,
   currentUserId,
@@ -48,6 +49,10 @@ import { deleteOrganizationRows } from "../helpers/delete-organization-rows.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
+import {
+  cacheOrganizationSuppressionHashKey,
+  createSealedSuppressionHashKey,
+} from "../helpers/suppression-hash.ts";
 import {
   automations,
   billingAccounts,
@@ -240,6 +245,7 @@ export const OrganizationsLive = Layer.effect(
   Organizations,
   Effect.gen(function* organizationsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
@@ -282,9 +288,19 @@ export const OrganizationsLive = Layer.effect(
               const id = yield* withRandom(newOrganizationId);
               const memberId = yield* withRandom(newMemberId);
 
-              yield* db
-                .insert(organizations)
-                .values({ id, name, onboardingGoal });
+              const sealedKey = yield* createSealedSuppressionHashKey(
+                cipher,
+                random,
+                id
+              );
+
+              yield* db.insert(organizations).values({
+                id,
+                name,
+                onboardingGoal,
+                suppressionHashKeyCiphertext: sealedKey.ciphertext,
+                suppressionHashKeyVersion: sealedKey.version,
+              });
               yield* db.insert(members).values({
                 id: memberId,
                 organizationId: id,
@@ -292,7 +308,7 @@ export const OrganizationsLive = Layer.effect(
                 userId: owner,
               });
 
-              return yield* decodeOrganization({
+              const created = yield* decodeOrganization({
                 brandKit: null,
                 id,
                 legalFooter: null,
@@ -316,9 +332,18 @@ export const OrganizationsLive = Layer.effect(
                 transactionalBodyRetentionDays:
                   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
               });
+
+              return { created, id, keyBytes: sealedKey.keyBytes };
             })
           )
-          .pipe(Effect.orDie),
+          .pipe(
+            Effect.map(({ created, id, keyBytes }) => {
+              cacheOrganizationSuppressionHashKey(db, id, keyBytes);
+
+              return created;
+            }),
+            Effect.orDie
+          ),
 
       current: Effect.gen(function* currentOrganization() {
         const organizationId = yield* currentOrganizationId;

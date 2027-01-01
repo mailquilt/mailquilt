@@ -7,9 +7,9 @@ export class SuppressionNotFound extends Schema.TaggedError<SuppressionNotFound>
 ) {}
 
 /**
- * The Suppression came from a bounce, complaint, or a deleted unsubscribed
- * or opted-out Contact, not a member, so it can't be removed: only one added
- * by hand (`manual`) can.
+ * The Suppression came from a bounce, complaint, deleted unsubscribed or
+ * opted-out Contact, or a GDPR-erased keyed-hash record, not a removable
+ * manual entry, so it can't be removed.
  */
 export class SuppressionNotRemovable extends Schema.TaggedError<SuppressionNotRemovable>()(
   "SuppressionNotRemovable",

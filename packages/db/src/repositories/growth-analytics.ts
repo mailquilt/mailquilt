@@ -118,7 +118,14 @@ const buildActiveCountQuery = ({
             select 1
             from ${suppressions} sup
             where sup.organization_id = ${organizationId}
-              and lower(sup.email) = lower(c.email)
+              and (
+                lower(sup.email) = lower(c.email)
+                or (
+                  sup.email_hash is not null
+                  and c.email_hash is not null
+                  and sup.email_hash = c.email_hash
+                )
+              )
           )
       `
     : sql`
@@ -135,7 +142,14 @@ const buildActiveCountQuery = ({
             select 1
             from ${suppressions} sup
             where sup.organization_id = ${organizationId}
-              and lower(sup.email) = lower(c.email)
+              and (
+                lower(sup.email) = lower(c.email)
+                or (
+                  sup.email_hash is not null
+                  and c.email_hash is not null
+                  and sup.email_hash = c.email_hash
+                )
+              )
           )
       `;
 
@@ -176,7 +190,14 @@ const buildBaselineActiveQuery = ({
             select 1
             from ${suppressions} sup
             where sup.organization_id = ${organizationId}
-              and lower(sup.email) = lower(c.email)
+              and (
+                lower(sup.email) = lower(c.email)
+                or (
+                  sup.email_hash is not null
+                  and c.email_hash is not null
+                  and sup.email_hash = c.email_hash
+                )
+              )
               and sup.created_at < ${startTimestampIso}::timestamptz
           )
       `
@@ -204,7 +225,14 @@ const buildBaselineActiveQuery = ({
             select 1
             from ${suppressions} sup
             where sup.organization_id = ${organizationId}
-              and lower(sup.email) = lower(c.email)
+              and (
+                lower(sup.email) = lower(c.email)
+                or (
+                  sup.email_hash is not null
+                  and c.email_hash is not null
+                  and sup.email_hash = c.email_hash
+                )
+              )
               and sup.created_at < ${startTimestampIso}::timestamptz
           )
       `;
@@ -488,12 +516,19 @@ export const GrowthAnalyticsLive = Layer.effect(
                   sup_rows as (
                     select distinct
                       (sup.created_at at time zone ${timeZone}::text)::date as day,
-                      coalesce(c.id, 'email:' || lower(sup.email)) as subject_key,
+                      coalesce(c.id, 'email:' || lower(sup.email), 'hash:' || sup.email_hash) as subject_key,
                       sup.reason
                     from ${suppressions} sup
                     left join ${contacts} c
                       on c.organization_id = sup.organization_id
-                      and lower(c.email) = lower(sup.email)
+                      and (
+                        lower(c.email) = lower(sup.email)
+                        or (
+                          sup.email_hash is not null
+                          and c.email_hash is not null
+                          and sup.email_hash = c.email_hash
+                        )
+                      )
                     where sup.organization_id = ${organizationId}
                       and sup.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       and sup.created_at >= ${startTimestampIso}::timestamptz
@@ -593,7 +628,14 @@ export const GrowthAnalyticsLive = Layer.effect(
                     from ${suppressions} sup
                     join ${contacts} c
                       on c.organization_id = sup.organization_id
-                      and lower(c.email) = lower(sup.email)
+                      and (
+                        lower(c.email) = lower(sup.email)
+                        or (
+                          sup.email_hash is not null
+                          and c.email_hash is not null
+                          and sup.email_hash = c.email_hash
+                        )
+                      )
                     join ${subscriptions} s
                       on s.organization_id = c.organization_id
                       and s.contact_id = c.id
@@ -658,11 +700,18 @@ export const GrowthAnalyticsLive = Layer.effect(
                       and c.opted_out_at >= ${startTimestampIso}::timestamptz
                       and c.opted_out_at < ${endExclusiveTimestampIso}::timestamptz
                     union
-                    select coalesce(c.id, 'email:' || lower(sup.email)) as subject_key
+                    select coalesce(c.id, 'email:' || lower(sup.email), 'hash:' || sup.email_hash) as subject_key
                     from ${suppressions} sup
                     left join ${contacts} c
                       on c.organization_id = sup.organization_id
-                      and lower(c.email) = lower(sup.email)
+                      and (
+                        lower(c.email) = lower(sup.email)
+                        or (
+                          sup.email_hash is not null
+                          and c.email_hash is not null
+                          and sup.email_hash = c.email_hash
+                        )
+                      )
                     where sup.organization_id = ${organizationId}
                       and sup.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       and sup.created_at >= ${startTimestampIso}::timestamptz
@@ -695,7 +744,14 @@ export const GrowthAnalyticsLive = Layer.effect(
                     from ${suppressions} sup
                     join ${contacts} c
                       on c.organization_id = sup.organization_id
-                      and lower(c.email) = lower(sup.email)
+                      and (
+                        lower(c.email) = lower(sup.email)
+                        or (
+                          sup.email_hash is not null
+                          and c.email_hash is not null
+                          and sup.email_hash = c.email_hash
+                        )
+                      )
                     join ${subscriptions} s
                       on s.organization_id = c.organization_id
                       and s.contact_id = c.id

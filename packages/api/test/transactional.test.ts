@@ -912,7 +912,9 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           const bouncedSuppression = suppressionsAfterBounce.suppressions.find(
-            (item) => item.email.toLowerCase() === bouncedEmail.toLowerCase()
+            (item) =>
+              item.email !== null &&
+              item.email.toLowerCase() === bouncedEmail.toLowerCase()
           );
 
           assert.strictEqual(bouncedSuppression?.reason, "hard-bounce");
@@ -939,10 +941,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           const beforeUnsubBounce = (yield* client.suppressions.list({
             params,
             query: {},
-          })).suppressions.find(
-            (item) =>
-              item.email.toLowerCase() === unsubscribedEmail.toLowerCase()
-          );
+          })).suppressions.find((item) => item.erased && item.email === null);
 
           assert.strictEqual(beforeUnsubBounce?.reason, "unsubscribed");
 

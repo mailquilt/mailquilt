@@ -123,7 +123,7 @@ const findCurrentSuppressionReason = (
       );
 
       for (const row of batch.rows) {
-        if (row.email.toLowerCase() === targetLower) {
+        if (row.email !== null && row.email.toLowerCase() === targetLower) {
           return row.reason;
         }
       }

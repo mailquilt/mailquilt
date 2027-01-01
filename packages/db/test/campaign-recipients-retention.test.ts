@@ -31,7 +31,11 @@ import { DatabaseLive } from "../src/database.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
+import {
+  openMigratedDatabase,
+  PostgresLive,
+  testCipherLayer,
+} from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -56,10 +60,11 @@ const makeFreshDatabase = Effect.gen(function* freshDatabase() {
     pgLayer,
     CampaignsLive.pipe(
       Layer.provide(database),
+      Layer.provide(testCipherLayer),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database)),

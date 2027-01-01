@@ -1,6 +1,7 @@
 import { currentOrganizationId } from "@repo/core";
 import type {
   Automations,
+  CredentialCipher,
   SendStepClaimResult,
   SendStepPreflightResult,
 } from "@repo/core";
@@ -22,6 +23,7 @@ import { DateTime, Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
+import { getOrCreateOrganizationSuppressionHashKey } from "../../helpers/suppression-hash.ts";
 import { suppressAddressForFeedback } from "../../helpers/suppression-rules.ts";
 import {
   automationRunSteps,
@@ -178,6 +180,7 @@ export const makeSendMethods = (deps: {
     delta: StepCountDelta,
     committedDeltas: StepCountDelta[]
   ) => Effect.Effect<void>;
+  readonly cipher: CredentialCipher["Service"];
   readonly coalesceStepCounts: boolean;
   readonly db: EffectPgDatabase;
   readonly random: SecureRandom.SecureRandom["Service"];
@@ -187,6 +190,7 @@ export const makeSendMethods = (deps: {
 }) => {
   const {
     applyStepCountDelta,
+    cipher,
     coalesceStepCounts,
     db,
     random,
@@ -269,7 +273,14 @@ export const makeSendMethods = (deps: {
                 select 1
                 from suppressions s
                 where s.organization_id = ${organization}
-                  and lower(s.email) = lower(c.email)
+                  and (
+                    lower(s.email) = lower(c.email)
+                    or (
+                      s.email_hash is not null
+                      and c.email_hash is not null
+                      and s.email_hash = c.email_hash
+                    )
+                  )
               )
             end as is_suppressed,
             case
@@ -884,74 +895,85 @@ export const makeSendMethods = (deps: {
 
     recordSendStepFailed: (input) =>
       withCommittedStepCounts((committedDeltas) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordFailedTx() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* recordFailedOuter() {
+          const organization = yield* currentOrganizationId;
 
-              if (input.syncBounce !== undefined) {
-                // WARNING: lock the Contact row FOR KEY SHARE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_engagement acquires FOR KEY SHARE on contacts via FK).
-                yield* db
-                  .execute(sql`
+          const orgKey =
+            input.syncBounce === undefined
+              ? null
+              : yield* getOrCreateOrganizationSuppressionHashKey(
+                  db,
+                  cipher,
+                  random,
+                  organization
+                );
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* recordFailedTx() {
+                if (input.syncBounce !== undefined) {
+                  // WARNING: lock the Contact row FOR KEY SHARE before locking automation_runs FOR UPDATE to match ContactsLive.remove's contacts -> child-table lock order (inserting into contact_engagement acquires FOR KEY SHARE on contacts via FK).
+                  yield* db
+                    .execute(sql`
                     select id
                     from contacts
                     where organization_id = ${organization}
                       and id = ${input.syncBounce.contactId}
                     for key share
                   `)
-                  .pipe(Effect.orDie);
-              }
+                    .pipe(Effect.orDie);
+                }
 
-              const { rows: runRows } = yield* db
-                .execute<{
-                  readonly current_step_id: string | null;
-                  readonly status: string;
-                }>(sql`
+                const { rows: runRows } = yield* db
+                  .execute<{
+                    readonly current_step_id: string | null;
+                    readonly status: string;
+                  }>(sql`
                   select status, current_step_id
                   from automation_runs
                   where organization_id = ${organization}
                     and id = ${input.runId}
                   for update
                 `)
-                .pipe(Effect.orDie);
+                  .pipe(Effect.orDie);
 
-              const [run] = runRows;
+                const [run] = runRows;
 
-              if (run === undefined) {
-                return;
-              }
+                if (run === undefined) {
+                  return;
+                }
 
-              const [existingStep] = yield* db
-                .select({ status: automationRunSteps.status })
-                .from(automationRunSteps)
-                .where(
-                  and(
-                    eq(automationRunSteps.runId, input.runId),
-                    eq(automationRunSteps.stepId, input.stepId)
+                const [existingStep] = yield* db
+                  .select({ status: automationRunSteps.status })
+                  .from(automationRunSteps)
+                  .where(
+                    and(
+                      eq(automationRunSteps.runId, input.runId),
+                      eq(automationRunSteps.stepId, input.stepId)
+                    )
                   )
-                )
-                .pipe(Effect.orDie);
+                  .pipe(Effect.orDie);
 
-              const recordSyncBounce = () =>
-                Effect.gen(function* persistSyncBounce() {
-                  if (input.syncBounce === undefined) {
-                    return;
-                  }
+                const recordSyncBounce = () =>
+                  Effect.gen(function* persistSyncBounce() {
+                    if (input.syncBounce === undefined) {
+                      return;
+                    }
 
-                  const { contactEmail, contactId, kind } = input.syncBounce;
-                  const isHardBounce = kind === "hard-bounce";
-                  const eventKind = isHardBounce ? "bounced" : "soft-bounced";
+                    const { contactEmail, contactId, kind } = input.syncBounce;
+                    const isHardBounce = kind === "hard-bounce";
+                    const eventKind = isHardBounce ? "bounced" : "soft-bounced";
 
-                  const hardBouncedAtSql = isHardBounce
-                    ? sql`now()`
-                    : sql`null`;
+                    const hardBouncedAtSql = isHardBounce
+                      ? sql`now()`
+                      : sql`null`;
 
-                  const softBouncedAtSql = isHardBounce
-                    ? sql`null`
-                    : sql`now()`;
+                    const softBouncedAtSql = isHardBounce
+                      ? sql`null`
+                      : sql`now()`;
 
-                  const { rows: insertedDelivery } = yield* db
-                    .execute(sql`
+                    const { rows: insertedDelivery } = yield* db
+                      .execute(sql`
                       insert into automation_deliveries (
                         organization_id,
                         run_id,
@@ -975,14 +997,14 @@ export const makeSendMethods = (deps: {
                       on conflict (run_id, step_id) do nothing
                       returning 1
                     `)
-                    .pipe(Effect.orDie);
+                      .pipe(Effect.orDie);
 
-                  if (insertedDelivery.length === 0) {
-                    return;
-                  }
+                    if (insertedDelivery.length === 0) {
+                      return;
+                    }
 
-                  yield* db
-                    .execute(sql`
+                    yield* db
+                      .execute(sql`
                       insert into delivery_events (
                         organization_id,
                         automation_run_id,
@@ -1000,10 +1022,10 @@ export const makeSendMethods = (deps: {
                         null
                       )
                     `)
-                    .pipe(Effect.orDie);
+                      .pipe(Effect.orDie);
 
-                  yield* db
-                    .execute(sql`
+                    yield* db
+                      .execute(sql`
                       insert into contact_engagement (
                         organization_id,
                         contact_id,
@@ -1017,76 +1039,83 @@ export const makeSendMethods = (deps: {
                         set bounced_count = contact_engagement.bounced_count + 1,
                           updated_at = now()
                     `)
-                    .pipe(Effect.orDie);
+                      .pipe(Effect.orDie);
 
-                  yield* suppressAddressForFeedback(
-                    db,
-                    random,
-                    organization,
-                    contactEmail,
-                    kind
-                  ).pipe(Effect.orDie);
-                });
+                    yield* suppressAddressForFeedback(
+                      db,
+                      orgKey ??
+                        (yield* Effect.die(
+                          new Error("Missing suppression orgKey")
+                        )),
+                      random,
+                      organization,
+                      contactEmail,
+                      kind
+                    ).pipe(Effect.orDie);
+                  });
 
-              const isCurrentStep = run.current_step_id === input.stepId;
+                const isCurrentStep = run.current_step_id === input.stepId;
 
-              if (
-                !shouldRecordSendFailure({
-                  claimedByCaller: input.claimedByCaller,
-                  existingStepStatus: existingStep?.status,
-                  isCurrentStep,
-                  runStatus: run.status,
-                })
-              ) {
                 if (
-                  input.claimedByCaller &&
-                  existingStep?.status === "failed"
+                  !shouldRecordSendFailure({
+                    claimedByCaller: input.claimedByCaller,
+                    existingStepStatus: existingStep?.status,
+                    isCurrentStep,
+                    runStatus: run.status,
+                  })
                 ) {
-                  yield* recordSyncBounce();
+                  if (
+                    input.claimedByCaller &&
+                    existingStep?.status === "failed"
+                  ) {
+                    yield* recordSyncBounce();
+                  }
+
+                  return;
                 }
 
-                return;
-              }
+                const shouldTransitionRun =
+                  (run.status === "running" || run.status === "paused") &&
+                  isCurrentStep;
 
-              const shouldTransitionRun =
-                (run.status === "running" || run.status === "paused") &&
-                isCurrentStep;
-
-              yield* db
-                .insert(automationRunSteps)
-                .values({
-                  detail: input.detail,
-                  organizationId: organization,
-                  runId: input.runId,
-                  status: "failed",
-                  stepId: input.stepId,
-                })
-                .onConflictDoUpdate({
-                  set: {
-                    detail: input.detail,
-                    executedAt: sql`now()`,
-                    status: "failed",
-                  },
-                  target: [automationRunSteps.runId, automationRunSteps.stepId],
-                })
-                .pipe(Effect.orDie);
-
-              yield* applyStepCountDelta(
-                {
-                  automationId: input.automationId,
-                  enteredDelta: run.status === "exited" ? 0 : 1,
-                  exitedDelta: shouldTransitionRun ? 1 : 0,
-                  failedDelta: 1,
-                  organizationId: organization,
-                  stepId: input.stepId,
-                  versionId: input.versionId,
-                },
-                committedDeltas
-              );
-
-              if (shouldTransitionRun) {
                 yield* db
-                  .execute(sql`
+                  .insert(automationRunSteps)
+                  .values({
+                    detail: input.detail,
+                    organizationId: organization,
+                    runId: input.runId,
+                    status: "failed",
+                    stepId: input.stepId,
+                  })
+                  .onConflictDoUpdate({
+                    set: {
+                      detail: input.detail,
+                      executedAt: sql`now()`,
+                      status: "failed",
+                    },
+                    target: [
+                      automationRunSteps.runId,
+                      automationRunSteps.stepId,
+                    ],
+                  })
+                  .pipe(Effect.orDie);
+
+                yield* applyStepCountDelta(
+                  {
+                    automationId: input.automationId,
+                    enteredDelta: run.status === "exited" ? 0 : 1,
+                    exitedDelta: shouldTransitionRun ? 1 : 0,
+                    failedDelta: 1,
+                    organizationId: organization,
+                    stepId: input.stepId,
+                    versionId: input.versionId,
+                  },
+                  committedDeltas
+                );
+
+                if (shouldTransitionRun) {
+                  yield* db
+                    .execute(sql`
                     update automation_runs
                     set status = 'failed',
                       current_step_id = null,
@@ -1097,13 +1126,14 @@ export const makeSendMethods = (deps: {
                       and id = ${input.runId}
                       and status in ('running', 'paused')
                   `)
-                  .pipe(Effect.orDie);
-              }
+                    .pipe(Effect.orDie);
+                }
 
-              yield* recordSyncBounce();
-            })
-          )
-          .pipe(Effect.orDie)
+                yield* recordSyncBounce();
+              })
+            )
+            .pipe(Effect.orDie);
+        })
       ),
 
     advancePastExecutedStep: (input) =>

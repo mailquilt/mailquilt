@@ -343,6 +343,7 @@ const evaluateSegmentContactsPage = (
           select
             c.id,
             c.email,
+            c.email_hash,
             c.opted_out_at,
             (row_number() over (order by c.id desc) - 1)::int as pos
           from contacts c

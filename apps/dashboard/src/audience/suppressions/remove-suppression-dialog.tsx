@@ -17,7 +17,7 @@ const removeSuppressionFailureMessage = (error: Error) =>
         "You don’t have permission to remove suppressions in this organization.",
       OrganizationNotFound: "This organization is no longer available.",
       SuppressionNotRemovable:
-        "This suppression came from a bounce, spam complaint, or unsubscribed contact and can’t be removed.",
+        "This suppression came from a bounce, spam complaint, unsubscribed contact, or erased contact and can’t be removed.",
     },
   });
 
@@ -53,6 +53,8 @@ export const RemoveSuppressionDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
+  const email = suppression.email ?? "";
+
   // WARNING: the removal takes away this row, and this dialog with it, before mutate's own callbacks would run; mutateAsync's promise still settles.
   const removeSuppression = async () => {
     if (remove.isPending) {
@@ -67,9 +69,9 @@ export const RemoveSuppressionDialog = ({
     if (gone) {
       setRemoved(true);
       onOpenChange(false);
-      onRemoved(suppression.email);
+      onRemoved(email);
       toasts.add({
-        description: `Campaigns no longer leave out ${wrappableAddress(suppression.email)}.`,
+        description: `Campaigns no longer leave out ${wrappableAddress(email)}.`,
         title: "Suppression removed",
       });
     }
@@ -83,7 +85,7 @@ export const RemoveSuppressionDialog = ({
         <>
           Campaigns will no longer leave out{" "}
           <span className="font-medium text-kumo-strong">
-            {wrappableAddress(suppression.email)}
+            {wrappableAddress(email)}
           </span>
           . You can suppress it again at any time.
         </>

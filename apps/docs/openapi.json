@@ -11986,7 +11986,7 @@
           }
         },
         "summary": "Delete a Contact",
-        "description": "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
+        "description": "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, confirmation deliveries, and automation deliveries. Anonymizes `campaign_recipients.email` and matching `contact_import_skipped_rows.email` to `NULL` while preserving Campaign totals and delivery events, clears plaintext email from any existing Suppression rows, and retains a non-removable keyed HMAC-SHA256 Suppression hash (`email: null, erased: true`) when an Opt-out, unsubscribe, or existing Suppression applies.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/contacts/{contactId}/consent-events": {
@@ -14101,7 +14101,7 @@
           }
         },
         "summary": "List Suppressions",
-        "description": "Returns a cursor-paged list of Suppressed email addresses in the Organization, newest first.\n\nRequires a signed-in session or an Organization API key with the `suppressions:read` scope."
+        "description": "Returns a cursor-paged list of Suppressions in the Organization, newest first. GDPR-erased rows return `email: null`, `erased: true`, and a non-reversible truncated `keyedHashPrefix`.\n\nRequires a signed-in session or an Organization API key with the `suppressions:read` scope."
       },
       "post": {
         "tags": ["suppressions"],
@@ -14404,7 +14404,7 @@
           }
         },
         "summary": "Export Suppressions as CSV",
-        "description": "Streams a formula-escaped CSV export of Suppressed email addresses matching the supplied `reason` and `search` filters, newest first.\n\nRequires a signed-in session or an Organization API key with the `suppressions:read` scope."
+        "description": "Streams a formula-escaped CSV export of Suppressions matching the supplied `reason` and `search` filters, newest first. GDPR-erased keyed-hash rows export as `[erased:hmac:…]` with no plaintext email.\n\nRequires a signed-in session or an Organization API key with the `suppressions:read` scope."
       }
     },
     "/api/organizations/{organizationId}/suppressions/{suppressionId}": {
@@ -14543,7 +14543,7 @@
           }
         },
         "summary": "Remove a manual Suppression",
-        "description": "Removes a `manual` Suppression. Bounce, complaint, and deleted-unsubscribed Suppressions cannot be removed (`409 SuppressionNotRemovable`).\n\nRequires a signed-in session or an Organization API key with the `suppressions:write` scope."
+        "description": "Removes a non-erased `manual` Suppression. Bounce, complaint, deleted-unsubscribed, and GDPR-erased keyed-hash Suppressions cannot be removed (`409 SuppressionNotRemovable`).\n\nRequires a signed-in session or an Organization API key with the `suppressions:write` scope."
       }
     },
     "/api/organizations/{organizationId}/lists": {
@@ -65785,7 +65785,14 @@
             "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
           "email": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reason": {
             "type": "string",
@@ -65799,11 +65806,33 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "erased": {
+            "type": "boolean"
+          },
+          "keyedHashPrefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
-        "required": ["id", "email", "reason", "createdAt"],
+        "required": [
+          "id",
+          "email",
+          "reason",
+          "createdAt",
+          "erased",
+          "keyedHashPrefix"
+        ],
         "additionalProperties": false,
-        "description": "Organization-wide email address Suppression record with reason and creation timestamp."
+        "description": "Organization-wide Suppression record with reason, creation timestamp, and either plaintext `email` or GDPR-erased keyed-hash metadata (`email: null`, `erased: true`, truncated `keyedHashPrefix`)."
       },
       "ContactEventPageEncoded": {
         "type": "object",

@@ -1145,6 +1145,7 @@ export const makeV2StepMethods = (deps: {
         organization: string,
         foundContact: {
           readonly email: string;
+          readonly emailHash: string | null;
           readonly optedOutAt: Date | null;
         },
         foundList: { readonly doubleOptIn: boolean }
@@ -1165,7 +1166,9 @@ export const makeV2StepMethods = (deps: {
             .where(
               and(
                 eq(suppressions.organizationId, organization),
-                sql`lower(${suppressions.email}) = lower(${foundContact.email})`
+                foundContact.emailHash === null
+                  ? sql`lower(${suppressions.email}) = lower(${foundContact.email})`
+                  : sql`(lower(${suppressions.email}) = lower(${foundContact.email}) or ${suppressions.emailHash} = ${foundContact.emailHash})`
               )
             )
             .limit(1)
@@ -1358,6 +1361,7 @@ export const makeV2StepMethods = (deps: {
               const [foundContact] = yield* db
                 .select({
                   email: contacts.email,
+                  emailHash: contacts.emailHash,
                   id: contacts.id,
                   optedOutAt: contacts.optedOutAt,
                 })

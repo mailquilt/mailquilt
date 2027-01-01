@@ -28,7 +28,7 @@ import { Database, DatabaseLive } from "../src/database.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sp001");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sp001");
@@ -87,11 +87,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             FakeSessions,
             RateLimiterLive.pipe(Layer.provide(db)),
             OrganizationsLive.pipe(
-              Layer.provide(db),
+              Layer.provide(Layer.mergeAll(db, testCipherLayer)),
               Layer.provide(SecureRandom.layerWebCrypto)
             ),
             CampaignsLive.pipe(
               Layer.provide(db),
+              Layer.provide(testCipherLayer),
               Layer.provide(SecureRandom.layerWebCrypto)
             )
           );
@@ -546,11 +547,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             FakeSessions,
             RateLimiterLive.pipe(Layer.provide(dbNoPrepare)),
             OrganizationsLive.pipe(
-              Layer.provide(dbNoPrepare),
+              Layer.provide(Layer.mergeAll(dbNoPrepare, testCipherLayer)),
               Layer.provide(SecureRandom.layerWebCrypto)
             ),
             CampaignsLive.pipe(
               Layer.provide(dbNoPrepare),
+              Layer.provide(testCipherLayer),
               Layer.provide(SecureRandom.layerWebCrypto)
             )
           );

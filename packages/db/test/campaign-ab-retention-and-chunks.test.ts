@@ -20,7 +20,7 @@ import { DatabaseLive } from "../src/database.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { migratedPgLayer, PostgresLive } from "./postgres.ts";
+import { migratedPgLayer, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084ab01a");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084ab01a");
@@ -47,6 +47,7 @@ const TestLive = Layer.mergeAll(
   })
 ).pipe(
   Layer.provide(DatabaseLive),
+  Layer.provide(testCipherLayer),
   Layer.provide(SecureRandom.layerWebCrypto),
   Layer.provideMerge(migratedPgLayer),
   Layer.provide(PostgresLive)

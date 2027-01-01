@@ -1462,7 +1462,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.remove",
     {
       description:
-        "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.",
+        "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, confirmation deliveries, and automation deliveries. Anonymizes `campaign_recipients.email` and matching `contact_import_skipped_rows.email` to `NULL` while preserving Campaign totals and delivery events, clears plaintext email from any existing Suppression rows, and retains a non-removable keyed HMAC-SHA256 Suppression hash (`email: null, erased: true`) when an Opt-out, unsubscribe, or existing Suppression applies.",
       summary: "Delete a Contact",
     },
   ],
@@ -1654,7 +1654,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "suppressions.list",
     {
       description:
-        "Returns a cursor-paged list of Suppressed email addresses in the Organization, newest first.",
+        "Returns a cursor-paged list of Suppressions in the Organization, newest first. GDPR-erased rows return `email: null`, `erased: true`, and a non-reversible truncated `keyedHashPrefix`.",
       summary: "List Suppressions",
     },
   ],
@@ -1662,7 +1662,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "suppressions.export",
     {
       description:
-        "Streams a formula-escaped CSV export of Suppressed email addresses matching the supplied `reason` and `search` filters, newest first.",
+        "Streams a formula-escaped CSV export of Suppressions matching the supplied `reason` and `search` filters, newest first. GDPR-erased keyed-hash rows export as `[erased:hmac:…]` with no plaintext email.",
       summary: "Export Suppressions as CSV",
     },
   ],
@@ -1678,7 +1678,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "suppressions.remove",
     {
       description:
-        "Removes a `manual` Suppression. Bounce, complaint, and deleted-unsubscribed Suppressions cannot be removed (`409 SuppressionNotRemovable`).",
+        "Removes a non-erased `manual` Suppression. Bounce, complaint, deleted-unsubscribed, and GDPR-erased keyed-hash Suppressions cannot be removed (`409 SuppressionNotRemovable`).",
       summary: "Remove a manual Suppression",
     },
   ],
@@ -3940,7 +3940,7 @@ const SCHEMA_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "SuppressionEncoded",
-    "Organization-wide email address Suppression record with reason and creation timestamp.",
+    "Organization-wide Suppression record with reason, creation timestamp, and either plaintext `email` or GDPR-erased keyed-hash metadata (`email: null`, `erased: true`, truncated `keyedHashPrefix`).",
   ],
   ["TagEncoded", "Organization-scoped Tag label and attached Contact count."],
   [

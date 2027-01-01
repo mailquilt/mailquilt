@@ -609,7 +609,7 @@ const findExactSuppressionByEmail = (email: string) =>
       );
 
       const match = page.suppressions.find(
-        (s) => s.email.toLowerCase() === email
+        (s) => s.email !== null && s.email.toLowerCase() === email
       );
 
       if (match !== undefined) {
@@ -1321,6 +1321,8 @@ const runInspectWorkspaceHealth = Effect.gen(
       suppressions: {
         recentSample: suppressions.suppressions.slice(0, 10).map((s) => ({
           email: s.email,
+          erased: s.erased,
+          keyedHashPrefix: s.keyedHashPrefix,
           reason: s.reason,
         })),
         total: suppressions.total,

@@ -1,8 +1,8 @@
 import { DateTime } from "effect";
 import { assert, describe, it } from "vitest";
 
-import { ListIdSchema } from "../ids.ts";
 import { createCsvStreamParser } from "../imports/csv-parser.ts";
+import { formatKeyedHashDisplayPrefix, ListIdSchema } from "../index.ts";
 import {
   escapeCsvCell,
   formatContactCsvHeader,
@@ -228,12 +228,25 @@ describe("CSV export escaping and serialization", () => {
   it("serializes Suppression rows with formula-injection escaping and RFC 4180 quoting", () => {
     const createdAt = DateTime.makeUnsafe("2026-11-21T09:00:00.000Z");
 
+    const sampleHash =
+      "9f2a4c0123456789abcdef0123456789abcdef0123456789abcdef0123458b1e";
+
+    const prefix = formatKeyedHashDisplayPrefix(sampleHash);
+    assert.strictEqual(prefix, "hmac:9f2a4c…8b1e");
+
     const csv =
       formatSuppressionCsvHeader() +
       formatSuppressionCsvRows([
         { createdAt, email: "ada@example.com", reason: "manual" },
         { createdAt, email: "=cmd@example.com", reason: "hard-bounce" },
         { createdAt, email: '+1,quoted"name@example.com', reason: "complaint" },
+        {
+          createdAt,
+          email: null,
+          keyedHashPrefix: prefix,
+          reason: "unsubscribed",
+        },
+        { createdAt, email: null, reason: "complaint" },
       ]);
 
     const parsed = parseCsvText(csv);
@@ -248,6 +261,8 @@ describe("CSV export escaping and serialization", () => {
       ["ada@example.com", "manual", "2026-11-21T09:00:00.000Z"],
       ["'=cmd@example.com", "hard-bounce", "2026-11-21T09:00:00.000Z"],
       ["'+1,quoted\"name@example.com", "complaint", "2026-11-21T09:00:00.000Z"],
+      ["[erased:hmac:9f2a4c…8b1e]", "unsubscribed", "2026-11-21T09:00:00.000Z"],
+      ["[erased]", "complaint", "2026-11-21T09:00:00.000Z"],
     ]);
   });
 

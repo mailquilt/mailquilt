@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { SquareChip } from "../../brand/quilt-block.tsx";
 import {
   DownloadSimpleIcon,
   FileArrowUpIcon,
@@ -236,12 +237,34 @@ const features = tableFeatures({});
 const helper = createColumnHelper<typeof features, SuppressionRow>();
 
 const COLUMNS = helper.columns([
-  helper.accessor((row) => row.suppression.email, {
-    cell: ({ getValue }) => (
-      <span className="block font-medium text-kumo-strong sm:py-2.5">
-        <Breakable value={getValue()} />
-      </span>
-    ),
+  helper.accessor((row) => row.suppression, {
+    cell: ({ getValue }) => {
+      const { email, erased, keyedHashPrefix } = getValue();
+
+      if (erased || email === null) {
+        return (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:py-2.5">
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <span className="font-medium text-kumo-strong">
+                Erased contact
+              </span>
+              <SquareChip>Keyed hash</SquareChip>
+            </span>
+            {keyedHashPrefix === null ? null : (
+              <span className="font-mono text-xs text-kumo-subtle tabular-nums">
+                {keyedHashPrefix}
+              </span>
+            )}
+          </span>
+        );
+      }
+
+      return (
+        <span className="block font-medium text-kumo-strong sm:py-2.5">
+          <Breakable value={email} />
+        </span>
+      );
+    },
     header: "Email",
     id: "email",
   }),
@@ -265,7 +288,9 @@ const COLUMNS = helper.columns([
   }),
   helper.display({
     cell: ({ row }) =>
-      row.original.suppression.reason === "manual" ? (
+      row.original.suppression.reason === "manual" &&
+      !row.original.suppression.erased &&
+      row.original.suppression.email !== null ? (
         <RemoveAction {...row.original} />
       ) : (
         <CantBeRemoved />
@@ -612,6 +637,10 @@ export const SuppressionsPage = ({
 
     const shown = page.data;
 
+    const hasErasedRows = shown.suppressions.some(
+      (item) => item.erased || item.email === null
+    );
+
     return (
       <>
         {toolbar}
@@ -647,6 +676,13 @@ export const SuppressionsPage = ({
             }))}
           />
         </TableRegion>
+        {hasErasedRows ? (
+          <p className="mt-3 text-sm text-kumo-subtle">
+            Erased contacts store no plaintext email address. Future imports,
+            API upserts, and sends match the organization’s keyed hash and block
+            automatically.
+          </p>
+        ) : null}
       </>
     );
   };

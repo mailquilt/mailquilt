@@ -16,7 +16,7 @@ import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { TemplatesLive } from "../src/repositories/templates.ts";
-import { migratedPgLayer, PostgresLive } from "./postgres.ts";
+import { migratedPgLayer, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -42,6 +42,7 @@ const SearchTestLive = Layer.mergeAll(
   FakeSessions
 ).pipe(
   Layer.provide(DatabaseLive),
+  Layer.provide(testCipherLayer),
   Layer.provide(SecureRandom.layerWebCrypto),
   Layer.provideMerge(migratedPgLayer),
   Layer.provide(PostgresLive)

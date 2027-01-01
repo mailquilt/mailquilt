@@ -1139,7 +1139,14 @@ export const emailableContactCondition = (
   and not exists (
     select 1 from suppressions x
     where x.organization_id = ${organizationId}
-      and lower(x.email) = lower(${contactAlias}.email)
+      and (
+        lower(x.email) = lower(${contactAlias}.email)
+        or (
+          x.email_hash is not null
+          and ${contactAlias}.email_hash is not null
+          and x.email_hash = ${contactAlias}.email_hash
+        )
+      )
   )
 `;
 
@@ -1380,7 +1387,14 @@ export const campaignRecipientsSql = ({
       and not exists (
         select 1 from suppressions x
         where x.organization_id = c.organization_id
-          and lower(x.email) = lower(c.email)
+          and (
+            lower(x.email) = lower(c.email)
+            or (
+              x.email_hash is not null
+              and c.email_hash is not null
+              and x.email_hash = c.email_hash
+            )
+          )
       )
   `;
   }
@@ -1397,7 +1411,14 @@ export const campaignRecipientsSql = ({
       and not exists (
         select 1 from suppressions x
         where x.organization_id = c.organization_id
-          and lower(x.email) = lower(c.email)
+          and (
+            lower(x.email) = lower(c.email)
+            or (
+              x.email_hash is not null
+              and c.email_hash is not null
+              and x.email_hash = c.email_hash
+            )
+          )
       )
   `;
 };

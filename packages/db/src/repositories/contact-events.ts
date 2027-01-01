@@ -1,4 +1,8 @@
-import { ContactEvents, currentOrganizationId } from "@repo/core";
+import {
+  ContactEvents,
+  CredentialCipher,
+  currentOrganizationId,
+} from "@repo/core";
 import type { RecordContactEventTarget } from "@repo/core";
 import {
   ContactEvent,
@@ -19,6 +23,10 @@ import {
   newestFirstPage,
   withRepeatableReadReadOnly,
 } from "../helpers/newest-first-page.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../helpers/suppression-hash.ts";
 import { contactEventIdempotency, contactEvents, contacts } from "../schema.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
@@ -64,6 +72,7 @@ export const ContactEventsLive = Layer.effect(
   ContactEvents,
   Effect.gen(function* contactEventsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
@@ -151,6 +160,7 @@ export const ContactEventsLive = Layer.effect(
 
     const resolveOrCreateContact = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       target: RecordContactEventTarget
     ) =>
       Effect.gen(function* resolveTargetContact() {
@@ -194,10 +204,12 @@ export const ContactEventsLive = Layer.effect(
 
         const candidateContactId = yield* withRandom(newContactId);
 
+        const emailHash = computeSuppressionEmailHash(orgKey, target.email);
+
         const { rows: inserted } = yield* db
           .execute<{ readonly id: string }>(sql`
-            insert into contacts (id, organization_id, email)
-            values (${candidateContactId}, ${organization}, ${target.email})
+            insert into contacts (id, organization_id, email, email_hash)
+            values (${candidateContactId}, ${organization}, ${target.email}, ${emailHash})
             on conflict (organization_id, lower(email)) do nothing
             returning id
           `)
@@ -505,6 +517,14 @@ export const ContactEventsLive = Layer.effect(
       record: (input) =>
         Effect.gen(function* recordEvent() {
           const organization = yield* currentOrganizationId;
+
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
           const candidateEventId = yield* withRandom(newEventId);
           const properties = input.properties ?? {};
 
@@ -567,6 +587,7 @@ export const ContactEventsLive = Layer.effect(
 
                 const contactId = yield* resolveOrCreateContact(
                   organization,
+                  orgKey,
                   input.target
                 );
 

@@ -154,7 +154,7 @@ const suppressionsOf = ({ client, params }: Owner) =>
       Effect.map((page) =>
         page.suppressions.map(
           ({ email, reason }) =>
-            [email, reason] satisfies readonly [string, SuppressionReason]
+            [email ?? "", reason] satisfies readonly [string, SuppressionReason]
         )
       )
     );

@@ -2,6 +2,7 @@ import {
   CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
   Campaigns,
   CampaignSnapshotConfig,
+  CredentialCipher,
 } from "@repo/core";
 import { Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -21,6 +22,7 @@ const makeCampaignsLive = (config?: { readonly snapshotChunkSize?: number }) =>
     Campaigns,
     Effect.gen(function* campaignsRepository() {
       const db = yield* Database;
+      const cipher = yield* CredentialCipher;
       const random = yield* SecureRandom.SecureRandom;
 
       const resolveSnapshotChunkSize = Effect.gen(function* resolveChunkSize() {
@@ -41,7 +43,7 @@ const makeCampaignsLive = (config?: { readonly snapshotChunkSize?: number }) =>
 
       return {
         ...makeCampaignCrudMethods({ db, lookups, random }),
-        ...makeCampaignDispatchMethods({ db, lookups, random }),
+        ...makeCampaignDispatchMethods({ cipher, db, lookups, random }),
         ...makeCampaignSnapshotMethods({
           db,
           lookups,

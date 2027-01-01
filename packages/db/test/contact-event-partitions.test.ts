@@ -11,7 +11,11 @@ import { SqlClient } from "effect/sql";
 import { DatabaseLive } from "../src/database.ts";
 import { ContactEventPartitionsLive } from "../src/partitions/contact-event-partitions.ts";
 import { ContactEventsLive } from "../src/repositories/contact-events.ts";
-import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
+import {
+  openMigratedDatabase,
+  PostgresLive,
+  testCipherLayer,
+} from "./postgres.ts";
 
 const databaseWithContact = Effect.gen(function* databaseWithContact() {
   const { pg } = yield* openMigratedDatabase();
@@ -30,6 +34,7 @@ const databaseWithContact = Effect.gen(function* databaseWithContact() {
     ContactEventPartitionsLive.pipe(Layer.provide(database)),
     ContactEventsLive.pipe(
       Layer.provide(database),
+      Layer.provide(testCipherLayer),
       Layer.provide(SecureRandom.layerWebCrypto)
     )
   );

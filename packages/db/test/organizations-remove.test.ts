@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 import { DatabaseLive } from "../src/database.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_remove_owner");
 const CO_OWNER_ID = UserIdSchema.make("usr_remove_co_owner");
@@ -74,7 +74,7 @@ const setupDatabase = Effect.gen(function* setupOrgRemoveDatabase() {
     pg,
     sessions,
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database))
@@ -836,7 +836,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             connB,
             sessions,
             OrganizationsLive.pipe(
-              Layer.provide(databaseB),
+              Layer.provide(Layer.mergeAll(databaseB, testCipherLayer)),
               Layer.provide(SecureRandom.layerWebCrypto)
             ),
             RateLimiterLive.pipe(Layer.provide(databaseB))

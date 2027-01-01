@@ -1,10 +1,15 @@
-import { currentOrganizationId, Suppressions } from "@repo/core";
+import {
+  CredentialCipher,
+  currentOrganizationId,
+  Suppressions,
+} from "@repo/core";
 import type {
   OrganizationId,
   SuppressionId,
   SuppressionReason,
 } from "@repo/domain";
 import {
+  formatKeyedHashDisplayPrefix,
   newSuppressionId,
   SuppressionIdSchema,
   SuppressionNotFound,
@@ -13,7 +18,7 @@ import {
   SuppressionReasonSchema,
   SuppressionsAdded,
 } from "@repo/domain";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -23,6 +28,11 @@ import {
   newestFirstPage,
   withRepeatableReadReadOnly,
 } from "../helpers/newest-first-page.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+  normalizeSuppressionEmail,
+} from "../helpers/suppression-hash.ts";
 import { suppressions } from "../schema.ts";
 
 const decodePage = Schema.decodeUnknownEffect(SuppressionPage);
@@ -34,6 +44,7 @@ const decodeReason = Schema.decodeUnknownSync(SuppressionReasonSchema);
 const suppressionColumns = {
   createdAt: suppressions.createdAt,
   email: suppressions.email,
+  emailHash: suppressions.emailHash,
   id: suppressions.id,
   reason: suppressions.reason,
 };
@@ -55,18 +66,26 @@ const inOrganization = (organization: OrganizationId, id: SuppressionId) =>
   and(eq(suppressions.organizationId, organization), eq(suppressions.id, id));
 
 const firstSpellingOfEachAddress = (emails: readonly string[]) => {
-  const byLowerCase = new Map<string, string>();
+  const byNormalized = new Map<string, string>();
 
   for (const email of emails) {
-    const key = email.toLowerCase();
+    const key = normalizeSuppressionEmail(email);
 
-    if (!byLowerCase.has(key)) {
-      byLowerCase.set(key, email);
+    if (!byNormalized.has(key)) {
+      byNormalized.set(key, email);
     }
   }
 
-  return [...byLowerCase.values()];
+  return [...byNormalized.values()];
 };
+
+const toKeyedHashPrefix = (row: {
+  readonly email: string | null;
+  readonly emailHash: string | null;
+}) =>
+  row.email === null && row.emailHash !== null
+    ? formatKeyedHashDisplayPrefix(row.emailHash)
+    : null;
 
 /**
  * An Organization's Suppressions in Postgres. Every query is scoped to the
@@ -76,6 +95,7 @@ export const SuppressionsLive = Layer.effect(
   Suppressions,
   Effect.gen(function* suppressionsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
     return {
@@ -84,15 +104,65 @@ export const SuppressionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const addresses = firstSpellingOfEachAddress(emails);
 
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          const prepared = addresses.map((email) => ({
+            email,
+            emailHash: computeSuppressionEmailHash(orgKey, email),
+          }));
+
+          const existingByHash = yield* db
+            .select({ emailHash: suppressions.emailHash })
+            .from(suppressions)
+            .where(
+              and(
+                eq(suppressions.organizationId, organization),
+                inArray(
+                  suppressions.emailHash,
+                  prepared.map((entry) => entry.emailHash)
+                )
+              )
+            );
+
+          const blockedHashes = new Set<string>();
+
+          for (const row of existingByHash) {
+            if (row.emailHash !== null) {
+              blockedHashes.add(row.emailHash);
+            }
+          }
+
+          const toInsert = prepared.filter(
+            (entry) => !blockedHashes.has(entry.emailHash)
+          );
+
+          if (toInsert.length === 0) {
+            const result = yield* decodeAdded({
+              added: 0,
+              alreadySuppressed: addresses.length,
+            });
+
+            return {
+              addedEmails: [],
+              result,
+            };
+          }
+
           const ids = yield* Effect.all(
-            addresses.map(() => newSuppressionId)
+            toInsert.map(() => newSuppressionId)
           ).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
 
           const added = yield* db
             .insert(suppressions)
             .values(
-              addresses.map((email, index) => ({
-                email,
+              toInsert.map((entry, index) => ({
+                email: entry.email,
+                emailHash: entry.emailHash,
                 id: ids[index] ?? "",
                 organizationId: organization,
                 reason: "manual",
@@ -101,13 +171,21 @@ export const SuppressionsLive = Layer.effect(
             .onConflictDoNothing()
             .returning({ email: suppressions.email });
 
+          const addedEmails: string[] = [];
+
+          for (const row of added) {
+            if (row.email !== null) {
+              addedEmails.push(row.email);
+            }
+          }
+
           const result = yield* decodeAdded({
-            added: added.length,
-            alreadySuppressed: addresses.length - added.length,
+            added: addedEmails.length,
+            alreadySuppressed: addresses.length - addedEmails.length,
           });
 
           return {
-            addedEmails: added.map((row) => row.email),
+            addedEmails,
             result,
           };
         }).pipe(Effect.orDie),
@@ -146,6 +224,7 @@ export const SuppressionsLive = Layer.effect(
               rows: items.map((row) => ({
                 createdAt: DateTime.fromDateUnsafe(row.createdAt),
                 email: row.email,
+                keyedHashPrefix: toKeyedHashPrefix(row),
                 reason: decodeReason(row.reason),
               })),
             };
@@ -178,8 +257,12 @@ export const SuppressionsLive = Layer.effect(
             return yield* decodePage({
               ...page,
               suppressions: items.map((row) => ({
-                ...row,
                 createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                email: row.email,
+                erased: row.email === null,
+                id: row.id,
+                keyedHashPrefix: toKeyedHashPrefix(row),
+                reason: row.reason,
               })),
             }).pipe(Effect.orDie);
           })
@@ -194,7 +277,8 @@ export const SuppressionsLive = Layer.effect(
             .where(
               and(
                 inOrganization(organization, id),
-                eq(suppressions.reason, "manual")
+                eq(suppressions.reason, "manual"),
+                isNotNull(suppressions.email)
               )
             )
             .returning({ id: suppressions.id })
@@ -224,13 +308,14 @@ export const SuppressionsLive = Layer.effect(
             .where(
               and(
                 inOrganization(organization, id),
-                eq(suppressions.reason, "manual")
+                eq(suppressions.reason, "manual"),
+                isNotNull(suppressions.email)
               )
             )
             .returning({ email: suppressions.email, id: suppressions.id })
             .pipe(Effect.orDie);
 
-          if (removed !== undefined) {
+          if (removed !== undefined && removed.email !== null) {
             return removed.email;
           }
 
