@@ -524,42 +524,95 @@ export const SignupFormAdditionalListsSection = ({
 };
 
 /**
- * Selects between the instance's default spam protection (Turnstile or
- * honeypot) and Mailquilt's self-hosted, zero-cookie ALTCHA proof-of-work.
+ * Selects per-List spam protection across self-hosted ALTCHA, hCaptcha,
+ * Cloudflare Turnstile, and (on self-hosted installs) honeypot-only fallback.
  */
 export const SignupFormSpamProtectionField = ({
-  instanceUsesTurnstile,
+  availableCaptchaProviders,
+  hosted,
   onChange,
   value,
 }: {
-  instanceUsesTurnstile: boolean;
+  availableCaptchaProviders: {
+    readonly hcaptcha: boolean;
+    readonly turnstile: boolean;
+  };
+  hosted: boolean;
   onChange: (next: SignupFormSpamProtection) => void;
-  value: SignupFormSpamProtection;
-}) => (
-  <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-5">
-    <CardRadioGroup<SignupFormSpamProtection>
-      legend="Spam protection"
-      onValueChange={(next) => {
-        if (next === "none" || next === "altcha") {
-          onChange(next);
-        }
-      }}
-      value={value}
-    >
-      <Radio.Item
-        description={
-          instanceUsesTurnstile
-            ? "Uses Cloudflare Turnstile and IP rate limits."
-            : "Uses a hidden honeypot field and IP rate limits."
-        }
-        label="Default protection"
-        value="none"
-      />
-      <Radio.Item
-        description="Zero third-party scripts and zero cookies. Solved in the visitor’s browser using SHA-256 proof-of-work."
-        label="Self-hosted ALTCHA"
-        value="altcha"
-      />
-    </CardRadioGroup>
-  </div>
-);
+  value: Exclude<SignupFormSpamProtection, "none">;
+}) => {
+  const hcaptchaConfigured = availableCaptchaProviders.hcaptcha;
+  const turnstileConfigured = availableCaptchaProviders.turnstile;
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-5">
+      <CardRadioGroup<Exclude<SignupFormSpamProtection, "none">>
+        legend="Spam protection"
+        onValueChange={(next) => {
+          if (
+            next === "altcha" ||
+            (next === "hcaptcha" && hcaptchaConfigured) ||
+            (next === "turnstile" && turnstileConfigured) ||
+            (next === "honeypot" && !hosted)
+          ) {
+            onChange(next);
+          }
+        }}
+        orientation="vertical"
+        value={value}
+      >
+        <Radio.Item
+          description="Zero cookies and zero third-party requests. Solved in the visitor’s browser using SHA-256 proof-of-work."
+          label={
+            <span className="flex flex-wrap items-center gap-2">
+              <span>Self-hosted ALTCHA</span>
+              <SquareChip>Zero third-party scripts</SquareChip>
+            </span>
+          }
+          value="altcha"
+        />
+        <Radio.Item
+          description={
+            hcaptchaConfigured
+              ? "Verifies signups with hCaptcha. Loads js.hcaptcha.com on hosted and embedded forms."
+              : "Set HCAPTCHA_SITE_KEY and HCAPTCHA_SECRET_KEY on your server to enable hCaptcha."
+          }
+          disabled={!hcaptchaConfigured}
+          label={
+            <span className="flex flex-wrap items-center gap-2">
+              <span>hCaptcha</span>
+              <SquareChip tone={hcaptchaConfigured ? "strong" : "default"}>
+                {hcaptchaConfigured ? "Configured" : "Not configured"}
+              </SquareChip>
+            </span>
+          }
+          value="hcaptcha"
+        />
+        <Radio.Item
+          description={
+            turnstileConfigured
+              ? "Verifies signups with Cloudflare Turnstile. Loads challenges.cloudflare.com on hosted and embedded forms."
+              : "Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY on your server to enable Turnstile."
+          }
+          disabled={!turnstileConfigured}
+          label={
+            <span className="flex flex-wrap items-center gap-2">
+              <span>Cloudflare Turnstile</span>
+              <SquareChip tone={turnstileConfigured ? "strong" : "default"}>
+                {turnstileConfigured ? "Configured" : "Not configured"}
+              </SquareChip>
+            </span>
+          }
+          value="turnstile"
+        />
+        {hosted ? null : (
+          <Radio.Item
+            description="Uses a hidden honeypot field and IP rate limits with zero scripts."
+            label="None (honeypot only)"
+            value="honeypot"
+          />
+        )}
+      </CardRadioGroup>
+    </div>
+  );
+};

@@ -7,11 +7,12 @@ import {
   PASSWORD_COMPROMISED_MESSAGE,
   UNREACHABLE_MESSAGE,
 } from "../auth/auth-client.ts";
-import { NewAccountForm } from "../auth/new-account-form.tsx";
 import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "../auth/turnstile-widget.tsx";
+  CAPTCHA_REQUIRED_MESSAGE,
+  CaptchaWidget,
+  resolveAuthCaptcha,
+} from "../auth/captcha-widget.tsx";
+import { NewAccountForm } from "../auth/new-account-form.tsx";
 import { WarningIcon } from "../icons/icons.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { Redirect } from "../layout/redirect.tsx";
@@ -32,6 +33,7 @@ export const SetupPage = () => {
   const markSetUp = useMarkSetUp();
   const navigate = useNavigate();
   const status = useInstanceStatusOfGate();
+  const authCaptcha = resolveAuthCaptcha(status);
 
   const [telemetryEnabled, setTelemetryEnabled] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -132,19 +134,20 @@ export const SetupPage = () => {
             afterFields={
               <>
                 {telemetryControl}
-                <TurnstileWidget
+                <CaptchaWidget
                   error={turnstileError}
                   onToken={handleToken}
+                  provider={authCaptcha?.provider}
                   resetSignal={resetSignal}
-                  siteKey={status.turnstileSiteKey}
+                  siteKey={authCaptcha?.siteKey ?? null}
                 />
               </>
             }
             busy={setUp.isPending}
             busyLabel="Creating admin account…"
             onSubmit={(account) => {
-              if (status.turnstileSiteKey && !turnstileToken) {
-                setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+              if (authCaptcha && !turnstileToken) {
+                setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
 
                 return;
               }
@@ -160,7 +163,7 @@ export const SetupPage = () => {
                 },
                 {
                   onError: () => {
-                    if (status.turnstileSiteKey) {
+                    if (authCaptcha) {
                       setResetSignal((count) => count + 1);
                     }
                   },

@@ -47,6 +47,8 @@ const renderSignUp = ({
   server.use(
     http.get("*/api/instance", () =>
       HttpResponse.json({
+        authCaptchaProvider: turnstileSiteKey === null ? "none" : "turnstile",
+        hcaptchaSiteKey: null,
         hosted,
         imageUploadsEnabled: false,
         magicLinkEnabled: false,

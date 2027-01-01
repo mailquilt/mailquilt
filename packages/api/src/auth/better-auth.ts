@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
+import { CAPTCHA_TOKEN_HEADER, TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import type {
   BillingAccounts,
   Instance,
@@ -17,6 +17,7 @@ import {
   Captcha,
   DeploymentMode,
   hasPendingInvitationForEmail,
+  HCAPTCHA_RESPONSE_FIELD,
   notifyOwnersOfUserOrganizations,
   PasswordBreachChecker,
   RateLimiter,
@@ -273,8 +274,10 @@ const extractResetPasswordToken = (ctx: {
   return token && token.trim().length > 0 ? token : null;
 };
 
-const TurnstileBody = Schema.Struct({
+const CaptchaBody = Schema.Struct({
+  [HCAPTCHA_RESPONSE_FIELD]: Schema.optionalKey(Schema.String),
   [TURNSTILE_RESPONSE_FIELD]: Schema.optionalKey(Schema.String),
+  captchaToken: Schema.optionalKey(Schema.String),
   turnstileToken: Schema.optionalKey(Schema.String),
 });
 
@@ -658,11 +661,17 @@ const makeAuth: Effect.Effect<
       return;
     }
 
-    const headerToken = ctx.headers?.get(TURNSTILE_TOKEN_HEADER) ?? "";
-    const parsedBody = Schema.decodeUnknownOption(TurnstileBody)(ctx.body);
+    const headerToken =
+      ctx.headers?.get(CAPTCHA_TOKEN_HEADER) ??
+      ctx.headers?.get(TURNSTILE_TOKEN_HEADER) ??
+      "";
+
+    const parsedBody = Schema.decodeUnknownOption(CaptchaBody)(ctx.body);
 
     const bodyToken = Option.isSome(parsedBody)
-      ? (parsedBody.value[TURNSTILE_RESPONSE_FIELD] ??
+      ? (parsedBody.value.captchaToken ??
+        parsedBody.value[HCAPTCHA_RESPONSE_FIELD] ??
+        parsedBody.value[TURNSTILE_RESPONSE_FIELD] ??
         parsedBody.value.turnstileToken ??
         "")
       : "";

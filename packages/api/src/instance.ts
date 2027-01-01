@@ -58,14 +58,23 @@ export const InstanceHandlers = HttpApiBuilder.group(
           const publicPagesUrl = yield* PublicPagesUrl;
           const trackingDomainConfig = yield* TrackingDomainConfig;
 
+          const authCaptchaProvider = hosted ? captcha.authProvider : "none";
+
+          const hcaptchaSiteKey =
+            hosted && captcha.authProvider === "hcaptcha"
+              ? captcha.siteKeys.hcaptcha
+              : null;
+
           const turnstileSiteKey =
-            hosted && captcha.challenge.kind === "turnstile"
-              ? captcha.challenge.siteKey
+            hosted && captcha.authProvider === "turnstile"
+              ? captcha.siteKeys.turnstile
               : null;
 
           return new InstanceStatus({
             ...base,
+            authCaptchaProvider,
             domainConnectEnabled: Option.isSome(domainConnectConfig.signing),
+            hcaptchaSiteKey,
             hosted,
             publicPagesOrigin:
               hosted || publicPagesUrl.separateDomain

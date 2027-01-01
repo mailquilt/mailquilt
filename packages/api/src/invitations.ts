@@ -1,4 +1,8 @@
-import { MailquiltApi, TURNSTILE_TOKEN_HEADER } from "@repo/contract";
+import {
+  CAPTCHA_TOKEN_HEADER,
+  MailquiltApi,
+  TURNSTILE_TOKEN_HEADER,
+} from "@repo/contract";
 import {
   acceptInvitation,
   acceptInvitationWithNewAccount,
@@ -124,8 +128,14 @@ export const InvitationsHandlers = HttpApiBuilder.group(
                 authConfig.clientIpHeader
               );
 
-              const headerToken = request.headers[TURNSTILE_TOKEN_HEADER] ?? "";
-              const bodyToken = payload.turnstileToken ?? "";
+              const headerToken =
+                request.headers[CAPTCHA_TOKEN_HEADER] ??
+                request.headers[TURNSTILE_TOKEN_HEADER] ??
+                "";
+
+              const bodyToken =
+                payload.captchaToken ?? payload.turnstileToken ?? "";
+
               const turnstileToken = headerToken.trim() || bodyToken.trim();
               const password = Redacted.value(payload.password);
 

@@ -617,6 +617,8 @@ describe("multilingual campaign studio state and UI", () => {
           socialProviders: { github: false, google: false },
           telemetryEnvDisabled: false,
           trackingCnameTarget: null,
+          authCaptchaProvider: "none",
+          hcaptchaSiteKey: null,
           turnstileSiteKey: null,
         })
       ),

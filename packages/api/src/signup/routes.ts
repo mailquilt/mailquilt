@@ -1,6 +1,7 @@
 import {
   ALTCHA_FIELD_NAME,
   createPublicAltchaChallenge,
+  HCAPTCHA_RESPONSE_FIELD,
   HONEYPOT_FIELD_NAME,
   makeSignupPageCache,
   publicSignupPage,
@@ -57,6 +58,10 @@ import {
   SIGNUP_ALTCHA_SCRIPT_ASSET,
   SIGNUP_ALTCHA_SCRIPT_PATH,
 } from "./altcha-script.ts";
+import {
+  SIGNUP_HCAPTCHA_SCRIPT_ASSET,
+  SIGNUP_HCAPTCHA_SCRIPT_PATH,
+} from "./hcaptcha-script.ts";
 import {
   failedSignupPage,
   notFoundSignupPage,
@@ -273,6 +278,19 @@ const serveSignupAltchaScript = Effect.gen(
   }
 );
 
+const serveSignupHCaptchaScript = Effect.gen(
+  function* handleSignupHCaptchaScript() {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+
+    return servePrecompressedAsset(request, SIGNUP_HCAPTCHA_SCRIPT_ASSET, {
+      enableNotModified: true,
+      headers: IMMUTABLE_SCRIPT_HEADERS,
+      includeEtag: true,
+      status: 200,
+    });
+  }
+);
+
 const serveAltchaChallenge = Effect.gen(function* handleAltchaChallenge() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const slug = yield* slugParam;
@@ -329,6 +347,18 @@ const serveAltchaChallenge = Effect.gen(function* handleAltchaChallenge() {
   );
 });
 
+const challengeCspMode = (challenge: PublicSignupPage["challenge"]) => {
+  if (challenge.kind === "hcaptcha") {
+    return "hcaptcha" as const;
+  }
+
+  if (challenge.kind === "turnstile") {
+    return "turnstile" as const;
+  }
+
+  return "none" as const;
+};
+
 const showPage = Effect.gen(function* showSignupPage() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const slug = yield* slugParam;
@@ -344,7 +374,7 @@ const showPage = Effect.gen(function* showSignupPage() {
     Effect.map((loaded) => {
       if (submitted) {
         return signupHtmlPage(submittedSignupPage(loaded.form, footer), {
-          turnstile: false,
+          captchaMode: "none",
         });
       }
 
@@ -362,8 +392,8 @@ const showPage = Effect.gen(function* showSignupPage() {
             utm: prefill.utm,
           }),
           {
+            captchaMode: challengeCspMode(loaded.challenge),
             status: 200,
-            turnstile: loaded.challenge.kind === "turnstile",
           }
         );
       }
@@ -371,7 +401,7 @@ const showPage = Effect.gen(function* showSignupPage() {
       const asset = getOrRenderSignupPage(loaded, footer);
 
       return precompressedSignupHtmlPage(request, asset, {
-        turnstile: loaded.challenge.kind === "turnstile",
+        captchaMode: challengeCspMode(loaded.challenge),
       });
     }),
     Effect.catchTag("SignupFormNotFound", () =>
@@ -381,8 +411,8 @@ const showPage = Effect.gen(function* showSignupPage() {
       logFailure(Cause.die(defect)).pipe(
         Effect.as(
           signupHtmlPage(failedSignupPage(pathOf(slug), footer), {
+            captchaMode: "none",
             status: 500,
-            turnstile: false,
           })
         )
       )
@@ -427,7 +457,7 @@ const renderFormError = (
         selectedAdditionalListIds: state.selectedAdditionalListIds,
         utm: state.utm,
       }),
-      { status: 400, turnstile: challenge.kind === "turnstile" }
+      { captchaMode: challengeCspMode(challenge), status: 400 }
     );
   };
 
@@ -464,7 +494,7 @@ const renderTypoSuggestion = (
         typoSuggestion,
         utm: state.utm,
       }),
-      { status: 200, turnstile: challenge.kind === "turnstile" }
+      { captchaMode: challengeCspMode(challenge), status: 200 }
     );
 
   if (loadedPage !== undefined) {
@@ -502,6 +532,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     emailAction === "keep" ? email : fieldOf(fields, "keep_email");
 
   const captchaToken = fieldOf(fields, TURNSTILE_RESPONSE_FIELD);
+  const hcaptchaToken = fieldOf(fields, HCAPTCHA_RESPONSE_FIELD);
   const altchaPayload = fieldOf(fields, ALTCHA_FIELD_NAME);
   const honeypot = fieldOf(fields, HONEYPOT_FIELD_NAME);
   const customFieldValues = extractCustomFieldValuesFromForm(fields);
@@ -542,6 +573,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       captchaToken,
       customFieldValues,
       email,
+      hcaptchaToken,
       honeypot,
       keepEmail: keepEmail === "" ? undefined : keepEmail,
       locale: rawLocale === "" ? undefined : rawLocale,
@@ -647,8 +679,8 @@ const submit = Effect.gen(function* handleSignupSubmit() {
               loadedPage?.form.recipientLocale
             ),
             {
+              captchaMode: "none",
               status: 500,
-              turnstile: false,
             }
           )
         )
@@ -688,6 +720,7 @@ export const DefaultSignupPageCacheMiddleware = HttpRouter.middleware(
 export const SignupRoutes = Layer.mergeAll(
   HttpRouter.add("GET", SIGNUP_TYPO_SCRIPT_PATH, serveSignupTypoScript),
   HttpRouter.add("GET", SIGNUP_ALTCHA_SCRIPT_PATH, serveSignupAltchaScript),
+  HttpRouter.add("GET", SIGNUP_HCAPTCHA_SCRIPT_PATH, serveSignupHCaptchaScript),
   HttpRouter.add("GET", "/subscribe/:slug/challenge", serveAltchaChallenge),
   HttpRouter.add("GET", "/subscribe/:slug", showPage),
   HttpRouter.add("POST", "/subscribe/:slug", submit)

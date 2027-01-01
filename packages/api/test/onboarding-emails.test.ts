@@ -1,10 +1,6 @@
 import { assert, layer } from "@effect/vitest";
 import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
-import {
-  Captcha,
-  maintainOnboardingLifecycleEmails,
-  SignedTokens,
-} from "@repo/core";
+import { maintainOnboardingLifecycleEmails, SignedTokens } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import {
   ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT,
@@ -13,7 +9,7 @@ import {
   onboardingStalledSetupEmailSubject,
   onboardingTrialEndingEmailSubject,
 } from "@repo/domain";
-import { DateTime, Duration, Effect, Layer } from "effect";
+import { DateTime, Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -30,6 +26,7 @@ import {
   APP_URL,
   AppFetch,
   makeTestApp,
+  mockTurnstileLayer,
   TRUSTED_IP_HEADER,
 } from "./harness.ts";
 
@@ -37,11 +34,7 @@ const PUBLIC_PAGES_ORIGIN = "https://pages.mailquilt.test";
 const POSTAL_ADDRESS = "Mailquilt Cloud LLC, 100 Market St, San Francisco, CA";
 const VALID_TURNSTILE_TOKEN = "valid-onboarding-turnstile-token";
 
-const hostedCaptcha = Layer.succeed(Captcha, {
-  challenge: { kind: "turnstile", siteKey: "test-site-key" },
-  verify: (submission) =>
-    Effect.succeed(submission.token === VALID_TURNSTILE_TOKEN),
-});
+const hostedCaptcha = mockTurnstileLayer(VALID_TURNSTILE_TOKEN);
 
 const verifyUserAndGetCookie = (email: string, hosted: boolean) =>
   Effect.gen(function* verifyUser() {

@@ -163,6 +163,10 @@ export const createDefaultCaptureFixtures = ({
     additionalListIds: [SECOND_LIST_ID],
     altchaChallengeUrl:
       "https://mail.mailquilt.app/subscribe/weekly-dispatch/challenge",
+    availableCaptchaProviders: {
+      hcaptcha: true,
+      turnstile: hosted,
+    },
     buttonLabel: "Subscribe",
     captchaMode: "altcha",
     captureUtm: true,
@@ -181,6 +185,7 @@ export const createDefaultCaptureFixtures = ({
       },
     ],
     heading: "Weekly Dispatch",
+    hosted,
     hostedUrl: "https://mail.mailquilt.app/subscribe/weekly-dispatch",
     listId: DEFAULT_LIST_ID,
     redirectUrl: "https://fernhillcoffee.com/welcome",
@@ -1713,7 +1718,9 @@ export const createDefaultCaptureFixtures = ({
     growthAnalytics,
     health: { database: "connected" },
     instance: {
+      authCaptchaProvider: "none",
       domainConnectEnabled: hosted,
+      hcaptchaSiteKey: null,
       hosted,
       imageUploadsEnabled: false,
       magicLinkEnabled: hosted,

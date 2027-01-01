@@ -14,7 +14,6 @@ import {
 import {
   BillingCampaignDispatchLaneLive,
   Captcha,
-  CaptchaFromEnv,
   DeploymentModeFromEnv,
   DomainConnectConfigFromEnv,
   EventRetentionFromEnv,
@@ -49,6 +48,7 @@ import {
   AiWritingClientLive,
   BillingAccountsBatchedOverrideLive,
   BillingProviderFromEnv,
+  CaptchaLive,
   CloudflareDnsLive,
   DatabasePoolConfigFromEnv,
   DnsFromEnv,
@@ -185,10 +185,6 @@ const PasswordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
   Layer.provide(noRedirectFetchHttpClientLayer)
 );
 
-const CaptchaLive = CaptchaFromEnv.pipe(
-  Layer.provide(noRedirectFetchHttpClientLayer)
-);
-
 const BillingProviderLive = BillingProviderFromEnv.pipe(
   Layer.provide(noRedirectFetchHttpClientLayer)
 );
@@ -238,7 +234,7 @@ const TelemetryRuntimeInfoLive = Layer.effect(
         !otelDisabled &&
         (Option.getOrUndefined(rawOtelEndpoint)?.trim() ?? "") !== "",
       hasS3: storageBackend === "s3",
-      hasTurnstile: captcha.challenge.kind === "turnstile",
+      hasTurnstile: captcha.siteKeys.turnstile !== null,
       nodeMajor,
     };
   })

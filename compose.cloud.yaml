@@ -18,8 +18,9 @@
 #   VALKEY_PASSWORD       letters and digits only: openssl rand -hex 32
 #   APP_URL               exact https:// origin for the dashboard and API
 #   PUBLIC_PAGES_URL      distinct https:// hostname for public pages and /images/*
-#   TURNSTILE_SITE_KEY    Cloudflare Turnstile site key (required when MAILQUILT_HOSTED=true)
-#   TURNSTILE_SECRET_KEY  Cloudflare Turnstile secret key (required when MAILQUILT_HOSTED=true)
+#   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY, HCAPTCHA_SITE_KEY, HCAPTCHA_SECRET_KEY:
+#                         at least one CAPTCHA provider (Cloudflare Turnstile or
+#                         hCaptcha) is required when MAILQUILT_HOSTED=true.
 #
 # Optional variables (see https://mailquilt.com/docs/self-hosting/configuration
 # and https://mailquilt.com/docs/self-hosting/scaling):
@@ -73,8 +74,11 @@ x-mailquilt-env: &mailquilt-env
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
   GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY for hosted mode}
-  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY for hosted mode}
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+  HCAPTCHA_SITE_KEY: ${HCAPTCHA_SITE_KEY:-}
+  HCAPTCHA_SECRET_KEY: ${HCAPTCHA_SECRET_KEY:-}
+  AUTH_CAPTCHA_PROVIDER: ${AUTH_CAPTCHA_PROVIDER:-}
   TRACKING_CNAME_TARGET: ${TRACKING_CNAME_TARGET:-}
   TLS_ALLOW_SECRET: ${TLS_ALLOW_SECRET:-}
   METRICS_SECRET: ${METRICS_SECRET:-}

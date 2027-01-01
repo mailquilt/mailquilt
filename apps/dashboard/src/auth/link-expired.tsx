@@ -8,10 +8,12 @@ import { SendLinkForm } from "./send-link-form.tsx";
  * fresh link to the address the person types.
  */
 export const LinkExpired = ({
+  captchaProvider,
   error,
   onSent,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly error: string;
   readonly onSent: (email: string) => void;
   readonly turnstileSiteKey?: string | null | undefined;
@@ -25,7 +27,11 @@ export const LinkExpired = ({
       >
         {expired ? "This link has expired" : "This link doesn’t work"}
       </AuthHeading>
-      <SendLinkForm onSent={onSent} turnstileSiteKey={turnstileSiteKey} />
+      <SendLinkForm
+        captchaProvider={captchaProvider}
+        onSent={onSent}
+        turnstileSiteKey={turnstileSiteKey}
+      />
       <p className="mt-6 text-center text-base text-kumo-subtle">
         Already verified?{" "}
         <Link

@@ -1,4 +1,5 @@
 import { AbuseContact, DeploymentMode } from "@repo/core";
+import type { SignupFormSpamProtection } from "@repo/domain";
 import { ByteSize, Effect, Option, Schema } from "effect";
 import {
   HttpIncomingMessage,
@@ -45,6 +46,25 @@ const LEGAL_PAGE_HEADERS = {
 const SIGNUP_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
 const TURNSTILE_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+const HCAPTCHA_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}' https://hcaptcha.com https://js.hcaptcha.com https://*.hcaptcha.com; style-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com; font-src 'self'; img-src 'self'; connect-src 'self' https://hcaptcha.com https://*.hcaptcha.com; frame-src https://hcaptcha.com https://*.hcaptcha.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+/**
+ * Resolves the strict Content Security Policy for a public signup page based
+ * on its active challenge mode. `altcha` and `none` emit zero third-party
+ * captcha domains.
+ */
+export const signupCspFor = (mode: SignupFormSpamProtection | "honeypot") => {
+  if (mode === "hcaptcha") {
+    return HCAPTCHA_CSP;
+  }
+
+  if (mode === "turnstile") {
+    return TURNSTILE_CSP;
+  }
+
+  return SIGNUP_CSP;
+};
 
 /** Deterministic cache key fragment for a `PublicPageFooter`. */
 export const publicFooterCacheKey = (footer: PublicPageFooter) =>
@@ -115,33 +135,33 @@ export const precompressedLegalHtmlPage = (
 export const precompressedSignupHtmlPage = (
   request: HttpServerRequest.HttpServerRequest,
   asset: PrecompressedAsset,
-  options: { readonly turnstile: boolean }
+  options: { readonly captchaMode: SignupFormSpamProtection | "honeypot" }
 ) =>
   servePrecompressedAsset(request, asset, {
     enableNotModified: true,
     headers: {
       ...PAGE_HEADERS,
       "Cache-Control": SIGNUP_PAGE_CACHE_CONTROL,
-      "Content-Security-Policy": options.turnstile ? TURNSTILE_CSP : SIGNUP_CSP,
+      "Content-Security-Policy": signupCspFor(options.captchaMode),
     },
     includeEtag: true,
     status: 200,
   });
 
-/** A public signup page's HTML, allowing Cloudflare Turnstile only when active. */
+/** A public signup page's HTML, allowing Turnstile or hCaptcha strictly when active on that page. */
 export const signupHtmlPage = (
   html: string,
   options: {
-    readonly status?: number;
-    readonly turnstile: boolean;
+    readonly captchaMode: SignupFormSpamProtection | "honeypot";
     readonly retryAfterSeconds?: number;
+    readonly status?: number;
   }
 ) => {
   const response = HttpServerResponse.text(html, {
     contentType: "text/html; charset=utf-8",
     headers: {
       ...PAGE_HEADERS,
-      "Content-Security-Policy": options.turnstile ? TURNSTILE_CSP : SIGNUP_CSP,
+      "Content-Security-Policy": signupCspFor(options.captchaMode),
       "X-Content-Type-Options": "nosniff",
     },
     status: options.status ?? 200,

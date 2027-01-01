@@ -166,6 +166,8 @@ const instanceStatus = (hosted: boolean) => ({
   publicPagesOrigin: null,
   telemetryEnvDisabled: false,
   trackingCnameTarget: null,
+  authCaptchaProvider: "none",
+  hcaptchaSiteKey: null,
   turnstileSiteKey: null,
 });
 

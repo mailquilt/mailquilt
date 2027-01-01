@@ -2952,17 +2952,38 @@ export type SignInRequiredEncoded = {
 };
 
 /**
+ * Signup Form Captcha Required schema.
+ * @public
+ */
+export type SignupFormCaptchaRequiredEncoded = {
+  readonly _tag: "SignupFormCaptchaRequired";
+};
+
+/**
+ * Signup Form Captcha Unavailable schema.
+ * @public
+ */
+export type SignupFormCaptchaUnavailableEncoded = {
+  readonly _tag: "SignupFormCaptchaUnavailable";
+  readonly provider: "hcaptcha" | "turnstile";
+};
+
+/**
  * Public List signup form copy, enabled state, and published slug.
  * @public
  */
 export type SignupFormEncoded = {
   readonly additionalListIds: readonly (string)[];
   readonly altchaChallengeUrl: string | null;
+  readonly availableCaptchaProviders: {
+    readonly hcaptcha: boolean;
+    readonly turnstile: boolean;
+  };
   readonly buttonLabel: string;
-  readonly captchaMode: "turnstile" | "honeypot" | "altcha";
+  readonly captchaMode: "turnstile" | "hcaptcha" | "honeypot" | "altcha";
   readonly captureUtm: boolean;
   readonly consentText: string | null;
-  readonly defaultCaptchaMode: "turnstile" | "honeypot";
+  readonly defaultCaptchaMode: "turnstile" | "hcaptcha" | "honeypot";
   readonly description: string | null;
   readonly embedHtml: string | null;
   readonly enabled: boolean;
@@ -2972,11 +2993,12 @@ export type SignupFormEncoded = {
     readonly required: boolean;
   })[];
   readonly heading: string | null;
+  readonly hosted: boolean;
   readonly hostedUrl: string | null;
   readonly listId: string;
   readonly redirectUrl: string | null;
   readonly slug: string | null;
-  readonly spamProtection: "none" | "altcha";
+  readonly spamProtection: "none" | "altcha" | "turnstile" | "hcaptcha" | "honeypot";
   readonly successMessage: string | null;
 };
 
@@ -3801,6 +3823,8 @@ export type MailquiltErrorTag =
   | "SendingDomainNotReady"
   | "SendingDomainRequired"
   | "SignInRequired"
+  | "SignupFormCaptchaRequired"
+  | "SignupFormCaptchaUnavailable"
   | "SignupFormInvalidAdditionalList"
   | "SignupFormInvalidField"
   | "SignupFormSlugRequired"
@@ -5109,7 +5133,7 @@ export interface MailquiltOperations {
       readonly heading?: string | null | undefined;
       readonly redirectUrl?: string | null | undefined;
       readonly slug: string | null;
-      readonly spamProtection?: "none" | "altcha" | undefined;
+      readonly spamProtection?: "none" | "altcha" | "turnstile" | "hcaptcha" | "honeypot" | undefined;
       readonly successMessage?: string | null | undefined;
     };
   };

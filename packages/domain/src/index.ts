@@ -757,6 +757,7 @@ export {
 } from "./instance/instance.ts";
 
 export type {
+  AuthCaptchaProvider,
   ImageStorageBackend,
   SignUpPolicy,
   SystemMailerSettings,
@@ -1033,6 +1034,8 @@ export {
   ListInUseIncomingWebhookSchema,
   ListInUseSegmentSchema,
   ListNotFound,
+  SignupFormCaptchaRequired,
+  SignupFormCaptchaUnavailable,
   SignupFormInvalidAdditionalList,
   SignupFormInvalidField,
   SignupFormSlugRequired,

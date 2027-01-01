@@ -86,7 +86,7 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL, with built-in
     </Tabs>
 
     <Callout type="info" title="Forwarding extra environment variables">
-      The default `compose.yaml` forwards the 21 core self-host variables (`APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `DATABASE_URL`, `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`, `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*`). To set additional optional variables such as `SYSTEM_MAILER_*`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `METRICS_SECRET`, or `OTEL_*`, add them under `services.app.environment:` in a `compose.override.yaml` (see the [configuration reference](/self-hosting/configuration)).
+      The default `compose.yaml` forwards the 24 core self-host variables (`APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `DATABASE_URL`, `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`, `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`, `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, `TURNSTILE_*`, `HCAPTCHA_*`, and `AUTH_CAPTCHA_PROVIDER`). To set additional optional variables such as `SYSTEM_MAILER_*`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `METRICS_SECRET`, or `OTEL_*`, add them under `services.app.environment:` in a `compose.override.yaml` (see the [configuration reference](/self-hosting/configuration)).
     </Callout>
 
   </Step>

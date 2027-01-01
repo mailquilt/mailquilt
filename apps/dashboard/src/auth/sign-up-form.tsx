@@ -8,14 +8,11 @@ import {
   turnstileFetchOptions,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
+import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
 import { NewAccountForm } from "./new-account-form.tsx";
 import type { NewAccount } from "./new-account-form.tsx";
 import { SocialButtons } from "./social-buttons.tsx";
 import type { SocialProvidersCapability } from "./social-buttons.tsx";
-import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "./turnstile-widget.tsx";
 
 /**
  * Email and password sign-up. The account can't sign in until the person
@@ -25,11 +22,13 @@ import {
  * shares Turnstile state with the social auth buttons.
  */
 export const SignUpForm = ({
+  captchaProvider = "turnstile",
   hosted = false,
   onSignedUp,
   socialProviders,
   turnstileSiteKey = null,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly hosted?: boolean;
   readonly onSignedUp: (email: string) => void;
   readonly socialProviders?: SocialProvidersCapability | undefined;
@@ -50,7 +49,7 @@ export const SignUpForm = ({
   }, []);
 
   const requireTurnstile = useCallback(() => {
-    setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+    setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
     turnstileRef.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
 
@@ -125,9 +124,10 @@ export const SignUpForm = ({
         afterFields={
           turnstileSiteKey ? (
             <div ref={turnstileRef}>
-              <TurnstileWidget
+              <CaptchaWidget
                 error={turnstileError}
                 onToken={handleToken}
+                provider={captchaProvider}
                 resetSignal={resetSignal}
                 siteKey={turnstileSiteKey}
               />

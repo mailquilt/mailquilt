@@ -1,5 +1,5 @@
 import { ListIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -37,6 +37,7 @@ const NEWS = {
 const SIGNUP_FORM = {
   additionalListIds: [],
   altchaChallengeUrl: null,
+  availableCaptchaProviders: { hcaptcha: false, turnstile: false },
   buttonLabel: "Subscribe",
   captchaMode: "honeypot",
   captureUtm: true,
@@ -48,12 +49,25 @@ const SIGNUP_FORM = {
   enabled: true,
   fields: [],
   heading: null,
+  hosted: false,
   hostedUrl: "https://pages.mailquilt.app/subscribe/roast-month",
   listId: LIST_ID,
   redirectUrl: null,
   slug: "roast-month",
   spamProtection: "none",
   successMessage: null,
+};
+
+const isRadioDisabled = (el: HTMLElement) => {
+  if (el.hasAttribute("aria-disabled")) {
+    return el.getAttribute("aria-disabled") === "true";
+  }
+
+  if (el instanceof HTMLInputElement) {
+    return el.disabled;
+  }
+
+  return Object.hasOwn(el.dataset, "disabled");
 };
 
 describe("Signup Form v2 dashboard configuration", () => {
@@ -180,7 +194,7 @@ describe("Signup Form v2 dashboard configuration", () => {
     });
   });
 
-  it("keeps Cloudflare Turnstile copy on Default protection after saving ALTCHA on a Turnstile install", async () => {
+  it("shows all 4 spam protection options on self-hosted installs, disables unconfigured providers, and synchronizes helper and embed copy", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists/:listId", () =>
@@ -197,8 +211,10 @@ describe("Signup Form v2 dashboard configuration", () => {
         () =>
           HttpResponse.json({
             ...SIGNUP_FORM,
-            captchaMode: "turnstile",
-            defaultCaptchaMode: "turnstile",
+            availableCaptchaProviders: { hcaptcha: true, turnstile: false },
+            captchaMode: "honeypot",
+            defaultCaptchaMode: "honeypot",
+            hosted: false,
             spamProtection: "none",
           })
       ),
@@ -207,11 +223,11 @@ describe("Signup Form v2 dashboard configuration", () => {
         () =>
           HttpResponse.json({
             ...SIGNUP_FORM,
-            altchaChallengeUrl:
-              "https://pages.mailquilt.app/subscribe/roast-month/challenge",
-            captchaMode: "altcha",
-            defaultCaptchaMode: "turnstile",
-            spamProtection: "altcha",
+            availableCaptchaProviders: { hcaptcha: true, turnstile: false },
+            captchaMode: "hcaptcha",
+            defaultCaptchaMode: "honeypot",
+            hosted: false,
+            spamProtection: "hcaptcha",
           })
       )
     );
@@ -220,22 +236,58 @@ describe("Signup Form v2 dashboard configuration", () => {
       <SignupFormPage listId={LIST_ID} organization={organization} />
     );
 
-    await expect(
-      screen.findByText("Uses Cloudflare Turnstile and IP rate limits.")
-    ).resolves.toBeTruthy();
+    const hcaptchaRadio = await screen.findByRole("radio", {
+      name: /hCaptcha/u,
+    });
 
-    fireEvent.click(screen.getByRole("radio", { name: /Self-hosted ALTCHA/u }));
+    const turnstileRadio = screen.getByRole("radio", {
+      name: /Cloudflare Turnstile/u,
+    });
+
+    const noneRadio = screen.getByRole("radio", {
+      name: /None \(honeypot only\)/u,
+    });
+
+    expect({
+      hcaptchaDisabled: isRadioDisabled(hcaptchaRadio),
+      hasEnvHint:
+        screen.queryByText(
+          /Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY/u
+        ) !== null,
+      noneVisible: noneRadio !== null,
+      turnstileDisabled: isRadioDisabled(turnstileRadio),
+    }).toStrictEqual({
+      hcaptchaDisabled: false,
+      hasEnvHint: true,
+      noneVisible: true,
+      turnstileDisabled: true,
+    });
+
+    fireEvent.click(hcaptchaRadio);
+    expect({
+      hasBanner: screen.queryByText("Includes hCaptcha") !== null,
+      hasUnsavedNote:
+        screen.queryByText(
+          /Save the form above to update this snippet for hCaptcha/u
+        ) !== null,
+    }).toStrictEqual({
+      hasBanner: true,
+      hasUnsavedNote: true,
+    });
+
     fireEvent.submit(
       screen.getByLabelText("Page address").closest("form") ?? document.body
     );
 
     await expect(screen.findByText("Saved signup form")).resolves.toBeTruthy();
-    expect(
-      screen.getByText("Uses Cloudflare Turnstile and IP rate limits.")
-    ).toBeTruthy();
-    expect(
-      screen.queryByText("Uses a hidden honeypot field and IP rate limits.")
-    ).toBeNull();
+    expect({
+      hasBanner: screen.queryByText("Includes hCaptcha") !== null,
+      hasHelperCopy:
+        screen.queryByText(/Protected by rate limits and hCaptcha\./u) !== null,
+    }).toStrictEqual({
+      hasBanner: true,
+      hasHelperCopy: true,
+    });
   });
 
   it("waits for fields and lists queries, shows retry banners without hiding configured items on error, and validates custom field labels client-side", async () => {
@@ -403,5 +455,73 @@ describe("Signup Form v2 dashboard configuration", () => {
     });
 
     expect(manageLink.getAttribute("href")).toBe("/contacts/fields");
+  });
+
+  it("normalizes legacy none rows to defaultCaptchaMode and suppresses broken embed markup when a saved provider is unavailable", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () =>
+          HttpResponse.json({
+            ...SIGNUP_FORM,
+            availableCaptchaProviders: { hcaptcha: false, turnstile: true },
+            captchaMode: "turnstile",
+            defaultCaptchaMode: "turnstile",
+            hosted: true,
+            spamProtection: "none",
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    const turnstileRadio = await screen.findByRole("radio", {
+      name: /Cloudflare Turnstile/u,
+    });
+
+    expect(turnstileRadio.getAttribute("aria-checked")).toBe("true");
+    cleanup();
+
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () =>
+          HttpResponse.json({
+            ...SIGNUP_FORM,
+            availableCaptchaProviders: { hcaptcha: false, turnstile: false },
+            captchaMode: "hcaptcha",
+            defaultCaptchaMode: "honeypot",
+            embedHtml: null,
+            hosted: false,
+            spamProtection: "hcaptcha",
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    await screen.findByText("hCaptcha isn’t configured");
+    expect({
+      hasIncludesHcaptcha: screen.queryByText("Includes hCaptcha") !== null,
+      hasCopySnippet:
+        screen.queryByRole("button", { name: "Copy snippet" }) !== null,
+    }).toStrictEqual({
+      hasCopySnippet: false,
+      hasIncludesHcaptcha: false,
+    });
   });
 });

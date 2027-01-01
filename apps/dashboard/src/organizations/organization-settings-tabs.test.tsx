@@ -24,6 +24,21 @@ const INSTANCE_ADMIN = {
   name: "Ada",
 } as const;
 
+const defaultInstanceStatusBody = {
+  authCaptchaProvider: "none",
+  hcaptchaSiteKey: null,
+  hosted: false,
+  imageUploadsEnabled: false,
+  magicLinkEnabled: false,
+  publicPagesOrigin: null,
+  setUp: true,
+  signUp: "invite-only",
+  socialProviders: { github: false, google: false },
+  telemetryEnvDisabled: false,
+  trackingCnameTarget: null,
+  turnstileSiteKey: null,
+};
+
 const Page = ({
   initialTab = "general",
 }: {
@@ -1321,18 +1336,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
     server.use(
       http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        })
+        HttpResponse.json(defaultInstanceStatusBody)
       ),
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get(`*/api/organizations/${BOLT.id}/members`, () =>
@@ -1452,18 +1456,7 @@ describe("Organization settings tabs (Direction A)", () => {
         http.get("*/api/instance", async () => {
           await Effect.runPromise(Deferred.await(releaseStatus));
 
-          return HttpResponse.json({
-            hosted: false,
-            imageUploadsEnabled: false,
-            magicLinkEnabled: false,
-            setUp: true,
-            signUp: "invite-only",
-            socialProviders: { github: false, google: false },
-            publicPagesOrigin: null,
-            telemetryEnvDisabled: false,
-            trackingCnameTarget: null,
-            turnstileSiteKey: null,
-          });
+          return HttpResponse.json(defaultInstanceStatusBody);
         }),
         http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
         http.get(`*/api/organizations/${BOLT.id}/members`, () =>
@@ -1572,18 +1565,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
           await Effect.runPromise(Deferred.await(releaseRetry));
 
-          return HttpResponse.json({
-            hosted: false,
-            imageUploadsEnabled: false,
-            magicLinkEnabled: false,
-            setUp: true,
-            signUp: "invite-only",
-            socialProviders: { github: false, google: false },
-            publicPagesOrigin: null,
-            telemetryEnvDisabled: false,
-            trackingCnameTarget: null,
-            turnstileSiteKey: null,
-          });
+          return HttpResponse.json(defaultInstanceStatusBody);
         }),
         http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
         http.get(`*/api/organizations/${BOLT.id}/members`, () => {

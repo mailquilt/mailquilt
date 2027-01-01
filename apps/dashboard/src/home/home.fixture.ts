@@ -46,6 +46,8 @@ export const homeInstanceHandler = () =>
       socialProviders: { github: false, google: false },
       telemetryEnvDisabled: false,
       trackingCnameTarget: null,
+      authCaptchaProvider: "none",
+      hcaptchaSiteKey: null,
       turnstileSiteKey: null,
     })
   );

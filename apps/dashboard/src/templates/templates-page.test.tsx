@@ -101,20 +101,24 @@ const organizationsHandler = http.get("*/api/organizations", () =>
   HttpResponse.json([ACME, BOLT])
 );
 
+const instanceStatusBody = (imageUploadsEnabled: boolean) => ({
+  authCaptchaProvider: "none",
+  hcaptchaSiteKey: null,
+  hosted: false,
+  imageUploadsEnabled,
+  magicLinkEnabled: false,
+  publicPagesOrigin: null,
+  setUp: true,
+  signUp: "invite-only",
+  socialProviders: { github: false, google: false },
+  telemetryEnvDisabled: false,
+  trackingCnameTarget: null,
+  turnstileSiteKey: null,
+});
+
 const instanceStatusHandler = (imageUploadsEnabled = true) =>
   http.get("*/api/instance", () =>
-    HttpResponse.json({
-      hosted: false,
-      imageUploadsEnabled,
-      magicLinkEnabled: false,
-      setUp: true,
-      signUp: "invite-only",
-      socialProviders: { github: false, google: false },
-      publicPagesOrigin: null,
-      telemetryEnvDisabled: false,
-      trackingCnameTarget: null,
-      turnstileSiteKey: null,
-    })
+    HttpResponse.json(instanceStatusBody(imageUploadsEnabled))
   );
 
 const readEditorValues = () => ({
@@ -1352,18 +1356,7 @@ describe("templates dashboard UI", () => {
       http.get("*/api/instance", () => {
         instanceFetched = true;
 
-        return HttpResponse.json({
-          hosted: false,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: false,
-          setUp: true,
-          signUp: "invite-only",
-          socialProviders: { github: false, google: false },
-          publicPagesOrigin: null,
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: null,
-          turnstileSiteKey: null,
-        });
+        return HttpResponse.json(instanceStatusBody(false));
       }),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])

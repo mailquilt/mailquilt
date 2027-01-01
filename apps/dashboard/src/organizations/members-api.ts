@@ -314,10 +314,10 @@ export const useAcceptInvitationWithNewAccount = () =>
           payload:
             input.turnstileToken && input.turnstileToken.length > 0
               ? {
+                  captchaToken: input.turnstileToken,
                   name: input.name,
                   password: Redacted.make(input.password),
                   token: input.token,
-                  turnstileToken: input.turnstileToken,
                 }
               : {
                   name: input.name,

@@ -50,6 +50,7 @@
       "passThroughEnv": [
         "ABUSE_EMAIL",
         "APP_URL",
+        "AUTH_CAPTCHA_PROVIDER",
         "AUTH_SECRET",
         "BLOCK_PRIVATE_NETWORKS",
         "CI",
@@ -70,6 +71,7 @@
         "EVENT_RETENTION_MONTHS",
         "GITHUB_CLIENT_*",
         "GOOGLE_CLIENT_*",
+        "HCAPTCHA_*",
         "HOSTED_AWS_*",
         "IMAGE_CACHE_MAX_BYTES",
         "IMAGE_CACHE_TTL_MS",

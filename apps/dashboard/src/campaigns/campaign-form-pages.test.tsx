@@ -355,6 +355,8 @@ describe("writing and editing a campaign", () => {
         socialProviders: { github: false, google: false },
         telemetryEnvDisabled: false,
         trackingCnameTarget: "track.mailquilt.test",
+        authCaptchaProvider: "none",
+        hcaptchaSiteKey: null,
         turnstileSiteKey: null,
       })
     );

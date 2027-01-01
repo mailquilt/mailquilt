@@ -112,6 +112,8 @@ const instanceStatusHandler = http.get("*/api/instance", () =>
     socialProviders: { github: false, google: false },
     telemetryEnvDisabled: false,
     trackingCnameTarget: null,
+    authCaptchaProvider: "none",
+    hcaptchaSiteKey: null,
     turnstileSiteKey: null,
   })
 );

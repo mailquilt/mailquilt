@@ -160,6 +160,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
           RateLimitedError,
         ],
         payload: Schema.Struct({
+          captchaToken: Schema.optionalKey(Schema.String),
           name: PersonName,
           password: Schema.RedactedFromValue(NewPassword),
           token: Schema.NonEmptyString,

@@ -23,6 +23,7 @@
       },
       "variables": {
         "APP_URL": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+        "AUTH_CAPTCHA_PROVIDER": "",
         "AUTH_SECRET": "${{secret(64)}}",
         "BLOCK_PRIVATE_NETWORKS": "",
         "CLIENT_IP_HEADER": "X-Real-IP",
@@ -36,6 +37,8 @@
         "GITHUB_CLIENT_SECRET": "",
         "GOOGLE_CLIENT_ID": "",
         "GOOGLE_CLIENT_SECRET": "",
+        "HCAPTCHA_SECRET_KEY": "",
+        "HCAPTCHA_SITE_KEY": "",
         "PORT": "3000",
         "RAILWAY_RUN_UID": "0",
         "S3_ACCESS_KEY_ID": "",

@@ -170,7 +170,7 @@ describe("sign-up form", () => {
     expect(signedUp).toBeFalsy();
   });
 
-  it("enforces Turnstile on hosted sign-up, sends x-turnstile-token, and resets on error", async () => {
+  it("enforces Turnstile on hosted sign-up, sends x-captcha-token, and resets on error", async () => {
     let capturedHeader: string | null = null;
     let requestCount = 0;
     const turnstile = installMockTurnstile("signup-widget");
@@ -178,7 +178,7 @@ describe("sign-up form", () => {
     server.use(
       http.post("*/api/auth/sign-up/email", ({ request }) => {
         requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
+        capturedHeader = request.headers.get("x-captcha-token");
 
         return HttpResponse.json(
           { code: "CAPTCHA_FAILED", message: "Captcha failed" },

@@ -51,6 +51,7 @@ const NEWS = {
 const SIGNUP_FORM = {
   additionalListIds: [],
   altchaChallengeUrl: null,
+  availableCaptchaProviders: { hcaptcha: false, turnstile: false },
   buttonLabel: "Subscribe",
   captchaMode: "honeypot",
   captureUtm: true,
@@ -62,6 +63,7 @@ const SIGNUP_FORM = {
   enabled: true,
   fields: [],
   heading: null,
+  hosted: false,
   hostedUrl: "https://pages.mailquilt.app/subscribe/roast-month",
   listId: LIST_ID,
   redirectUrl: null,
@@ -573,9 +575,12 @@ describe("List double opt-in and signup form pages", () => {
         () =>
           HttpResponse.json({
             ...SIGNUP_FORM,
+            availableCaptchaProviders: { hcaptcha: false, turnstile: true },
             captchaMode: "turnstile",
             defaultCaptchaMode: "turnstile",
             enabled: false,
+            hosted: true,
+            spamProtection: "turnstile",
           })
       )
     );
@@ -630,9 +635,12 @@ describe("List double opt-in and signup form pages", () => {
         () =>
           HttpResponse.json({
             ...SIGNUP_FORM,
+            availableCaptchaProviders: { hcaptcha: false, turnstile: true },
             captchaMode: "turnstile",
             defaultCaptchaMode: "turnstile",
             enabled: true,
+            hosted: true,
+            spamProtection: "turnstile",
           })
       )
     );

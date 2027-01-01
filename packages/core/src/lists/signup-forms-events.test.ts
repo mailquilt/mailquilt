@@ -68,8 +68,11 @@ describe("submitSignupForm contact.created and field_changed events (S18-2)", ()
           Layer.succeed(DeploymentMode, { hosted: false }),
           Layer.mock(BillingAccounts, {}),
           Layer.mock(Captcha, {
+            authProvider: "none",
             challenge: { fieldName: "website", kind: "honeypot" },
+            siteKeys: { hcaptcha: null, turnstile: null },
             verify: () => Effect.succeed(true),
+            verifyProvider: () => Effect.succeed(false),
           }),
           Layer.succeed(
             Dns.Dns,
@@ -194,8 +197,11 @@ describe("submitSignupForm contact.created and field_changed events (S18-2)", ()
           Layer.succeed(DeploymentMode, { hosted: false }),
           Layer.mock(BillingAccounts, {}),
           Layer.mock(Captcha, {
+            authProvider: "none",
             challenge: { fieldName: "website", kind: "honeypot" },
+            siteKeys: { hcaptcha: null, turnstile: null },
             verify: () => Effect.succeed(true),
+            verifyProvider: () => Effect.succeed(false),
           }),
           Layer.succeed(
             Dns.Dns,

@@ -81,6 +81,19 @@
         "description": "Optional Cloudflare Turnstile secret key.",
         "name": "TURNSTILE_SECRET_KEY",
         "secret": true
+      },
+      {
+        "description": "Optional hCaptcha site key for public signup forms.",
+        "name": "HCAPTCHA_SITE_KEY"
+      },
+      {
+        "description": "Optional hCaptcha secret key.",
+        "name": "HCAPTCHA_SECRET_KEY",
+        "secret": true
+      },
+      {
+        "description": "Optional hosted auth captcha provider (turnstile, hcaptcha, or none).",
+        "name": "AUTH_CAPTCHA_PROVIDER"
       }
     ],
     "required": [

@@ -127,6 +127,8 @@ import {
   SesSetupSessionNotFound,
   SetupClosed,
   SignInRequired,
+  SignupFormCaptchaRequired,
+  SignupFormCaptchaUnavailable,
   SignupFormInvalidAdditionalList,
   SignupFormInvalidField,
   SignupFormSlugRequired,
@@ -351,6 +353,14 @@ export const SignupFormSlugTakenError = SignupFormSlugTaken.pipe(
 
 /** A signup form references an unknown Contact custom field key. */
 export const SignupFormInvalidFieldError = SignupFormInvalidField.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** A signup form selected a captcha provider that is not configured on this instance. */
+export const SignupFormCaptchaUnavailableError =
+  SignupFormCaptchaUnavailable.pipe(HttpApiSchema.status(422));
+
+export const SignupFormCaptchaRequiredError = SignupFormCaptchaRequired.pipe(
   HttpApiSchema.status(422)
 );
 

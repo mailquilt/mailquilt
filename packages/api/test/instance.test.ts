@@ -104,7 +104,9 @@ layer(
         assert.deepStrictEqual(
           { ...(yield* client.instance.status()) },
           {
+            authCaptchaProvider: "none",
             domainConnectEnabled: false,
+            hcaptchaSiteKey: null,
             hosted: false,
             imageUploadsEnabled: true,
             magicLinkEnabled: false,

@@ -18,6 +18,7 @@ import {
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import type { SignInCallbackError } from "./auth-client.ts";
+import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
 import { PasswordField } from "./password-field.tsx";
 import {
   LINK_SENT_MESSAGE,
@@ -27,10 +28,6 @@ import {
 } from "./send-verification-link.ts";
 import { SocialButtons } from "./social-buttons.tsx";
 import type { SocialProvidersCapability } from "./social-buttons.tsx";
-import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "./turnstile-widget.tsx";
 
 const Credentials = Schema.Struct({ email: EmailAddress, password: Password });
 const MagicLinkInput = Schema.Struct({ email: EmailAddress });
@@ -68,9 +65,11 @@ const TEXT_LINK_BUTTON =
   "inline-flex min-h-6 cursor-pointer items-center justify-center rounded-sm py-0.5 text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const VerifyFirst = ({
+  captchaProvider,
   email,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly email: string;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
@@ -130,7 +129,7 @@ const VerifyFirst = ({
               }
 
               if (turnstileSiteKey && !turnstileToken) {
-                setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+                setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
 
                 return;
               }
@@ -159,9 +158,10 @@ const VerifyFirst = ({
           </BusyButton>
         </div>
         {turnstileSiteKey ? (
-          <TurnstileWidget
+          <CaptchaWidget
             error={turnstileError}
             onToken={handleToken}
+            provider={captchaProvider}
             resetSignal={resetSignal}
             siteKey={turnstileSiteKey}
           />
@@ -317,6 +317,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
 
 const MagicLinkStep = ({
   callbackURL = "/",
+  captchaProvider,
   initialEmail = "",
   onBackToPassword,
   onRequireTurnstile,
@@ -330,6 +331,7 @@ const MagicLinkStep = ({
   turnstileToken,
 }: {
   readonly callbackURL?: string;
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly initialEmail?: string;
   readonly onBackToPassword: () => void;
   readonly onRequireTurnstile: () => void;
@@ -495,9 +497,10 @@ const MagicLinkStep = ({
             />
           )}
         </form.Field>
-        <TurnstileWidget
+        <CaptchaWidget
           error={turnstileError}
           onToken={onToken}
+          provider={captchaProvider}
           resetSignal={resetSignal}
           siteKey={turnstileSiteKey}
         />
@@ -528,11 +531,13 @@ const MagicLinkStep = ({
 };
 
 const signInProblemBanner = ({
+  captchaProvider,
   email,
   error,
   isError,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly email: string | undefined;
   readonly error:
     | { readonly code?: string; readonly status?: number }
@@ -542,7 +547,13 @@ const signInProblemBanner = ({
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   if (error?.code === "EMAIL_NOT_VERIFIED" && email !== undefined) {
-    return <VerifyFirst email={email} turnstileSiteKey={turnstileSiteKey} />;
+    return (
+      <VerifyFirst
+        captchaProvider={captchaProvider}
+        email={email}
+        turnstileSiteKey={turnstileSiteKey}
+      />
+    );
   }
 
   if (error) {
@@ -585,12 +596,34 @@ const reconcileTwoFactorMode = (
   return null;
 };
 
+const hasAnySocialProvider = (
+  providers: SocialProvidersCapability | undefined
+): providers is SocialProvidersCapability =>
+  providers !== undefined && (providers.google || providers.github);
+
+const defaultSignInMode = (
+  initialTwoFactor: boolean,
+  isMagicLinkCallbackError: boolean,
+  magicLinkEnabled: boolean
+) => {
+  if (initialTwoFactor) {
+    return "two-factor" as const;
+  }
+
+  if (isMagicLinkCallbackError && magicLinkEnabled) {
+    return "magic-link" as const;
+  }
+
+  return "password" as const;
+};
+
 /**
  * Email and password sign-in, with optional OAuth providers, magic-link
- * sign-in, hosted Turnstile challenge, and two-factor verification (#32, #33, #38).
+ * sign-in, hosted captcha challenge, and two-factor verification (#32, #33, #38).
  */
 export const SignInForm = ({
   callbackURL = "/",
+  captchaProvider = "turnstile",
   initialEmail = "",
   initialError,
   initialTwoFactor = false,
@@ -600,6 +633,7 @@ export const SignInForm = ({
   turnstileSiteKey = null,
 }: {
   readonly callbackURL?: string;
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly initialEmail?: string;
   readonly initialError?: SignInCallbackError | undefined;
   readonly initialTwoFactor?: boolean;
@@ -612,17 +646,12 @@ export const SignInForm = ({
     initialError === "EXPIRED_TOKEN" || initialError === "INVALID_TOKEN";
 
   const [mode, setMode] = useState<"magic-link" | "password" | "two-factor">(
-    () => {
-      if (initialTwoFactor) {
-        return "two-factor";
-      }
-
-      if (isMagicLinkCallbackError && magicLinkEnabled) {
-        return "magic-link";
-      }
-
-      return "password";
-    }
+    () =>
+      defaultSignInMode(
+        initialTwoFactor,
+        isMagicLinkCallbackError,
+        magicLinkEnabled
+      )
   );
 
   const [prevInitialTwoFactor, setPrevInitialTwoFactor] =
@@ -680,7 +709,7 @@ export const SignInForm = ({
   }, []);
 
   const requireTurnstile = useCallback(() => {
-    setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+    setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
   }, []);
 
   const resetTurnstile = useCallback(() => {
@@ -781,9 +810,7 @@ export const SignInForm = ({
     );
   }
 
-  const hasSocial =
-    socialProviders !== undefined &&
-    (socialProviders.google || socialProviders.github);
+  const hasSocial = hasAnySocialProvider(socialProviders);
 
   const callbackErrorBanner =
     initialError && !dismissedInitialError ? (
@@ -816,6 +843,7 @@ export const SignInForm = ({
         {callbackErrorBanner}
         <MagicLinkStep
           callbackURL={callbackURL}
+          captchaProvider={captchaProvider}
           initialEmail={initialEmail}
           onBackToPassword={() => switchMode("password")}
           onRequireTurnstile={requireTurnstile}
@@ -833,6 +861,7 @@ export const SignInForm = ({
   }
 
   const problem = signInProblemBanner({
+    captchaProvider,
     email: signIn.variables?.credentials.email,
     error: signIn.data?.error,
     isError: signIn.isError,
@@ -880,9 +909,10 @@ export const SignInForm = ({
             />
           )}
         </form.Field>
-        <TurnstileWidget
+        <CaptchaWidget
           error={turnstileError}
           onToken={handleToken}
+          provider={captchaProvider}
           resetSignal={resetSignal}
           siteKey={turnstileSiteKey}
         />

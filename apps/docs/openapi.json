@@ -7914,6 +7914,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "captchaToken": {
+                    "type": "string"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -15640,13 +15643,19 @@
             }
           },
           "422": {
-            "description": "SignupFormSlugRequired | SignupFormInvalidField | SignupFormInvalidAdditionalList",
+            "description": "SignupFormSlugRequired | SignupFormCaptchaRequired | SignupFormCaptchaUnavailable | SignupFormInvalidField | SignupFormInvalidAdditionalList",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/SignupFormSlugRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupFormCaptchaRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignupFormCaptchaUnavailableEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/SignupFormInvalidFieldEncoded"
@@ -15802,7 +15811,13 @@
                   },
                   "spamProtection": {
                     "type": "string",
-                    "enum": ["none", "altcha"]
+                    "enum": [
+                      "none",
+                      "altcha",
+                      "turnstile",
+                      "hcaptcha",
+                      "honeypot"
+                    ]
                   },
                   "successMessage": {
                     "anyOf": [
@@ -50978,6 +50993,20 @@
           "hosted": {
             "type": "boolean"
           },
+          "authCaptchaProvider": {
+            "type": "string",
+            "enum": ["turnstile", "hcaptcha", "none"]
+          },
+          "hcaptchaSiteKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "turnstileSiteKey": {
             "anyOf": [
               {
@@ -51038,6 +51067,8 @@
           "setUp",
           "signUp",
           "hosted",
+          "authCaptchaProvider",
+          "hcaptchaSiteKey",
           "turnstileSiteKey",
           "socialProviders",
           "magicLinkEnabled",
@@ -64900,6 +64931,34 @@
         "additionalProperties": false,
         "description": "Signup Form Invalid Field schema."
       },
+      "SignupFormCaptchaUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SignupFormCaptchaUnavailable"]
+          },
+          "provider": {
+            "type": "string",
+            "enum": ["hcaptcha", "turnstile"]
+          }
+        },
+        "required": ["_tag", "provider"],
+        "additionalProperties": false,
+        "description": "Signup Form Captcha Unavailable schema."
+      },
+      "SignupFormCaptchaRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SignupFormCaptchaRequired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Signup Form Captcha Required schema."
+      },
       "SignupFormSlugRequiredEncoded": {
         "type": "object",
         "properties": {
@@ -64933,12 +64992,25 @@
               }
             ]
           },
+          "availableCaptchaProviders": {
+            "type": "object",
+            "properties": {
+              "hcaptcha": {
+                "type": "boolean"
+              },
+              "turnstile": {
+                "type": "boolean"
+              }
+            },
+            "required": ["hcaptcha", "turnstile"],
+            "additionalProperties": false
+          },
           "buttonLabel": {
             "type": "string"
           },
           "captchaMode": {
             "type": "string",
-            "enum": ["turnstile", "honeypot", "altcha"]
+            "enum": ["turnstile", "hcaptcha", "honeypot", "altcha"]
           },
           "captureUtm": {
             "type": "boolean"
@@ -64955,7 +65027,7 @@
           },
           "defaultCaptchaMode": {
             "type": "string",
-            "enum": ["turnstile", "honeypot"]
+            "enum": ["turnstile", "hcaptcha", "honeypot"]
           },
           "description": {
             "anyOf": [
@@ -65017,6 +65089,9 @@
               }
             ]
           },
+          "hosted": {
+            "type": "boolean"
+          },
           "hostedUrl": {
             "anyOf": [
               {
@@ -65053,7 +65128,7 @@
           },
           "spamProtection": {
             "type": "string",
-            "enum": ["none", "altcha"]
+            "enum": ["none", "altcha", "turnstile", "hcaptcha", "honeypot"]
           },
           "successMessage": {
             "anyOf": [
@@ -65069,6 +65144,7 @@
         "required": [
           "additionalListIds",
           "altchaChallengeUrl",
+          "availableCaptchaProviders",
           "buttonLabel",
           "captchaMode",
           "captureUtm",
@@ -65079,6 +65155,7 @@
           "enabled",
           "fields",
           "heading",
+          "hosted",
           "hostedUrl",
           "listId",
           "redirectUrl",

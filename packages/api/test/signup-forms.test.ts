@@ -743,9 +743,21 @@ const verifiedTurnstileTokens: string[] = [];
 
 const HostedTurnstileApp = makeTestApp({
   captcha: Layer.succeed(Captcha, {
+    authProvider: "turnstile",
     challenge: { kind: "turnstile", siteKey: "0x4HOSTEDSITEKEY" },
+    siteKeys: { hcaptcha: null, turnstile: "0x4HOSTEDSITEKEY" },
     verify: (submission) =>
       Effect.sync(() => {
+        verifiedTurnstileTokens.push(submission.token);
+
+        return submission.token === "valid-turnstile-token";
+      }),
+    verifyProvider: (provider, submission) =>
+      Effect.sync(() => {
+        if (provider !== "turnstile") {
+          return false;
+        }
+
         verifiedTurnstileTokens.push(submission.token);
 
         return submission.token === "valid-turnstile-token";

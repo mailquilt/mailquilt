@@ -30,6 +30,8 @@ import {
   RateLimited,
   scrubConsentUserAgent,
   SignupForm,
+  SignupFormCaptchaRequired,
+  SignupFormCaptchaUnavailable,
   signupFormEmbedHtml,
   SignupFormSlugRequired,
   suggestEmailTypo,
@@ -37,11 +39,11 @@ import {
 import type { DateTime } from "effect";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 
-import { Captcha } from "../account/captcha.ts";
+import { Captcha, HONEYPOT_FIELD_NAME } from "../account/captcha.ts";
 import { checkContactEmail } from "../address-checks/address-checks.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
-import { PublicPagesUrl } from "../instance/instance-config.ts";
+import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import {
   captureTelemetry,
   whenTelemetryEnabled,
@@ -208,6 +210,7 @@ export interface SubmitSignupFormInput {
   readonly captchaToken: string;
   readonly customFieldValues?: Readonly<Record<string, string>> | undefined;
   readonly email: string;
+  readonly hcaptchaToken?: string | undefined;
   readonly honeypot: string;
   readonly keepEmail?: string | undefined;
   readonly locale?: string | undefined;
@@ -287,11 +290,17 @@ export class SignupForms extends Context.Service<
   }
 >()("@repo/core/SignupForms") {}
 
+type CaptchaSummary = Pick<
+  typeof Captcha.Service,
+  "authProvider" | "challenge" | "siteKeys"
+>;
+
 const resolveEmbedChallenge = (
   saved: SavedSignupForm,
   origin: string,
   hostedUrl: string | null,
-  fallbackChallenge: SignupFormChallenge
+  captcha: CaptchaSummary,
+  hosted: boolean
 ) => {
   if (saved.spamProtection === "altcha" && hostedUrl !== null) {
     return {
@@ -299,16 +308,81 @@ const resolveEmbedChallenge = (
       fieldName: ALTCHA_FIELD_NAME,
       kind: "altcha" as const,
       scriptUrl: `${origin}${SIGNUP_ALTCHA_SCRIPT_PATH}`,
-    };
+    } satisfies SignupFormChallenge;
   }
 
-  return fallbackChallenge;
+  if (saved.spamProtection === "hcaptcha") {
+    return (
+      captcha.siteKeys.hcaptcha === null
+        ? { kind: "unavailable", provider: "hcaptcha" }
+        : { kind: "hcaptcha", siteKey: captcha.siteKeys.hcaptcha }
+    ) satisfies SignupFormChallenge;
+  }
+
+  if (saved.spamProtection === "turnstile") {
+    return (
+      captcha.siteKeys.turnstile === null
+        ? { kind: "unavailable", provider: "turnstile" }
+        : { kind: "turnstile", siteKey: captcha.siteKeys.turnstile }
+    ) satisfies SignupFormChallenge;
+  }
+
+  if (saved.spamProtection === "honeypot") {
+    return hosted
+      ? captcha.challenge
+      : ({
+          fieldName: HONEYPOT_FIELD_NAME,
+          kind: "honeypot",
+        } satisfies SignupFormChallenge);
+  }
+
+  return captcha.challenge;
+};
+
+const toDefaultCaptchaMode = (captcha: CaptchaSummary) => {
+  if (captcha.challenge.kind === "turnstile") {
+    return "turnstile" as const;
+  }
+
+  if (captcha.challenge.kind === "hcaptcha") {
+    return "hcaptcha" as const;
+  }
+
+  return "honeypot" as const;
+};
+
+const toCaptchaMode = (
+  effectiveChallenge: SignupFormChallenge,
+  spamProtection: SignupFormSpamProtection
+) => {
+  if (effectiveChallenge.kind === "altcha") {
+    return "altcha" as const;
+  }
+
+  if (effectiveChallenge.kind === "hcaptcha") {
+    return "hcaptcha" as const;
+  }
+
+  if (effectiveChallenge.kind === "turnstile") {
+    return "turnstile" as const;
+  }
+
+  if (spamProtection === "hcaptcha") {
+    return "hcaptcha" as const;
+  }
+
+  if (spamProtection === "turnstile") {
+    return "turnstile" as const;
+  }
+
+  return "honeypot" as const;
 };
 
 const toSignupForm = (
   saved: SavedSignupForm,
   origin: string,
-  fallbackChallenge: SignupFormChallenge
+  captcha: CaptchaSummary,
+  hosted: boolean
 ) => {
   const hostedUrl =
     saved.slug === null
@@ -319,7 +393,8 @@ const toSignupForm = (
     saved,
     origin,
     hostedUrl,
-    fallbackChallenge
+    captcha,
+    hosted
   );
 
   const altchaChallengeUrl =
@@ -327,21 +402,23 @@ const toSignupForm = (
       ? `${hostedUrl}/challenge`
       : null;
 
-  const defaultCaptchaMode =
-    fallbackChallenge.kind === "turnstile" ? "turnstile" : "honeypot";
+  const defaultCaptchaMode = toDefaultCaptchaMode(captcha);
 
   return new SignupForm({
     additionalListIds: saved.additionalListIds,
     altchaChallengeUrl,
+    availableCaptchaProviders: {
+      hcaptcha: captcha.siteKeys.hcaptcha !== null,
+      turnstile: captcha.siteKeys.turnstile !== null,
+    },
     buttonLabel: saved.buttonLabel,
-    captchaMode:
-      saved.spamProtection === "altcha" ? "altcha" : defaultCaptchaMode,
+    captchaMode: toCaptchaMode(effectiveChallenge, saved.spamProtection),
     captureUtm: saved.captureUtm,
     consentText: saved.consentText,
     defaultCaptchaMode,
     description: saved.description,
     embedHtml:
-      hostedUrl === null
+      hostedUrl === null || effectiveChallenge.kind === "unavailable"
         ? null
         : signupFormEmbedHtml({
             actionUrl: hostedUrl,
@@ -354,6 +431,7 @@ const toSignupForm = (
     enabled: saved.enabled,
     fields: saved.fields,
     heading: saved.heading,
+    hosted,
     hostedUrl,
     listId: saved.listId,
     redirectUrl: saved.redirectUrl,
@@ -363,15 +441,58 @@ const toSignupForm = (
   });
 };
 
+const readHostedFlag = Effect.serviceOption(DeploymentMode).pipe(
+  Effect.map((mode) => (Option.isSome(mode) ? mode.value.hosted : false))
+);
+
 /** Reads a List's signup form settings, hosted URL and embed snippet. */
 export const getSignupForm = (listId: ListId) =>
   Effect.gen(function* readSignupForm() {
     const signupForms = yield* SignupForms;
     const { origin } = yield* PublicPagesUrl;
-    const { challenge } = yield* Captcha;
+    const captcha = yield* Captcha;
+    const hosted = yield* readHostedFlag;
     const saved = yield* signupForms.get(listId);
 
-    return toSignupForm(saved, origin, challenge);
+    return toSignupForm(saved, origin, captcha, hosted);
+  });
+
+const validateCaptchaSelection = (
+  signupForms: typeof SignupForms.Service,
+  listId: ListId,
+  changes: SignupFormChanges,
+  captcha: CaptchaSummary,
+  hosted: boolean
+) =>
+  Effect.gen(function* checkCaptchaSelection() {
+    if (hosted && changes.spamProtection === "honeypot") {
+      return yield* new SignupFormCaptchaRequired();
+    }
+
+    const provider =
+      changes.spamProtection === "hcaptcha" ||
+      changes.spamProtection === "turnstile"
+        ? changes.spamProtection
+        : null;
+
+    if (provider === null) {
+      return Option.none<SavedSignupForm>();
+    }
+
+    const existing = changes.enabled
+      ? Option.none<SavedSignupForm>()
+      : yield* signupForms.get(listId).pipe(Effect.option);
+
+    const keepingExistingDisabled =
+      !changes.enabled &&
+      Option.isSome(existing) &&
+      existing.value.spamProtection === provider;
+
+    if (!keepingExistingDisabled && captcha.siteKeys[provider] === null) {
+      return yield* new SignupFormCaptchaUnavailable({ provider });
+    }
+
+    return existing;
   });
 
 /** Saves a List's signup form settings, hosted URL and embed snippet. */
@@ -381,13 +502,24 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
       return yield* new SignupFormSlugRequired();
     }
 
+    const captcha = yield* Captcha;
     const signupForms = yield* SignupForms;
     const organizationId = yield* currentOrganizationId;
     const { origin } = yield* PublicPagesUrl;
-    const { challenge } = yield* Captcha;
+    const hosted = yield* readHostedFlag;
+
+    const existingForValidation = yield* validateCaptchaSelection(
+      signupForms,
+      listId,
+      changes,
+      captcha,
+      hosted
+    );
 
     const before = yield* whenTelemetryEnabled(
-      signupForms.get(listId).pipe(Effect.option)
+      Option.isSome(existingForValidation)
+        ? Effect.succeed(existingForValidation)
+        : signupForms.get(listId).pipe(Effect.option)
     );
 
     const saved = yield* signupForms.update(listId, changes);
@@ -418,7 +550,7 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
       });
     }
 
-    return toSignupForm(saved, origin, challenge);
+    return toSignupForm(saved, origin, captcha, hosted);
   });
 
 /** A published signup form paired with its active bot-protection challenge. */
@@ -429,24 +561,51 @@ export interface PublicSignupPage {
 
 const resolvePublicChallenge = (
   form: PublicSignupForm,
-  fallback: SignupFormChallenge
+  captcha: CaptchaSummary,
+  hosted: boolean
 ) => {
   if (form.spamProtection === "altcha") {
     return {
       challengeUrl: `/subscribe/${encodeURIComponent(form.slug)}/challenge`,
       fieldName: ALTCHA_FIELD_NAME,
-      kind: "altcha" as const,
-    };
+      kind: "altcha",
+    } satisfies SignupFormChallenge;
   }
 
-  return fallback;
+  if (form.spamProtection === "hcaptcha") {
+    return (
+      captcha.siteKeys.hcaptcha === null
+        ? { kind: "unavailable", provider: "hcaptcha" }
+        : { kind: "hcaptcha", siteKey: captcha.siteKeys.hcaptcha }
+    ) satisfies SignupFormChallenge;
+  }
+
+  if (form.spamProtection === "turnstile") {
+    return (
+      captcha.siteKeys.turnstile === null
+        ? { kind: "unavailable", provider: "turnstile" }
+        : { kind: "turnstile", siteKey: captcha.siteKeys.turnstile }
+    ) satisfies SignupFormChallenge;
+  }
+
+  if (form.spamProtection === "honeypot") {
+    return hosted
+      ? captcha.challenge
+      : ({
+          fieldName: HONEYPOT_FIELD_NAME,
+          kind: "honeypot",
+        } satisfies SignupFormChallenge);
+  }
+
+  return captcha.challenge;
 };
 
 /** Loads a published signup page and its active bot-protection challenge. */
 export const publicSignupPage = (slug: string) =>
   Effect.gen(function* loadPublicSignupPage() {
     const signupForms = yield* SignupForms;
-    const { challenge } = yield* Captcha;
+    const captcha = yield* Captcha;
+    const hosted = yield* readHostedFlag;
     const found = yield* signupForms.findPublishedBySlug(slug);
 
     if (
@@ -457,7 +616,7 @@ export const publicSignupPage = (slug: string) =>
     }
 
     return {
-      challenge: resolvePublicChallenge(found.value, challenge),
+      challenge: resolvePublicChallenge(found.value, captcha, hosted),
       form: found.value,
     } satisfies PublicSignupPage;
   });
@@ -598,7 +757,8 @@ const parseSubmittedCustomFields = (
 
 const verifySignupSpamCheck = (
   form: PublicSignupForm,
-  input: SubmitSignupFormInput
+  input: SubmitSignupFormInput,
+  hosted: boolean
 ) =>
   Effect.gen(function* runSpamCheck() {
     if (form.spamProtection === "altcha") {
@@ -625,10 +785,51 @@ const verifySignupSpamCheck = (
 
     const captcha = yield* Captcha;
 
+    if (form.spamProtection === "hcaptcha") {
+      const passed = yield* captcha.verifyProvider("hcaptcha", {
+        honeypot: input.honeypot,
+        remoteIp: input.remoteIp,
+        token: input.hcaptchaToken ?? "",
+      });
+
+      if (!passed) {
+        return yield* new CaptchaFailed();
+      }
+
+      return;
+    }
+
+    if (form.spamProtection === "turnstile") {
+      const passed = yield* captcha.verifyProvider("turnstile", {
+        honeypot: input.honeypot,
+        remoteIp: input.remoteIp,
+        token: input.captchaToken,
+      });
+
+      if (!passed) {
+        return yield* new CaptchaFailed();
+      }
+
+      return;
+    }
+
+    if (form.spamProtection === "honeypot" && !hosted) {
+      if (input.honeypot.trim() !== "") {
+        return yield* new CaptchaFailed();
+      }
+
+      return;
+    }
+
+    const token =
+      captcha.authProvider === "hcaptcha"
+        ? (input.hcaptchaToken ?? "")
+        : input.captchaToken;
+
     const passed = yield* captcha.verify({
       honeypot: input.honeypot,
       remoteIp: input.remoteIp,
-      token: input.captchaToken,
+      token,
     });
 
     if (!passed) {
@@ -720,6 +921,7 @@ export const submitSignupForm = (
 
     const signupForms = yield* SignupForms;
     const captcha = yield* Captcha;
+    const hosted = yield* readHostedFlag;
     const found = yield* signupForms.findPublishedBySlug(input.slug);
 
     if (
@@ -732,7 +934,7 @@ export const submitSignupForm = (
     const form = found.value;
 
     hooks?.onPageLoaded?.({
-      challenge: resolvePublicChallenge(form, captcha.challenge),
+      challenge: resolvePublicChallenge(form, captcha, hosted),
       form,
     });
 
@@ -759,7 +961,7 @@ export const submitSignupForm = (
       return yield* new InvalidSignupFields({ fieldErrors });
     }
 
-    yield* verifySignupSpamCheck(form, input);
+    yield* verifySignupSpamCheck(form, input, hosted);
 
     const addressFlags = yield* checkContactEmail(
       email,

@@ -1,0 +1,30 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e20e0656-5e37-4bff-97da-31fb4c39cb78",
+  "prevIds": ["67494ebc-46df-4d73-9944-fdc0da2cc83e"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": ["s|ck|public.lists.lists_signup_form_spam_protection_check"],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.signup_form_spam_protection",
+        "e|col|public.lists.signup_form_spam_protection"
+      ],
+      "sqlHash": "b84fed78f036e041"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_signup_form_spam_protection_check\"]",
+      "set": {
+        "value": "\"signup_form_spam_protection\" in ('none', 'altcha', 'turnstile', 'hcaptcha', 'honeypot')"
+      }
+    }
+  ]
+}

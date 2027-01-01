@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { Captcha, DeploymentMode } from "@repo/core";
 import { ByteSize, Effect, Layer, Option, Redacted } from "effect";
 import {
   HttpEffect,
@@ -12,8 +13,10 @@ import {
 
 import { authConfigLayer } from "./auth/config.ts";
 import { makeAuthRoutes } from "./auth/routes.ts";
+import { signupCspFor } from "./public-pages/responses.ts";
 import {
   API_CSP,
+  buildDashboardCsp,
   DASHBOARD_CSP,
   DASHBOARD_THEME_SCRIPT_HASH,
   DEFAULT_REFERRER_POLICY,
@@ -161,6 +164,34 @@ const assertBaseHeaders = (response: Response, expectedCsp: string) => {
     response.headers.get("referrer-policy"),
     DEFAULT_REFERRER_POLICY
   );
+};
+
+const parseCspDirectives = (csp: string) =>
+  new Map(
+    csp.split(";").map((part) => {
+      const [name = "", ...values] = part.trim().split(/\s+/u);
+
+      return [name, values] as const;
+    })
+  );
+
+const assertHCaptchaDirectives = (csp: string) => {
+  const directives = parseCspDirectives(csp);
+
+  assert.include(directives.get("script-src") ?? [], "https://js.hcaptcha.com");
+
+  for (const directive of [
+    "script-src",
+    "frame-src",
+    "style-src",
+    "connect-src",
+  ]) {
+    assert.include(directives.get(directive) ?? [], "https://hcaptcha.com");
+    assert.include(directives.get(directive) ?? [], "https://*.hcaptcha.com");
+  }
+
+  assert.notInclude(csp, "challenges.cloudflare.com");
+  assert.notInclude(csp, "recaptcha");
 };
 
 describe("SecurityHeadersMiddleware through HttpRouter", () => {
@@ -760,15 +791,128 @@ describe("SecurityHeadersMiddleware through HttpRouter", () => {
     }
   });
 
-  it("allows only the hashed inline theme script in DASHBOARD_CSP", () => {
-    const scriptSrc = DASHBOARD_CSP.split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith("script-src "));
+  it("allows only the hashed inline theme script in DASHBOARD_CSP and isolates captcha domains strictly per active provider", () => {
+    const noneDirectives = parseCspDirectives(buildDashboardCsp("none"));
+    const noneScript = noneDirectives.get("script-src") ?? [];
 
-    assert.isDefined(scriptSrc);
-    assert.notInclude(scriptSrc ?? "", "'unsafe-inline'");
-    assert.include(scriptSrc ?? "", `'${DASHBOARD_THEME_SCRIPT_HASH}'`);
+    assert.notInclude(noneScript, "'unsafe-inline'");
+    assert.include(noneScript, `'${DASHBOARD_THEME_SCRIPT_HASH}'`);
+    assert.notInclude(DASHBOARD_CSP, "hcaptcha.com");
+    assert.notInclude(DASHBOARD_CSP, "challenges.cloudflare.com");
+    assert.notInclude(DASHBOARD_CSP, "recaptcha");
+    assert.strictEqual(DASHBOARD_CSP, buildDashboardCsp("none"));
+
+    const turnstileCsp = buildDashboardCsp("turnstile");
+    const turnstileDirectives = parseCspDirectives(turnstileCsp);
+
+    assert.include(
+      turnstileDirectives.get("script-src") ?? [],
+      "https://challenges.cloudflare.com"
+    );
+    assert.include(
+      turnstileDirectives.get("frame-src") ?? [],
+      "https://challenges.cloudflare.com"
+    );
+    assert.notInclude(turnstileCsp, "hcaptcha.com");
+    assert.notInclude(turnstileCsp, "recaptcha");
+
+    assertHCaptchaDirectives(buildDashboardCsp("hcaptcha"));
+
+    for (const mode of ["none", "honeypot", "altcha"] as const) {
+      const csp = signupCspFor(mode);
+
+      assert.notInclude(csp, "hcaptcha.com");
+      assert.notInclude(csp, "challenges.cloudflare.com");
+      assert.notInclude(csp, "recaptcha");
+    }
+
+    const signupTurnstileCsp = signupCspFor("turnstile");
+    const signupTurnstileDirectives = parseCspDirectives(signupTurnstileCsp);
+
+    assert.include(
+      signupTurnstileDirectives.get("script-src") ?? [],
+      "https://challenges.cloudflare.com"
+    );
+    assert.include(
+      signupTurnstileDirectives.get("frame-src") ?? [],
+      "https://challenges.cloudflare.com"
+    );
+    assert.notInclude(signupTurnstileCsp, "hcaptcha.com");
+    assert.notInclude(signupTurnstileCsp, "recaptcha");
+
+    assertHCaptchaDirectives(signupCspFor("hcaptcha"));
   });
+
+  it.effect(
+    "SecurityHeadersMiddleware emits provider-specific dashboard CSP only when hosted",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* testDynamicDashboardCsp() {
+          for (const hosted of [true, false] as const) {
+            for (const provider of ["none", "turnstile", "hcaptcha"] as const) {
+              const app = Layer.mergeAll(
+                HttpRouter.add(
+                  "GET",
+                  "/sign-in",
+                  HttpServerResponse.text("<html></html>", {
+                    contentType: "text/html; charset=utf-8",
+                  })
+                ),
+                SecurityHeadersMiddleware
+              ).pipe(
+                Layer.provide(Layer.succeed(DeploymentMode, { hosted })),
+                Layer.provide(
+                  Layer.succeed(Captcha, {
+                    authProvider: provider,
+                    challenge: { fieldName: "website", kind: "honeypot" },
+                    siteKeys: { hcaptcha: "hc", turnstile: "ts" },
+                    verify: () => Effect.succeed(false),
+                    verifyProvider: () => Effect.succeed(false),
+                  })
+                ),
+                Layer.provide(HttpServer.layerServices)
+              );
+
+              const httpApp = yield* HttpRouter.toHttpEffect(app);
+              let captured: HttpServerResponse.HttpServerResponse | undefined;
+
+              yield* HttpEffect.toHandled(httpApp, (_req, res) =>
+                Effect.sync(() => {
+                  captured = res;
+                })
+              ).pipe(
+                Effect.provideService(
+                  HttpServerRequest.HttpServerRequest,
+                  HttpServerRequest.fromWeb(
+                    new Request("https://app.mailquilt.test/sign-in")
+                  )
+                )
+              );
+
+              const expected = hosted
+                ? buildDashboardCsp(provider)
+                : DASHBOARD_CSP;
+
+              assert.strictEqual(
+                captured?.headers["content-security-policy"],
+                expected
+              );
+
+              if (!hosted) {
+                assert.notInclude(
+                  captured?.headers["content-security-policy"] ?? "",
+                  "hcaptcha.com"
+                );
+                assert.notInclude(
+                  captured?.headers["content-security-policy"] ?? "",
+                  "challenges.cloudflare.com"
+                );
+              }
+            }
+          }
+        })
+      )
+  );
 
   it("hasUnsafeRequestTarget rejects non-origin-form targets, semicolons, encoded separators, backslashes, and dot segments while allowing valid paths and queries", () => {
     const safeTargets = [

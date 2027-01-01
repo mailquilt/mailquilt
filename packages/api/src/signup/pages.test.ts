@@ -11,6 +11,7 @@ import {
   signupFormEmbedHtml,
 } from "@repo/domain";
 
+import { SIGNUP_HCAPTCHA_SCRIPT_PATH } from "./hcaptcha-script.ts";
 import { signupFormPage, submittedSignupPage } from "./pages.ts";
 import {
   SIGNUP_TYPO_SCRIPT,
@@ -86,6 +87,47 @@ describe("public signup pages", () => {
     assert.isTrue(embed.includes("&quot;b&quot;"));
   });
 
+  it("renders hCaptcha script, widget, embed snippet, and fail-closed unavailable notice", () => {
+    const html = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { kind: "hcaptcha", siteKey: "hc-site-123" },
+      form: sampleForm(),
+    });
+
+    assert.include(
+      extractScriptSrcs(html),
+      "https://js.hcaptcha.com/1/api.js?render=explicit&amp;onload=__mailquiltHCaptchaOnLoad"
+    );
+    assert.include(extractScriptSrcs(html), SIGNUP_HCAPTCHA_SCRIPT_PATH);
+    assert.isTrue(html.includes('class="h-captcha"'));
+    assert.isTrue(html.includes('data-sitekey="hc-site-123"'));
+    assert.isFalse(html.includes("cf-turnstile"));
+    assert.isFalse(html.includes("challenges.cloudflare.com"));
+
+    const embed = signupFormEmbedHtml({
+      actionUrl: "https://mail.example.com/subscribe/acme-dispatch",
+      buttonLabel: "Subscribe",
+      challenge: { kind: "hcaptcha", siteKey: "hc-site-123" },
+    });
+
+    assert.include(
+      extractScriptSrcs(embed),
+      "https://js.hcaptcha.com/1/api.js"
+    );
+    assert.isTrue(embed.includes('class="h-captcha"'));
+    assert.isTrue(embed.includes('data-sitekey="hc-site-123"'));
+
+    const unavailableHtml = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { kind: "unavailable", provider: "hcaptcha" },
+      form: sampleForm(),
+    });
+
+    assert.strictEqual(extractScriptSrcs(unavailableHtml).length, 1);
+    assert.include(unavailableHtml, "mq-notice mq-notice-error");
+    assert.include(unavailableHtml, "hCaptcha isn’t configured");
+  });
+
   it("renders Cloudflare Turnstile script and widget when Turnstile is active", () => {
     const html = signupFormPage({
       action: "/subscribe/acme-dispatch",
@@ -144,6 +186,7 @@ describe("public signup pages", () => {
 
     assert.notInclude(formHtml, 'aria-invalid="true"');
     assert.notInclude(formHtml, "mq-signup-input-error");
+    assert.include(formHtml, 'class="mq-notice mq-notice-error"');
     assert.include(formHtml, 'id="signup-form-error"');
     assert.include(
       formHtml,

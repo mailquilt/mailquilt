@@ -7,6 +7,7 @@ export const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 /** Self-host essential environment variables forwarded by Compose and PaaS templates. */
 export const SELF_HOST_COMPOSE_VARS = new Set([
   "APP_URL",
+  "AUTH_CAPTCHA_PROVIDER",
   "AUTH_SECRET",
   "BLOCK_PRIVATE_NETWORKS",
   "CLIENT_IP_HEADER",
@@ -20,6 +21,8 @@ export const SELF_HOST_COMPOSE_VARS = new Set([
   "GITHUB_CLIENT_SECRET",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
+  "HCAPTCHA_SECRET_KEY",
+  "HCAPTCHA_SITE_KEY",
   "S3_ACCESS_KEY_ID",
   "S3_BUCKET",
   "S3_ENDPOINT",

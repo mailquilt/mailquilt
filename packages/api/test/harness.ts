@@ -8,6 +8,7 @@ import {
   CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
   Campaigns,
   CampaignSnapshotConfig,
+  Captcha,
   ContactEventPartitions,
   ContactEvents,
   ContactImports,
@@ -49,7 +50,6 @@ import type {
   BatchStillSending,
   BillingProvider,
   CampaignDispatchLaneResolver,
-  Captcha,
   DeploymentMode,
   DomainConnect,
   DomainConnectConfig,
@@ -902,6 +902,22 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
       );
     })
   );
+
+/** In-memory Turnstile `Captcha` fake matching `validToken` exactly. */
+export const mockTurnstileLayer = (
+  validToken: string,
+  siteKey = "test-site-key"
+) =>
+  Layer.succeed(Captcha, {
+    authProvider: "turnstile",
+    challenge: { kind: "turnstile", siteKey },
+    siteKeys: { hcaptcha: null, turnstile: siteKey },
+    verify: (submission) => Effect.succeed(submission.token === validToken),
+    verifyProvider: (provider, submission) =>
+      Effect.succeed(
+        provider === "turnstile" && submission.token === validToken
+      ),
+  });
 
 /** A set-up install with open sign-up, account emails kept in the System Mailer outbox. */
 export const TestApp = makeTestApp();

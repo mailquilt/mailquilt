@@ -20,7 +20,7 @@ import type {
   SignupFormSpamProtection,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Result, Schema, SchemaTransformation } from "effect";
+import { Option, Result, Schema, SchemaTransformation } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
@@ -111,6 +111,14 @@ const SignupFormSchema = Schema.Struct({
   successMessage: OptionalSuccessMessage,
 });
 
+const SignupFormCaptchaUnavailablePayload = Schema.Struct({
+  provider: Schema.Literals(["hcaptcha", "turnstile"]),
+});
+
+const decodeCaptchaUnavailable = Schema.decodeUnknownOption(
+  SignupFormCaptchaUnavailablePayload
+);
+
 const updateSignupFormFailureMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
@@ -118,6 +126,22 @@ const updateSignupFormFailureMessage = (error: Error) =>
     overrides: {
       InsufficientScope:
         "You don’t have permission to update this signup form.",
+      SignupFormCaptchaRequired:
+        "Hosted installs require bot protection. Choose ALTCHA, hCaptcha, or Cloudflare Turnstile.",
+      SignupFormCaptchaUnavailable: (failure) => {
+        const parsed = decodeCaptchaUnavailable(failure);
+
+        if (Option.isSome(parsed)) {
+          const provider =
+            parsed.value.provider === "hcaptcha"
+              ? "hCaptcha"
+              : "Cloudflare Turnstile";
+
+          return `${provider} isn’t configured on this server.`;
+        }
+
+        return "That spam protection provider isn’t configured on this server.";
+      },
       ListNotFound:
         "This list no longer exists. Reload the page, then try again.",
       OrganizationNotFound: "This organization is no longer available.",
@@ -376,6 +400,10 @@ const embedAboutFor = (captchaMode: SignupForm["captchaMode"]) => {
     return "HTML form snippet with self-hosted ALTCHA proof-of-work. Served from your Mailquilt domain with zero third-party scripts and zero cookies.";
   }
 
+  if (captchaMode === "hcaptcha") {
+    return "HTML form snippet that posts directly to your Mailquilt endpoint. Includes hCaptcha for bot protection.";
+  }
+
   if (captchaMode === "turnstile") {
     return "HTML form snippet that posts directly to your Mailquilt endpoint. Includes Cloudflare Turnstile for bot protection.";
   }
@@ -385,9 +413,40 @@ const embedAboutFor = (captchaMode: SignupForm["captchaMode"]) => {
 
 const EmbedChallengeBanner = ({
   captchaMode,
+  unavailableProvider,
 }: {
   captchaMode: SignupForm["captchaMode"];
+  unavailableProvider: "hcaptcha" | "turnstile" | null;
 }) => {
+  if (unavailableProvider !== null) {
+    const label =
+      unavailableProvider === "hcaptcha" ? "hCaptcha" : "Cloudflare Turnstile";
+
+    const envVars =
+      unavailableProvider === "hcaptcha"
+        ? "HCAPTCHA_SITE_KEY and HCAPTCHA_SECRET_KEY"
+        : "TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY";
+
+    return (
+      <Banner
+        description={`This form is set to ${label}, which is not configured on this server. Set ${envVars} or switch to another option above before embedding.`}
+        role="alert"
+        title={`${label} isn’t configured`}
+        variant="error"
+      />
+    );
+  }
+
+  if (captchaMode === "hcaptcha") {
+    return (
+      <Banner
+        description="This snippet loads hCaptcha’s script (js.hcaptcha.com/1/api.js) and requires the verification widget before submitting. If your site uses a Content Security Policy, allow hcaptcha.com, js.hcaptcha.com, and *.hcaptcha.com for scripts, frames, styles, and connections."
+        title="Includes hCaptcha"
+        variant="secondary"
+      />
+    );
+  }
+
   if (captchaMode === "turnstile") {
     return (
       <Banner
@@ -416,24 +475,37 @@ const EmbedSignupSection = ({
   embedHtml,
   embedStatusNote,
   toasts,
+  unavailableProvider,
 }: {
   captchaMode: SignupForm["captchaMode"];
   embedHtml: string | null;
   embedStatusNote: string | undefined;
   toasts: ReturnType<typeof useConfirmationToast>;
-}) => (
-  <SettingsSection
-    about={embedAboutFor(captchaMode)}
-    title="Embed on your site"
-  >
-    {embedHtml === null ? (
+  unavailableProvider: "hcaptcha" | "turnstile" | null;
+}) => {
+  let body: React.ReactNode;
+
+  if (unavailableProvider !== null) {
+    body = (
+      <EmbedChallengeBanner
+        captchaMode={captchaMode}
+        unavailableProvider={unavailableProvider}
+      />
+    );
+  } else if (embedHtml === null) {
+    body = (
       <p className="rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-5 text-sm text-kumo-subtle">
         Set a page address and save the form above to generate an embeddable
         HTML snippet.
       </p>
-    ) : (
+    );
+  } else {
+    body = (
       <div className="flex min-w-0 flex-col gap-3">
-        <EmbedChallengeBanner captchaMode={captchaMode} />
+        <EmbedChallengeBanner
+          captchaMode={captchaMode}
+          unavailableProvider={null}
+        />
         {embedStatusNote === undefined ? null : (
           <p className="text-sm text-kumo-subtle">{embedStatusNote}</p>
         )}
@@ -453,13 +525,30 @@ const EmbedSignupSection = ({
           </Button>
         </div>
       </div>
-    )}
-  </SettingsSection>
-);
+    );
+  }
+
+  return (
+    <SettingsSection
+      about={
+        unavailableProvider === null
+          ? embedAboutFor(captchaMode)
+          : "Embed snippet is paused until the selected spam protection provider is configured or changed."
+      }
+      title="Embed on your site"
+    >
+      {body}
+    </SettingsSection>
+  );
+};
 
 const botProtectionNoteFor = (captchaMode: SignupForm["captchaMode"]) => {
   if (captchaMode === "altcha") {
     return "Protected by rate limits and self-hosted ALTCHA proof-of-work.";
+  }
+
+  if (captchaMode === "hcaptcha") {
+    return "Protected by rate limits and hCaptcha.";
   }
 
   if (captchaMode === "turnstile") {
@@ -467,6 +556,65 @@ const botProtectionNoteFor = (captchaMode: SignupForm["captchaMode"]) => {
   }
 
   return "Protected by rate limits and a hidden honeypot field.";
+};
+
+const captchaModeLabel = (captchaMode: SignupForm["captchaMode"]) => {
+  if (captchaMode === "altcha") {
+    return "self-hosted ALTCHA";
+  }
+
+  if (captchaMode === "hcaptcha") {
+    return "hCaptcha";
+  }
+
+  if (captchaMode === "turnstile") {
+    return "Cloudflare Turnstile";
+  }
+
+  return "honeypot only";
+};
+
+const effectiveCaptchaModeFor = (
+  spamProtection: SignupFormSpamProtection,
+  defaultCaptchaMode: SignupForm["defaultCaptchaMode"]
+) => {
+  if (spamProtection === "altcha") {
+    return "altcha" as const;
+  }
+
+  if (spamProtection === "hcaptcha") {
+    return "hcaptcha" as const;
+  }
+
+  if (spamProtection === "turnstile") {
+    return "turnstile" as const;
+  }
+
+  if (spamProtection === "honeypot") {
+    return "honeypot" as const;
+  }
+
+  return defaultCaptchaMode;
+};
+
+const normalizedSpamProtection = (
+  spamProtection: SignupFormSpamProtection,
+  defaultCaptchaMode: SignupForm["defaultCaptchaMode"]
+) => (spamProtection === "none" ? defaultCaptchaMode : spamProtection);
+
+const unavailableProviderFor = (
+  spamProtection: SignupFormSpamProtection,
+  available: SignupForm["availableCaptchaProviders"]
+) => {
+  if (spamProtection === "hcaptcha" && !available.hcaptcha) {
+    return "hcaptcha" as const;
+  }
+
+  if (spamProtection === "turnstile" && !available.turnstile) {
+    return "turnstile" as const;
+  }
+
+  return null;
 };
 
 const SignupFormEditor = ({
@@ -664,7 +812,22 @@ const SignupFormEditor = ({
     !isApiErrorTag(update.error, "SignupFormInvalidField") &&
     !isApiErrorTag(update.error, "SignupFormInvalidAdditionalList");
 
-  const botProtectionNote = botProtectionNoteFor(signupForm.captchaMode);
+  const selectedCaptchaMode = effectiveCaptchaModeFor(
+    spamProtection,
+    signupForm.defaultCaptchaMode
+  );
+
+  const selectedRadioValue = normalizedSpamProtection(
+    spamProtection,
+    signupForm.defaultCaptchaMode
+  );
+
+  const unavailableProvider = unavailableProviderFor(
+    selectedCaptchaMode,
+    signupForm.availableCaptchaProviders
+  );
+
+  const botProtectionNote = botProtectionNoteFor(selectedCaptchaMode);
 
   const hostedStatusNote = signupStatusNote(
     signupForm.enabled,
@@ -672,7 +835,11 @@ const SignupFormEditor = ({
     "page"
   );
 
-  const embedStatusNote = signupStatusNote(signupForm.enabled, enabled, "form");
+  const spamProtectionChanged = spamProtection !== signupForm.spamProtection;
+
+  const embedStatusNote = spamProtectionChanged
+    ? `Save the form above to update this snippet for ${captchaModeLabel(selectedCaptchaMode)}.`
+    : signupStatusNote(signupForm.enabled, enabled, "form");
 
   return (
     <div className="flex flex-col">
@@ -979,9 +1146,8 @@ const SignupFormEditor = ({
           </div>
 
           <SignupFormSpamProtectionField
-            instanceUsesTurnstile={
-              signupForm.defaultCaptchaMode === "turnstile"
-            }
+            availableCaptchaProviders={signupForm.availableCaptchaProviders}
+            hosted={signupForm.hosted}
             onChange={(next) => {
               synced.setDraft((current) => ({
                 ...current,
@@ -989,7 +1155,7 @@ const SignupFormEditor = ({
               }));
               clearUpdateError();
             }}
-            value={spamProtection}
+            value={selectedRadioValue}
           />
 
           {failedOtherwise ? (
@@ -1003,10 +1169,11 @@ const SignupFormEditor = ({
       </SettingsSection>
 
       <EmbedSignupSection
-        captchaMode={signupForm.captchaMode}
+        captchaMode={selectedCaptchaMode}
         embedHtml={signupForm.embedHtml}
         embedStatusNote={embedStatusNote}
         toasts={toasts}
+        unavailableProvider={unavailableProvider}
       />
       <UnsavedChangesDialog guard={guard} />
     </div>

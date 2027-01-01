@@ -520,6 +520,13 @@ body {
   height: 20px;
   color: var(--mq-block-ink);
 }
+.mq-notice-error {
+  border: 1px solid var(--text-color-kumo-danger, var(--mq-danger-button));
+}
+.mq-public .mq-notice-error p,
+.mq-notice-error svg {
+  color: var(--text-color-kumo-danger, var(--mq-danger-button));
+}
 .mq-signup-field {
   width: 100%;
   max-width: 20rem;
