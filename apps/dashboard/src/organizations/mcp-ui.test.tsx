@@ -57,6 +57,7 @@ const ORG: Organization = {
   onboardingGoal: null,
   ownBillingAccount: true,
   requireTwoFactor: false,
+  trackingPrivacyProfile: "standard",
   postalAddress: "412 Cedar Lane, Portland, OR",
   publicArchiveDescription: null,
   publicArchiveEnabled: false,

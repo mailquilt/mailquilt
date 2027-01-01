@@ -271,6 +271,7 @@ export class SignupForm extends Schema.Class<SignupForm>("SignupForm")({
   hostedUrl: Schema.NullOr(Schema.String),
   listId: ListIdSchema,
   redirectUrl: Schema.NullOr(SignupFormRedirectUrl),
+  showTrackingOptIn: Schema.Boolean,
   slug: Schema.NullOr(SignupFormSlug),
   spamProtection: SignupFormSpamProtectionSchema,
   successMessage: Schema.NullOr(SignupFormSuccessMessage),
@@ -290,6 +291,7 @@ export const SignupFormInput = Schema.Struct({
   fields: Schema.optionalKey(SignupFormFieldsSchema),
   heading: Schema.optionalKey(Schema.NullOr(SignupFormHeading)),
   redirectUrl: Schema.optionalKey(Schema.NullOr(SignupFormRedirectUrl)),
+  showTrackingOptIn: Schema.optionalKey(Schema.Boolean),
   slug: Schema.NullOr(SignupFormSlug),
   spamProtection: Schema.optionalKey(SignupFormSpamProtectionSchema),
   successMessage: Schema.optionalKey(Schema.NullOr(SignupFormSuccessMessage)),
@@ -333,6 +335,7 @@ export interface SignupFormEmbedContent {
   readonly challenge: SignupFormChallenge;
   readonly consentText?: string | null;
   readonly fields?: readonly SignupFormEmbedField[];
+  readonly showTrackingOptIn?: boolean;
 }
 
 const embedInputTypeFor = (type: ContactFieldType) => {
@@ -446,6 +449,12 @@ export const signupFormEmbedHtml = (content: SignupFormEmbedContent) => {
     content.consentText.trim() !== ""
   ) {
     lines.push(`  <p>${escapeHtml(content.consentText)}</p>`);
+  }
+
+  if (content.showTrackingOptIn === true) {
+    lines.push(
+      '  <label for="mailquilt-tracking-opt-in"><input id="mailquilt-tracking-opt-in" type="checkbox" name="tracking_opt_in" value="true"> Allow email open and link click measurement so we can improve future editions (optional).</label>'
+    );
   }
 
   lines.push(

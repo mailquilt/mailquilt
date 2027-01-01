@@ -119,9 +119,13 @@ const StoredMappingJsonSchema = Schema.Union([
   Schema.Null,
   Schema.Struct({
     attributesColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+    clickProfilingAllowedColumn: Schema.optionalKey(
+      Schema.NullOr(Schema.Number)
+    ),
     emailColumn: Schema.Number,
     fields: Schema.Record(Schema.String, Schema.Number),
     localeColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+    openPixelAllowedColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     tagsColumn: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   }),
 ]);
@@ -139,9 +143,11 @@ export const normalizeStoredMapping = (row: { readonly mapping: unknown }) => {
 
   return {
     attributesColumn: parsed.attributesColumn ?? null,
+    clickProfilingAllowedColumn: parsed.clickProfilingAllowedColumn ?? null,
     emailColumn: parsed.emailColumn,
     fields: parsed.fields,
     localeColumn: parsed.localeColumn ?? null,
+    openPixelAllowedColumn: parsed.openPixelAllowedColumn ?? null,
     tagsColumn: parsed.tagsColumn ?? null,
   };
 };
@@ -200,7 +206,9 @@ export interface MergedImportContact {
   disposition: ContactImportRowDisposition;
   readonly email: string;
   hasAddressCheck: boolean;
+  clickProfilingAllowed?: boolean | null | undefined;
   locale?: RecipientLocale | undefined;
+  openPixelAllowed?: boolean | null | undefined;
   readonly lowerEmail: string;
   readonly fields: Map<string, TypedContactFieldValue>;
   readonly tags: Map<string, string>;

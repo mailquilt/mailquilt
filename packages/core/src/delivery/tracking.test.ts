@@ -741,6 +741,7 @@ describe(TrackingDomainCache, () => {
                 onboardingGoal: null,
                 ownBillingAccount: false,
                 requireTwoFactor: false,
+                trackingPrivacyProfile: "standard",
                 postalAddress: null,
                 publicArchiveDescription: null,
                 publicArchiveEnabled: false,

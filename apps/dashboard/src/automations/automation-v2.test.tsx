@@ -290,6 +290,8 @@ const setupV2Handlers = (
             fields: {},
             id: CON_ID,
             optedOutAt: null,
+            openPixelAllowed: null,
+            clickProfilingAllowed: null,
             subscriptions: [],
             suppression: null,
             tags: [],

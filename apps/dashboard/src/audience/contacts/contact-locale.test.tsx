@@ -44,6 +44,8 @@ const BASE_CONTACT = {
   id: CONTACT_ID,
   locale: null,
   optedOutAt: null,
+  openPixelAllowed: null,
+  clickProfilingAllowed: null,
   subscriptions: [],
   suppression: null,
   tags: [],

@@ -45,6 +45,7 @@ import {
   TemplateDocument,
   TemplateLocaleVariant,
   TemplateVariables,
+  TrackingConsentEventMetadataSchema,
   TransactionalAttachmentMetadata,
   TransactionalCustomHeaders,
   UtmConfigSchema,
@@ -803,6 +804,16 @@ const JSONB_COLUMN_REGISTRY = {
         listName: "Weekly",
         locale: "en",
         version: 1,
+      })
+    ),
+  },
+  "contact_consent_events.metadata": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.NullOr(TrackingConsentEventMetadataSchema), {
+        clickProfilingAllowed: true,
+        openPixelAllowed: false,
+        previousClickProfilingAllowed: null,
+        previousOpenPixelAllowed: null,
       })
     ),
   },

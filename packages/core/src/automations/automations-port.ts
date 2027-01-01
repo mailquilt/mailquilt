@@ -43,6 +43,7 @@ import type {
   StepId,
   TagId,
   TagNotFound,
+  TrackingPrivacyProfile,
   TrackingDomainRequired,
   WaitForEventCondition,
 } from "@repo/domain";
@@ -202,14 +203,17 @@ export type SendStepClaimResult =
   | {
       readonly _tag: "claimed";
       readonly brandKit?: BrandKit | null | undefined;
+      readonly clickProfilingAllowed?: boolean | null | undefined;
       readonly contactEmail: string;
       readonly contactFields: ContactFields;
       readonly legalFooter?: string | null | undefined;
+      readonly openPixelAllowed?: boolean | null | undefined;
       readonly organizationName: string;
       readonly postalAddress: string | null;
       readonly recipientLocale?: RecipientLocale | undefined;
       readonly trackingDomain: string | null;
       readonly trackingDomainVerifiedAt: DateTime.Utc | null;
+      readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
     }
   | { readonly _tag: "already_executed" }
   | { readonly _tag: "in_flight" }

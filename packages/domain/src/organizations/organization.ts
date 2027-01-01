@@ -17,6 +17,7 @@ import {
   PublicArchiveSlug,
   PublicArchiveTitle,
 } from "./public-archive.ts";
+import { TrackingPrivacyProfileSchema } from "./tracking-privacy.ts";
 
 const MAX_NAME_LENGTH = 100;
 
@@ -157,6 +158,8 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   suspendedReason: Schema.NullOr(SuspensionReason),
   /** Whether the Organization requires enrolled two-factor authentication for browser sessions and MCP OAuth grants. */
   requireTwoFactor: Schema.Boolean,
+  /** Organization default tracking privacy profile (`standard` or `strict_default_off`). */
+  trackingPrivacyProfile: TrackingPrivacyProfileSchema,
   /** Whether this Organization belongs to the signed-in person's own hosted Billing Account. */
   ownBillingAccount: Schema.Boolean,
   /** The role of the person asking. */

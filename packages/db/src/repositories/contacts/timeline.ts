@@ -125,6 +125,10 @@ const consentTitleFor = (action: string, listName: string | null) => {
     return "Opt-out lifted";
   }
 
+  if (action === "tracking_consent_updated") {
+    return "Tracking consent updated";
+  }
+
   return "Opted out of all marketing email";
 };
 

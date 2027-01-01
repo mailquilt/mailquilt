@@ -701,26 +701,32 @@ export const useCreateContact = (organizationId: OrganizationId) => {
 };
 
 interface ContactUpdatePayload {
+  clickProfilingAllowed?: boolean | null;
   email?: string;
   fields?: ContactFieldsPatch;
   locale?: RecipientLocale | null;
+  openPixelAllowed?: boolean | null;
 }
 
-/** Updates a Contact's email address, preferred language, and/or custom field values. */
+/** Updates a Contact's email address, preferred language, tracking consent, and/or custom field values. */
 export const useUpdateContact = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({
+      clickProfilingAllowed,
       contactId,
       email,
       fields,
       locale,
+      openPixelAllowed,
     }: {
+      readonly clickProfilingAllowed?: boolean | null;
       readonly contactId: ContactId;
       readonly email?: string;
       readonly fields?: ContactFieldsPatch;
       readonly locale?: RecipientLocale | null;
+      readonly openPixelAllowed?: boolean | null;
     }) =>
       callApi((client) => {
         const payload: ContactUpdatePayload = {};
@@ -737,6 +743,14 @@ export const useUpdateContact = (organizationId: OrganizationId) => {
           payload.locale = locale;
         }
 
+        if (openPixelAllowed !== undefined) {
+          payload.openPixelAllowed = openPixelAllowed;
+        }
+
+        if (clickProfilingAllowed !== undefined) {
+          payload.clickProfilingAllowed = clickProfilingAllowed;
+        }
+
         return client.contacts.update({
           params: { contactId, organizationId },
           payload,
@@ -748,6 +762,10 @@ export const useUpdateContact = (organizationId: OrganizationId) => {
         contactKey(organizationId, updated.id),
         updated
       );
+
+      void queryClient.invalidateQueries({
+        queryKey: contactConsentEventsKey(organizationId, updated.id),
+      });
 
       void queryClient.invalidateQueries({
         queryKey: audienceKey(organizationId),

@@ -12,6 +12,7 @@ import {
   operatorOptionsFor,
   summarizeSegmentDefinition,
   validateEventRule,
+  valueInputKind,
 } from "./segment-summary.ts";
 import type { SegmentContextData } from "./segment-summary.ts";
 
@@ -594,5 +595,27 @@ describe("segment-summary campaign activity and contact date predicates", () => 
       },
       ok: true,
     });
+  });
+
+  it("maps open and click tracking predicates to tracking_allowed instead of opted_out", () => {
+    expect(valueInputKind("open_pixel_allowed", "eq", CONTEXT.fields)).toBe(
+      "tracking_allowed"
+    );
+    expect(
+      valueInputKind("click_profiling_allowed", "eq", CONTEXT.fields)
+    ).toBe("tracking_allowed");
+    expect(valueInputKind("opted_out", "eq", CONTEXT.fields)).toBe("opted_out");
+
+    const definition = decodeDefinition({
+      match: "all",
+      rules: [
+        { kind: "open_pixel_allowed", operator: "eq", value: true },
+        { kind: "click_profiling_allowed", operator: "eq", value: false },
+      ],
+    });
+
+    expect(summarizeSegmentDefinition(definition, CONTEXT)).toBe(
+      "Open pixel allowed, Click tracking blocked"
+    );
   });
 });

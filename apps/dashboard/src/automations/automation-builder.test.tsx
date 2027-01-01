@@ -156,6 +156,33 @@ const RefetchHarness = () => {
   );
 };
 
+const EMPTY_SIM_CONTACT = {
+  addressFlags: [],
+  addressVerificationStatus: null,
+  addressVerifiedAt: null,
+  clickProfilingAllowed: null,
+  createdAt: "2026-11-01T09:00:00.000Z",
+  email: "",
+  engagement: {
+    bounced: 0,
+    clicked: 0,
+    complained: 0,
+    lastClickedAt: null,
+    lastOpenedAt: null,
+    lastSentAt: null,
+    opened: 0,
+    sent: 0,
+    unsubscribed: 0,
+  },
+  fields: {},
+  locale: null,
+  openPixelAllowed: null,
+  optedOutAt: null,
+  subscriptions: [],
+  suppression: null,
+  tags: [],
+};
+
 describe("automation flowchart builder", () => {
   beforeEach(() => {
     window.happyDOM?.setViewport({ height: 900, width: 1280 });
@@ -2029,29 +2056,16 @@ describe("automation flowchart builder", () => {
 
   it("simulates an automation for an eligible contact and toggles between Draft and Live versions", async () => {
     const contactPriya = {
-      addressFlags: [],
-      addressVerificationStatus: null,
-      addressVerifiedAt: null,
-      createdAt: "2026-11-01T09:00:00.000Z",
+      ...EMPTY_SIM_CONTACT,
       email: "priya@fernhillcoffee.com",
       engagement: {
-        bounced: 0,
+        ...EMPTY_SIM_CONTACT.engagement,
         clicked: 2,
-        complained: 0,
-        lastClickedAt: null,
-        lastOpenedAt: null,
-        lastSentAt: null,
         opened: 5,
         sent: 6,
-        unsubscribed: 0,
       },
       fields: { first_name: "Priya" },
       id: "cnt_01h455vb4pex5vsknk084sn02q",
-      optedOutAt: null,
-      subscriptions: [],
-      suppression: null,
-      tags: [],
-      locale: null,
     };
 
     const requestedVersions: string[] = [];
@@ -2198,33 +2212,15 @@ describe("automation flowchart builder", () => {
 
   it("shows unsaved-edits note, error retry state, and suppression/stopped trace in AutomationSimulateDialog", async () => {
     const contactSuppressed = {
-      addressFlags: [],
-      addressVerificationStatus: null,
-      addressVerifiedAt: null,
-      createdAt: "2026-11-01T09:00:00.000Z",
+      ...EMPTY_SIM_CONTACT,
       email: "bounced@fernhillcoffee.com",
-      engagement: {
-        bounced: 1,
-        clicked: 0,
-        complained: 0,
-        lastClickedAt: null,
-        lastOpenedAt: null,
-        lastSentAt: null,
-        opened: 0,
-        sent: 1,
-        unsubscribed: 0,
-      },
-      fields: {},
+      engagement: { ...EMPTY_SIM_CONTACT.engagement, bounced: 1, sent: 1 },
       id: "cnt_01h455vb4pex5vsknk084sn02r",
-      optedOutAt: null,
-      subscriptions: [],
       suppression: {
         createdAt: "2026-11-02T09:00:00.000Z",
         id: "sup_01h455vb4pex5vsknk084sn02q",
         reason: "hard-bounce",
       },
-      tags: [],
-      locale: null,
     };
 
     let shouldFail = true;

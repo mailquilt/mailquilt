@@ -290,4 +290,38 @@ describe("public signup pages", () => {
     assert.notInclude(singleOptInHtml, "spam or junk folder");
     assert.notInclude(singleOptInHtml, "expire after 7 days");
   });
+
+  it("renders unchecked optional tracking opt-in checkbox in EN and fr-CA when enabled", () => {
+    const offHtml = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      form: sampleForm({ showTrackingOptIn: false }),
+    });
+
+    assert.notInclude(offHtml, 'name="tracking_opt_in"');
+
+    const enHtml = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      form: sampleForm({ recipientLocale: "en", showTrackingOptIn: true }),
+    });
+
+    assert.include(enHtml, 'name="tracking_opt_in"');
+    assert.notInclude(enHtml, 'id="signup-tracking-opt-in" checked');
+    assert.include(
+      enHtml,
+      "Allow email open and link click measurement so we can improve future editions (optional)."
+    );
+
+    const frCaHtml = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      form: sampleForm({ recipientLocale: "fr-CA", showTrackingOptIn: true }),
+    });
+
+    assert.include(
+      frCaHtml,
+      "Autoriser la mesure des ouvertures et des clics afin que nous puissions améliorer les prochaines éditions (facultatif)."
+    );
+  });
 });

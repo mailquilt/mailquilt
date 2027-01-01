@@ -96,9 +96,12 @@ export interface ContactExportBatch {
 /** Changes to apply to an existing Contact. Omitted properties stay unchanged. */
 export interface ContactChanges {
   readonly addressFlags?: readonly AddressFlag[] | undefined;
+  readonly clickProfilingAllowed?: boolean | null | undefined;
   readonly email?: string | undefined;
   readonly fields?: ContactFieldsPatch | undefined;
   readonly locale?: RecipientLocale | null | undefined;
+  readonly openPixelAllowed?: boolean | null | undefined;
+  readonly source?: MembershipActor | undefined;
 }
 
 /** A pending Subscription created with a new Contact, needing a confirmation email. */
@@ -165,7 +168,11 @@ export class Contacts extends Context.Service<
         pending: readonly PendingSubscription[]
       ) => Effect.Effect<void>,
       source?: MembershipActor,
-      locale?: RecipientLocale | null
+      locale?: RecipientLocale | null,
+      tracking?: {
+        readonly clickProfilingAllowed?: boolean | null | undefined;
+        readonly openPixelAllowed?: boolean | null | undefined;
+      }
     ) => Effect.Effect<
       Contact,
       ContactAlreadyExists | ListNotFound | InvalidContactFieldValue,
@@ -338,7 +345,9 @@ export const createContact = (
   lists: readonly ListId[],
   fields: ContactFieldsPatch = {},
   options?: {
+    readonly clickProfilingAllowed?: boolean | null | undefined;
     readonly locale?: RecipientLocale | null | undefined;
+    readonly openPixelAllowed?: boolean | null | undefined;
     readonly testContact?: boolean | undefined;
   }
 ) =>
@@ -381,7 +390,11 @@ export const createContact = (
           yield* queue.enqueue(jobs);
         }),
       source,
-      options?.locale ?? null
+      options?.locale ?? null,
+      {
+        clickProfilingAllowed: options?.clickProfilingAllowed,
+        openPixelAllowed: options?.openPixelAllowed,
+      }
     );
 
     for (const subscription of created.subscriptions) {
@@ -570,6 +583,12 @@ export const exportContactData = (id: ContactId) =>
 export const updateContact = (id: ContactId, changes: ContactChanges) =>
   Effect.gen(function* updateOrganizationContact() {
     const contacts = yield* Contacts;
+    const source = yield* currentConsentActor;
+
+    const changesWithSource: ContactChanges = {
+      ...changes,
+      source: changes.source ?? source,
+    };
 
     let updated: Contact;
 
@@ -588,19 +607,29 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
         changedFields = [...changed];
       });
 
-    if (changes.email === undefined) {
-      updated = yield* contacts.update(id, changes, recordChangedFields);
+    if (changesWithSource.email === undefined) {
+      updated = yield* contacts.update(
+        id,
+        changesWithSource,
+        recordChangedFields
+      );
     } else {
       const existing = yield* contacts.get(id);
 
-      if (existing.email.toLowerCase() === changes.email.toLowerCase()) {
-        updated = yield* contacts.update(id, changes, recordChangedFields);
+      if (
+        existing.email.toLowerCase() === changesWithSource.email.toLowerCase()
+      ) {
+        updated = yield* contacts.update(
+          id,
+          changesWithSource,
+          recordChangedFields
+        );
       } else {
         const organizations = yield* Organizations;
         const settings = yield* organizations.addressCheckSettings;
 
         const addressFlags = yield* checkContactEmail(
-          changes.email,
+          changesWithSource.email,
           settings,
           "api"
         );
@@ -608,7 +637,7 @@ export const updateContact = (id: ContactId, changes: ContactChanges) =>
         updated = yield* contacts.update(
           id,
           {
-            ...changes,
+            ...changesWithSource,
             addressFlags,
           },
           recordChangedFields

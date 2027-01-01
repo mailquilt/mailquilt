@@ -2085,6 +2085,8 @@ describe("one campaign's page", () => {
           ...EMPTY_CAMPAIGN_REPORT,
           delivered: 50,
           opensInflatedByPrivacyProtection: false,
+          trackedDeliveredCount: 0,
+          untrackedDeliveredCount: 0,
           sent: 50,
         })
       ),

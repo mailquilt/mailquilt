@@ -41,6 +41,7 @@ const SIGNUP_FORM = {
   buttonLabel: "Subscribe",
   captchaMode: "honeypot",
   captureUtm: true,
+  showTrackingOptIn: false,
   consentText: null,
   defaultCaptchaMode: "honeypot",
   description: null,
@@ -116,6 +117,7 @@ describe("Signup Form v2 dashboard configuration", () => {
               "https://pages.mailquilt.app/subscribe/roast-month/challenge",
             captchaMode: "altcha",
             captureUtm: false,
+            showTrackingOptIn: false,
             consentText: "I agree to receive roast updates.",
             fields: [
               { fieldKey: "first_name", label: "Given name", required: true },
@@ -187,6 +189,7 @@ describe("Signup Form v2 dashboard configuration", () => {
     expect(savedPayload).toMatchObject({
       additionalListIds: [SECOND_LIST_ID],
       captureUtm: false,
+      showTrackingOptIn: false,
       consentText: "I agree to receive roast updates.",
       fields: [{ fieldKey: "first_name", label: "Given name", required: true }],
       redirectUrl: "https://fernhillcoffee.com/thanks",

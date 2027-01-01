@@ -90,7 +90,10 @@ const WHOLESALE_TAG = {
   name: "Wholesale",
 };
 
+const EMPTY_TRACKING = { clickProfilingAllowed: null, openPixelAllowed: null };
+
 const ACTIVE_CONTACT = {
+  ...EMPTY_TRACKING,
   addressFlags: [],
   addressVerificationStatus: null,
   addressVerifiedAt: null,
@@ -145,9 +148,7 @@ const ACTIVE_CONTACT = {
 };
 
 const EMPTY_CONTACT = {
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
+  ...ACTIVE_CONTACT,
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "new@fernhillcoffee.com",
   engagement: {
@@ -162,12 +163,8 @@ const EMPTY_CONTACT = {
     unsubscribed: 0,
   },
   fields: {},
-  id: CONTACT_ID,
-  optedOutAt: null,
   subscriptions: [],
-  suppression: null,
   tags: [],
-  locale: null,
 };
 
 const BLOCKED_CONTACT = {
@@ -245,7 +242,7 @@ const CONSENT_EVENTS = [
     source: "unsubscribe-link",
     userAgent: "Apple Mail on iOS",
   },
-].map((e) => ({ consentArtifactId: null, utm: null, ...e }));
+].map((e) => ({ consentArtifactId: null, metadata: null, utm: null, ...e }));
 
 const setupHandlers = ({
   consentEvents = CONSENT_EVENTS,

@@ -128,6 +128,204 @@ const applyContactLocaleUpdates = (
       .pipe(Effect.orDie);
   });
 
+const collectTrackingConsentUpdates = (
+  existingContacts: readonly {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly id: string;
+    readonly lowerEmail: string;
+    readonly openPixelAllowed: boolean | null;
+  }[],
+  mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+) => {
+  const updates: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly id: string;
+    readonly openPixelAllowed: boolean | null;
+    readonly previousClickProfilingAllowed: boolean | null;
+    readonly previousOpenPixelAllowed: boolean | null;
+  }[] = [];
+
+  for (const row of existingContacts) {
+    const entry = mergedByLowerEmail.get(row.lowerEmail);
+
+    if (entry === undefined) {
+      continue;
+    }
+
+    const nextOpen =
+      entry.openPixelAllowed === undefined
+        ? row.openPixelAllowed
+        : entry.openPixelAllowed;
+
+    const nextClick =
+      entry.clickProfilingAllowed === undefined
+        ? row.clickProfilingAllowed
+        : entry.clickProfilingAllowed;
+
+    if (
+      nextOpen !== row.openPixelAllowed ||
+      nextClick !== row.clickProfilingAllowed
+    ) {
+      updates.push({
+        clickProfilingAllowed: nextClick,
+        id: row.id,
+        openPixelAllowed: nextOpen,
+        previousClickProfilingAllowed: row.clickProfilingAllowed,
+        previousOpenPixelAllowed: row.openPixelAllowed,
+      });
+    }
+  }
+
+  return updates;
+};
+
+const applyContactTrackingConsentUpdates = (
+  db: ContactImportDeps["db"],
+  organization: OrganizationId,
+  updates: readonly {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly id: string;
+    readonly openPixelAllowed: boolean | null;
+    readonly previousClickProfilingAllowed: boolean | null;
+    readonly previousOpenPixelAllowed: boolean | null;
+  }[]
+) =>
+  Effect.gen(function* updateContactTrackingConsent() {
+    if (updates.length === 0) {
+      return;
+    }
+
+    const ids = updates.map((item) => item.id);
+    const openValues = updates.map((item) => item.openPixelAllowed);
+    const clickValues = updates.map((item) => item.clickProfilingAllowed);
+
+    const metadataValues = updates.map((item) =>
+      JSON.stringify({
+        clickProfilingAllowed: item.clickProfilingAllowed,
+        openPixelAllowed: item.openPixelAllowed,
+        previousClickProfilingAllowed: item.previousClickProfilingAllowed,
+        previousOpenPixelAllowed: item.previousOpenPixelAllowed,
+      })
+    );
+
+    yield* db
+      .execute(sql`
+        update contacts as c
+        set open_pixel_allowed = v.open_pixel_allowed,
+            click_profiling_allowed = v.click_profiling_allowed,
+            updated_at = now()
+        from unnest(
+          ${sql.param(ids)}::text[],
+          ${sql.param(openValues)}::boolean[],
+          ${sql.param(clickValues)}::boolean[]
+        ) as v(id, open_pixel_allowed, click_profiling_allowed)
+        where c.organization_id = ${organization}
+          and c.id = v.id
+          and (
+            c.open_pixel_allowed is distinct from v.open_pixel_allowed
+            or c.click_profiling_allowed is distinct from v.click_profiling_allowed
+          )
+      `)
+      .pipe(Effect.orDie);
+
+    yield* db
+      .execute(sql`
+        insert into contact_consent_events (
+          organization_id,
+          contact_id,
+          list_id,
+          action,
+          source,
+          ip_address,
+          user_agent,
+          metadata
+        )
+        select
+          ${organization},
+          v.id,
+          null,
+          'tracking_consent_updated',
+          'import',
+          null,
+          null,
+          v.metadata::jsonb
+        from unnest(
+          ${sql.param(ids)}::text[],
+          ${sql.param(metadataValues)}::text[]
+        ) as v(id, metadata)
+      `)
+      .pipe(Effect.orDie);
+  });
+
+const insertTrackingEventsForNewContacts = (
+  db: ContactImportDeps["db"],
+  organization: OrganizationId,
+  inserted: readonly { readonly id: string; readonly lowerEmail: string }[],
+  mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+) =>
+  Effect.gen(function* insertImportedTrackingEvents() {
+    const events = inserted.flatMap((row) => {
+      const entry = mergedByLowerEmail.get(row.lowerEmail);
+
+      if (
+        entry === undefined ||
+        (entry.openPixelAllowed !== true &&
+          entry.openPixelAllowed !== false &&
+          entry.clickProfilingAllowed !== true &&
+          entry.clickProfilingAllowed !== false)
+      ) {
+        return [];
+      }
+
+      return [
+        {
+          id: row.id,
+          metadata: JSON.stringify({
+            clickProfilingAllowed: entry.clickProfilingAllowed ?? null,
+            openPixelAllowed: entry.openPixelAllowed ?? null,
+            previousClickProfilingAllowed: null,
+            previousOpenPixelAllowed: null,
+          }),
+        },
+      ];
+    });
+
+    if (events.length === 0) {
+      return;
+    }
+
+    const eventIds = events.map((item) => item.id);
+    const eventMetadata = events.map((item) => item.metadata);
+
+    yield* db
+      .execute(sql`
+        insert into contact_consent_events (
+          organization_id,
+          contact_id,
+          list_id,
+          action,
+          source,
+          ip_address,
+          user_agent,
+          metadata
+        )
+        select
+          ${organization},
+          v.id,
+          null,
+          'tracking_consent_updated',
+          'import',
+          null,
+          null,
+          v.metadata::jsonb
+        from unnest(
+          ${sql.param(eventIds)}::text[],
+          ${sql.param(eventMetadata)}::text[]
+        ) as v(id, metadata)
+      `)
+      .pipe(Effect.orDie);
+  });
+
 export const makeBatchProcessingMethods = ({
   db,
   random,
@@ -146,9 +344,11 @@ export const makeBatchProcessingMethods = ({
           addressFlags: contacts.addressFlags,
           addressVerificationStatus: contacts.addressVerificationStatus,
           addressVerifiedAt: contacts.addressVerifiedAt,
+          clickProfilingAllowed: contacts.clickProfilingAllowed,
           id: contacts.id,
           locale: contacts.locale,
           lowerEmail: sql<string>`lower(${contacts.email})`,
+          openPixelAllowed: contacts.openPixelAllowed,
           optedOutAt: contacts.optedOutAt,
         })
         .from(contacts)
@@ -175,6 +375,11 @@ export const makeBatchProcessingMethods = ({
       }[] = [];
 
       const localeUpdates = collectLocaleUpdates(
+        existingContacts,
+        mergedByLowerEmail
+      );
+
+      const trackingUpdates = collectTrackingConsentUpdates(
         existingContacts,
         mergedByLowerEmail
       );
@@ -296,6 +501,11 @@ export const makeBatchProcessingMethods = ({
       }
 
       yield* applyContactLocaleUpdates(db, organization, localeUpdates);
+      yield* applyContactTrackingConsentUpdates(
+        db,
+        organization,
+        trackingUpdates
+      );
 
       const contactByLowerEmail = new Map<
         string,
@@ -333,6 +543,14 @@ export const makeBatchProcessingMethods = ({
 
       const insertLocales = toInsert.map((entry) => entry.locale ?? null);
 
+      const insertOpenPixelAllowed = toInsert.map(
+        (entry) => entry.openPixelAllowed ?? null
+      );
+
+      const insertClickProfilingAllowed = toInsert.map(
+        (entry) => entry.clickProfilingAllowed ?? null
+      );
+
       const insertFlagsJson = toInsert.map((entry) =>
         JSON.stringify(entry.addressFlags)
       );
@@ -354,6 +572,8 @@ export const makeBatchProcessingMethods = ({
             organization_id,
             email,
             locale,
+            open_pixel_allowed,
+            click_profiling_allowed,
             address_flags,
             address_verification_status,
             address_verified_at
@@ -363,6 +583,8 @@ export const makeBatchProcessingMethods = ({
             ${organization},
             u.email,
             u.locale,
+            u.open_pixel_allowed,
+            u.click_profiling_allowed,
             array(select jsonb_array_elements_text(u.flags_json)),
             u.status,
             u.verified_at
@@ -370,14 +592,23 @@ export const makeBatchProcessingMethods = ({
             ${sql.param(newIds)}::text[],
             ${sql.param(insertEmails)}::text[],
             ${sql.param(insertLocales)}::text[],
+            ${sql.param(insertOpenPixelAllowed)}::boolean[],
+            ${sql.param(insertClickProfilingAllowed)}::boolean[],
             ${sql.param(insertFlagsJson)}::jsonb[],
             ${sql.param(insertStatuses)}::text[],
             ${sql.param(insertVerifiedAts)}::timestamptz[]
-          ) as u(id, email, locale, flags_json, status, verified_at)
+          ) as u(id, email, locale, open_pixel_allowed, click_profiling_allowed, flags_json, status, verified_at)
           on conflict do nothing
           returning id, lower(email) as "lowerEmail"
         `)
         .pipe(Effect.orDie);
+
+      yield* insertTrackingEventsForNewContacts(
+        db,
+        organization,
+        inserted,
+        mergedByLowerEmail
+      );
 
       for (const row of inserted) {
         contactByLowerEmail.set(row.lowerEmail, {

@@ -406,6 +406,31 @@ const extractLocaleTrait = (traits: Readonly<Record<string, JsonValue>>) => {
   return { kind: "unchanged" };
 };
 
+const extractBooleanTrait = (
+  traits: Readonly<Record<string, JsonValue>>,
+  names: readonly string[]
+) => {
+  const lowerNames = new Set(names);
+
+  for (const [rawKey, rawValue] of Object.entries(traits)) {
+    if (!lowerNames.has(rawKey.trim().toLowerCase())) {
+      continue;
+    }
+
+    if (rawValue === null) {
+      const value: boolean | null = null;
+
+      return { kind: "set" as const, value };
+    }
+
+    if (Predicate.isBoolean(rawValue)) {
+      return { kind: "set" as const, value: rawValue };
+    }
+  }
+
+  return { kind: "unchanged" as const };
+};
+
 const applyIdentifyTraits = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -440,6 +465,87 @@ const applyIdentifyTraits = (
           )
         )
         .pipe(Effect.orDie);
+    }
+
+    const openPixelMutation = extractBooleanTrait(traits, [
+      "open_pixel_allowed",
+      "openpixelallowed",
+    ]);
+
+    const clickProfilingMutation = extractBooleanTrait(traits, [
+      "click_profiling_allowed",
+      "clickprofilingallowed",
+    ]);
+
+    if (
+      openPixelMutation.kind === "set" ||
+      clickProfilingMutation.kind === "set"
+    ) {
+      const [before] = yield* db
+        .select({
+          clickProfilingAllowed: contacts.clickProfilingAllowed,
+          openPixelAllowed: contacts.openPixelAllowed,
+        })
+        .from(contacts)
+        .where(
+          and(
+            eq(contacts.organizationId, organization),
+            eq(contacts.id, contactId)
+          )
+        )
+        .for("no key update")
+        .pipe(Effect.orDie);
+
+      if (before !== undefined) {
+        const nextOpen =
+          openPixelMutation.kind === "set"
+            ? openPixelMutation.value
+            : before.openPixelAllowed;
+
+        const nextClick =
+          clickProfilingMutation.kind === "set"
+            ? clickProfilingMutation.value
+            : before.clickProfilingAllowed;
+
+        if (
+          nextOpen !== before.openPixelAllowed ||
+          nextClick !== before.clickProfilingAllowed
+        ) {
+          yield* db
+            .update(contacts)
+            .set({
+              clickProfilingAllowed: nextClick,
+              openPixelAllowed: nextOpen,
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                eq(contacts.organizationId, organization),
+                eq(contacts.id, contactId)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          yield* db
+            .insert(contactConsentEvents)
+            .values({
+              action: "tracking_consent_updated",
+              contactId,
+              ipAddress: null,
+              listId: null,
+              metadata: {
+                clickProfilingAllowed: nextClick,
+                openPixelAllowed: nextOpen,
+                previousClickProfilingAllowed: before.clickProfilingAllowed,
+                previousOpenPixelAllowed: before.openPixelAllowed,
+              },
+              organizationId: organization,
+              source: "api",
+              userAgent: null,
+            })
+            .pipe(Effect.orDie);
+        }
+      }
     }
 
     const definedFields = yield* db

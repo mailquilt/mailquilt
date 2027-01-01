@@ -15,8 +15,11 @@ import { contactConsentEvents, contacts } from "../schema.ts";
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
 interface PreferencesRow {
+  readonly click_profiling_allowed: boolean | null;
   readonly organization_name: string;
+  readonly open_pixel_allowed: boolean | null;
   readonly recipient_locale: string;
+  readonly tracking_privacy_profile: string;
   readonly email: string;
   readonly opted_out: boolean;
   readonly lists: readonly {
@@ -45,7 +48,10 @@ export const PreferencesLive = Layer.effect(
             select
               o.name as organization_name,
               o.recipient_locale,
+              o.tracking_privacy_profile,
               c.email,
+              c.open_pixel_allowed,
+              c.click_profiling_allowed,
               c.opted_out_at is not null as opted_out,
               coalesce(
                 (
@@ -85,11 +91,17 @@ export const PreferencesLive = Layer.effect(
           }
 
           return Option.some({
+            clickProfilingAllowed: row.click_profiling_allowed,
             email: row.email,
             lists,
+            openPixelAllowed: row.open_pixel_allowed,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
+            trackingPrivacyProfile:
+              row.tracking_privacy_profile === "strict_default_off"
+                ? ("strict_default_off" as const)
+                : ("standard" as const),
           });
         }).pipe(Effect.orDie),
 
@@ -266,6 +278,76 @@ export const PreferencesLive = Layer.effect(
                   contactId,
                   ipAddress: proof.ipAddress,
                   listId,
+                  organizationId: organization,
+                  source: "preferences",
+                  userAgent: proof.userAgent,
+                });
+              }
+
+              return true;
+            })
+          );
+        }).pipe(Effect.orDie),
+
+      updateTrackingConsent: (
+        contactId,
+        allowed,
+        proof = EMPTY_CONSENT_PROOF
+      ) =>
+        Effect.gen(function* savePreferencesTrackingConsent() {
+          const organization = yield* currentOrganizationId;
+
+          return yield* db.transaction(() =>
+            Effect.gen(function* saveTrackingInsideTx() {
+              const [contact] = yield* db
+                .select({
+                  clickProfilingAllowed: contacts.clickProfilingAllowed,
+                  id: contacts.id,
+                  openPixelAllowed: contacts.openPixelAllowed,
+                })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              if (contact === undefined) {
+                return false;
+              }
+
+              if (
+                contact.openPixelAllowed !== allowed ||
+                contact.clickProfilingAllowed !== allowed
+              ) {
+                yield* db
+                  .update(contacts)
+                  .set({
+                    clickProfilingAllowed: allowed,
+                    openPixelAllowed: allowed,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(contacts.organizationId, organization),
+                      eq(contacts.id, contactId)
+                    )
+                  );
+
+                yield* db.insert(contactConsentEvents).values({
+                  action: "tracking_consent_updated",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId: null,
+                  metadata: {
+                    clickProfilingAllowed: allowed,
+                    openPixelAllowed: allowed,
+                    previousClickProfilingAllowed:
+                      contact.clickProfilingAllowed,
+                    previousOpenPixelAllowed: contact.openPixelAllowed,
+                  },
                   organizationId: organization,
                   source: "preferences",
                   userAgent: proof.userAgent,

@@ -17,6 +17,7 @@ import {
   addressBlockedImportReason,
   mergeRowDisposition,
   normalizeRecipientLocale,
+  parseCsvTrackingConsentValue,
   parseListmonkAttributesCell,
   parsePlatformFieldValue,
   parsePlatformTagsCell,
@@ -191,16 +192,33 @@ const recordSuppressionRow = (
   }
 };
 
+const mergeTrackingConsentValue = (
+  current: boolean | null | undefined,
+  next: boolean | null | undefined
+) => {
+  if (next === undefined) {
+    return current;
+  }
+
+  if (current === false || next === false) {
+    return false;
+  }
+
+  return next;
+};
+
 const mergeValidatedContactRow = (
   mergedByLowerEmail: Map<string, MergedImportContact>,
   entry: {
     readonly addressFlags: readonly AddressFlag[];
+    readonly clickProfilingAllowed?: boolean | null | undefined;
     readonly disposition: ContactImportRowDisposition;
     readonly email: string;
     readonly fields: Map<string, TypedContactFieldValue>;
     readonly hasAddressCheck: boolean;
     readonly locale?: RecipientLocale | undefined;
     readonly lowerEmail: string;
+    readonly openPixelAllowed?: boolean | null | undefined;
     readonly rowTags: readonly string[];
     readonly verification?: ImportEmailVerificationResult | undefined;
   }
@@ -216,12 +234,14 @@ const mergeValidatedContactRow = (
 
     mergedByLowerEmail.set(entry.lowerEmail, {
       addressFlags: entry.addressFlags,
+      clickProfilingAllowed: entry.clickProfilingAllowed,
       disposition: entry.disposition,
       email: entry.email,
       fields: entry.fields,
       hasAddressCheck: entry.hasAddressCheck,
       locale: entry.locale,
       lowerEmail: entry.lowerEmail,
+      openPixelAllowed: entry.openPixelAllowed,
       rowCount: 1,
       tags: tagMap,
       verification: entry.verification,
@@ -248,6 +268,16 @@ const mergeValidatedContactRow = (
   if (entry.locale !== undefined) {
     existing.locale = entry.locale;
   }
+
+  existing.openPixelAllowed = mergeTrackingConsentValue(
+    existing.openPixelAllowed,
+    entry.openPixelAllowed
+  );
+
+  existing.clickProfilingAllowed = mergeTrackingConsentValue(
+    existing.clickProfilingAllowed,
+    entry.clickProfilingAllowed
+  );
 
   for (const [key, typedValue] of entry.fields) {
     existing.fields.set(key, typedValue);
@@ -290,6 +320,66 @@ const validateRowLocaleCell = (
   return {
     ok: false as const,
     reason: `Unsupported locale "${rawLocale.slice(0, 35)}".`,
+  };
+};
+
+const validateRowTrackingConsentCell = (
+  cells: readonly string[],
+  columnIndex: number | null | undefined,
+  label: string,
+  shouldApplyAddressBlock: boolean
+) => {
+  if (columnIndex === undefined || columnIndex === null) {
+    return { ok: true as const, value: undefined };
+  }
+
+  const parsed = parseCsvTrackingConsentValue(cells[columnIndex] ?? "");
+
+  if (parsed.ok) {
+    return parsed;
+  }
+
+  if (!shouldApplyAddressBlock) {
+    return { ok: true as const, value: undefined };
+  }
+
+  return {
+    ok: false as const,
+    reason: `${label}: ${parsed.detail}`,
+  };
+};
+
+const validateRowTrackingConsentCells = (
+  cells: readonly string[],
+  mapping: ContactImportMapping,
+  shouldApplyAddressBlock: boolean
+) => {
+  const openPixelCheck = validateRowTrackingConsentCell(
+    cells,
+    mapping.openPixelAllowedColumn,
+    "Open tracking",
+    shouldApplyAddressBlock
+  );
+
+  if (!openPixelCheck.ok) {
+    return openPixelCheck;
+  }
+
+  const clickProfilingCheck = validateRowTrackingConsentCell(
+    cells,
+    mapping.clickProfilingAllowedColumn,
+    "Click tracking",
+    shouldApplyAddressBlock
+  );
+
+  if (!clickProfilingCheck.ok) {
+    return clickProfilingCheck;
+  }
+
+  return {
+    clickProfilingAllowed: clickProfilingCheck.value,
+    ok: true as const,
+    openPixelAllowed: openPixelCheck.value,
   };
 };
 
@@ -412,6 +502,21 @@ export const validateBatchRows = (
 
     const rowLocale = localeCheck.value;
 
+    const trackingCheck = validateRowTrackingConsentCells(
+      cells,
+      mapping,
+      shouldApplyAddressBlock
+    );
+
+    if (!trackingCheck.ok) {
+      skipped.push({
+        email,
+        reason: trackingCheck.reason,
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
     const rowTags =
       mapping.tagsColumn === null
         ? []
@@ -419,12 +524,14 @@ export const validateBatchRows = (
 
     mergeValidatedContactRow(mergedByLowerEmail, {
       addressFlags,
+      clickProfilingAllowed: trackingCheck.clickProfilingAllowed,
       disposition,
       email,
       fields: fieldsResult.fields,
       hasAddressCheck: shouldApplyAddressBlock,
       locale: rowLocale,
       lowerEmail,
+      openPixelAllowed: trackingCheck.openPixelAllowed,
       rowTags,
       verification,
     });

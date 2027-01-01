@@ -262,6 +262,7 @@ describe("createOrganization acquisition attribution", () => {
     onboardingGoal: null,
     ownBillingAccount: true,
     requireTwoFactor: false,
+    trackingPrivacyProfile: "standard",
     postalAddress: null,
     publicArchiveDescription: null,
     publicArchiveEnabled: false,

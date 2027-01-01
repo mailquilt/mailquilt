@@ -1,0 +1,294 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "84bfbc20-146b-44c9-98c2-a2f00e1d4356",
+  "prevIds": ["e20e0656-5e37-4bff-97da-31fb4c39cb78"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "open_tracking_enabled"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.open_tracking_enabled",
+        "n|col|public.campaign_recipients.open_tracking_enabled",
+        "e|col|public.campaign_recipients.open_tracking_enabled"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_recipients",
+        "click_tracking_enabled"
+      ],
+      "writes": [
+        "s|col|public.campaign_recipients.click_tracking_enabled",
+        "n|col|public.campaign_recipients.click_tracking_enabled",
+        "e|col|public.campaign_recipients.click_tracking_enabled"
+      ],
+      "reads": ["n|tbl|public.campaign_recipients", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_consent_events",
+        "metadata"
+      ],
+      "writes": [
+        "s|col|public.contact_consent_events.metadata",
+        "n|col|public.contact_consent_events.metadata",
+        "e|col|public.contact_consent_events.metadata"
+      ],
+      "reads": ["n|tbl|public.contact_consent_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "contacts", "open_pixel_allowed"],
+      "writes": [
+        "s|col|public.contacts.open_pixel_allowed",
+        "n|col|public.contacts.open_pixel_allowed",
+        "e|col|public.contacts.open_pixel_allowed"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contacts",
+        "click_profiling_allowed"
+      ],
+      "writes": [
+        "s|col|public.contacts.click_profiling_allowed",
+        "n|col|public.contacts.click_profiling_allowed",
+        "e|col|public.contacts.click_profiling_allowed"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "signup_form_show_tracking_opt_in"
+      ],
+      "writes": [
+        "s|col|public.lists.signup_form_show_tracking_opt_in",
+        "n|col|public.lists.signup_form_show_tracking_opt_in",
+        "e|col|public.lists.signup_form_show_tracking_opt_in"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "tracking_privacy_profile"
+      ],
+      "writes": [
+        "s|col|public.organizations.tracking_privacy_profile",
+        "n|col|public.organizations.tracking_privacy_profile",
+        "e|col|public.organizations.tracking_privacy_profile"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_metadata_object_check",
+        "n|ck|public.contact_consent_events.contact_consent_events_metadata_object_check",
+        "e|ck|public.contact_consent_events.contact_consent_events_metadata_object_check",
+        "n|con|public.contact_consent_events.contact_consent_events_metadata_object_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.metadata"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_tracking_privacy_profile_check",
+        "n|ck|public.organizations.organizations_tracking_privacy_profile_check",
+        "e|ck|public.organizations.organizations_tracking_privacy_profile_check",
+        "n|con|public.organizations.organizations_tracking_privacy_profile_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.tracking_privacy_profile"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_action_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.action",
+        "e|col|public.contact_consent_events.action"
+      ],
+      "sqlHash": "552b66dfbfe30942"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "open_tracking_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "click_tracking_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "metadata",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "open_pixel_allowed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "click_profiling_allowed",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "signup_form_show_tracking_opt_in",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "tracking_privacy_profile",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'standard'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_metadata_object_check",
+        "value": "\"metadata\" is null or jsonb_typeof(\"metadata\") = 'object'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_tracking_privacy_profile_check",
+        "value": "\"tracking_privacy_profile\" in ('standard', 'strict_default_off')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_consent_events\",\"contact_consent_events_action_check\"]",
+      "set": {
+        "value": "\"action\" in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated')"
+      }
+    }
+  ]
+}

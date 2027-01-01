@@ -98,6 +98,7 @@ export interface SavedSignupForm {
   readonly redirectUrl: string | null;
   readonly resolvedAdditionalLists: readonly SignupFormEmbedAdditionalList[];
   readonly resolvedFields: readonly SignupFormEmbedField[];
+  readonly showTrackingOptIn: boolean;
   readonly slug: string | null;
   readonly spamProtection: SignupFormSpamProtection;
   readonly successMessage: string | null;
@@ -114,6 +115,7 @@ export interface SignupFormChanges {
   readonly fields?: readonly SignupFormFieldConfig[] | undefined;
   readonly heading?: string | null | undefined;
   readonly redirectUrl?: string | null | undefined;
+  readonly showTrackingOptIn?: boolean | undefined;
   readonly slug: string | null;
   readonly spamProtection?: SignupFormSpamProtection | undefined;
   readonly successMessage?: string | null | undefined;
@@ -153,6 +155,7 @@ export interface PublicSignupForm {
   readonly organizationName: string;
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly redirectUrl?: string | null | undefined;
+  readonly showTrackingOptIn?: boolean | undefined;
   readonly slug: string;
   readonly spamProtection?: SignupFormSpamProtection | undefined;
   readonly successMessage: string | null;
@@ -201,6 +204,7 @@ export interface SignupSubscribeExtras {
     | ((activity: SignupContactActivity) => Effect.Effect<void>)
     | undefined;
   readonly selectedAdditionalListIds?: readonly ListId[] | undefined;
+  readonly trackingOptIn?: boolean | undefined;
 }
 
 /** Inputs to submit a public signup form. */
@@ -216,6 +220,7 @@ export interface SubmitSignupFormInput {
   readonly locale?: string | undefined;
   readonly remoteIp: string | null;
   readonly slug: string;
+  readonly trackingOptIn?: boolean | undefined;
   readonly userAgent?: string | null | undefined;
   readonly utm?:
     | {
@@ -427,6 +432,7 @@ const toSignupForm = (
             challenge: effectiveChallenge,
             consentText: saved.consentText,
             fields: saved.resolvedFields,
+            showTrackingOptIn: saved.showTrackingOptIn,
           }),
     enabled: saved.enabled,
     fields: saved.fields,
@@ -435,6 +441,7 @@ const toSignupForm = (
     hostedUrl,
     listId: saved.listId,
     redirectUrl: saved.redirectUrl,
+    showTrackingOptIn: saved.showTrackingOptIn,
     slug: saved.slug,
     spamProtection: saved.spamProtection,
     successMessage: saved.successMessage,
@@ -837,6 +844,11 @@ const verifySignupSpamCheck = (
     }
   });
 
+const isTrackingOptInSelected = (
+  form: PublicSignupForm,
+  trackingOptIn: boolean | undefined
+) => form.showTrackingOptIn === true && trackingOptIn === true;
+
 const filterSelectedAdditionalListIds = (
   form: PublicSignupForm,
   candidates: readonly string[] | undefined
@@ -1032,6 +1044,7 @@ export const submitSignupForm = (
             contactActivity = activity;
           }),
         selectedAdditionalListIds,
+        trackingOptIn: isTrackingOptInSelected(form, input.trackingOptIn),
       }
     );
 

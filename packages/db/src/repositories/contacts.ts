@@ -155,19 +155,73 @@ interface ContactRow {
   readonly addressFlags: readonly string[];
   readonly addressVerificationStatus: string | null;
   readonly addressVerifiedAt: Date | null;
+  readonly clickProfilingAllowed: boolean | null;
   readonly id: string;
   readonly email: string;
   readonly locale: string | null;
+  readonly openPixelAllowed: boolean | null;
   readonly optedOutAt: Date | null;
   readonly createdAt: Date;
 }
 
-const buildContactRowUpdates = (
-  locked: { readonly email: string; readonly locale: string | null },
+const hasExplicitTrackingOverride = (
+  tracking:
+    | {
+        readonly clickProfilingAllowed?: boolean | null | undefined;
+        readonly openPixelAllowed?: boolean | null | undefined;
+      }
+    | undefined
+) =>
+  tracking !== undefined &&
+  (tracking.openPixelAllowed === true ||
+    tracking.openPixelAllowed === false ||
+    tracking.clickProfilingAllowed === true ||
+    tracking.clickProfilingAllowed === false);
+
+const applyContactRowUpdates = (
   changes: {
     readonly addressFlags?: readonly AddressFlag[] | undefined;
+    readonly clickProfilingAllowed?: boolean | null | undefined;
     readonly email?: string | undefined;
     readonly locale?: string | null | undefined;
+    readonly openPixelAllowed?: boolean | null | undefined;
+  },
+  locked: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly email: string;
+    readonly locale: string | null;
+    readonly openPixelAllowed: boolean | null;
+  },
+  contactUpdates: ContactUpdateValues
+) => {
+  if (
+    changes.openPixelAllowed !== undefined &&
+    changes.openPixelAllowed !== locked.openPixelAllowed
+  ) {
+    contactUpdates.openPixelAllowed = changes.openPixelAllowed;
+  }
+
+  if (
+    changes.clickProfilingAllowed !== undefined &&
+    changes.clickProfilingAllowed !== locked.clickProfilingAllowed
+  ) {
+    contactUpdates.clickProfilingAllowed = changes.clickProfilingAllowed;
+  }
+};
+
+const buildContactRowUpdates = (
+  locked: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly email: string;
+    readonly locale: string | null;
+    readonly openPixelAllowed: boolean | null;
+  },
+  changes: {
+    readonly addressFlags?: readonly AddressFlag[] | undefined;
+    readonly clickProfilingAllowed?: boolean | null | undefined;
+    readonly email?: string | undefined;
+    readonly locale?: string | null | undefined;
+    readonly openPixelAllowed?: boolean | null | undefined;
   }
 ) => {
   const emailChanged =
@@ -183,7 +237,18 @@ const buildContactRowUpdates = (
   const localeChanged =
     changes.locale !== undefined && changes.locale !== locked.locale;
 
-  if (!emailChanged && !shouldUpdateFlags && !localeChanged) {
+  const trackingChanged =
+    (changes.openPixelAllowed !== undefined &&
+      changes.openPixelAllowed !== locked.openPixelAllowed) ||
+    (changes.clickProfilingAllowed !== undefined &&
+      changes.clickProfilingAllowed !== locked.clickProfilingAllowed);
+
+  if (
+    !emailChanged &&
+    !shouldUpdateFlags &&
+    !localeChanged &&
+    !trackingChanged
+  ) {
     return null;
   }
 
@@ -208,6 +273,8 @@ const buildContactRowUpdates = (
     contactUpdates.locale = changes.locale;
   }
 
+  applyContactRowUpdates(changes, locked, contactUpdates);
+
   return contactUpdates;
 };
 
@@ -215,8 +282,10 @@ interface ContactUpdateValues {
   addressFlags?: string[];
   addressVerificationStatus?: null;
   addressVerifiedAt?: null;
+  clickProfilingAllowed?: boolean | null;
   email?: string;
   locale?: string | null;
+  openPixelAllowed?: boolean | null;
   updatedAt: ReturnType<typeof sql>;
 }
 
@@ -248,10 +317,12 @@ const contactColumns = {
   addressFlags: contacts.addressFlags,
   addressVerificationStatus: contacts.addressVerificationStatus,
   addressVerifiedAt: contacts.addressVerifiedAt,
+  clickProfilingAllowed: contacts.clickProfilingAllowed,
   createdAt: contacts.createdAt,
   email: contacts.email,
   id: contacts.id,
   locale: contacts.locale,
+  openPixelAllowed: contacts.openPixelAllowed,
   optedOutAt: contacts.optedOutAt,
 };
 
@@ -440,6 +511,7 @@ const toContact = (
   addressFlags: row.addressFlags,
   addressVerificationStatus: row.addressVerificationStatus,
   addressVerifiedAt: optionalDate(row.addressVerifiedAt),
+  clickProfilingAllowed: row.clickProfilingAllowed,
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
   engagement: {
@@ -456,6 +528,7 @@ const toContact = (
   fields,
   id: row.id,
   locale: normalizeRecipientLocale(row.locale),
+  openPixelAllowed: row.openPixelAllowed,
   optedOutAt: optionalDate(row.optedOutAt),
   subscriptions: subscriptionRows.map((subscription) => ({
     consentSource: subscription.consentSource,
@@ -672,6 +745,7 @@ const loadConsentEventsForContact = (
       ipAddress: contactConsentEvents.ipAddress,
       listId: contactConsentEvents.listId,
       listName: lists.name,
+      metadata: contactConsentEvents.metadata,
       occurredAt: contactConsentEvents.occurredAt,
       source: contactConsentEvents.source,
       userAgent: contactConsentEvents.userAgent,
@@ -705,6 +779,7 @@ const loadConsentEventsForContact = (
           ipAddress: row.ipAddress,
           listId: row.listId,
           listName: row.listName,
+          metadata: row.metadata ?? null,
           occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
           source: row.source,
           userAgent: row.userAgent,
@@ -912,10 +987,12 @@ interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
   readonly createdAt: Date | null;
   readonly email: string | null;
   readonly hydratedFieldValues: readonly HydratedFieldValueJson[];
+  readonly clickProfilingAllowed: boolean | null;
   readonly hydratedSubscriptions: readonly HydratedSubscriptionJson[];
   readonly hydratedTags: readonly HydratedTagJson[];
   readonly id: string | null;
   readonly locale: string | null;
+  readonly openPixelAllowed: boolean | null;
   readonly optedOutAt: Date | null;
   readonly probeCount: number;
   readonly rawTotal: number;
@@ -944,6 +1021,8 @@ const loadFirstContactsPage = (
             ${contacts.id} as id,
             ${contacts.email} as email,
             ${contacts.locale} as locale,
+            ${contacts.openPixelAllowed} as open_pixel_allowed,
+            ${contacts.clickProfilingAllowed} as click_profiling_allowed,
             ${contacts.addressFlags} as address_flags,
             ${contacts.addressVerificationStatus} as address_verification_status,
             ${contacts.addressVerifiedAt} as address_verified_at,
@@ -986,6 +1065,8 @@ const loadFirstContactsPage = (
           pr.id as "id",
           pr.email as "email",
           pr.locale as "locale",
+          pr.open_pixel_allowed as "openPixelAllowed",
+          pr.click_profiling_allowed as "clickProfilingAllowed",
           pr.address_flags as "addressFlags",
           pr.address_verification_status as "addressVerificationStatus",
           pr.address_verified_at as "addressVerifiedAt",
@@ -1509,10 +1590,13 @@ export const ContactsLive = Layer.effect(
         fields,
         addressFlags,
         onPending,
-        source = "member",
-        locale = null
+        rawSource,
+        rawLocale,
+        tracking
       ) =>
         Effect.gen(function* createContact() {
+          const source = rawSource ?? "member";
+          const locale = rawLocale ?? null;
           const organization = yield* currentOrganizationId;
           const uniqueListIds = [...new Set<ListId>(listIds)].toSorted();
 
@@ -1559,9 +1643,12 @@ export const ContactsLive = Layer.effect(
                   .insert(contacts)
                   .values({
                     addressFlags: [...addressFlags],
+                    clickProfilingAllowed:
+                      tracking?.clickProfilingAllowed ?? null,
                     email,
                     id,
                     locale: locale ?? null,
+                    openPixelAllowed: tracking?.openPixelAllowed ?? null,
                     organizationId: organization,
                   })
                   .onConflictDoNothing()
@@ -1635,6 +1722,28 @@ export const ContactsLive = Layer.effect(
                         userAgent: null,
                       }))
                     )
+                    .pipe(Effect.orDie);
+                }
+
+                if (hasExplicitTrackingOverride(tracking)) {
+                  yield* db
+                    .insert(contactConsentEvents)
+                    .values({
+                      action: "tracking_consent_updated",
+                      contactId: id,
+                      ipAddress: null,
+                      listId: null,
+                      metadata: {
+                        clickProfilingAllowed:
+                          tracking?.clickProfilingAllowed ?? null,
+                        openPixelAllowed: tracking?.openPixelAllowed ?? null,
+                        previousClickProfilingAllowed: null,
+                        previousOpenPixelAllowed: null,
+                      },
+                      organizationId: organization,
+                      source,
+                      userAgent: null,
+                    })
                     .pipe(Effect.orDie);
                 }
 
@@ -2075,9 +2184,11 @@ export const ContactsLive = Layer.effect(
 
               const [locked] = yield* db
                 .select({
+                  clickProfilingAllowed: contacts.clickProfilingAllowed,
                   email: contacts.email,
                   id: contacts.id,
                   locale: contacts.locale,
+                  openPixelAllowed: contacts.openPixelAllowed,
                 })
                 .from(contacts)
                 .where(
@@ -2128,6 +2239,41 @@ export const ContactsLive = Layer.effect(
                         : Effect.die(error)
                     )
                   );
+
+                const nextOpenPixel =
+                  changes.openPixelAllowed === undefined
+                    ? locked.openPixelAllowed
+                    : changes.openPixelAllowed;
+
+                const nextClickProfiling =
+                  changes.clickProfilingAllowed === undefined
+                    ? locked.clickProfilingAllowed
+                    : changes.clickProfilingAllowed;
+
+                if (
+                  nextOpenPixel !== locked.openPixelAllowed ||
+                  nextClickProfiling !== locked.clickProfilingAllowed
+                ) {
+                  yield* db
+                    .insert(contactConsentEvents)
+                    .values({
+                      action: "tracking_consent_updated",
+                      contactId: id,
+                      ipAddress: null,
+                      listId: null,
+                      metadata: {
+                        clickProfilingAllowed: nextClickProfiling,
+                        openPixelAllowed: nextOpenPixel,
+                        previousClickProfilingAllowed:
+                          locked.clickProfilingAllowed,
+                        previousOpenPixelAllowed: locked.openPixelAllowed,
+                      },
+                      organizationId: organization,
+                      source: changes.source ?? "member",
+                      userAgent: null,
+                    })
+                    .pipe(Effect.orDie);
+                }
               }
 
               if (fieldsChanged) {

@@ -117,6 +117,7 @@ const makeOrg = (postalAddress: string | null) =>
     onboardingGoal: null,
     ownBillingAccount: true,
     requireTwoFactor: false,
+    trackingPrivacyProfile: "standard",
     postalAddress,
     publicArchiveDescription: null,
     publicArchiveEnabled: false,

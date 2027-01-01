@@ -312,6 +312,8 @@ const makeAbRunningReport = (
   links: [],
   opened: 94,
   opensInflatedByPrivacyProtection: true,
+  trackedDeliveredCount: 0,
+  untrackedDeliveredCount: 0,
   reviewClicks: 0,
   sent: 200,
   softBounced: 0,

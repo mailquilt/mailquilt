@@ -17,6 +17,7 @@ const ORG = Schema.decodeSync(Organization)({
   onboardingGoal: null,
   ownBillingAccount: true,
   requireTwoFactor: false,
+  trackingPrivacyProfile: "standard",
   postalAddress: null,
   publicArchiveDescription: null,
   publicArchiveEnabled: false,

@@ -101,12 +101,16 @@ export class Contact extends Schema.Class<Contact>("Contact")({
   addressFlags: Schema.Array(AddressFlagSchema),
   addressVerificationStatus: Schema.NullOr(AddressVerificationStatusSchema),
   addressVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** Nullable per-Contact click profiling override (`null` inherits Org tracking privacy profile). */
+  clickProfilingAllowed: Schema.NullOr(Schema.Boolean),
   createdAt: Schema.DateTimeUtc,
   email: ContactEmail,
   engagement: ContactEngagement,
   fields: ContactFieldsSchema,
   id: ContactIdSchema,
   locale: Schema.NullOr(RecipientLocaleSchema),
+  /** Nullable per-Contact open-tracking pixel override (`null` inherits Org tracking privacy profile). */
+  openPixelAllowed: Schema.NullOr(Schema.Boolean),
   optedOutAt: Schema.NullOr(Schema.DateTimeUtc),
   subscriptions: Schema.Array(Subscription),
   suppression: Schema.NullOr(ContactSuppression),

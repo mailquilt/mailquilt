@@ -434,6 +434,8 @@ describe("list detail page", () => {
       email: "alex@example.com",
       id: "cnt_01h455vb4pex5vsknk084sn02p",
       optedOutAt: "2026-11-21T10:00:00.000Z",
+      openPixelAllowed: null,
+      clickProfilingAllowed: null,
       suppression: {
         createdAt: "2026-11-21T11:00:00.000Z",
         id: "sup_01h455vb4pex5vsknk084sn02q",

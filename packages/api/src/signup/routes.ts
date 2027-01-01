@@ -539,6 +539,15 @@ const submit = Effect.gen(function* handleSignupSubmit() {
   const selectedAdditionalListIds = fieldsOf(fields, "additional_list_ids");
   const rawLocale = fieldOf(fields, "locale").trim();
 
+  const rawTrackingOptIn = fieldOf(fields, "tracking_opt_in")
+    .trim()
+    .toLowerCase();
+
+  const trackingOptIn =
+    rawTrackingOptIn === "true" ||
+    rawTrackingOptIn === "on" ||
+    rawTrackingOptIn === "1";
+
   const rawUtm = {
     campaign: fieldOf(fields, "utm_campaign"),
     content: fieldOf(fields, "utm_content"),
@@ -579,6 +588,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       locale: rawLocale === "" ? undefined : rawLocale,
       remoteIp,
       slug,
+      trackingOptIn,
       userAgent: request.headers["user-agent"],
       utm: rawUtm,
     },

@@ -40,6 +40,7 @@ import type {
   Sender,
   TemplateDocumentValue,
   TemplateFormat,
+  TrackingPrivacyProfile,
   UtmConfig,
 } from "@repo/domain";
 import {
@@ -80,6 +81,7 @@ import {
   renderMarkdownEmailHtml,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  resolveEffectiveTrackingConsent,
   resolveRecipientLocaleVariant,
   SAMPLE_FIRST_WAIT_MINUTES,
   ScheduleInPast,
@@ -266,9 +268,11 @@ export interface CampaignDeliveryIssueFilter {
 
 interface QueuedRecipient {
   readonly abVariantId?: AbVariantId | null | undefined;
+  readonly clickProfilingAllowed?: boolean | null | undefined;
   readonly contactId: ContactId;
   readonly email: string | null;
   readonly fields: ContactFields;
+  readonly openPixelAllowed?: boolean | null | undefined;
   readonly resolvedLocale?: RecipientLocale | null | undefined;
 }
 
@@ -306,6 +310,7 @@ export interface CampaignBatch {
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly trackingDomain: string | null;
   readonly trackingDomainVerifiedAt: DateTime.Utc | null;
+  readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
   readonly trackOpens: boolean;
   readonly trackClicks: boolean;
   readonly utmConfig?: UtmConfig | null | undefined;
@@ -319,14 +324,18 @@ export type RecipientClaim = "consents" | "left" | "stopped" | "taken";
 /** What the Provider did with the Campaign for one recipient. */
 export type RecipientOutcome =
   | {
+      readonly clickTrackingEnabled?: boolean | undefined;
       readonly contactId: ContactId;
       readonly mailboxProvider?: MailboxProvider | undefined;
+      readonly openTrackingEnabled?: boolean | undefined;
       readonly sent: { readonly messageId: string };
     }
   | {
+      readonly clickTrackingEnabled?: boolean | undefined;
       readonly contactId: ContactId;
       readonly failed: SendFailed;
       readonly mailboxProvider?: MailboxProvider | undefined;
+      readonly openTrackingEnabled?: boolean | undefined;
       readonly syncBounce?: SyncBounceKind;
     };
 
@@ -3790,16 +3799,24 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           batch.defaultLocale ??
           batch.recipientLocale;
 
+        const effectiveTracking = resolveEffectiveTrackingConsent({
+          clickProfilingAllowed: recipient.clickProfilingAllowed,
+          openPixelAllowed: recipient.openPixelAllowed,
+          trackingPrivacyProfile: batch.trackingPrivacyProfile,
+        });
+
         const rendered = yield* renderCompiledCampaignEmail(
           templateForRecipient,
           {
             addressLine,
             campaignId: message.campaignId,
+            clickAllowed: effectiveTracking.clickAllowed,
             contactId: recipient.contactId,
             email: recipient.email,
             fields: recipient.fields,
             legalFooter: batch.legalFooter,
             locale: effectiveLocale,
+            openAllowed: effectiveTracking.openAllowed,
             organizationId: message.organizationId,
             preferencesUrl: preferences,
             unsubscribeUrl: unsubscribe,
@@ -4006,6 +4023,17 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       ])
     );
 
+    const recipientTrackingByContactId = new Map(
+      batch.recipients.map((recipient) => [
+        recipient.contactId,
+        resolveEffectiveTrackingConsent({
+          clickProfilingAllowed: recipient.clickProfilingAllowed,
+          openPixelAllowed: recipient.openPixelAllowed,
+          trackingPrivacyProfile: batch.trackingPrivacyProfile,
+        }),
+      ])
+    );
+
     const persistChunkOutcomes = (
       outcomes: readonly RecipientOutcome[],
       putBackIds: readonly ContactId[]
@@ -4017,16 +4045,33 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         }
 
         if (outcomes.length > 0) {
-          const enrichedOutcomes = outcomes.map((outcome) =>
-            outcome.mailboxProvider === undefined
-              ? {
-                  ...outcome,
-                  mailboxProvider: classifyMailboxProvider(
-                    recipientEmailByContactId.get(outcome.contactId)
-                  ),
-                }
-              : outcome
-          );
+          const enrichedOutcomes = outcomes.map((outcome) => {
+            const effectiveTracking = recipientTrackingByContactId.get(
+              outcome.contactId
+            );
+
+            const clickApplied =
+              canTrack &&
+              batch.trackClicks &&
+              (effectiveTracking?.clickAllowed ?? true);
+
+            const openApplied =
+              canTrack &&
+              batch.trackOpens &&
+              (effectiveTracking?.openAllowed ?? true);
+
+            return {
+              ...outcome,
+              clickTrackingEnabled:
+                outcome.clickTrackingEnabled ?? clickApplied,
+              mailboxProvider:
+                outcome.mailboxProvider ??
+                classifyMailboxProvider(
+                  recipientEmailByContactId.get(outcome.contactId)
+                ),
+              openTrackingEnabled: outcome.openTrackingEnabled ?? openApplied,
+            };
+          });
 
           const { autoPaused, recordedSent } =
             yield* campaigns.recordOutcomesBatch(

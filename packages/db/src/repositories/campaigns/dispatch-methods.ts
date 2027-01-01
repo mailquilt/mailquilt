@@ -133,10 +133,12 @@ const toOutcomePayloadRows = (outcomes: readonly RecipientOutcome[]) =>
   outcomes.map((outcome) => {
     if ("sent" in outcome) {
       return {
+        click_tracking_enabled: outcome.clickTrackingEnabled ?? true,
         contact_id: outcome.contactId,
         failure_detail: null,
         failure_reason: null,
         mailbox_provider: outcome.mailboxProvider ?? null,
+        open_tracking_enabled: outcome.openTrackingEnabled ?? true,
         provider_message_id: outcome.sent.messageId,
         status: "sent",
         sync_bounce: null,
@@ -144,10 +146,12 @@ const toOutcomePayloadRows = (outcomes: readonly RecipientOutcome[]) =>
     }
 
     return {
+      click_tracking_enabled: outcome.clickTrackingEnabled ?? true,
       contact_id: outcome.contactId,
       failure_detail: outcome.failed.detail,
       failure_reason: outcome.failed.reason,
       mailbox_provider: outcome.mailboxProvider ?? null,
+      open_tracking_enabled: outcome.openTrackingEnabled ?? true,
       provider_message_id: null,
       status: "failed",
       sync_bounce: outcome.syncBounce ?? null,
@@ -951,7 +955,9 @@ export const makeCampaignDispatchMethods = (deps: {
         o.failure_reason,
         o.failure_detail,
         o.sync_bounce,
-        o.mailbox_provider
+        o.mailbox_provider,
+        coalesce(o.open_tracking_enabled, true) as open_tracking_enabled,
+        coalesce(o.click_tracking_enabled, true) as click_tracking_enabled
       from jsonb_to_recordset(${outcomePayloadJson}::jsonb) as o(
         contact_id text,
         status text,
@@ -959,7 +965,9 @@ export const makeCampaignDispatchMethods = (deps: {
         failure_reason text,
         failure_detail text,
         sync_bounce text,
-        mailbox_provider text
+        mailbox_provider text,
+        open_tracking_enabled boolean,
+        click_tracking_enabled boolean
       )
     ),
     recorded as (
@@ -968,6 +976,8 @@ export const makeCampaignDispatchMethods = (deps: {
         provider_message_id = outcome.provider_message_id,
         failure_reason = outcome.failure_reason,
         failure_detail = outcome.failure_detail,
+        open_tracking_enabled = outcome.open_tracking_enabled,
+        click_tracking_enabled = outcome.click_tracking_enabled,
         processed_at = now(),
         hard_bounced_at = case
           when outcome.sync_bounce = 'hard-bounce' then now()
@@ -1309,6 +1319,7 @@ export const makeCampaignDispatchMethods = (deps: {
             trackClicks: campaigns.trackClicks,
             trackingDomain: organizations.trackingDomain,
             trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+            trackingPrivacyProfile: organizations.trackingPrivacyProfile,
             trackOpens: campaigns.trackOpens,
             utmConfig: campaigns.utmConfig,
           })
@@ -1433,6 +1444,10 @@ export const makeCampaignDispatchMethods = (deps: {
             campaign.trackingDomainVerifiedAt === null
               ? null
               : DateTime.fromDateUnsafe(campaign.trackingDomainVerifiedAt),
+          trackingPrivacyProfile:
+            campaign.trackingPrivacyProfile === "strict_default_off"
+              ? ("strict_default_off" as const)
+              : ("standard" as const),
           trackOpens: campaign.trackOpens,
           utmConfig,
         };
@@ -1448,9 +1463,11 @@ export const makeCampaignDispatchMethods = (deps: {
           .select({
             abPhase: campaignRecipients.abPhase,
             abVariantId: campaignRecipients.abVariantId,
+            clickProfilingAllowed: contacts.clickProfilingAllowed,
             contactId: campaignRecipients.contactId,
             contactLocale: contacts.locale,
             email: campaignRecipients.email,
+            openPixelAllowed: contacts.openPixelAllowed,
             resolvedLocale: campaignRecipients.resolvedLocale,
           })
           .from(campaignRecipients)
@@ -1540,9 +1557,11 @@ export const makeCampaignDispatchMethods = (deps: {
               recipient.abPhase === "holdout"
                 ? winnerVariantId
                 : decodeAbVariantId(recipient.abVariantId),
+            clickProfilingAllowed: recipient.clickProfilingAllowed ?? null,
             contactId: ContactIdSchema.make(recipient.contactId),
             email: recipient.email,
             fields: fieldsByContact.get(recipient.contactId) ?? {},
+            openPixelAllowed: recipient.openPixelAllowed ?? null,
             resolvedLocale: resolveQueuedRecipientLocale(
               availableLocales,
               defaultLocale,

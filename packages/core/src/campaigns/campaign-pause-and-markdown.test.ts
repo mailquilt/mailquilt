@@ -97,6 +97,7 @@ const ORG_WITH_BRAND_KIT = {
   onboardingGoal: null,
   ownBillingAccount: true,
   requireTwoFactor: false,
+  trackingPrivacyProfile: "standard",
   postalAddress: null,
   publicArchiveDescription: null,
   publicArchiveEnabled: false,

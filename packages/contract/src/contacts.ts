@@ -221,6 +221,9 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       ],
       params: organizationParams,
       payload: Schema.Struct({
+        clickProfilingAllowed: Schema.optionalKey(
+          Schema.NullOr(Schema.Boolean)
+        ),
         email: ContactEmail,
         fields: Schema.optionalKey(ContactFieldsInput),
         listIds: Schema.optionalKey(
@@ -229,6 +232,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           )
         ),
         locale: Schema.optionalKey(Schema.NullOr(RecipientLocaleSchema)),
+        openPixelAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
         testContact: Schema.optionalKey(Schema.Boolean),
       }),
       success: Contact.pipe(HttpApiSchema.status(201)),
@@ -351,9 +355,13 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         ],
         params: contactParams,
         payload: Schema.Struct({
+          clickProfilingAllowed: Schema.optionalKey(
+            Schema.NullOr(Schema.Boolean)
+          ),
           email: Schema.optionalKey(ContactEmail),
           fields: Schema.optionalKey(ContactFieldsInput),
           locale: Schema.optionalKey(Schema.NullOr(RecipientLocaleSchema)),
+          openPixelAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
         }),
         success: Contact,
       }

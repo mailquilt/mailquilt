@@ -935,3 +935,38 @@ body {
     height: 40px;
   }
 }
+.mq-tracking-privacy {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-kumo-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mq-tracking-privacy-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mq-tracking-privacy-head h2 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-color-kumo-strong);
+}
+.mq-tracking-privacy-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-color-kumo-strong);
+}
+.mq-public .mq-tracking-privacy-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-color-kumo-subtle);
+}
+.mq-public .mq-tracking-privacy form {
+  margin-top: 0;
+}

@@ -1,6 +1,9 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import type { ContactPreferences, PreferenceList } from "@repo/core";
-import { DEFAULT_RECIPIENT_LOCALE } from "@repo/domain";
+import {
+  DEFAULT_RECIPIENT_LOCALE,
+  resolveEffectiveTrackingConsent,
+} from "@repo/domain";
 import type { RecipientLocale } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
@@ -8,6 +11,7 @@ import {
   interpolateNodes,
   interpolateText,
   publicPagesCopy,
+  trackingPrivacyCopy,
 } from "../public-pages/i18n.ts";
 import type { PublicPagesCopy } from "../public-pages/i18n.ts";
 import { Block, Email, page, StopAllForm } from "../public-pages/shell.ts";
@@ -18,12 +22,15 @@ export interface PreferencesActions {
   readonly subscribe: string;
   readonly unsubscribe: string;
   readonly stopAll: string;
+  readonly tracking?: string | undefined;
 }
 
 /** What the Contact just changed, said at the top of the page they come back to. */
 export type PreferencesNotice =
   | { readonly change: "subscribed" | "unsubscribed"; readonly listId: string }
-  | { readonly change: "stopped" };
+  | { readonly change: "stopped" }
+  | { readonly change: "tracking_on" }
+  | { readonly change: "tracking_off" };
 
 const Check = () =>
   h(
@@ -50,21 +57,46 @@ const Notice = ({ text }: { readonly text: string }) =>
     h("p", null, text)
   );
 
+const isTrackingEnabled = (preferences: ContactPreferences) => {
+  const effective = resolveEffectiveTrackingConsent({
+    clickProfilingAllowed: preferences.clickProfilingAllowed,
+    openPixelAllowed: preferences.openPixelAllowed,
+    trackingPrivacyProfile: preferences.trackingPrivacyProfile,
+  });
+
+  return effective.openAllowed || effective.clickAllowed;
+};
+
 const noticeText = (
   lists: readonly PreferenceList[],
   optedOut: boolean,
+  trackingEnabled: boolean,
   notice: PreferencesNotice | undefined,
-  copy: PublicPagesCopy
+  copy: PublicPagesCopy,
+  locale: RecipientLocale
 ) => {
   if (notice === undefined) {
     return;
+  }
+
+  if (notice.change === "tracking_on") {
+    return trackingEnabled
+      ? trackingPrivacyCopy(locale).noticeAllowed
+      : undefined;
+  }
+
+  if (notice.change === "tracking_off") {
+    return trackingEnabled
+      ? undefined
+      : trackingPrivacyCopy(locale).noticeTurnedOff;
   }
 
   if (notice.change === "stopped") {
     return optedOut ? copy.preferences.noticeStopped : undefined;
   }
 
-  const list = lists.find((candidate) => candidate.id === notice.listId);
+  const targetListId = notice.listId;
+  const list = lists.find((candidate) => candidate.id === targetListId);
 
   if (list === undefined) {
     return;
@@ -162,6 +194,64 @@ const ListRow = ({
   );
 };
 
+const TrackingPrivacySection = ({
+  action,
+  locale,
+  preferences,
+}: {
+  readonly action: string | undefined;
+  readonly locale: RecipientLocale;
+  readonly preferences: ContactPreferences;
+}) => {
+  if (action === undefined) {
+    return null;
+  }
+
+  const copy = trackingPrivacyCopy(locale);
+  const trackingEnabled = isTrackingEnabled(preferences);
+
+  return h(
+    "section",
+    {
+      "aria-labelledby": "mq-tracking-privacy-heading",
+      className: "mq-tracking-privacy",
+    },
+    h(
+      "div",
+      { className: "mq-tracking-privacy-head" },
+      h("h2", { id: "mq-tracking-privacy-heading" }, copy.heading),
+      h(
+        "div",
+        { className: "mq-tracking-privacy-status" },
+        h(Block, {
+          className: "mq-list-block",
+          kind: trackingEnabled ? "full" : "empty",
+        }),
+        h("span", null, trackingEnabled ? copy.onStatus : copy.offStatus)
+      ),
+      h(
+        "p",
+        { className: "mq-tracking-privacy-desc" },
+        trackingEnabled ? copy.onDescription : copy.offDescription
+      )
+    ),
+    h(
+      "form",
+      { action, method: "post" },
+      h("input", {
+        name: "allow",
+        type: "hidden",
+        value: trackingEnabled ? "0" : "1",
+      }),
+      h(
+        Button,
+        { type: "submit", variant: "secondary" },
+        trackingEnabled ? copy.turnOffButton : copy.allowButton
+      )
+    )
+  );
+};
+
 /**
  * The Lists the Contact has a Subscription to, each with its own button,
  * which posts at once and comes back here, so it works without JavaScript.
@@ -182,7 +272,15 @@ export const preferencesPage = (
     status: preferences.optedOut ? ("unsubscribed" as const) : list.status,
   }));
 
-  const said = noticeText(lists, preferences.optedOut, notice, copy);
+  const said = noticeText(
+    lists,
+    preferences.optedOut,
+    isTrackingEnabled(preferences),
+    notice,
+    copy,
+    locale
+  );
+
   const { organizationName } = preferences;
 
   const introTemplate = preferences.optedOut
@@ -214,7 +312,8 @@ export const preferencesPage = (
             justChanged:
               said !== undefined &&
               notice !== undefined &&
-              notice.change !== "stopped" &&
+              (notice.change === "subscribed" ||
+                notice.change === "unsubscribed") &&
               list.id === notice.listId,
             key: list.id,
             list,
@@ -227,7 +326,12 @@ export const preferencesPage = (
             action: actions.stopAll,
             locale,
             organizationName,
-          })
+          }),
+      h(TrackingPrivacySection, {
+        action: actions.tracking,
+        locale,
+        preferences,
+      })
     ),
     footer,
     lead: h(
@@ -264,7 +368,15 @@ export const noListsPage = (
   const locale = preferences.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
   const copy = publicPagesCopy(locale);
   const { organizationName } = preferences;
-  const said = noticeText([], preferences.optedOut, notice, copy);
+
+  const said = noticeText(
+    [],
+    preferences.optedOut,
+    isTrackingEnabled(preferences),
+    notice,
+    copy,
+    locale
+  );
 
   const bodyTemplate = preferences.optedOut
     ? copy.preferences.noListsOptedOutIntro
@@ -290,7 +402,12 @@ export const noListsPage = (
             action: actions.stopAll,
             locale,
             organizationName,
-          })
+          }),
+      h(TrackingPrivacySection, {
+        action: actions.tracking,
+        locale,
+        preferences,
+      })
     ),
     footer,
     locale,

@@ -172,6 +172,7 @@ const decodeOrganizationRow = (row: {
   readonly trackingDomain: string | null;
   readonly trackingDomainLastCheck: unknown;
   readonly trackingDomainVerifiedAt: Date | null;
+  readonly trackingPrivacyProfile: string;
   readonly transactionalBodyRetentionDays: number;
 }) =>
   Effect.gen(function* toOrganization() {
@@ -203,6 +204,7 @@ const decodeOrganizationRow = (row: {
       trackingDomain: row.trackingDomain,
       trackingDomainLastCheck,
       trackingDomainVerifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
+      trackingPrivacyProfile: row.trackingPrivacyProfile,
       transactionalBodyRetentionDays: row.transactionalBodyRetentionDays,
     });
   });
@@ -226,6 +228,7 @@ const ORGANIZATION_COLUMNS = {
   trackingDomain: organizations.trackingDomain,
   trackingDomainLastCheck: organizations.trackingDomainLastCheck,
   trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+  trackingPrivacyProfile: organizations.trackingPrivacyProfile,
   transactionalBodyRetentionDays: organizations.transactionalBodyRetentionDays,
 } as const;
 
@@ -309,6 +312,7 @@ export const OrganizationsLive = Layer.effect(
                 trackingDomain: null,
                 trackingDomainLastCheck: null,
                 trackingDomainVerifiedAt: null,
+                trackingPrivacyProfile: "standard",
                 transactionalBodyRetentionDays:
                   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
               });
@@ -1481,6 +1485,51 @@ export const OrganizationsLive = Layer.effect(
                 }).pipe(Effect.orDie);
 
                 return { changed, policy };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updateTrackingPrivacyProfile: (profile) =>
+        Effect.gen(function* saveOrganizationTrackingPrivacyProfile() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateTrackingPrivacyInsideTx() {
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [updated] = yield* db
+                  .update(organizations)
+                  .set({
+                    trackingPrivacyProfile: profile,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  updated.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...updated,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

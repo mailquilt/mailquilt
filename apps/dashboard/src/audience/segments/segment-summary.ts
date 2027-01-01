@@ -59,6 +59,8 @@ export type AttributeId =
   | "list_subscription"
   | "locale"
   | "tag"
+  | "open_pixel_allowed"
+  | "click_profiling_allowed"
   | "opted_out"
   | "engagement:sent_count"
   | "engagement:opened_count"
@@ -268,6 +270,8 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["event", "Event"],
   ["list_subscription", "List"],
   ["locale", "Locale"],
+  ["click_profiling_allowed", "Click tracking allowed"],
+  ["open_pixel_allowed", "Open pixel allowed"],
   ["opted_out", "Opt-out status"],
   ["tag", "Tag"],
 ]);
@@ -336,6 +340,18 @@ export const buildAttributeOptions = (
     },
     { group: "Contact", id: "address_flag", label: "Address flag" },
     { group: "Contact", id: "opted_out", label: "Opt-out status" },
+    {
+      group: "Contact",
+      id: "open_pixel_allowed",
+      label: "Open pixel allowed",
+      searchText: "open tracking pixel privacy cnil law 25",
+    },
+    {
+      group: "Contact",
+      id: "click_profiling_allowed",
+      label: "Click tracking allowed",
+      searchText: "click tracking profiling privacy cnil law 25",
+    },
     { group: "Contact", id: "contact_date:created_at", label: "Created at" },
     {
       group: "Contact",
@@ -443,7 +459,11 @@ export const operatorOptionsFor = (
     return TAG_OPERATORS;
   }
 
-  if (attribute === "opted_out") {
+  if (
+    attribute === "opted_out" ||
+    attribute === "open_pixel_allowed" ||
+    attribute === "click_profiling_allowed"
+  ) {
     return OPTED_OUT_OPERATORS;
   }
 
@@ -494,12 +514,20 @@ const operatorHasNoValue = (operator: string) =>
 
 const DIRECT_VALUE_INPUT_KINDS = new Map<
   string,
-  "address_flag" | "campaign" | "event" | "list" | "opted_out" | "tag"
+  | "address_flag"
+  | "campaign"
+  | "event"
+  | "list"
+  | "opted_out"
+  | "tag"
+  | "tracking_allowed"
 >([
   ["address_flag", "address_flag"],
   ["campaign_activity", "campaign"],
   ["event", "event"],
   ["list_subscription", "list"],
+  ["click_profiling_allowed", "tracking_allowed"],
+  ["open_pixel_allowed", "tracking_allowed"],
   ["opted_out", "opted_out"],
   ["tag", "tag"],
 ]);
@@ -579,6 +607,8 @@ const STATIC_ATTRIBUTE_DEFAULTS = new Map<
 >([
   ["address_flag", { operator: "clean", value: "" }],
   ["locale", { operator: "is_one_of", value: "" }],
+  ["click_profiling_allowed", { operator: "eq", value: "true" }],
+  ["open_pixel_allowed", { operator: "eq", value: "true" }],
   ["opted_out", { operator: "eq", value: "false" }],
 ]);
 
@@ -845,6 +875,25 @@ const localePredicateToDraftRule = (
   } satisfies DraftRule;
 };
 
+const booleanConsentPredicateToDraftRule = (
+  predicate: Extract<
+    SegmentPredicate,
+    {
+      readonly kind:
+        | "click_profiling_allowed"
+        | "open_pixel_allowed"
+        | "opted_out";
+    }
+  >,
+  id: string
+) =>
+  ({
+    attribute: predicate.kind,
+    id,
+    operator: "eq",
+    value: predicate.value ? "true" : "false",
+  }) satisfies DraftRule;
+
 const predicateToDraftRule = (predicate: SegmentPredicate) => {
   const id = newDraftId("rule");
 
@@ -879,13 +928,12 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
     } satisfies DraftRule;
   }
 
-  if (predicate.kind === "opted_out") {
-    return {
-      attribute: "opted_out",
-      id,
-      operator: "eq",
-      value: predicate.value ? "true" : "false",
-    } satisfies DraftRule;
+  if (
+    predicate.kind === "opted_out" ||
+    predicate.kind === "open_pixel_allowed" ||
+    predicate.kind === "click_profiling_allowed"
+  ) {
+    return booleanConsentPredicateToDraftRule(predicate, id);
   }
 
   if (predicate.kind === "address_flag") {
@@ -1688,6 +1736,28 @@ export const compileDraftRule = (
     } satisfies CompiledRule;
   }
 
+  if (rule.attribute === "open_pixel_allowed") {
+    return {
+      ok: true,
+      predicate: {
+        kind: "open_pixel_allowed",
+        operator: "eq",
+        value: rule.value === "true",
+      },
+    } satisfies CompiledRule;
+  }
+
+  if (rule.attribute === "click_profiling_allowed") {
+    return {
+      ok: true,
+      predicate: {
+        kind: "click_profiling_allowed",
+        operator: "eq",
+        value: rule.value === "true",
+      },
+    } satisfies CompiledRule;
+  }
+
   if (rule.attribute === "address_flag") {
     return compileAddressFlagRule(rule);
   }
@@ -1993,6 +2063,16 @@ const summarizePredicate = (
 
   if (predicate.kind === "opted_out") {
     return predicate.value ? "Opted out" : "Not opted out";
+  }
+
+  if (predicate.kind === "open_pixel_allowed") {
+    return predicate.value ? "Open pixel allowed" : "Open pixel blocked";
+  }
+
+  if (predicate.kind === "click_profiling_allowed") {
+    return predicate.value
+      ? "Click tracking allowed"
+      : "Click tracking blocked";
   }
 
   if (predicate.kind === "address_flag") {

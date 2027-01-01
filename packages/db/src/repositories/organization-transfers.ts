@@ -236,6 +236,7 @@ const loadOrganizationForOwner = (
         trackingDomain: organizations.trackingDomain,
         trackingDomainLastCheck: organizations.trackingDomainLastCheck,
         trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+        trackingPrivacyProfile: organizations.trackingPrivacyProfile,
         transactionalBodyRetentionDays:
           organizations.transactionalBodyRetentionDays,
       })

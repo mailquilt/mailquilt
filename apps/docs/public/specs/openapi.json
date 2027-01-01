@@ -4098,6 +4098,142 @@
         "description": "Enables or disables Organization-required two-factor authentication for browser sessions and MCP OAuth grants (API keys remain exempt). Requires owner or admin role, a sign-in within the last 10 minutes, and enrolled 2FA on the caller's own account when enabling.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/tracking-privacy": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateTrackingPrivacyProfile",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "trackingPrivacyProfile": {
+                    "type": "string",
+                    "enum": ["standard", "strict_default_off"]
+                  }
+                },
+                "required": ["trackingPrivacyProfile"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update tracking privacy profile",
+        "description": "Updates the Organization's default tracking privacy profile (`standard` or `strict_default_off` for Quebec Law 25 and French CNIL compliance). Under `strict_default_off`, open-tracking pixels and individualized click redirects stay off unless a Contact explicitly opts in. Requires owner or admin role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/ownership-transfer": {
       "get": {
         "tags": ["organizationTransfers"],
@@ -10170,6 +10306,18 @@
                           }
                         ]
                       },
+                      "clickProfilingAllowedColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "emailColumn": {
                         "type": "integer",
                         "minimum": 0,
@@ -10184,6 +10332,18 @@
                         }
                       },
                       "localeColumn": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMaximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "openPixelAllowedColumn": {
                         "anyOf": [
                           {
                             "type": "integer",
@@ -10920,6 +11080,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "clickProfilingAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "email": {
                     "type": "string"
                   },
@@ -11007,6 +11177,16 @@
                           "mr",
                           "af"
                         ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "openPixelAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
                       },
                       {
                         "type": "null"
@@ -11566,6 +11746,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "clickProfilingAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "email": {
                     "type": "string"
                   },
@@ -11645,6 +11835,16 @@
                           "mr",
                           "af"
                         ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "openPixelAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
                       },
                       {
                         "type": "null"
@@ -15798,6 +15998,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "showTrackingOptIn": {
+                    "type": "boolean"
                   },
                   "slug": {
                     "anyOf": [
@@ -58690,6 +58893,16 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "trackedDeliveredCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "untrackedDeliveredCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "bounced": {
             "type": "integer",
             "minimum": 0,
@@ -58773,6 +58986,8 @@
           "sent",
           "failed",
           "delivered",
+          "trackedDeliveredCount",
+          "untrackedDeliveredCount",
           "bounced",
           "hardBounced",
           "softBounced",
@@ -63140,6 +63355,12 @@
             "$ref": "#/components/schemas/OptedOutSegmentPredicate"
           },
           {
+            "$ref": "#/components/schemas/OpenPixelAllowedSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/ClickProfilingAllowedSegmentPredicate"
+          },
+          {
             "$ref": "#/components/schemas/EngagementSegmentPredicate"
           }
         ],
@@ -63254,6 +63475,44 @@
         "required": ["kind", "metric", "operator", "value"],
         "additionalProperties": false,
         "description": "Engagement Count Segment Predicate schema."
+      },
+      "ClickProfilingAllowedSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["click_profiling_allowed"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq"]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Matches Contacts by effective click-profiling permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`."
+      },
+      "OpenPixelAllowedSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["open_pixel_allowed"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq"]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Matches Contacts by effective open-tracking pixel permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`."
       },
       "OptedOutSegmentPredicate": {
         "type": "object",
@@ -63987,6 +64246,16 @@
               }
             ]
           },
+          "clickProfilingAllowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string"
           },
@@ -64079,6 +64348,16 @@
               }
             ]
           },
+          "openPixelAllowed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "optedOutAt": {
             "anyOf": [
               {
@@ -64116,12 +64395,14 @@
           "addressFlags",
           "addressVerificationStatus",
           "addressVerifiedAt",
+          "clickProfilingAllowed",
           "createdAt",
           "email",
           "engagement",
           "fields",
           "id",
           "locale",
+          "openPixelAllowed",
           "optedOutAt",
           "subscriptions",
           "suppression",
@@ -65116,6 +65397,9 @@
               }
             ]
           },
+          "showTrackingOptIn": {
+            "type": "boolean"
+          },
           "slug": {
             "anyOf": [
               {
@@ -65159,6 +65443,7 @@
           "hostedUrl",
           "listId",
           "redirectUrl",
+          "showTrackingOptIn",
           "slug",
           "spamProtection",
           "successMessage"
@@ -65980,7 +66265,8 @@
               "confirmed",
               "unsubscribed",
               "opted_out",
-              "opt_out_lifted"
+              "opt_out_lifted",
+              "tracking_consent_updated"
             ]
           },
           "consentArtifactId": {
@@ -66026,6 +66312,65 @@
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "clickProfilingAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "openPixelAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "previousClickProfilingAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "previousOpenPixelAllowed": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "clickProfilingAllowed",
+                  "openPixelAllowed",
+                  "previousClickProfilingAllowed",
+                  "previousOpenPixelAllowed"
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -66113,6 +66458,7 @@
           "ipAddress",
           "listId",
           "listName",
+          "metadata",
           "occurredAt",
           "source",
           "userAgent",
@@ -66286,6 +66632,9 @@
                   "mr",
                   "af"
                 ]
+              },
+              "trackingOptIn": {
+                "type": "boolean"
               },
               "version": {
                 "type": "number",
@@ -67260,7 +67609,8 @@
                         "confirmed",
                         "unsubscribed",
                         "opted_out",
-                        "opt_out_lifted"
+                        "opt_out_lifted",
+                        "tracking_consent_updated"
                       ]
                     },
                     "consentArtifactId": {
@@ -67760,6 +68110,18 @@
                       }
                     ]
                   },
+                  "clickProfilingAllowedColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "emailColumn": {
                     "type": "integer",
                     "minimum": 0,
@@ -67774,6 +68136,18 @@
                     }
                   },
                   "localeColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "openPixelAllowedColumn": {
                     "anyOf": [
                       {
                         "type": "integer",
@@ -68180,6 +68554,18 @@
                       }
                     ]
                   },
+                  "clickProfilingAllowedColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "emailColumn": {
                     "type": "integer",
                     "minimum": 0,
@@ -68194,6 +68580,18 @@
                     }
                   },
                   "localeColumn": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "exclusiveMaximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "openPixelAllowedColumn": {
                     "anyOf": [
                       {
                         "type": "integer",
@@ -68798,6 +69196,10 @@
           "requireTwoFactor": {
             "type": "boolean"
           },
+          "trackingPrivacyProfile": {
+            "type": "string",
+            "enum": ["standard", "strict_default_off"]
+          },
           "ownBillingAccount": {
             "type": "boolean"
           },
@@ -68825,6 +69227,7 @@
           "suspendedAt",
           "suspendedReason",
           "requireTwoFactor",
+          "trackingPrivacyProfile",
           "ownBillingAccount",
           "role"
         ],

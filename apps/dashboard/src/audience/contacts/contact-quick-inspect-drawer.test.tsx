@@ -78,6 +78,8 @@ const CHRIS = {
   },
   id: CHRIS_ID,
   optedOutAt: null,
+  openPixelAllowed: null,
+  clickProfilingAllowed: null,
   subscriptions: [
     {
       consentSource: "double-opt-in",
@@ -129,6 +131,8 @@ const SAM = {
   },
   id: SAM_ID,
   optedOutAt: "2026-03-28T10:00:00.000Z",
+  openPixelAllowed: null,
+  clickProfilingAllowed: null,
   subscriptions: [
     {
       consentSource: "member",

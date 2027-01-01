@@ -138,4 +138,79 @@ describe("preferences page", () => {
     assert.include(stoppedHtml, "You’ve stopped all marketing email.");
     assert.notInclude(stoppedHtml, 'action="/preferences/all?token=t"');
   });
+
+  it("renders Email tracking privacy controls in English and fr-CA with confirmation notices", () => {
+    const offHtml = preferencesPage(
+      {
+        clickProfilingAllowed: null,
+        email: "camille@example.ca",
+        lists: [{ id: LIST_ID, name: "Infolettre", status: "subscribed" }],
+        openPixelAllowed: null,
+        optedOut: false,
+        organizationName: "Studio Nord",
+        recipientLocale: "fr-CA",
+        trackingPrivacyProfile: "strict_default_off",
+      },
+      { ...ACTIONS, tracking: "/preferences/tracking?token=t" },
+      { change: "tracking_off" }
+    );
+
+    assert.include(offHtml, "Confidentialité du suivi des courriels");
+    assert.include(offHtml, "Désactivé (protégé)");
+    assert.include(offHtml, "Autoriser la mesure des ouvertures et des clics");
+    assert.include(offHtml, 'class="mq-notice"');
+
+    const onHtml = preferencesPage(
+      {
+        clickProfilingAllowed: true,
+        email: "ada@example.com",
+        lists: [{ id: LIST_ID, name: "Weekly", status: "subscribed" }],
+        openPixelAllowed: true,
+        optedOut: false,
+        organizationName: "Acme",
+        trackingPrivacyProfile: "strict_default_off",
+      },
+      { ...ACTIONS, tracking: "/preferences/tracking?token=t" },
+      { change: "tracking_on" }
+    );
+
+    assert.include(onHtml, "Email tracking privacy");
+    assert.include(onHtml, "Turn off open and click measurement");
+    assert.include(
+      onHtml,
+      "Open and click measurement is now on for your emails."
+    );
+
+    const staleOnNotice = preferencesPage(
+      {
+        clickProfilingAllowed: false,
+        email: "ada@example.com",
+        lists: [{ id: LIST_ID, name: "Weekly", status: "subscribed" }],
+        openPixelAllowed: false,
+        optedOut: false,
+        organizationName: "Acme",
+        trackingPrivacyProfile: "strict_default_off",
+      },
+      { ...ACTIONS, tracking: "/preferences/tracking?token=t" },
+      { change: "tracking_on" }
+    );
+
+    assert.notInclude(staleOnNotice, 'role="status"');
+
+    const staleOffNotice = preferencesPage(
+      {
+        clickProfilingAllowed: true,
+        email: "ada@example.com",
+        lists: [{ id: LIST_ID, name: "Weekly", status: "subscribed" }],
+        openPixelAllowed: true,
+        optedOut: false,
+        organizationName: "Acme",
+        trackingPrivacyProfile: "strict_default_off",
+      },
+      { ...ACTIONS, tracking: "/preferences/tracking?token=t" },
+      { change: "tracking_off" }
+    );
+
+    assert.notInclude(staleOffNotice, 'role="status"');
+  });
 });

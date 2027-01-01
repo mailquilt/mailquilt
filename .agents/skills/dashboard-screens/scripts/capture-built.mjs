@@ -75,6 +75,7 @@ export const createDefaultCaptureFixtures = ({
       onboardingGoal: null,
       ownBillingAccount: true,
       requireTwoFactor: false,
+      trackingPrivacyProfile: "standard",
       postalAddress: "412 Cedar Lane, Portland, OR 97205",
       publicArchiveDescription:
         "Weekly roast notes, harvest announcements, and brewing guides.",
@@ -98,6 +99,7 @@ export const createDefaultCaptureFixtures = ({
       onboardingGoal: null,
       ownBillingAccount: true,
       requireTwoFactor: false,
+      trackingPrivacyProfile: "standard",
       postalAddress: "880 NW Flanders St, Portland, OR 97209",
       publicArchiveDescription: null,
       publicArchiveEnabled: false,
@@ -170,6 +172,7 @@ export const createDefaultCaptureFixtures = ({
     buttonLabel: "Subscribe",
     captchaMode: "altcha",
     captureUtm: true,
+    showTrackingOptIn: false,
     consentText:
       "I agree to receive Weekly Dispatch emails and understand I can unsubscribe at any time.",
     defaultCaptchaMode: hosted ? "turnstile" : "honeypot",
@@ -238,6 +241,8 @@ export const createDefaultCaptureFixtures = ({
         id: DEFAULT_CONTACT_ID,
         locale: "de",
         optedOutAt: null,
+        openPixelAllowed: null,
+        clickProfilingAllowed: null,
         subscriptions: [
           {
             consentSource: "double-opt-in",
@@ -571,6 +576,8 @@ export const createDefaultCaptureFixtures = ({
     ],
     opened: 682,
     opensInflatedByPrivacyProtection: true,
+    trackedDeliveredCount: 1_110,
+    untrackedDeliveredCount: 120,
     reviewClicks: 6,
     sent: 1_238,
     softBounced: 1,
@@ -1266,6 +1273,7 @@ export const createDefaultCaptureFixtures = ({
       {
         action: "confirmed",
         consentArtifactId: "art_01h455vb4pex5vsknk084sn02q",
+        metadata: null,
         id: "ce:12",
         kind: "consent_event",
         listId: "lst_01h455vb4pex5vsknk084sn02q",
@@ -2762,6 +2770,7 @@ export const createDefaultApiHandler = ({ hosted, signedOut }) => {
         {
           action: "confirmed",
           consentArtifactId: "art_01h455vb4pex5vsknk084sn02q",
+          metadata: null,
           id: 12,
           ipAddress: "203.0.113.42",
           listId: "lst_01h455vb4pex5vsknk084sn02q",

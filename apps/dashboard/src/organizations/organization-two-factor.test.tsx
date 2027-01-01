@@ -113,6 +113,7 @@ describe(OrganizationSecurityTab, () => {
         return HttpResponse.json({
           enrolledMemberCount: 2,
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           totalMemberCount: 4,
         });
       }),
@@ -135,6 +136,7 @@ describe(OrganizationSecurityTab, () => {
         onPage={noop}
         organization={makeOrg(BOLT, {
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           role: "member",
         })}
       />,
@@ -161,6 +163,7 @@ describe(OrganizationSecurityTab, () => {
         HttpResponse.json({
           enrolledMemberCount: 3,
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           totalMemberCount: 5,
         })
       ),
@@ -183,6 +186,7 @@ describe(OrganizationSecurityTab, () => {
         onPage={noop}
         organization={makeOrg(BOLT, {
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           role: "admin",
         })}
       />,
@@ -218,6 +222,7 @@ describe(OrganizationSecurityTab, () => {
         HttpResponse.json({
           enrolledMemberCount: 5,
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           totalMemberCount: 5,
         })
       ),
@@ -234,6 +239,7 @@ describe(OrganizationSecurityTab, () => {
         return HttpResponse.json({
           enrolledMemberCount: 5,
           requireTwoFactor: true,
+          trackingPrivacyProfile: "standard",
           totalMemberCount: 5,
         });
       })
@@ -245,6 +251,7 @@ describe(OrganizationSecurityTab, () => {
         onPage={noop}
         organization={makeOrg(BOLT, {
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           role: "admin",
         })}
       />,
@@ -277,6 +284,7 @@ describe(OrganizationSecurityTab, () => {
         HttpResponse.json({
           enrolledMemberCount: 1,
           requireTwoFactor: true,
+          trackingPrivacyProfile: "standard",
           totalMemberCount: 1,
         })
       ),
@@ -297,6 +305,7 @@ describe(OrganizationSecurityTab, () => {
         onPage={noop}
         organization={makeOrg(BOLT, {
           requireTwoFactor: true,
+          trackingPrivacyProfile: "standard",
           role: "owner",
         })}
       />,
@@ -338,11 +347,13 @@ describe(OrganizationTwoFactorGate, () => {
 
     const enforcedOrg = makeOrg(BOLT, {
       requireTwoFactor: true,
+      trackingPrivacyProfile: "standard",
       role: "member",
     });
 
     const otherOrg = makeOrg(ACME, {
       requireTwoFactor: false,
+      trackingPrivacyProfile: "standard",
       role: "member",
     });
 

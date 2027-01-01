@@ -56,6 +56,7 @@ const securityPolicyHandler = () =>
     HttpResponse.json({
       enrolledMemberCount: 1,
       requireTwoFactor: false,
+      trackingPrivacyProfile: "standard",
       totalMemberCount: 1,
     })
   );

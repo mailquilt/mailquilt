@@ -44,6 +44,8 @@ const makeReportPayload = (
   links: [],
   opened: 420,
   opensInflatedByPrivacyProtection: true,
+  trackedDeliveredCount: 0,
+  untrackedDeliveredCount: 0,
   reviewClicks: 0,
   sent: 1000,
   softBounced: 0,
@@ -293,5 +295,41 @@ describe("CampaignReportSection Verified Human CTR vs Raw CTR", () => {
       columnHeaders: ["Link", "Unique", "Total"],
       hasVerifiedHumanLabel: false,
     });
+  });
+
+  it("shows Privacy-protected row, tracked CTR denominator, and inline notice when untrackedDeliveredCount > 0", async () => {
+    server.use(
+      http.get(REPORT_URL, () =>
+        HttpResponse.json(
+          makeReportPayload({
+            delivered: 1000,
+            humanClicked: 180,
+            sent: 1000,
+            trackedDeliveredCount: 900,
+            untrackedDeliveredCount: 100,
+          })
+        )
+      )
+    );
+
+    renderReportSection();
+
+    const region = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(region).findByText("Privacy-protected (untracked)")
+    ).resolves.toBeDefined();
+
+    expect(
+      within(region).getByText("180 of 900 tracked deliveries")
+    ).toBeDefined();
+    expect(within(region).getByText("20.0%")).toBeDefined();
+    expect(
+      within(region).getByText(
+        "100 recipients received this campaign without tracking"
+      )
+    ).toBeDefined();
   });
 });
