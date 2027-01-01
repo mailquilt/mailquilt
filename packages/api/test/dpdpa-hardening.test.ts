@@ -336,6 +336,41 @@ layer(TestApp, { timeout: 60_000 })(
 
           assert.isNull(stillActiveAfterStale.optedOutAt);
 
+          yield* pg`
+            update contact_consent_events
+            set occurred_at = now() + interval '200 milliseconds'
+            where organization_id = ${org.id}
+              and contact_id = ${contactWithId.id}
+              and action = 'opt_out_lifted'
+          `;
+
+          const freshOmittedBody = JSON.stringify({
+            consentManagerId: "cm_india",
+            externalRef: "ext_ananya_1",
+            withdrawalId: "wd_fresh_omitted_occurred_at",
+          });
+
+          const freshOmittedRes = yield* postWithdrawal(fetch, url, {
+            clientIp: "203.0.113.23",
+            rawBody: freshOmittedBody,
+            signature: signBody(ts, freshOmittedBody, rotated.secret),
+            timestamp: ts,
+          });
+
+          assert.strictEqual(freshOmittedRes.status, 200);
+
+          const freshOmittedReceipt = yield* decodeReceipt(
+            yield* Effect.promise(() => freshOmittedRes.json())
+          );
+
+          assert.strictEqual(freshOmittedReceipt.status, "withdrawn");
+
+          const optedOutAfterFresh = yield* owner.contacts.get({
+            params: { contactId: contactWithId.id, organizationId: org.id },
+          });
+
+          assert.isNotNull(optedOutAfterFresh.optedOutAt);
+
           const bodyWithoutId = JSON.stringify({
             consentManagerId: "cm_india",
             externalRef: "ext_rohan_1",
@@ -402,7 +437,7 @@ layer(TestApp, { timeout: 60_000 })(
               and event_type = 'contact.opted_out'
           `;
 
-          assert.strictEqual(webhookCount?.count, 2);
+          assert.strictEqual(webhookCount?.count, 3);
         })
     );
 

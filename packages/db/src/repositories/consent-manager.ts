@@ -368,7 +368,20 @@ export const ConsentManagerLive = Layer.effect(
               const organizationId = yield* currentOrganizationId;
               const consentManagerId = request.consentManagerId ?? null;
               const externalRef = request.externalRef ?? null;
-              const occurredDate = DateTime.toDateUtc(occurredAt);
+
+              let occurredDate: Date;
+
+              if (occurredAt === null) {
+                const { rows: nowRows } = yield* db
+                  .execute<{ readonly now: Date }>(sql`select now() as now`)
+                  .pipe(Effect.orDie);
+
+                occurredDate = nowRows[0]?.now ?? new Date();
+              } else {
+                occurredDate = DateTime.toDateUtc(occurredAt);
+              }
+
+              const effectiveOccurredAt = DateTime.fromDateUnsafe(occurredDate);
 
               const dedupeKey =
                 request.withdrawalId === undefined
@@ -456,12 +469,15 @@ export const ConsentManagerLive = Layer.effect(
                 (contact) => contact.optedOutAt === null
               );
 
-              const reconsentedIds = yield* loadNewerReconsentedContactIds(
-                db,
-                organizationId,
-                activeCandidates.map((contact) => contact.id),
-                occurredDate
-              );
+              const reconsentedIds =
+                occurredAt === null
+                  ? new Set<string>()
+                  : yield* loadNewerReconsentedContactIds(
+                      db,
+                      organizationId,
+                      activeCandidates.map((contact) => contact.id),
+                      occurredDate
+                    );
 
               const toOptOut = activeCandidates.filter(
                 (contact) => !reconsentedIds.has(contact.id)
@@ -509,7 +525,7 @@ export const ConsentManagerLive = Layer.effect(
 
               const withdrawnAt =
                 toOptOut.length > 0
-                  ? occurredAt
+                  ? effectiveOccurredAt
                   : earliestOptedOutAt(lockedContacts);
 
               return {

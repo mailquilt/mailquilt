@@ -212,7 +212,7 @@ export class ConsentManager extends Context.Service<
      */
     readonly withdraw: (
       request: ConsentManagerWithdrawalRequestValue,
-      occurredAt: DateTime.Utc,
+      occurredAt: DateTime.Utc | null,
       options?: {
         readonly replayKey?: string | undefined;
       }
@@ -318,10 +318,8 @@ const runWithdrawalForOrganization = (
       return { _tag: "InvalidOccurredAt" as const };
     }
 
-    const effectiveAt = request.occurredAt ?? now;
-
     const outcome = yield* consentManager
-      .withdraw(request, effectiveAt, options)
+      .withdraw(request, request.occurredAt ?? null, options)
       .pipe(Effect.provideService(CurrentOrganization, { id: organizationId }));
 
     for (const contact of outcome.newlyOptedOut) {

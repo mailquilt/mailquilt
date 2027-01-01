@@ -109,12 +109,17 @@ Mailquilt uses expand-then-contract migrations and does **not** run automatic do
    # ENCRYPTION_KEYS=2:<NEW_KEY>,1:<OLD_KEY>
    ```
 
-2. Restart Mailquilt (`docker compose up -d app` — or roll `api` and `worker` replicas on `compose.cloud.yaml`). Right after migrations finish, one replica acquires a Postgres advisory lock and runs an automatic, idempotent, batched in-place re-seal pass across all 11 sealed columns (`resealEncryptionKeysOnBoot`), re-wrapping version `1` ciphertexts under version `2` without changing any underlying credential or GDPR suppression hash key.
+2. Stop any running version `1`-only replicas before starting containers with `2:<NEW_KEY>,1:<OLD_KEY>` (on single-container Compose, `docker compose up -d app` recreates the container; on multi-replica `compose.cloud.yaml` or Kubernetes, scale down or stop all `v1`-only `api` and `worker` replicas first rather than doing a mixed-key rolling deploy). Right after migrations finish, one booting replica acquires a Postgres advisory lock and runs an automatic, idempotent, batched in-place re-seal pass across all 11 sealed columns (`resealEncryptionKeysOnBoot`), re-wrapping version `1` ciphertexts under version `2` without changing any underlying credential or GDPR suppression hash key.
 3. Inspect the startup logs for `Completed startup ENCRYPTION_KEYS re-seal` and confirm `unreadable` is not reported (re-saving a Provider Connection or Integration in the dashboard while keeping existing credentials does **not** re-wrap stored ciphertexts on its own—rely on the boot re-seal pass).
 
-<Callout type="warning" title="Do not remove key version 1 prematurely">
-  Keep `1:<OLD_KEY>` in `ENCRYPTION_KEYS` until startup logs confirm the
-  in-place re-seal pass finished cleanly across all sealed columns **and** all
+<Callout type="warning" title="Stop v1-only replicas before booting v2, and do not remove key version 1 prematurely">
+  Because the first replica booting with `2:<NEW_KEY>,1:<OLD_KEY>` immediately
+  re-seals stored rows to key version `2`, any still-running replica carrying
+  only `1:<OLD_KEY>` fails to decrypt re-sealed rows with
+  `CredentialsUnreadable`. Always stop all `v1`-only `api` and `worker`
+  replicas before starting replicas with `2:<NEW_KEY>,1:<OLD_KEY>`. Then keep
+  `1:<OLD_KEY>` in `ENCRYPTION_KEYS` until startup logs confirm the in-place
+  re-seal pass finished cleanly across all sealed columns **and** all
   still-active version `1` signed links (unsubscribe, preference center, double
   opt-in confirmation, re-confirmation, click-tracking redirects, client
   proofing, live reports, and provider webhook URLs) have expired or been
