@@ -532,6 +532,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 ('cnt_ev_b', ${ORG_B}, 'b@w64.example')
             `;
 
+            yield* pg.unsafe(`
+              create table if not exists contact_events_2026_12
+              partition of contact_events
+              for values from ('2026-12-01T00:00:00Z') to ('2027-01-01T00:00:00Z')
+            `);
+
             yield* pg`
               insert into contact_events (
                 id, organization_id, contact_id, name, properties, source, occurred_at

@@ -98,6 +98,20 @@ layer(TestApp, { timeout: "2 minutes" })(
           const at = (offsetSeconds: number) =>
             new Date(baseTime.getTime() - offsetSeconds * 1000);
 
+          yield* sql.unsafe(`
+            do $$
+            declare
+              m timestamp := date_trunc('month', now() at time zone 'UTC') - interval '1 month';
+            begin
+              execute format(
+                'create table if not exists %I partition of delivery_events for values from (%L) to (%L)',
+                'delivery_events_' || to_char(m, 'YYYY_MM'),
+                m at time zone 'UTC',
+                (m + interval '1 month') at time zone 'UTC'
+              );
+            end
+            $$`);
+
           yield* sql`
             insert into delivery_events (
               organization_id, campaign_id, contact_id, kind, occurred_at
