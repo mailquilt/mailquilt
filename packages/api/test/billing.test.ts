@@ -2073,33 +2073,29 @@ layer(
     const missing: string[] = [];
 
     for (const [path, pathItem] of Object.entries(spec.paths)) {
-      const isOrgScoped =
-        path === "/api/organizations" ||
-        path === "/api/organizations/{organizationId}" ||
-        path.startsWith("/api/organizations/{organizationId}/");
-
-      if (!isOrgScoped) {
+      if (
+        path !== "/api/organizations" &&
+        path !== "/api/organizations/{organizationId}" &&
+        !path.startsWith("/api/organizations/{organizationId}/")
+      ) {
         continue;
       }
 
       for (const method of MUTATING_METHODS) {
         const operation = pathItem[method];
-
-        if (!operation) {
-          continue;
-        }
-
         const key = `${method.toUpperCase()} ${path}`;
 
-        if (EXEMPT_MUTATING_ENDPOINTS.has(key)) {
+        if (!operation || EXEMPT_MUTATING_ENDPOINTS.has(key)) {
           continue;
         }
 
         checked.push(key);
 
-        const forbidden = JSON.stringify(operation.responses["403"] ?? "");
-
-        if (!forbidden.includes("BillingAccountReadOnly")) {
+        if (
+          !JSON.stringify(operation.responses["403"] ?? "").includes(
+            "BillingAccountReadOnly"
+          )
+        ) {
           missing.push(key);
         }
       }
