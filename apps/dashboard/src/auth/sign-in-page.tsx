@@ -8,6 +8,7 @@ import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
 import { captureFirstTouchAttribution } from "./attribution.ts";
 import type { SignInCallbackError } from "./auth-client.ts";
+import { resolveAuthCaptcha } from "./captcha-widget.tsx";
 import { readVerificationEmail } from "./check-inbox.tsx";
 import { SignInForm } from "./sign-in-form.tsx";
 
@@ -69,12 +70,20 @@ export const SignInPage = ({
   readonly verified?: boolean;
 }) => {
   const {
+    authCaptchaProvider,
+    hcaptchaSiteKey,
     hosted,
     magicLinkEnabled,
     signUp,
     socialProviders,
     turnstileSiteKey,
   } = useInstanceStatusOfGate();
+
+  const authCaptcha = resolveAuthCaptcha({
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    turnstileSiteKey,
+  });
 
   useEffect(() => {
     if (hosted) {
@@ -123,6 +132,7 @@ export const SignInPage = ({
       ) : null}
       <SignInForm
         callbackURL={destination}
+        captchaProvider={authCaptcha?.provider}
         initialEmail={initialEmail}
         initialError={callbackError}
         initialTwoFactor={twoFactorRedirect}
@@ -136,7 +146,7 @@ export const SignInPage = ({
           });
         }}
         socialProviders={socialProviders}
-        turnstileSiteKey={turnstileSiteKey}
+        turnstileSiteKey={authCaptcha?.siteKey ?? null}
       />
       {signUp === "open" && !twoFactorActive && !verified ? (
         <p className="mt-6 text-center text-base text-kumo-subtle">

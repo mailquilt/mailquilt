@@ -1,4 +1,4 @@
-import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
+import { CAPTCHA_TOKEN_HEADER } from "@repo/contract";
 import {
   CAPTCHA_FAILED,
   MAX_PASSWORD_LENGTH,
@@ -17,9 +17,9 @@ import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
 import { useCallback, useState } from "react";
 
-/** Fetch options attaching the Turnstile token header when a token is present. */
+/** Fetch options attaching the canonical captcha token header when a token is present. */
 export const turnstileFetchOptions = (token: string | null) =>
-  token ? { headers: { [TURNSTILE_TOKEN_HEADER]: token } } : undefined;
+  token ? { headers: { [CAPTCHA_TOKEN_HEADER]: token } } : undefined;
 
 const sessionFetchListeners = new Set<() => void>();
 

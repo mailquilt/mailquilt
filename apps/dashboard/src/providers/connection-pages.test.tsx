@@ -1456,6 +1456,8 @@ const mockSelfHostedInstance = (
         socialProviders: { github: hosted, google: hosted },
         telemetryEnvDisabled: false,
         trackingCnameTarget: hosted ? "track.mailquilt.app" : null,
+        authCaptchaProvider: "none",
+        hcaptchaSiteKey: null,
         turnstileSiteKey: null,
       })
     ),

@@ -36,6 +36,8 @@ const INSTANCE_STATUS = {
   publicPagesOrigin: null,
   telemetryEnvDisabled: false,
   trackingCnameTarget: null,
+  authCaptchaProvider: "none",
+  hcaptchaSiteKey: null,
   turnstileSiteKey: null,
 } as const;
 

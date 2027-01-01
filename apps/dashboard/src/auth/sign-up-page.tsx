@@ -6,6 +6,7 @@ import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
 import { captureFirstTouchAttribution } from "./attribution.ts";
+import { resolveAuthCaptcha } from "./captcha-widget.tsx";
 import { rememberVerificationEmail } from "./check-inbox.tsx";
 import { SignUpForm } from "./sign-up-form.tsx";
 
@@ -34,8 +35,20 @@ const SignUpClosed = () => (
 export const SignUpPage = () => {
   const navigate = useNavigate();
 
-  const { hosted, signUp, socialProviders, turnstileSiteKey } =
-    useInstanceStatusOfGate();
+  const {
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    hosted,
+    signUp,
+    socialProviders,
+    turnstileSiteKey,
+  } = useInstanceStatusOfGate();
+
+  const authCaptcha = resolveAuthCaptcha({
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    turnstileSiteKey,
+  });
 
   useEffect(() => {
     if (hosted) {
@@ -60,6 +73,7 @@ export const SignUpPage = () => {
         Create your account
       </AuthHeading>
       <SignUpForm
+        captchaProvider={authCaptcha?.provider}
         hosted={hosted}
         onSignedUp={(email) => {
           rememberVerificationEmail(email);
@@ -70,7 +84,7 @@ export const SignUpPage = () => {
           });
         }}
         socialProviders={socialProviders}
-        turnstileSiteKey={turnstileSiteKey}
+        turnstileSiteKey={authCaptcha?.siteKey ?? null}
       />
       <p className="mt-4 text-center text-base text-kumo-subtle">
         Already have an account?{" "}

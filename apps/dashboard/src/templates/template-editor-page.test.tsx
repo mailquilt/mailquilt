@@ -100,6 +100,8 @@ const installStudioHandlers = () => {
         socialProviders: { github: false, google: false },
         telemetryEnvDisabled: false,
         trackingCnameTarget: null,
+        authCaptchaProvider: "none",
+        hcaptchaSiteKey: null,
         turnstileSiteKey: null,
       })
     ),
@@ -644,6 +646,8 @@ describe("TemplateEditorPage visual variables sheet and code tabs", () => {
           socialProviders: { github: false, google: false },
           telemetryEnvDisabled: false,
           trackingCnameTarget: null,
+          authCaptchaProvider: "none",
+          hcaptchaSiteKey: null,
           turnstileSiteKey: null,
         })
       ),

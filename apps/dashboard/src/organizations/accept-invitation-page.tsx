@@ -25,14 +25,15 @@ import {
   UNREACHABLE_MESSAGE,
   useRetryableSession,
 } from "../auth/auth-client.ts";
+import {
+  CAPTCHA_REQUIRED_MESSAGE,
+  CaptchaWidget,
+  resolveAuthCaptcha,
+} from "../auth/captcha-widget.tsx";
 import { clearVerificationEmail } from "../auth/check-inbox.tsx";
 import { PasswordField } from "../auth/password-field.tsx";
 import { SocialButtons } from "../auth/social-buttons.tsx";
 import type { SocialProvidersCapability } from "../auth/social-buttons.tsx";
-import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "../auth/turnstile-widget.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
@@ -103,7 +104,7 @@ const newAccountErrorMessage = (error: Error) =>
   matchApiError(error, {
     fallback: UNREACHABLE_MESSAGE,
     overrides: {
-      CaptchaFailed: TURNSTILE_REQUIRED_MESSAGE,
+      CaptchaFailed: CAPTCHA_REQUIRED_MESSAGE,
       InvitationNotFound: "This invitation link has expired or been revoked.",
       PasswordCompromised: PASSWORD_COMPROMISED_MESSAGE,
       RateLimited: "Too many attempts. Try again later.",
@@ -113,6 +114,7 @@ const newAccountErrorMessage = (error: Error) =>
 const InviteSignUpSection = ({
   acceptNewAccount,
   accountAlreadyExists,
+  captchaProvider,
   onGoToSignIn,
   onSubmitNewAccount,
   socialProviders,
@@ -123,6 +125,7 @@ const InviteSignUpSection = ({
     typeof useAcceptInvitationWithNewAccount
   >;
   readonly accountAlreadyExists: boolean;
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly onGoToSignIn: () => void;
   readonly onSubmitNewAccount: (input: {
     readonly name: string;
@@ -154,7 +157,7 @@ const InviteSignUpSection = ({
   }, []);
 
   const requireTurnstile = useCallback(() => {
-    setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+    setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
   }, []);
 
   const resetTurnstile = useCallback(() => {
@@ -271,9 +274,10 @@ const InviteSignUpSection = ({
             />
           )}
         </form.Field>
-        <TurnstileWidget
+        <CaptchaWidget
           error={turnstileError}
           onToken={handleToken}
+          provider={captchaProvider}
           resetSignal={resetSignal}
           siteKey={turnstileSiteKey}
         />
@@ -451,6 +455,25 @@ const isInvitationPageLoading = ({
   sessionLoading ||
   (signedOut && instanceStatusLoading);
 
+const isActionLocked = (
+  accept: { readonly isPending: boolean; readonly isSuccess: boolean },
+  signOut: { readonly isPending: boolean; readonly isSuccess: boolean }
+) =>
+  accept.isPending ||
+  accept.isSuccess ||
+  signOut.isPending ||
+  signOut.isSuccess;
+
+const captchaForStatus = (
+  status: ReturnType<typeof useInstanceStatus>["data"]
+) => (status === undefined ? null : resolveAuthCaptcha(status));
+
+const hasSessionLoadError = (
+  previewFailed: boolean,
+  isInstanceFailed: boolean,
+  signedOut: boolean
+) => !previewFailed && signedOut && isInstanceFailed;
+
 /**
  * Public/signed-in invitation acceptance page (`/invitations/accept?token=…`).
  * Previews the Organization name and role from the signed token. A signed-out
@@ -527,11 +550,7 @@ export const AcceptInvitationPage = ({
     );
   }
 
-  const actionLocked =
-    accept.isPending ||
-    accept.isSuccess ||
-    signOut.isPending ||
-    signOut.isSuccess;
+  const actionLocked = isActionLocked(accept, signOut);
 
   if (
     isInvitationPageLoading({
@@ -579,7 +598,13 @@ export const AcceptInvitationPage = ({
     );
   }
 
-  if (session.data === null && failedWithoutRealData(instanceStatus)) {
+  if (
+    hasSessionLoadError(
+      false,
+      failedWithoutRealData(instanceStatus),
+      session.data === null
+    )
+  ) {
     return (
       <PageLoadFailed
         description="Check your connection, then try again."
@@ -593,6 +618,7 @@ export const AcceptInvitationPage = ({
   }
 
   const invitation = preview.data;
+  const authCaptcha = captchaForStatus(instanceStatus.data);
 
   const goToSignIn = () => {
     savePendingInvitationToken(effectiveToken);
@@ -748,11 +774,12 @@ export const AcceptInvitationPage = ({
         <InviteSignUpSection
           acceptNewAccount={acceptNewAccount}
           accountAlreadyExists={accountAlreadyExists}
+          captchaProvider={authCaptcha?.provider}
           onGoToSignIn={goToSignIn}
           onSubmitNewAccount={submitNewAccount}
           socialProviders={instanceStatus.data?.socialProviders}
           token={effectiveToken}
-          turnstileSiteKey={instanceStatus.data?.turnstileSiteKey}
+          turnstileSiteKey={authCaptcha?.siteKey ?? null}
         />
       )}
     </AuthLayout>

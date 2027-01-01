@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 import { ContactFieldKey } from "../contacts/contact-field.ts";
@@ -213,17 +213,35 @@ export const SignupFormConsentText = Schema.Trim.check(
   noNulCharacters
 );
 
-/** Per-List spam protection mode alongside instance-level Turnstile/honeypot. */
+/** Per-List spam protection mode (`altcha`, `hcaptcha`, `turnstile`, `honeypot`, or legacy `none`). */
 export const SignupFormSpamProtectionSchema = Schema.Literals([
   "none",
   "altcha",
+  "turnstile",
+  "hcaptcha",
+  "honeypot",
 ]);
 
 export type SignupFormSpamProtection =
   typeof SignupFormSpamProtectionSchema.Type;
 
-const DefaultCaptchaModeSchema = Schema.Literals(["turnstile", "honeypot"]);
-const CaptchaModeSchema = Schema.Literals(["turnstile", "honeypot", "altcha"]);
+const DefaultCaptchaModeSchema = Schema.Literals([
+  "turnstile",
+  "hcaptcha",
+  "honeypot",
+]);
+
+const CaptchaModeSchema = Schema.Literals([
+  "turnstile",
+  "hcaptcha",
+  "honeypot",
+  "altcha",
+]);
+
+const AvailableCaptchaProvidersSchema = Schema.Struct({
+  hcaptcha: Schema.Boolean,
+  turnstile: Schema.Boolean,
+});
 
 /**
  * A List's hosted signup page and embeddable form settings, with the public
@@ -232,6 +250,11 @@ const CaptchaModeSchema = Schema.Literals(["turnstile", "honeypot", "altcha"]);
 export class SignupForm extends Schema.Class<SignupForm>("SignupForm")({
   additionalListIds: SignupFormAdditionalListIdsSchema,
   altchaChallengeUrl: Schema.NullOr(Schema.String),
+  availableCaptchaProviders: AvailableCaptchaProvidersSchema.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed({ hcaptcha: false, turnstile: false })
+    )
+  ),
   buttonLabel: SignupFormButtonLabel,
   captchaMode: CaptchaModeSchema,
   captureUtm: Schema.Boolean,
@@ -242,6 +265,9 @@ export class SignupForm extends Schema.Class<SignupForm>("SignupForm")({
   enabled: Schema.Boolean,
   fields: SignupFormFieldsSchema,
   heading: Schema.NullOr(SignupFormHeading),
+  hosted: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false))
+  ),
   hostedUrl: Schema.NullOr(Schema.String),
   listId: ListIdSchema,
   redirectUrl: Schema.NullOr(SignupFormRedirectUrl),
@@ -272,7 +298,12 @@ export const SignupFormInput = Schema.Struct({
 /** Bot-protection challenge rendered inside a signup form. */
 export type SignupFormChallenge =
   | { readonly kind: "turnstile"; readonly siteKey: string }
+  | { readonly kind: "hcaptcha"; readonly siteKey: string }
   | { readonly kind: "honeypot"; readonly fieldName: string }
+  | {
+      readonly kind: "unavailable";
+      readonly provider: "turnstile" | "hcaptcha";
+    }
   | {
       readonly kind: "altcha";
       readonly challengeUrl: string;
@@ -344,6 +375,13 @@ const renderEmbedChallengeHtml = (challenge: SignupFormChallenge) => {
     ].join("\n");
   }
 
+  if (challenge.kind === "hcaptcha") {
+    return [
+      '  <script src="https://js.hcaptcha.com/1/api.js" async defer></script>',
+      `  <div class="h-captcha" data-sitekey="${escapeHtml(challenge.siteKey)}"></div>`,
+    ].join("\n");
+  }
+
   if (challenge.kind === "altcha") {
     const lines: string[] = [];
 
@@ -360,6 +398,10 @@ const renderEmbedChallengeHtml = (challenge: SignupFormChallenge) => {
     return lines.join("\n");
   }
 
+  if (challenge.kind === "unavailable") {
+    return "";
+  }
+
   return `  <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Leave this field empty<input type="text" name="${escapeHtml(challenge.fieldName)}" tabindex="-1" autocomplete="off"></label></div>`;
 };
 
@@ -367,7 +409,8 @@ const renderEmbedChallengeHtml = (challenge: SignupFormChallenge) => {
  * Renders a self-contained HTML `<form>` snippet a member can embed on any
  * site. Every value is HTML-escaped. Includes configured custom fields,
  * optional multi-list checkboxes, consent notice, and the active challenge
- * (self-hosted ALTCHA, Cloudflare Turnstile, or a visually hidden honeypot).
+ * (self-hosted ALTCHA, hCaptcha, Cloudflare Turnstile, or a visually hidden
+ * honeypot).
  */
 export const signupFormEmbedHtml = (content: SignupFormEmbedContent) => {
   const escapedAction = escapeHtml(content.actionUrl);

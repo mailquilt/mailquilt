@@ -999,7 +999,7 @@ export const lists = pgTable(
     ),
     check(
       "lists_signup_form_spam_protection_check",
-      sql`${table.signupFormSpamProtection} in ('none', 'altcha')`
+      sql`${table.signupFormSpamProtection} in ('none', 'altcha', 'turnstile', 'hcaptcha', 'honeypot')`
     ),
     check(
       "lists_signup_form_consent_text_check",

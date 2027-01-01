@@ -1,4 +1,6 @@
-import { Effect, Predicate } from "effect";
+import { Captcha, DeploymentMode } from "@repo/core";
+import type { AuthCaptchaProvider } from "@repo/domain";
+import { Effect, Option, Predicate } from "effect";
 import {
   Headers as HttpHeaders,
   HttpEffect,
@@ -19,12 +21,30 @@ export const DASHBOARD_THEME_SCRIPT_HASH =
   "sha256-sv+9IBoSDP7FDrfKNDrT559yGSff1UdktrMs4jUnVrQ=";
 
 /**
- * Strict Content Security Policy for the dashboard SPA and static assets.
- * Allows self-hosted assets, the hashed inline theme script, inline Kumo
- * styles, and Cloudflare Turnstile widget frames/scripts while preventing
- * framing (`frame-ancestors 'none'`).
+ * Builds the dashboard Content Security Policy for the active auth captcha
+ * provider. Third-party captcha domains are emitted strictly and exclusively
+ * when that provider is active on auth routes (`turnstile` or `hcaptcha`);
+ * `"none"` emits zero third-party captcha domains.
  */
-export const DASHBOARD_CSP = `default-src 'self'; script-src 'self' '${DASHBOARD_THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+export const buildDashboardCsp = (
+  authCaptchaProvider: AuthCaptchaProvider = "none"
+) => {
+  if (authCaptchaProvider === "hcaptcha") {
+    return `default-src 'self'; script-src 'self' '${DASHBOARD_THEME_SCRIPT_HASH}' https://hcaptcha.com https://js.hcaptcha.com https://*.hcaptcha.com; style-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://hcaptcha.com https://*.hcaptcha.com; frame-src 'self' https://hcaptcha.com https://*.hcaptcha.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+  }
+
+  if (authCaptchaProvider === "turnstile") {
+    return `default-src 'self'; script-src 'self' '${DASHBOARD_THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+  }
+
+  return `default-src 'self'; script-src 'self' '${DASHBOARD_THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+};
+
+/**
+ * Default strict Content Security Policy for the dashboard SPA and static
+ * assets when no third-party auth captcha provider is active.
+ */
+export const DASHBOARD_CSP = buildDashboardCsp("none");
 
 /** Strict Content Security Policy for JSON API responses. */
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
@@ -364,7 +384,8 @@ const isDashboardResponse = (
 
 const addSecurityHeaders = (
   request: HttpServerRequest.HttpServerRequest,
-  response: HttpServerResponse.HttpServerResponse
+  response: HttpServerResponse.HttpServerResponse,
+  dashboardCsp: string
 ) => {
   const existing = response.headers;
 
@@ -422,7 +443,7 @@ const addSecurityHeaders = (
 
   if (!HttpHeaders.has(existing, "content-security-policy")) {
     additions["content-security-policy"] = dashboardResponse
-      ? DASHBOARD_CSP
+      ? dashboardCsp
       : API_CSP;
   }
 
@@ -446,10 +467,24 @@ const addSecurityHeaders = (
  * headers (such as public-page `no-referrer` or `sandbox` CSP).
  */
 export const SecurityHeadersMiddleware = HttpRouter.middleware(
-  Effect.succeed((effect) =>
-    HttpEffect.withPreResponseHandler(effect, (request, response) =>
-      Effect.succeed(addSecurityHeaders(request, response))
-    )
-  ),
+  Effect.gen(function* makeSecurityHeadersMiddleware() {
+    const deploymentMode = yield* Effect.serviceOption(DeploymentMode);
+    const captcha = yield* Effect.serviceOption(Captcha);
+
+    const isHosted =
+      Option.isSome(deploymentMode) && deploymentMode.value.hosted;
+
+    const dashboardCsp =
+      isHosted && Option.isSome(captcha)
+        ? buildDashboardCsp(captcha.value.authProvider)
+        : DASHBOARD_CSP;
+
+    return <E, R>(
+      effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      HttpEffect.withPreResponseHandler(effect, (request, response) =>
+        Effect.succeed(addSecurityHeaders(request, response, dashboardCsp))
+      );
+  }),
   { global: true }
 );

@@ -136,13 +136,22 @@ const SocialProvidersStatus = Schema.Struct({
   google: Schema.Boolean,
 });
 
+const AuthCaptchaProviderSchema = Schema.Literals([
+  "turnstile",
+  "hcaptcha",
+  "none",
+]);
+
+/** Active captcha provider enforced on hosted auth routes. */
+export type AuthCaptchaProvider = typeof AuthCaptchaProviderSchema.Type;
+
 /**
  * What anyone may know about the install before signing in: whether its
  * first-run setup has made the instance admin, who may sign up, and the
- * public sign-in and media capabilities (hosted mode, Turnstile site key,
- * enabled social providers, whether a System Mailer is available for
- * magic-link and password-reset emails, and whether object storage is
- * configured for template image uploads via `imageUploadsEnabled`).
+ * public sign-in and media capabilities (hosted mode, active auth captcha
+ * provider and site key, enabled social providers, whether a System Mailer
+ * is available for magic-link and password-reset emails, and whether object
+ * storage is configured for template image uploads via `imageUploadsEnabled`).
  */
 export class InstanceStatus extends Schema.Class<InstanceStatus>(
   "InstanceStatus"
@@ -151,6 +160,12 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
   signUp: SignUpPolicySchema,
   hosted: Schema.Boolean.pipe(
     Schema.withConstructorDefault(Effect.succeed(false))
+  ),
+  authCaptchaProvider: AuthCaptchaProviderSchema.pipe(
+    Schema.withConstructorDefault(Effect.succeed("none" as const))
+  ),
+  hcaptchaSiteKey: Schema.NullOr(Schema.String).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
   ),
   turnstileSiteKey: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null))

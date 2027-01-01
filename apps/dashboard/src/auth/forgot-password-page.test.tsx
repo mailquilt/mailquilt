@@ -32,6 +32,8 @@ const renderForgotPassword = ({
   server.use(
     http.get("*/api/instance", () =>
       HttpResponse.json({
+        authCaptchaProvider: turnstileSiteKey === null ? "none" : "turnstile",
+        hcaptchaSiteKey: null,
         hosted: turnstileSiteKey !== null,
         imageUploadsEnabled: false,
         magicLinkEnabled,
@@ -258,7 +260,7 @@ describe("forgot-password page", () => {
     expect(document.activeElement).toBe(returnedEmail);
   });
 
-  it("enforces Turnstile on hosted installs, sends x-turnstile-token, and resets on error", async () => {
+  it("enforces Turnstile on hosted installs, sends x-captcha-token, and resets on error", async () => {
     let capturedHeader: string | null = null;
     let requestCount = 0;
     const turnstile = installMockTurnstile("reset-widget");
@@ -266,7 +268,7 @@ describe("forgot-password page", () => {
     server.use(
       http.post("*/api/auth/request-password-reset", ({ request }) => {
         requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
+        capturedHeader = request.headers.get("x-captcha-token");
 
         return HttpResponse.json(
           { code: "CAPTCHA_FAILED", message: "Captcha failed" },

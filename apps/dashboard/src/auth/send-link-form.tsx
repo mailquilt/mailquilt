@@ -8,23 +8,22 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
 import {
   SEND_LINK_LABEL,
   useSendVerificationLink,
   verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
-import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "./turnstile-widget.tsx";
 
 const LinkRequest = Schema.Struct({ email: EmailAddress });
 
 /** Asks for the address and sends a fresh verification link to it. */
 export const SendLinkForm = ({
+  captchaProvider = "turnstile",
   onSent,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly onSent: (email: string) => void;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
@@ -54,7 +53,7 @@ export const SendLinkForm = ({
       }
 
       if (turnstileSiteKey && !turnstileToken) {
-        setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+        setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
 
         return;
       }
@@ -112,9 +111,10 @@ export const SendLinkForm = ({
           variant="error"
         />
       ) : null}
-      <TurnstileWidget
+      <CaptchaWidget
         error={turnstileError}
         onToken={handleToken}
+        provider={captchaProvider}
         resetSignal={resetSignal}
         siteKey={turnstileSiteKey}
       />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
 import { SendLinkForm } from "./send-link-form.tsx";
 import {
   LINK_SENT_MESSAGE,
@@ -11,10 +12,6 @@ import {
   useSendVerificationLink,
   verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
-import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "./turnstile-widget.tsx";
 import { clearVerificationEmail } from "./verification-email-storage.ts";
 
 export {
@@ -110,9 +107,11 @@ export const useCountdown = (seconds: number) => {
 };
 
 const ResendLink = ({
+  captchaProvider,
   email,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly email: string;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
@@ -148,9 +147,10 @@ const ResendLink = ({
   return (
     <div className="flex flex-col gap-2">
       {turnstileSiteKey ? (
-        <TurnstileWidget
+        <CaptchaWidget
           error={turnstileError}
           onToken={handleToken}
+          provider={captchaProvider}
           resetSignal={resetSignal}
           siteKey={turnstileSiteKey}
         />
@@ -166,7 +166,7 @@ const ResendLink = ({
           }
 
           if (turnstileSiteKey && !turnstileToken) {
-            setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+            setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
 
             return;
           }
@@ -214,9 +214,11 @@ const ResendLink = ({
 };
 
 const Sent = ({
+  captchaProvider,
   email,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly email: string;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
@@ -235,7 +237,11 @@ const Sent = ({
           Open {inbox.name}
         </LinkButton>
       ) : null}
-      <ResendLink email={email} turnstileSiteKey={turnstileSiteKey} />
+      <ResendLink
+        captchaProvider={captchaProvider}
+        email={email}
+        turnstileSiteKey={turnstileSiteKey}
+      />
     </div>
   );
 };
@@ -246,10 +252,12 @@ const Sent = ({
  * Opened without an address (a new tab, a bookmark), it asks for one.
  */
 export const CheckInbox = ({
+  captchaProvider,
   email,
   onSent,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly email: string | undefined;
   readonly onSent: (email: string) => void;
   readonly turnstileSiteKey?: string | null | undefined;
@@ -274,9 +282,17 @@ export const CheckInbox = ({
       Check your inbox
     </AuthHeading>
     {email ? (
-      <Sent email={email} turnstileSiteKey={turnstileSiteKey} />
+      <Sent
+        captchaProvider={captchaProvider}
+        email={email}
+        turnstileSiteKey={turnstileSiteKey}
+      />
     ) : (
-      <SendLinkForm onSent={onSent} turnstileSiteKey={turnstileSiteKey} />
+      <SendLinkForm
+        captchaProvider={captchaProvider}
+        onSent={onSent}
+        turnstileSiteKey={turnstileSiteKey}
+      />
     )}
     <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
       Not there after a minute? Check your spam and promotions folders, or{" "}

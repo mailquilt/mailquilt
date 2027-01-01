@@ -33,6 +33,21 @@ import { DomainPage } from "./domain-page.tsx";
 import { DomainsPage } from "./domains-page.tsx";
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "./test-domains.ts";
 
+const hostedInstanceStatusBody = {
+  authCaptchaProvider: "none",
+  hcaptchaSiteKey: null,
+  hosted: true,
+  imageUploadsEnabled: false,
+  magicLinkEnabled: true,
+  publicPagesOrigin: null,
+  setUp: true,
+  signUp: "open",
+  socialProviders: { github: false, google: false },
+  telemetryEnvDisabled: false,
+  trackingCnameTarget: "links.hosted.example",
+  turnstileSiteKey: null,
+};
+
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const ORGANIZATION = ORGANIZATION_API;
@@ -1299,6 +1314,8 @@ describe("Sending Domains in the dashboard", () => {
       organizations,
       http.get("*/api/instance", () =>
         HttpResponse.json({
+          authCaptchaProvider: "none",
+          hcaptchaSiteKey: null,
           hosted: false,
           imageUploadsEnabled: false,
           magicLinkEnabled: true,
@@ -1324,18 +1341,7 @@ describe("Sending Domains in the dashboard", () => {
     const savedBodies: unknown[] = [];
 
     const hostedStatus = http.get("*/api/instance", () =>
-      HttpResponse.json({
-        hosted: true,
-        imageUploadsEnabled: false,
-        magicLinkEnabled: true,
-        publicPagesOrigin: null,
-        setUp: true,
-        signUp: "open",
-        socialProviders: { github: false, google: false },
-        telemetryEnvDisabled: false,
-        trackingCnameTarget: "links.hosted.example",
-        turnstileSiteKey: null,
-      })
+      HttpResponse.json(hostedInstanceStatusBody)
     );
 
     const orgWithPending = {
@@ -1415,18 +1421,7 @@ describe("Sending Domains in the dashboard", () => {
 
     server.use(
       http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          publicPagesOrigin: null,
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "links.hosted.example",
-          turnstileSiteKey: null,
-        })
+        HttpResponse.json(hostedInstanceStatusBody)
       ),
       http.get("*/api/organizations", () =>
         HttpResponse.json([otherVerifiedOrg])
@@ -1462,18 +1457,7 @@ describe("Sending Domains in the dashboard", () => {
 
     server.use(
       http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          publicPagesOrigin: null,
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "links.hosted.example",
-          turnstileSiteKey: null,
-        })
+        HttpResponse.json(hostedInstanceStatusBody)
       ),
       http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),
@@ -1502,18 +1486,7 @@ describe("Sending Domains in the dashboard", () => {
     server.use(
       organizations,
       http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          publicPagesOrigin: null,
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "links.hosted.example",
-          turnstileSiteKey: null,
-        })
+        HttpResponse.json(hostedInstanceStatusBody)
       ),
       http.put(`${ORGANIZATION}/tracking-domain`, async ({ request }) => {
         savedBodies.push(await request.json());
@@ -1543,18 +1516,7 @@ describe("Sending Domains in the dashboard", () => {
 
   it("shows read-only Step 4 copy for a member in unset and pending states without helper-bar claims", async () => {
     const hostedStatus = http.get("*/api/instance", () =>
-      HttpResponse.json({
-        hosted: true,
-        imageUploadsEnabled: false,
-        magicLinkEnabled: true,
-        publicPagesOrigin: null,
-        setUp: true,
-        signUp: "open",
-        socialProviders: { github: false, google: false },
-        telemetryEnvDisabled: false,
-        trackingCnameTarget: "links.hosted.example",
-        turnstileSiteKey: null,
-      })
+      HttpResponse.json(hostedInstanceStatusBody)
     );
 
     const memberUnset = { ...ACME, role: "member" as const };
@@ -1618,18 +1580,7 @@ describe("Sending Domains in the dashboard", () => {
 
     server.use(
       http.get("*/api/instance", () =>
-        HttpResponse.json({
-          hosted: true,
-          imageUploadsEnabled: false,
-          magicLinkEnabled: true,
-          publicPagesOrigin: null,
-          setUp: true,
-          signUp: "open",
-          socialProviders: { github: false, google: false },
-          telemetryEnvDisabled: false,
-          trackingCnameTarget: "links.hosted.example",
-          turnstileSiteKey: null,
-        })
+        HttpResponse.json(hostedInstanceStatusBody)
       ),
       http.get("*/api/organizations", () => HttpResponse.json([pendingOrg])),
       http.get(CONNECTIONS, () => HttpResponse.json([SES])),

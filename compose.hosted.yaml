@@ -10,17 +10,18 @@
 #                           hostname from APP_URL when MAILQUILT_HOSTED=true
 #                           (the server fails on startup otherwise); optional
 #                           when self-hosted (falls back to APP_URL).
-#   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY:
-#                           Cloudflare Turnstile CAPTCHA keys (required when
-#                           MAILQUILT_HOSTED=true).
+#   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY (or HCAPTCHA_SITE_KEY, HCAPTCHA_SECRET_KEY):
+#                           at least one CAPTCHA provider (Cloudflare Turnstile
+#                           or hCaptcha) is required when MAILQUILT_HOSTED=true.
+#                           Forwarded by compose.yaml and validated on boot.
 #
 # Hosted mode, tracking, TLS, and abuse:
 #
 #   MAILQUILT_HOSTED        true by default in this overlay. Enables
-#                           multi-tenant hosted mode (requires Turnstile and
-#                           PUBLIC_PAGES_URL set to a distinct hostname from
-#                           APP_URL, defaults new Lists to double opt-in, and
-#                           always blocks private networks).
+#                           multi-tenant hosted mode (requires Turnstile or
+#                           hCaptcha and PUBLIC_PAGES_URL set to a distinct
+#                           hostname from APP_URL, defaults new Lists to double
+#                           opt-in, and always blocks private networks).
 #   TRACKING_CNAME_TARGET   optional hostname customers point their custom
 #                           Tracking Domain CNAME records to (defaults to the
 #                           PUBLIC_PAGES_URL hostname, or APP_URL when unset).
@@ -189,8 +190,6 @@ services:
     environment:
       MAILQUILT_HOSTED: ${MAILQUILT_HOSTED:-true}
       PUBLIC_PAGES_URL: ${PUBLIC_PAGES_URL:?Set PUBLIC_PAGES_URL to a distinct hostname from APP_URL}
-      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY for hosted mode}
-      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY for hosted mode}
       TRACKING_CNAME_TARGET: ${TRACKING_CNAME_TARGET:-}
       TLS_ALLOW_SECRET: ${TLS_ALLOW_SECRET:-}
       METRICS_SECRET: ${METRICS_SECRET:-}

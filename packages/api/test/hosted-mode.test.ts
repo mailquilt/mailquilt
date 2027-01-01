@@ -1,7 +1,6 @@
 import { assert, layer } from "@effect/vitest";
 import {
   Campaigns,
-  Captcha,
   SendCampaignBatch,
   StartScheduledCampaign,
 } from "@repo/core";
@@ -19,15 +18,7 @@ import {
   DomainName,
   imagePublicPath,
 } from "@repo/domain";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Stream,
-} from "effect";
+import { Context, DateTime, Effect, Option, Redacted, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { API_CSP } from "../src/index.ts";
@@ -49,6 +40,7 @@ import {
   APP_URL,
   AppFetch,
   makeTestApp,
+  mockTurnstileLayer,
   QueueWorker,
   TRUSTED_IP_HEADER,
 } from "./harness.ts";
@@ -946,11 +938,7 @@ layer(
   );
 });
 
-const MockHostedTurnstile = Layer.succeed(Captcha, {
-  challenge: { kind: "turnstile", siteKey: "test-site-key" },
-  verify: (submission) =>
-    Effect.succeed(submission.token === VALID_TURNSTILE_TOKEN),
-});
+const MockHostedTurnstile = mockTurnstileLayer(VALID_TURNSTILE_TOKEN);
 
 layer(
   makeTestApp({

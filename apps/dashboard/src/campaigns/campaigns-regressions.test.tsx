@@ -274,6 +274,8 @@ describe("campaigns regressions", () => {
           socialProviders: { github: false, google: false },
           telemetryEnvDisabled: false,
           trackingCnameTarget: "track.mailquilt.test",
+          authCaptchaProvider: "none",
+          hcaptchaSiteKey: null,
           turnstileSiteKey: null,
         })
       ),
@@ -363,6 +365,8 @@ describe("campaigns regressions", () => {
           socialProviders: { github: false, google: false },
           telemetryEnvDisabled: false,
           trackingCnameTarget: "track.mailquilt.test",
+          authCaptchaProvider: "none",
+          hcaptchaSiteKey: null,
           turnstileSiteKey: null,
         })
       ),

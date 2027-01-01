@@ -1060,6 +1060,8 @@ export {
 export {
   Captcha,
   CaptchaFromEnv,
+  HCAPTCHA_RESPONSE_FIELD,
+  HCAPTCHA_SCRIPT_URL,
   HONEYPOT_FIELD_NAME,
   HoneypotCaptchaLive,
   TURNSTILE_RESPONSE_FIELD,

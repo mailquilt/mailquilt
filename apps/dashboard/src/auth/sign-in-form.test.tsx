@@ -182,7 +182,7 @@ describe("sign-in form", () => {
     await expect.poll(() => providerCalled).toBe("github");
   });
 
-  it("enforces Turnstile token, sends x-turnstile-token header, and resets on error", async () => {
+  it("enforces Turnstile token, sends x-captcha-token header, and resets on error", async () => {
     let capturedHeader: string | null = null;
     let requestCount = 0;
     const turnstile = installMockTurnstile("widget");
@@ -190,7 +190,7 @@ describe("sign-in form", () => {
     server.use(
       http.post("*/api/auth/sign-in/email", ({ request }) => {
         requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
+        capturedHeader = request.headers.get("x-captcha-token");
 
         return HttpResponse.json(
           { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid" },
@@ -247,7 +247,7 @@ describe("sign-in form", () => {
     server.use(
       http.post("*/api/auth/sign-in/magic-link", async ({ request }) => {
         magicRequests += 1;
-        magicHeader = request.headers.get("x-turnstile-token");
+        magicHeader = request.headers.get("x-captcha-token");
         magicBody = await request.json();
 
         return HttpResponse.json(
@@ -257,7 +257,7 @@ describe("sign-in form", () => {
       }),
       http.post("*/api/auth/sign-in/social", ({ request }) => {
         socialRequests += 1;
-        socialHeader = request.headers.get("x-turnstile-token");
+        socialHeader = request.headers.get("x-captcha-token");
 
         return HttpResponse.json(
           { code: "CAPTCHA_FAILED", message: "Invalid" },
@@ -488,7 +488,7 @@ describe("sign-in form", () => {
       ),
       http.post("*/api/auth/send-verification-email", ({ request }) => {
         verifyRequests += 1;
-        verifyHeader = request.headers.get("x-turnstile-token");
+        verifyHeader = request.headers.get("x-captcha-token");
 
         if (verifyRequests === 1) {
           return HttpResponse.json(

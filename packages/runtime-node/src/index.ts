@@ -4,6 +4,8 @@ export { AiWritingClientLive } from "./ai-writing.ts";
 
 export { BillingProviderFromEnv } from "./billing.ts";
 
+export { CaptchaLive } from "./captcha.ts";
+
 export {
   RedisCacheInvalidationLive,
   RedisWorkerCacheInvalidationLive,

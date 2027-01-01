@@ -149,6 +149,8 @@ export const ready = ({
       publicPagesOrigin: null,
       telemetryEnvDisabled: false,
       trackingCnameTarget,
+      authCaptchaProvider: "none",
+      hcaptchaSiteKey: null,
       turnstileSiteKey: null,
     })
   ),

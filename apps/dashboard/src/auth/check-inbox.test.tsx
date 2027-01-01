@@ -193,7 +193,7 @@ describe("check your inbox", () => {
     expect(readVerificationEmail()).toBeUndefined();
   });
 
-  it("gates hosted resend behind Turnstile, sends x-turnstile-token, and resets on error and success", async () => {
+  it("gates hosted resend behind Turnstile, sends x-captcha-token, and resets on error and success", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     let capturedHeader: string | null = null;
     let requestCount = 0;
@@ -202,7 +202,7 @@ describe("check your inbox", () => {
     server.use(
       http.post("*/api/auth/send-verification-email", ({ request }) => {
         requestCount += 1;
-        capturedHeader = request.headers.get("x-turnstile-token");
+        capturedHeader = request.headers.get("x-captcha-token");
 
         if (requestCount === 1) {
           return HttpResponse.json(

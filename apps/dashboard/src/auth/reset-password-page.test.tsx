@@ -78,6 +78,8 @@ const renderResetPassword = ({
         publicPagesOrigin: null,
         telemetryEnvDisabled: false,
         trackingCnameTarget: null,
+        authCaptchaProvider: "none",
+        hcaptchaSiteKey: null,
         turnstileSiteKey: null,
       })
     ),

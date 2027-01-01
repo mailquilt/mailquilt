@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { resolveAuthCaptcha } from "../../auth/captcha-widget.tsx";
 import {
   CheckInbox,
   readVerificationEmail,
@@ -14,7 +15,15 @@ import { useInstanceStatusOfGate } from "../../instance/setup-gate.tsx";
 import { SignedOutOnly } from "../../layout/session-gates.tsx";
 
 const CheckYourInbox = () => {
-  const { turnstileSiteKey } = useInstanceStatusOfGate();
+  const { authCaptchaProvider, hcaptchaSiteKey, turnstileSiteKey } =
+    useInstanceStatusOfGate();
+
+  const authCaptcha = resolveAuthCaptcha({
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    turnstileSiteKey,
+  });
+
   const { state } = useLocation();
   const navigate = useNavigate();
 
@@ -33,6 +42,7 @@ const CheckYourInbox = () => {
   return (
     <SignedOutOnly>
       <CheckInbox
+        captchaProvider={authCaptcha?.provider}
         email={email}
         onSent={(sentTo) => {
           rememberVerificationEmail(sentTo);
@@ -44,7 +54,7 @@ const CheckYourInbox = () => {
             to: "/check-your-inbox",
           });
         }}
-        turnstileSiteKey={turnstileSiteKey}
+        turnstileSiteKey={authCaptcha?.siteKey ?? null}
       />
     </SignedOutOnly>
   );

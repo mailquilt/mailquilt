@@ -100,6 +100,20 @@ export class SignupFormInvalidField extends Schema.TaggedError<SignupFormInvalid
   }
 ) {}
 
+/** A signup form selected a captcha provider whose keys are not configured on this instance. */
+export class SignupFormCaptchaUnavailable extends Schema.TaggedError<SignupFormCaptchaUnavailable>()(
+  "SignupFormCaptchaUnavailable",
+  {
+    provider: Schema.Literals(["hcaptcha", "turnstile"]),
+  }
+) {}
+
+/** Hosted deployments require bot protection and reject honeypot-only signup forms. */
+export class SignupFormCaptchaRequired extends Schema.TaggedError<SignupFormCaptchaRequired>()(
+  "SignupFormCaptchaRequired",
+  {}
+) {}
+
 /** A signup form configuration references a missing, foreign, or self additional List. */
 export class SignupFormInvalidAdditionalList extends Schema.TaggedError<SignupFormInvalidAdditionalList>()(
   "SignupFormInvalidAdditionalList",

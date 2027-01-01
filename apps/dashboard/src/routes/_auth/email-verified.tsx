@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { Effect, Schema } from "effect";
 
+import { resolveAuthCaptcha } from "../../auth/captcha-widget.tsx";
 import { rememberVerificationEmail } from "../../auth/check-inbox.tsx";
 import { LinkExpired } from "../../auth/link-expired.tsx";
 import { useInstanceStatusOfGate } from "../../instance/setup-gate.tsx";
@@ -23,7 +24,15 @@ const decodeVerifiedSearch = Schema.decodeUnknownSync(
 const VERIFIED_SIGN_IN_SEARCH = { verified: 1 } as const;
 
 const IntoTheAppOrLinkExpired = () => {
-  const { turnstileSiteKey } = useInstanceStatusOfGate();
+  const { authCaptchaProvider, hcaptchaSiteKey, turnstileSiteKey } =
+    useInstanceStatusOfGate();
+
+  const authCaptcha = resolveAuthCaptcha({
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    turnstileSiteKey,
+  });
+
   const { error } = Route.useSearch();
   const navigate = useNavigate();
 
@@ -37,6 +46,7 @@ const IntoTheAppOrLinkExpired = () => {
 
   return (
     <LinkExpired
+      captchaProvider={authCaptcha?.provider}
       error={error}
       onSent={(email) => {
         rememberVerificationEmail(email);
@@ -46,7 +56,7 @@ const IntoTheAppOrLinkExpired = () => {
           to: "/check-your-inbox",
         });
       }}
-      turnstileSiteKey={turnstileSiteKey}
+      turnstileSiteKey={authCaptcha?.siteKey ?? null}
     />
   );
 };

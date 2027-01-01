@@ -4,6 +4,7 @@ import {
   BillingAccounts,
   Captcha,
   DeploymentMode,
+  HCAPTCHA_RESPONSE_FIELD,
   HoneypotCaptchaLive,
   Queue,
   RateLimiter,
@@ -53,8 +54,11 @@ const makeSignupTestHandler = (captchaPass = true) => {
   const captchaLayer = captchaPass
     ? HoneypotCaptchaLive
     : Layer.succeed(Captcha, {
+        authProvider: "none" as const,
         challenge: { fieldName: "website", kind: "honeypot" as const },
+        siteKeys: { hcaptcha: null, turnstile: null },
         verify: () => Effect.succeed(false),
+        verifyProvider: () => Effect.succeed(false),
       });
 
   const ports = Layer.mergeAll(
@@ -253,6 +257,127 @@ describe("signup POST read deduplication", () => {
       );
 
       assert.strictEqual(script304.status, 304);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("serves strict hCaptcha CSP, verifies h-captcha-response fail-closed, and shows .mq-notice error banner on failure", async () => {
+    const hcaptchaForm = {
+      ...PUBLISHED_FORM,
+      slug: "hcaptcha-list",
+      spamProtection: "hcaptcha" as const,
+    };
+
+    const ports = Layer.mergeAll(
+      authConfigLayer({
+        appUrl: "https://app.mailquilt.test",
+        clientIpHeader: Option.none(),
+        secret: Redacted.make(
+          "test-secret-that-is-at-least-32-characters-long"
+        ),
+      }),
+      Layer.succeed(AbuseContact, { email: Option.none() }),
+      Layer.succeed(DeploymentMode, { hosted: false }),
+      Layer.mock(BillingAccounts, {}),
+      Layer.mock(Queue, { enqueue: () => Effect.void }),
+      Layer.succeed(RateLimiter, {
+        consume: () =>
+          Effect.succeed({
+            allowed: true,
+            limit: 10,
+            remaining: 9,
+            resetSeconds: 60,
+          }),
+      }),
+      Layer.succeed(Captcha, {
+        authProvider: "none" as const,
+        challenge: { fieldName: "website", kind: "honeypot" as const },
+        siteKeys: { hcaptcha: "hc-pub-key", turnstile: null },
+        verify: () => Effect.succeed(true),
+        verifyProvider: (provider, submission) =>
+          Effect.succeed(
+            provider === "hcaptcha" && submission.token === "valid-hc-token"
+          ),
+      }),
+      Layer.succeed(SignupForms, {
+        findPublishedBySlug: (slug) =>
+          Effect.succeed(
+            slug === hcaptchaForm.slug
+              ? Option.some(hcaptchaForm)
+              : Option.none()
+          ),
+        get: () => Effect.die("unused"),
+        subscribe: (slug) =>
+          Effect.succeed(
+            slug === hcaptchaForm.slug
+              ? Option.some({ doubleOptIn: true, redirectUrl: null, slug })
+              : Option.none()
+          ),
+        update: () => Effect.die("unused"),
+      }),
+      makeScriptedDns({ defaultMxForUnsetDomains: true }),
+      signedTokensLayer(TEST_ENCRYPTION_KEYS),
+      signupPageCacheLayer()
+    );
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        SignupRoutes.pipe(HttpRouter.provideRequest(ports)),
+        SecurityHeadersMiddleware
+      ),
+      { disableLogger: true }
+    );
+
+    try {
+      const getRes = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/hcaptcha-list")
+      );
+
+      const getCsp = getRes.headers.get("content-security-policy") ?? "";
+      const getHtml = await getRes.text();
+
+      assert.strictEqual(getRes.status, 200);
+      assert.include(getCsp, "https://hcaptcha.com");
+      assert.include(getCsp, "https://js.hcaptcha.com");
+      assert.include(getCsp, "https://*.hcaptcha.com");
+      assert.notInclude(getCsp, "challenges.cloudflare.com");
+      assert.include(getHtml, 'class="h-captcha"');
+      assert.include(getHtml, 'data-sitekey="hc-pub-key"');
+      assert.include(getHtml, "public-signup-hcaptcha.");
+
+      const badPost = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/hcaptcha-list", {
+          body: new URLSearchParams({
+            email: "ada@example.com",
+            [HCAPTCHA_RESPONSE_FIELD]: "bad-token",
+          }).toString(),
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          method: "POST",
+        })
+      );
+
+      const badHtml = await badPost.text();
+
+      assert.strictEqual(badPost.status, 400);
+      assert.include(badHtml, 'class="mq-notice mq-notice-error"');
+      assert.include(
+        badHtml,
+        "We couldn’t verify your submission. Please try again."
+      );
+
+      const okPost = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/hcaptcha-list", {
+          body: new URLSearchParams({
+            email: "ada@example.com",
+            [HCAPTCHA_RESPONSE_FIELD]: "valid-hc-token",
+          }).toString(),
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          method: "POST",
+        })
+      );
+
+      assert.strictEqual(okPost.status, 303);
     } finally {
       await app.dispose();
     }

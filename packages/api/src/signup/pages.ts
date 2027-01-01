@@ -1,6 +1,7 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import {
   CONFIRMATION_TOKEN_LIFETIME_DAYS,
+  HCAPTCHA_SCRIPT_URL,
   HONEYPOT_FIELD_NAME,
   TURNSTILE_SCRIPT_URL,
 } from "@repo/core";
@@ -29,13 +30,41 @@ import type { SignupV2Copy } from "../public-pages/i18n.ts";
 import { page } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 import { SIGNUP_ALTCHA_SCRIPT_PATH } from "./altcha-script.ts";
+import { SIGNUP_HCAPTCHA_SCRIPT_PATH } from "./hcaptcha-script.ts";
 import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
 
 const TURNSTILE_HEAD = `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
 
+const SIGNUP_HCAPTCHA_HEAD = `<script src="${SIGNUP_HCAPTCHA_SCRIPT_PATH}" defer></script>`;
+
+const HCAPTCHA_HEAD = `<script src="${HCAPTCHA_SCRIPT_URL}?render=explicit&amp;onload=__mailquiltHCaptchaOnLoad" async defer></script>`;
+
 const SIGNUP_TYPO_HEAD = `<script src="${SIGNUP_TYPO_SCRIPT_PATH}" defer></script>`;
 
 const SIGNUP_ALTCHA_HEAD = `<script src="${SIGNUP_ALTCHA_SCRIPT_PATH}" defer></script>`;
+
+const WarningIconSvg = () =>
+  h(
+    "svg",
+    {
+      "aria-hidden": true,
+      fill: "none",
+      stroke: "currentColor",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      strokeWidth: 1.75,
+      viewBox: "0 0 20 20",
+    },
+    h("circle", { cx: 10, cy: 10, r: 8 }),
+    h("path", { d: "M10 6.2v4.6" }),
+    h("circle", {
+      cx: 10,
+      cy: 13.7,
+      fill: "currentColor",
+      r: 0.7,
+      stroke: "none",
+    })
+  );
 
 const DEFAULT_ENGLISH_BUTTON_LABEL = "Subscribe";
 
@@ -231,6 +260,29 @@ const renderChallengeWidget = (
     });
   }
 
+  if (challenge.kind === "hcaptcha") {
+    return h("div", {
+      className: "h-captcha",
+      "data-sitekey": challenge.siteKey,
+    });
+  }
+
+  if (challenge.kind === "unavailable") {
+    const providerName =
+      challenge.provider === "hcaptcha" ? "hCaptcha" : "Cloudflare Turnstile";
+
+    return h(
+      "div",
+      { className: "mq-notice mq-notice-error", role: "alert" },
+      h(WarningIconSvg),
+      h(
+        "p",
+        null,
+        `${providerName} isn’t configured on this server right now. Contact the site administrator.`
+      )
+    );
+  }
+
   if (challenge.kind === "altcha") {
     return h(
       Fragment,
@@ -262,6 +314,20 @@ const renderChallengeWidget = (
   }
 
   return renderHoneypot(challenge.fieldName, honeypotLabel);
+};
+
+const extraHeadForChallenge = (challenge: SignupFormChallenge) => {
+  const extraHeadParts = [SIGNUP_TYPO_HEAD];
+
+  if (challenge.kind === "turnstile") {
+    extraHeadParts.unshift(TURNSTILE_HEAD);
+  } else if (challenge.kind === "hcaptcha") {
+    extraHeadParts.unshift(`${SIGNUP_HCAPTCHA_HEAD}${HCAPTCHA_HEAD}`);
+  } else if (challenge.kind === "altcha") {
+    extraHeadParts.push(SIGNUP_ALTCHA_HEAD);
+  }
+
+  return extraHeadParts.join("");
 };
 
 /**
@@ -310,13 +376,7 @@ export const signupFormPage = ({
   const additionalLists = form.additionalLists ?? [];
   const checkedListIds = new Set(selectedAdditionalListIds);
 
-  const extraHeadParts = [SIGNUP_TYPO_HEAD];
-
-  if (challenge.kind === "turnstile") {
-    extraHeadParts.unshift(TURNSTILE_HEAD);
-  } else if (challenge.kind === "altcha") {
-    extraHeadParts.push(SIGNUP_ALTCHA_HEAD);
-  }
+  const extraHead = extraHeadForChallenge(challenge);
 
   return page({
     block: "empty",
@@ -396,13 +456,14 @@ export const signupFormPage = ({
         formError === undefined
           ? null
           : h(
-              "p",
+              "div",
               {
-                className: "mq-signup-error",
+                className: "mq-notice mq-notice-error",
                 id: "signup-form-error",
                 role: "alert",
               },
-              formError
+              h(WarningIconSvg),
+              h("p", null, formError)
             ),
         h(
           Button,
@@ -478,7 +539,7 @@ export const signupFormPage = ({
         )
       )
     ),
-    extraHead: extraHeadParts.join(""),
+    extraHead,
     footer,
     locale,
     sender: form.organizationName,

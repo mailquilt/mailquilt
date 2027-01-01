@@ -131,6 +131,8 @@ const statusPayload = (status: {
   publicPagesOrigin: null,
   telemetryEnvDisabled: false,
   trackingCnameTarget: null,
+  authCaptchaProvider: "none",
+  hcaptchaSiteKey: null,
   turnstileSiteKey: null,
   ...status,
 });
@@ -442,7 +444,7 @@ describe("first-run setup", () => {
     ).resolves.toBeDefined();
   });
 
-  it("requires Turnstile on hosted first-run setup and forwards x-turnstile-token to post-setup sign-in", async () => {
+  it("requires Turnstile on hosted first-run setup and forwards x-captcha-token to post-setup sign-in", async () => {
     let setupCalls = 0;
     let capturedSignInToken: string | null = null;
     let signedIn = false;
@@ -460,6 +462,8 @@ describe("first-run setup", () => {
           publicPagesOrigin: null,
           telemetryEnvDisabled: false,
           trackingCnameTarget: null,
+          authCaptchaProvider: "turnstile",
+          hcaptchaSiteKey: null,
           turnstileSiteKey: "0x4HOSTEDSETUPKEY",
         })
       ),
@@ -472,7 +476,7 @@ describe("first-run setup", () => {
         return new HttpResponse(null, { status: 204 });
       }),
       http.post("*/api/auth/sign-in/email", ({ request }) => {
-        capturedSignInToken = request.headers.get("x-turnstile-token");
+        capturedSignInToken = request.headers.get("x-captcha-token");
         signedIn = true;
 
         return HttpResponse.json({ redirect: false, token: "t", user: ADMIN });

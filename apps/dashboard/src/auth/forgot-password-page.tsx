@@ -19,14 +19,15 @@ import {
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import {
+  CAPTCHA_REQUIRED_MESSAGE,
+  CaptchaWidget,
+  resolveAuthCaptcha,
+} from "./captcha-widget.tsx";
+import {
   inboxFor,
   RESEND_COOLDOWN_SECONDS,
   useCountdown,
 } from "./check-inbox.tsx";
-import {
-  TURNSTILE_REQUIRED_MESSAGE,
-  TurnstileWidget,
-} from "./turnstile-widget.tsx";
 
 const ResetRequest = Schema.Struct({ email: EmailAddress });
 
@@ -48,10 +49,12 @@ const PasswordResetUnavailable = () => (
 );
 
 const ResetEmailSent = ({
+  captchaProvider,
   email,
   onTryDifferentEmail,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly email: string;
   readonly onTryDifferentEmail: () => void;
   readonly turnstileSiteKey: string | null;
@@ -190,9 +193,10 @@ const ResetEmailSent = ({
         )}
         {resendProblem}
         {turnstileSiteKey ? (
-          <TurnstileWidget
+          <CaptchaWidget
             error={turnstileError}
             onToken={handleToken}
+            provider={captchaProvider}
             resetSignal={resetSignal}
             siteKey={turnstileSiteKey}
           />
@@ -208,7 +212,7 @@ const ResetEmailSent = ({
             }
 
             if (turnstileSiteKey && !turnstileToken) {
-              setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+              setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
 
               return;
             }
@@ -261,8 +265,10 @@ const ResetEmailSent = ({
 };
 
 const ForgotPasswordForm = ({
+  captchaProvider,
   turnstileSiteKey,
 }: {
+  readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly turnstileSiteKey: string | null;
 }) => {
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -333,7 +339,7 @@ const ForgotPasswordForm = ({
       }
 
       if (turnstileSiteKey && !turnstileToken) {
-        setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+        setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
 
         return;
       }
@@ -346,6 +352,7 @@ const ForgotPasswordForm = ({
   if (sentTo !== null) {
     return (
       <ResetEmailSent
+        captchaProvider={captchaProvider}
         email={sentTo}
         onTryDifferentEmail={() => {
           focusEmailOnReturnRef.current = true;
@@ -407,9 +414,10 @@ const ForgotPasswordForm = ({
             />
           )}
         </form.Field>
-        <TurnstileWidget
+        <CaptchaWidget
           error={turnstileError}
           onToken={handleToken}
+          provider={captchaProvider}
           resetSignal={resetSignal}
           siteKey={turnstileSiteKey}
         />
@@ -440,7 +448,18 @@ const ForgotPasswordForm = ({
  * explains why password reset isn't available and points back to sign-in.
  */
 export const ForgotPasswordPage = () => {
-  const { magicLinkEnabled, turnstileSiteKey } = useInstanceStatusOfGate();
+  const {
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    magicLinkEnabled,
+    turnstileSiteKey,
+  } = useInstanceStatusOfGate();
+
+  const authCaptcha = resolveAuthCaptcha({
+    authCaptchaProvider,
+    hcaptchaSiteKey,
+    turnstileSiteKey,
+  });
 
   if (!magicLinkEnabled) {
     return <PasswordResetUnavailable />;
@@ -448,7 +467,10 @@ export const ForgotPasswordPage = () => {
 
   return (
     <SignedOutOnly>
-      <ForgotPasswordForm turnstileSiteKey={turnstileSiteKey} />
+      <ForgotPasswordForm
+        captchaProvider={authCaptcha?.provider}
+        turnstileSiteKey={authCaptcha?.siteKey ?? null}
+      />
     </SignedOutOnly>
   );
 };
