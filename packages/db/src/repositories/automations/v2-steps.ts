@@ -4,6 +4,7 @@ import { currentOrganizationId } from "@repo/core";
 import type {
   AutomationDeliveryInteractionSignal,
   Automations,
+  CredentialCipher,
   EnterWaitForEventResult,
   ListStepOutcome,
   WokenAutomationRun,
@@ -11,6 +12,7 @@ import type {
 import type {
   AutomationGoal,
   EventPropertiesRecord,
+  OrganizationId,
   StepId,
 } from "@repo/domain";
 import {
@@ -26,6 +28,11 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Option } from "effect";
 import type { SecureRandom } from "effect/crypto";
 
+import {
+  computeSuppressionEmailHash,
+  getOrganizationSuppressionHashKeyIfPresent,
+} from "../../helpers/suppression-hash.ts";
+import { suppressionReasonRankSql } from "../../helpers/suppression-rules.ts";
 import {
   automationRunSteps,
   automationRunWaits,
@@ -135,6 +142,7 @@ export const makeV2StepMethods = (deps: {
     delta: StepCountDelta,
     committedDeltas: StepCountDelta[]
   ) => Effect.Effect<void>;
+  readonly cipher: CredentialCipher["Service"];
   readonly db: EffectPgDatabase;
   readonly withCommittedStepCounts: <A, E, R>(
     run: (committedDeltas: StepCountDelta[]) => Effect.Effect<A, E, R>
@@ -143,7 +151,13 @@ export const makeV2StepMethods = (deps: {
     effect: Effect.Effect<A, E, R>
   ) => Effect.Effect<A, E, Exclude<R, SecureRandom.SecureRandom>>;
 }) => {
-  const { applyStepCountDelta, db, withCommittedStepCounts, withRandom } = deps;
+  const {
+    applyStepCountDelta,
+    cipher,
+    db,
+    withCommittedStepCounts,
+    withRandom,
+  } = deps;
 
   return {
     exitRunsMatchingGoal: (signal) =>
@@ -1142,7 +1156,7 @@ export const makeV2StepMethods = (deps: {
 
     executeListStep: (input, onPending) => {
       const executeAddToList = (
-        organization: string,
+        organization: OrganizationId,
         foundContact: {
           readonly email: string;
           readonly emailHash: string | null;
@@ -1160,16 +1174,37 @@ export const makeV2StepMethods = (deps: {
             };
           }
 
+          let effectiveEmailHash = foundContact.emailHash;
+
+          if (effectiveEmailHash === null) {
+            const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+              db,
+              cipher,
+              organization
+            );
+
+            if (orgKey !== null) {
+              effectiveEmailHash = computeSuppressionEmailHash(
+                orgKey,
+                foundContact.email
+              );
+            }
+          }
+
           const [suppression] = yield* db
             .select({ reason: suppressions.reason })
             .from(suppressions)
             .where(
               and(
                 eq(suppressions.organizationId, organization),
-                foundContact.emailHash === null
+                effectiveEmailHash === null
                   ? sql`lower(${suppressions.email}) = lower(${foundContact.email})`
-                  : sql`(lower(${suppressions.email}) = lower(${foundContact.email}) or ${suppressions.emailHash} = ${foundContact.emailHash})`
+                  : sql`(lower(${suppressions.email}) = lower(${foundContact.email}) or ${suppressions.emailHash} = ${effectiveEmailHash})`
               )
+            )
+            .orderBy(
+              sql`${suppressionReasonRankSql(sql`${suppressions.reason}`)} desc`,
+              suppressions.id
             )
             .limit(1)
             .pipe(Effect.orDie);

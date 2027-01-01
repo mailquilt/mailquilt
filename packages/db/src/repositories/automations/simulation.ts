@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { Automations } from "@repo/core";
+import type { Automations, CredentialCipher } from "@repo/core";
 import { currentOrganizationId, plainTextOf } from "@repo/core";
 import type {
   AutomationDefinition,
@@ -12,6 +12,7 @@ import type {
   BrandKit,
   ContactFieldValue,
   ContactId,
+  OrganizationId,
   StepId,
 } from "@repo/domain";
 import {
@@ -30,6 +31,11 @@ import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Schema } from "effect";
 
 import { extractContactFieldValue } from "../../helpers/contact-field-values.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrganizationSuppressionHashKeyIfPresent,
+} from "../../helpers/suppression-hash.ts";
+import { suppressionReasonRankSql } from "../../helpers/suppression-rules.ts";
 import {
   contactEvents,
   contactFields,
@@ -970,6 +976,31 @@ const traceSimulationSteps = (input: {
   return traced;
 };
 
+const resolveEffectiveSuppressionHash = (
+  db: EffectPgDatabase,
+  cipher: CredentialCipher["Service"],
+  organization: OrganizationId,
+  contact: {
+    readonly email: string;
+    readonly emailHash: string | null;
+  }
+) =>
+  Effect.gen(function* resolveHash() {
+    if (contact.emailHash !== null) {
+      return contact.emailHash;
+    }
+
+    const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+      db,
+      cipher,
+      organization
+    );
+
+    return orgKey === null
+      ? null
+      : computeSuppressionEmailHash(orgKey, contact.email);
+  });
+
 const contactSuppressionMatchSql = (contact: {
   readonly email: string;
   readonly emailHash: string | null;
@@ -978,7 +1009,10 @@ const contactSuppressionMatchSql = (contact: {
     ? sql`lower(${suppressions.email}) = lower(${contact.email})`
     : sql`(lower(${suppressions.email}) = lower(${contact.email}) or ${suppressions.emailHash} = ${contact.emailHash})`;
 
-export const makeSimulateMethod = (db: EffectPgDatabase) =>
+export const makeSimulateMethod = (
+  db: EffectPgDatabase,
+  cipher: CredentialCipher["Service"]
+) =>
   (
     ({
       simulate: (automationId, request) =>
@@ -1037,14 +1071,29 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   return yield* new ContactNotFound();
                 }
 
+                const effectiveEmailHash =
+                  yield* resolveEffectiveSuppressionHash(
+                    db,
+                    cipher,
+                    organization,
+                    contact
+                  );
+
                 const [suppression] = yield* db
                   .select({ reason: suppressions.reason })
                   .from(suppressions)
                   .where(
                     and(
                       eq(suppressions.organizationId, organization),
-                      contactSuppressionMatchSql(contact)
+                      contactSuppressionMatchSql({
+                        email: contact.email,
+                        emailHash: effectiveEmailHash,
+                      })
                     )
+                  )
+                  .orderBy(
+                    sql`${suppressionReasonRankSql(sql`${suppressions.reason}`)} desc`,
+                    suppressions.id
                   )
                   .limit(1)
                   .pipe(Effect.orDie);

@@ -1092,7 +1092,15 @@ const loadTrackingDeliveryCounts = (
       };
     }
 
-    if (input.trackedDelivered + input.untrackedDelivered > 0) {
+    const recipientsPruned =
+      input.recipientsPrunedAt !== null ||
+      input.recipientsPruningStartedAt !== null;
+
+    if (
+      input.trackedDelivered + input.untrackedDelivered >= input.delivered ||
+      (recipientsPruned &&
+        input.trackedDelivered + input.untrackedDelivered > 0)
+    ) {
       return {
         trackedDeliveredCount: Math.min(
           input.delivered,
@@ -1105,10 +1113,7 @@ const loadTrackingDeliveryCounts = (
       };
     }
 
-    if (
-      input.recipientsPrunedAt !== null ||
-      input.recipientsPruningStartedAt !== null
-    ) {
+    if (recipientsPruned) {
       return {
         trackedDeliveredCount: input.delivered,
         untrackedDeliveredCount: 0,

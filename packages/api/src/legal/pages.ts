@@ -308,7 +308,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Organization security event log, double opt-in confirmation delivery logs, and deduplication claims"
+                "Organization security event log, double opt-in confirmation delivery logs, deduplication claims, and consent manager withdrawal ledger"
               ),
               h(
                 "td",

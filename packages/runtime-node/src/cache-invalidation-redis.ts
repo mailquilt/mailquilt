@@ -18,6 +18,7 @@ import {
   ImageIdSchema,
   OrganizationIdSchema,
 } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
 import {
   Context,
   Duration,
@@ -53,6 +54,10 @@ export const SENDING_DOMAIN_READY_CACHE_EVICT_CHANNEL =
 export const BILLING_GUARD_CACHE_EVICT_CHANNEL =
   "mailquilt:cache:billing-guard:evict";
 
+/** Redis Pub/Sub channel for cross-replica Organization suppression hash key evictions (ADR 0049). */
+export const SUPPRESSION_HASH_KEY_CACHE_EVICT_CHANNEL =
+  "mailquilt:cache:suppression-hash-key:evict";
+
 const BillingGuardEvictMessageSchema = Schema.Struct({
   billingAccountId: BillingAccountIdSchema,
   originId: Schema.String,
@@ -60,6 +65,15 @@ const BillingGuardEvictMessageSchema = Schema.Struct({
 
 const decodeBillingGuardEvictMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(BillingGuardEvictMessageSchema)
+);
+
+const SuppressionHashKeyEvictMessageSchema = Schema.Struct({
+  organizationId: OrganizationIdSchema,
+  originId: Schema.String,
+});
+
+const decodeSuppressionHashKeyEvictMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(SuppressionHashKeyEvictMessageSchema)
 );
 
 const ImageEvictMessageSchema = Schema.Union([
@@ -976,5 +990,143 @@ export const makeRedisBillingGuardInvalidation = (
     };
 
     return { onInvalidateAccount, registerRemoteInvalidator };
+  });
+};
+
+const logSuppressionHashKeySubscribeFailure = (reason: string) =>
+  Effect.logWarning(
+    "Redis Pub/Sub suppression hash key eviction subscriber failed to start; relying on local cache TTL"
+  ).pipe(Effect.annotateLogs({ reason }), Effect.as(Option.none()));
+
+const decodeSuppressionHashKeyInvalidationMessage = (
+  message: string,
+  originId: string,
+  evictLocal: (organizationId: OrganizationId) => void
+) => {
+  const decoded = decodeSuppressionHashKeyEvictMessage(message);
+
+  if (Option.isNone(decoded) || decoded.value.originId === originId) {
+    return;
+  }
+
+  evictLocal(decoded.value.organizationId);
+};
+
+/**
+ * Builds best-effort Redis Pub/Sub eviction hooks for per-Organization cached
+ * suppression hash keys (ADR 0049). Messages are tagged with `originId` so
+ * replicas ignore their own echoes, and subscribe/publish failures fail open
+ * to the bounded local cache TTL.
+ */
+export const makeRedisSuppressionHashKeyInvalidation = (
+  connection: RedisConnection,
+  options?: RedisCacheInvalidationOptions
+) => {
+  const originId = options?.originId ?? randomUUID();
+
+  const commandTimeoutMs =
+    options?.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS;
+
+  return Effect.gen(function* buildSuppressionHashKeyInvalidation() {
+    const context = yield* Effect.context<never>();
+    const runFork = Effect.runForkWith(context);
+    let closing = false;
+
+    const registerRemoteEvictor = (
+      evictLocal: (organizationId: OrganizationId) => void
+    ) =>
+      Effect.acquireRelease(
+        connection.openSubscriber().pipe(
+          Effect.flatMap((subscriber) =>
+            Effect.tryPromise({
+              catch: (cause) => cause,
+              try: async () => {
+                await subscriber.subscribe(
+                  SUPPRESSION_HASH_KEY_CACHE_EVICT_CHANNEL,
+                  (message) => {
+                    decodeSuppressionHashKeyInvalidationMessage(
+                      message,
+                      originId,
+                      evictLocal
+                    );
+                  }
+                );
+
+                return subscriber;
+              },
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(commandTimeoutMs),
+                orElse: () =>
+                  Effect.fail(
+                    new Error(
+                      `Redis Pub/Sub subscribe timed out after ${commandTimeoutMs}ms`
+                    )
+                  ),
+              }),
+              Effect.onError(() =>
+                Effect.promise(() => subscriber.close().catch(Fn.constVoid))
+              )
+            )
+          ),
+          Effect.map(Option.some),
+          Effect.mapError(scrubRedisError),
+          Effect.catch(logSuppressionHashKeySubscribeFailure)
+        ),
+        (maybeSubscriber) =>
+          Effect.promise(async () => {
+            closing = true;
+
+            if (Option.isSome(maybeSubscriber)) {
+              await maybeSubscriber.value.close();
+            }
+          }).pipe(Effect.ignore)
+      ).pipe(Effect.asVoid);
+
+    const onEvictOrganization = (organizationId: OrganizationId) => {
+      if (closing) {
+        return;
+      }
+
+      const serialized = JSON.stringify({ organizationId, originId });
+
+      runFork(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: (signal) =>
+            connection.publish(
+              SUPPRESSION_HASH_KEY_CACHE_EVICT_CHANNEL,
+              serialized,
+              signal
+            ),
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(commandTimeoutMs),
+            orElse: () =>
+              Effect.fail(
+                new Error(
+                  "Redis suppression hash key eviction publish timed out"
+                )
+              ),
+          }),
+          Effect.matchEffect({
+            onFailure: (error) =>
+              closing
+                ? Effect.void
+                : Effect.logWarning(
+                    "Redis suppression hash key eviction publish failed; relying on local cache TTL"
+                  ).pipe(
+                    Effect.annotateLogs({
+                      channel: SUPPRESSION_HASH_KEY_CACHE_EVICT_CHANNEL,
+                      reason: scrubRedisError(error),
+                    })
+                  ),
+            onSuccess: () => Effect.void,
+          })
+        )
+      );
+    };
+
+    return { onEvictOrganization, registerRemoteEvictor };
   });
 };

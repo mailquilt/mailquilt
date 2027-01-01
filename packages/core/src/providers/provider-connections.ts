@@ -681,6 +681,7 @@ export class ProviderConnections extends Context.Service<
         readonly at: DateTime.Utc;
         readonly error: string;
         readonly retryingDelta: number;
+        readonly stillRetrying?: boolean | undefined;
       }
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**

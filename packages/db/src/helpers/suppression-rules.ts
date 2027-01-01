@@ -356,18 +356,6 @@ export const upsertSuppressionsBatch = (
     entries
   ).pipe(Effect.map((upserted) => upserted.map((row) => row.id)));
 
-/** Inserts or monotonically upgrades one Suppression using `upsertSuppressionsBatch`. */
-export const upsertSuppression = (
-  db: EffectPgDatabase,
-  orgKey: Uint8Array,
-  random: SecureRandom.SecureRandom["Service"],
-  organization: OrganizationId,
-  entry: {
-    readonly email: string;
-    readonly reason: SuppressionReason;
-  }
-) => upsertSuppressionsBatch(db, orgKey, random, organization, [entry]);
-
 /**
  * Applies bounce and complaint Suppression rules for an address: hard bounces
  * and complaints immediately upsert a Suppression (upgrading any
@@ -498,6 +486,16 @@ export const suppressAddressesForFeedbackBatch = (
             and r.soft_bounced_at is not null
             and r.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
           union all
+          select c.email_lower
+          from campaign_recipients as r
+          inner join candidates as c
+            on r.email_hash = c.email_hash
+          where r.organization_id = ${organization}
+            and r.email is null
+            and r.email_hash is not null
+            and r.soft_bounced_at is not null
+            and r.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
+          union all
           select lower(d.email) as email_lower
           from confirmation_deliveries as d
           inner join candidates as c
@@ -566,6 +564,62 @@ export const suppressAddressesForFeedbackBatch = (
     yield* backfillLegacyHashesAndUpsert(db, organization, toUpsert);
   });
 
+const lockExistingSuppressionsByHashes = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  hashes: readonly string[]
+) => {
+  if (hashes.length === 0) {
+    return Effect.void;
+  }
+
+  const hashesParam = sql`${sql.param([...hashes])}::text[]`;
+
+  // WARNING: lock existing matching suppressions in ascending `id` order before INSERT ... ON CONFLICT DO UPDATE so concurrent feedback/import batches cannot AB-BA 40P01 deadlock against `backfillLegacyHashesAndUpsert` or `ContactsLive.remove` (S17-1).
+  return db
+    .execute(sql`
+      select id
+      from suppressions
+      where organization_id = ${organization}
+        and email_hash is not null
+        and email_hash = any(${hashesParam})
+      order by id asc
+      for update
+    `)
+    .pipe(Effect.asVoid);
+};
+
+/**
+ * Upserts a single GDPR-erased keyed-hash Suppression (`email = NULL`,
+ * `email_hash = <hmac>`) without writing plaintext PII (ADR 0049), preserving
+ * canonical ascending-`id` lock order before `INSERT ... ON CONFLICT DO UPDATE`.
+ */
+export const upsertErasedSuppressionByHash = (
+  db: EffectPgDatabase,
+  random: SecureRandom.SecureRandom["Service"],
+  organization: OrganizationId,
+  emailHash: string,
+  reason: SuppressionReason
+) =>
+  Effect.gen(function* upsertErasedHash() {
+    const id = yield* newSuppressionId.pipe(
+      Effect.provideService(SecureRandom.SecureRandom, random)
+    );
+
+    yield* lockExistingSuppressionsByHashes(db, organization, [emailHash]);
+
+    const { rows } = yield* db.execute<{ readonly id: string }>(sql`
+      insert into suppressions (id, organization_id, email, email_hash, reason)
+      values (${id}, ${organization}, null, ${emailHash}, ${reason})
+      on conflict (organization_id, email_hash) where email_hash is not null do update
+        set reason = excluded.reason
+        where ${suppressionReasonRankSql(sql`excluded.reason`)} > ${suppressionReasonRankSql(sql`suppressions.reason`)}
+      returning id
+    `);
+
+    return rows.length > 0;
+  });
+
 /**
  * Applies bounce and complaint Suppression rules for GDPR-erased recipients
  * (`email IS NULL`, `email_hash IS NOT NULL`), inserting or upgrading
@@ -624,6 +678,12 @@ export const suppressErasedHashesForFeedbackBatch = (
         compareAscii(a.emailHash, b.emailHash)
       );
 
+      yield* lockExistingSuppressionsByHashes(
+        db,
+        organization,
+        orderedImmediate.map((row) => row.emailHash)
+      );
+
       yield* db.execute(sql`
 insert into suppressions (id, organization_id, email, email_hash, reason)
 select u.id, ${organization}, null, u."emailHash", u.reason
@@ -670,6 +730,12 @@ group by r.email_hash having count(*)::int >= ${SOFT_BOUNCES_TO_SUPPRESS}`);
 
     const orderedSoft = softRows.toSorted((a, b) =>
       compareAscii(a.emailHash, b.emailHash)
+    );
+
+    yield* lockExistingSuppressionsByHashes(
+      db,
+      organization,
+      orderedSoft.map((row) => row.emailHash)
     );
 
     yield* db.execute(sql`

@@ -32,6 +32,7 @@ export const OrganizationTransferBlockedReasonSchema = Schema.Literals([
   "billing_account_read_only",
   "billing_account_past_due",
   "organization_suspended",
+  "two_factor_required",
 ]);
 
 export type OrganizationTransferBlockedReason =

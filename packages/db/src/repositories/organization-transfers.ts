@@ -118,6 +118,7 @@ const resolveBlockedReason = (input: {
     | "past_due"
     | "read_only"
     | "trialing";
+  readonly twoFactorRequired: boolean;
 }) => {
   let reason: OrganizationTransferBlockedReason | null = null;
 
@@ -130,6 +131,8 @@ const resolveBlockedReason = (input: {
     reason = "billing_account_read_only";
   } else if (input.targetStatus === "past_due") {
     reason = "billing_account_past_due";
+  } else if (input.twoFactorRequired) {
+    reason = "two_factor_required";
   } else if (input.targetOrgCount >= input.targetOrgLimit) {
     reason = "organization_limit_reached";
   }
@@ -291,6 +294,7 @@ const validateAcceptTargetState = (
     readonly orgSuspendedAt: Date | null;
     readonly sourceStatus: string;
     readonly targetAccount: typeof billingAccounts.$inferSelect;
+    readonly twoFactorRequired: boolean;
   }
 ) =>
   Effect.gen(function* verifyTargetCanAccept() {
@@ -306,6 +310,12 @@ const validateAcceptTargetState = (
     ) {
       return yield* new OrganizationTransferTargetUnavailable({
         reason: "billing_account_read_only",
+      });
+    }
+
+    if (input.twoFactorRequired) {
+      return yield* new OrganizationTransferTargetUnavailable({
+        reason: "two_factor_required",
       });
     }
 
@@ -743,6 +753,7 @@ export const OrganizationTransfersLive = Layer.effect(
               billingAccountId: organizations.billingAccountId,
               id: organizations.id,
               name: organizations.name,
+              requireTwoFactor: organizations.requireTwoFactor,
               suspendedAt: organizations.suspendedAt,
             })
             .from(organizations)
@@ -774,6 +785,7 @@ export const OrganizationTransfersLive = Layer.effect(
                 extraOrganizations: billingAccounts.extraOrganizations,
                 id: billingAccounts.id,
                 ownerName: users.name,
+                ownerTwoFactorEnabled: users.twoFactorEnabled,
                 ownerUserId: billingAccounts.ownerUserId,
                 plan: billingAccounts.plan,
                 status: billingAccounts.status,
@@ -828,6 +840,9 @@ export const OrganizationTransfersLive = Layer.effect(
             targetOrgCount,
             targetOrgLimit,
             targetStatus,
+            twoFactorRequired:
+              org.requireTwoFactor &&
+              targetAccount.ownerTwoFactorEnabled !== true,
           });
 
           return yield* decodeTransferPreview({
@@ -939,8 +954,7 @@ export const OrganizationTransfersLive = Layer.effect(
                   targetAccount === undefined ||
                   targetAccount.ownerUserId !== targetUserId ||
                   org === undefined ||
-                  org.billingAccountId !== transfer.sourceBillingAccountId ||
-                  (org.requireTwoFactor && !targetUser.twoFactorEnabled)
+                  org.billingAccountId !== transfer.sourceBillingAccountId
                 ) {
                   return yield* new OrganizationTransferNotFound();
                 }
@@ -949,6 +963,8 @@ export const OrganizationTransfersLive = Layer.effect(
                   orgSuspendedAt: org.suspendedAt,
                   sourceStatus: sourceAccount.status,
                   targetAccount,
+                  twoFactorRequired:
+                    org.requireTwoFactor && !targetUser.twoFactorEnabled,
                 });
 
                 yield* db

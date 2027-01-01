@@ -959,9 +959,27 @@ export const makeBatchProcessingMethods = ({
       };
     });
 
+  const lockOrganizationForBatchTags = (
+    organization: OrganizationId,
+    mayCreateBatchTags: boolean
+  ) => {
+    if (!mayCreateBatchTags) {
+      return Effect.void;
+    }
+
+    // WARNING: preserve parent-first lock order (`organizations` -> `contact_imports` -> `contact_fields`/`lists` -> `contacts` -> `suppressions` -> `subscriptions`) so concurrent `OrganizationsLive.remove` or `ContactsLive.remove` cannot AB-BA 40P01 deadlock with a CSV import batch (F2-02).
+    return db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, organization))
+      .for("no key update")
+      .pipe(Effect.asVoid, Effect.orDie);
+  };
+
   const resolveBatchTags = (
     organization: OrganizationId,
-    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    organizationLocked: boolean
   ) =>
     Effect.gen(function* ensureBatchTags() {
       const neededByLower = new Map<string, string>();
@@ -999,12 +1017,14 @@ export const makeBatchProcessingMethods = ({
       }
 
       // WARNING: lock the Organization row so concurrent tag creation during imports cannot bypass MAX_TAGS_PER_ORGANIZATION.
-      yield* db
-        .select({ id: organizations.id })
-        .from(organizations)
-        .where(eq(organizations.id, organization))
-        .for("no key update")
-        .pipe(Effect.orDie);
+      if (!organizationLocked) {
+        yield* db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, organization))
+          .for("no key update")
+          .pipe(Effect.orDie);
+      }
 
       const refreshedTags = yield* db
         .select({ id: tags.id, name: tags.name })
@@ -2381,9 +2401,17 @@ export const makeBatchProcessingMethods = ({
               organization
             );
 
+          const mayCreateBatchTags =
+            peekMapping.tagsColumn !== null && peekedStagedRows.length > 0;
+
           const attempt = yield* db
             .transaction(() =>
               Effect.gen(function* runBatch() {
+                yield* lockOrganizationForBatchTags(
+                  organization,
+                  mayCreateBatchTags
+                );
+
                 const [importRow] = yield* db
                   .select(importColumns)
                   .from(contactImports)
@@ -2474,13 +2502,6 @@ export const makeBatchProcessingMethods = ({
                   addressOutcomes
                 );
 
-                const batchSuppressionResult = yield* insertBatchSuppressions(
-                  organization,
-                  preloadedOrgKey,
-                  suppressionsByLowerEmail
-                );
-
-                const batchSuppressed = batchSuppressionResult.count;
                 let batchCreated = 0;
                 let batchUpdated = 0;
                 let batchTagged = 0;
@@ -2493,20 +2514,25 @@ export const makeBatchProcessingMethods = ({
                 let batchPending = 0;
                 let batchPendingToEnqueue: readonly PendingSubscription[] = [];
 
+                let contactByLowerEmail = new Map<
+                  string,
+                  { readonly id: string; optedOut: boolean }
+                >();
+
                 if (mergedByLowerEmail.size > 0) {
                   const tagIdByLowerName = yield* resolveBatchTags(
                     organization,
+                    mergedByLowerEmail,
+                    mayCreateBatchTags
+                  );
+
+                  const resolvedContacts = yield* resolveBatchContacts(
+                    organization,
+                    preloadedOrgKey,
                     mergedByLowerEmail
                   );
 
-                  const { batchCreated: created, contactByLowerEmail } =
-                    yield* resolveBatchContacts(
-                      organization,
-                      preloadedOrgKey,
-                      mergedByLowerEmail
-                    );
-
-                  batchCreated = created;
+                  ({ batchCreated, contactByLowerEmail } = resolvedContacts);
                   batchUpdated = mergedByLowerEmail.size - batchCreated;
 
                   yield* upsertBatchFieldValues(
@@ -2539,7 +2565,18 @@ export const makeBatchProcessingMethods = ({
                     mergedByLowerEmail,
                     contactByLowerEmail
                   );
+                }
 
+                // WARNING: upsert suppressions AFTER locking `organizations` and `contacts` (matching `ContactsLive.remove` / `OrganizationsLive.remove`) and BEFORE `subscribeBatchContacts` reads `suppressions` (F2-02).
+                const batchSuppressionResult = yield* insertBatchSuppressions(
+                  organization,
+                  preloadedOrgKey,
+                  suppressionsByLowerEmail
+                );
+
+                const batchSuppressed = batchSuppressionResult.count;
+
+                if (mergedByLowerEmail.size > 0) {
                   const subscribed = yield* subscribeBatchContacts(
                     organization,
                     preloadedOrgKey,

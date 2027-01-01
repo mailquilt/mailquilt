@@ -511,6 +511,7 @@ export const syncProviderSuppression = (
           at: now,
           error: detail,
           retryingDelta,
+          stillRetrying: shouldRetry,
         }
       );
     }

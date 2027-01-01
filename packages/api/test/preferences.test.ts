@@ -636,4 +636,56 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         ]);
       })
   );
+
+  test.effect(
+    "blocks subscribe and tracking opt-in on a suspended Organization while keeping unsubscribe, stop-all, and tracking opt-out working",
+    () =>
+      Effect.gen(function* preferencesSuspendedOrgGuard() {
+        const { ada, offers, owner } = yield* adaOnTwoLists;
+        const sql = yield* SqlClient.SqlClient;
+        const path = preferencesPath(ada);
+
+        const initialUnsub = yield* change(path, "unsubscribe", offers.id);
+        assert.strictEqual(initialUnsub.status, 303);
+
+        yield* sql`
+          update organizations
+          set suspended_at = now(), suspended_reason = 'abuse'
+          where id = ${owner.params.organizationId}
+        `;
+
+        const blockedSubscribe = yield* change(path, "subscribe", offers.id);
+        assert.strictEqual(blockedSubscribe.status, 404);
+
+        const trackingPath = path.replace(
+          "/preferences?",
+          "/preferences/tracking?"
+        );
+
+        const blockedTrackingOptIn = yield* post(trackingPath, "allow=1");
+        assert.strictEqual(blockedTrackingOptIn.status, 404);
+
+        const allowedTrackingOptOut = yield* post(trackingPath, "allow=0");
+        assert.strictEqual(allowedTrackingOptOut.status, 303);
+
+        const stopPath = path.replace("/preferences?", "/preferences/all?");
+        const allowedStopAll = yield* post(stopPath, "");
+        assert.strictEqual(allowedStopAll.status, 303);
+
+        const [contactRow] = yield* sql<{
+          readonly click_profiling_allowed: boolean | null;
+          readonly open_pixel_allowed: boolean | null;
+          readonly opted_out_at: Date | null;
+        }>`
+          select open_pixel_allowed, click_profiling_allowed, opted_out_at
+          from contacts
+          where organization_id = ${owner.params.organizationId}
+            and lower(email) = 'ada@example.com'
+        `;
+
+        assert.strictEqual(contactRow?.open_pixel_allowed, false);
+        assert.strictEqual(contactRow?.click_profiling_allowed, false);
+        assert.isNotNull(contactRow?.opted_out_at);
+      })
+  );
 });

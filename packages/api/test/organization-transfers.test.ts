@@ -738,6 +738,16 @@ layer(
           enrolledClient.cookie
         );
 
+        const previewWithoutTwoFactor =
+          yield* disabledClient.client.organizationTransfers.preview({
+            query: { token },
+          });
+
+        assert.strictEqual(
+          previewWithoutTwoFactor.blockedReason,
+          "two_factor_required"
+        );
+
         const acceptWithoutTwoFactorErr =
           yield* disabledClient.client.organizationTransfers
             .accept({ payload: { token } })
@@ -745,8 +755,18 @@ layer(
 
         assert.strictEqual(
           acceptWithoutTwoFactorErr._tag,
-          "OrganizationTransferNotFound"
+          "OrganizationTransferTargetUnavailable"
         );
+
+        if (
+          acceptWithoutTwoFactorErr._tag ===
+          "OrganizationTransferTargetUnavailable"
+        ) {
+          assert.strictEqual(
+            acceptWithoutTwoFactorErr.reason,
+            "two_factor_required"
+          );
+        }
 
         const reEnrolledClient = yield* enableTwoFactorFor(
           disabledClient.cookie

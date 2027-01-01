@@ -15,6 +15,7 @@ import type {
 import { Context, Effect, Option, Schema } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
 import { Unsubscribes } from "../campaigns/unsubscribe.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
@@ -158,6 +159,10 @@ export const subscribeToList = (
   Effect.gen(function* subscribeFromPreferences() {
     const target = yield* targetOf(token);
 
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new InvalidToken();
+    }
+
     const listId = yield* decodeListId(list).pipe(
       Effect.mapError(() => new InvalidToken())
     );
@@ -261,6 +266,14 @@ export const updateTrackingFromPreferences = (
 ) =>
   Effect.gen(function* updatePreferencesTracking() {
     const target = yield* targetOf(token);
+
+    if (
+      allowed &&
+      (yield* isOrganizationIdBillingReadOnly(target.organizationId))
+    ) {
+      return yield* new InvalidToken();
+    }
+
     const preferences = yield* Preferences;
 
     if (preferences.updateTrackingConsent === undefined) {

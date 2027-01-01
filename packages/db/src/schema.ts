@@ -1359,6 +1359,7 @@ export const consentManagerWithdrawals = pgTable(
       table.organizationId,
       table.contactId
     ),
+    index("consent_manager_withdrawals_created_at_idx").on(table.createdAt),
     foreignKey({
       columns: [table.organizationId],
       foreignColumns: [organizations.id],
@@ -2290,6 +2291,11 @@ export const campaignRecipients = pgTable(
     index("campaign_recipients_soft_bounces_idx")
       .on(table.organizationId, sql`lower(${table.email})`, table.softBouncedAt)
       .where(sql`${table.softBouncedAt} is not null`),
+    index("campaign_recipients_soft_bounces_hash_idx")
+      .on(table.organizationId, table.emailHash, table.softBouncedAt)
+      .where(
+        sql`${table.emailHash} is not null and ${table.softBouncedAt} is not null`
+      ),
     index("campaign_recipients_org_campaign_batch_active_idx")
       .on(table.organizationId, table.campaignId, table.batch)
       .where(sql`${table.status} in ('queued', 'sending')`),

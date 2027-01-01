@@ -31,7 +31,7 @@ import {
 import {
   suppressAddressesForFeedbackBatch,
   suppressErasedHashesForFeedbackBatch,
-  upsertSuppression,
+  upsertErasedSuppressionByHash,
 } from "../helpers/suppression-rules.ts";
 import { contactConsentEvents } from "../schema.ts";
 
@@ -2330,18 +2330,15 @@ returning campaign_id, sent, sync_bounced, hard_bounced, complained`);
           return false;
         }
 
-        const upsertedIds = yield* upsertSuppression(
+        const emailHash = computeSuppressionEmailHash(orgKey, normalizedEmail);
+
+        return yield* upsertErasedSuppressionByHash(
           db,
-          orgKey,
           random,
           organization,
-          {
-            email: normalizedEmail,
-            reason: "unsubscribed",
-          }
+          emailHash,
+          "unsubscribed"
         );
-
-        return upsertedIds.length > 0;
       });
 
     const resolveExistingContactId = (

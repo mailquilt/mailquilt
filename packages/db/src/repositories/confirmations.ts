@@ -34,8 +34,15 @@ import {
   PendingSignupStateSchema,
 } from "../helpers/pending-signup-state.ts";
 import type { StoredPendingSignupState } from "../helpers/pending-signup-state.ts";
-import { getOrCreateOrganizationSuppressionHashKey } from "../helpers/suppression-hash.ts";
-import { suppressAddressForFeedback } from "../helpers/suppression-rules.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+  getOrganizationSuppressionHashKeyIfPresent,
+} from "../helpers/suppression-hash.ts";
+import {
+  suppressAddressForFeedback,
+  suppressErasedHashesForFeedbackBatch,
+} from "../helpers/suppression-rules.ts";
 import {
   contactConsentEvents,
   contactFields,
@@ -90,7 +97,9 @@ const applyDeferredCustomFields = (
           eq(contactFields.organizationId, organization),
           inArray(contactFields.key, deferredKeys)
         )
-      );
+      )
+      .orderBy(asc(contactFields.id))
+      .for("key share");
 
     const defByKey = new Map(deferredDefs.map((def) => [def.key, def]));
 
@@ -384,7 +393,7 @@ const pendingConfirmationQuery = (
   listId: ListId,
   contactId: string
 ) => sql`
-select c.email, o.name as organization_name, o.postal_address, o.legal_footer, o.privacy_notice_url,
+select c.email, c.email_hash, o.name as organization_name, o.postal_address, o.legal_footer, o.privacy_notice_url,
 o.grievance_officer_contact, o.recipient_locale, l.name as list_name,
 l.confirmation_subject as subject, l.confirmation_body as body, l.confirmation_button_label as button_label,
 coalesce(l.confirmation_provider_connection_id, (select pc.id from provider_connections pc where pc.organization_id = l.organization_id order by pc.default_for_campaigns desc, pc.created_at asc, pc.id asc limit 1)) as provider_connection_id
@@ -411,6 +420,7 @@ interface ConfirmationRow {
 
 interface PendingConfirmationRow {
   readonly email: string;
+  readonly email_hash: string | null;
   readonly organization_name: string;
   readonly postal_address: string | null;
   readonly legal_footer: string | null;
@@ -660,7 +670,38 @@ export const ConfirmationsLive = Layer.effect(
             pendingConfirmationQuery(organization, listId, contactId)
           );
 
-          return Option.map(Option.fromNullishOr(rows[0]), (row) => ({
+          const [row] = rows;
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          if (row.email_hash === null) {
+            const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+              db,
+              cipher,
+              organization
+            );
+
+            if (orgKey !== null) {
+              const computedHash = computeSuppressionEmailHash(
+                orgKey,
+                row.email
+              );
+
+              const { rows: hashRows } = yield* db.execute<{
+                readonly suppressed: boolean;
+              }>(
+                sql`select exists (select 1 from suppressions x where x.organization_id = ${organization} and x.email_hash = ${computedHash}) as suppressed`
+              );
+
+              if (hashRows[0]?.suppressed === true) {
+                return Option.none();
+              }
+            }
+          }
+
+          return Option.some({
             body: row.body,
             buttonLabel: row.button_label,
             email: row.email,
@@ -676,7 +717,7 @@ export const ConfirmationsLive = Layer.effect(
                 : ProviderConnectionIdSchema.make(row.provider_connection_id),
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             subject: row.subject,
-          }));
+          });
         }).pipe(Effect.orDie),
 
       claimDelivery: ({ claimId }) =>
@@ -774,13 +815,16 @@ export const ConfirmationsLive = Layer.effect(
 
                 if (lockedContacts.length === 0) {
                   if (kind === "hard-bounce") {
-                    yield* suppressAddressForFeedback(
+                    yield* suppressErasedHashesForFeedbackBatch(
                       db,
-                      orgKey,
                       random,
                       organization,
-                      email,
-                      kind
+                      [
+                        {
+                          emailHash: computeSuppressionEmailHash(orgKey, email),
+                          kind: "hard-bounce",
+                        },
+                      ]
                     );
                   }
 

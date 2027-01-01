@@ -6,6 +6,7 @@ import {
   OrganizationIdSchema,
   SuppressionKeyedHashPrefix,
 } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
 import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { Effect, Redacted, Result, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
@@ -19,6 +20,7 @@ import {
   evictOrganizationSuppressionHashKey,
   getOrganizationSuppressionHashKeyIfPresent,
   normalizeSuppressionEmail,
+  registerSuppressionHashKeyEvictionPublisher,
   SUPPRESSION_HASH_KEY_BYTES,
   suppressionHashKeyAad,
 } from "./suppression-hash.ts";
@@ -251,6 +253,38 @@ describe("suppression keyed-hash helpers (ADR 0049)", () => {
           assert.deepStrictEqual(stillCachedB, keyB);
           assert.notStrictEqual(stillCachedB, keyB);
           assert.strictEqual(selectCalls, 1);
+
+          const published: OrganizationId[] = [];
+
+          const unregister = registerSuppressionHashKeyEvictionPublisher(
+            (orgId) => {
+              published.push(orgId);
+            }
+          );
+
+          try {
+            evictOrganizationSuppressionHashKey(fakeDb, ORG_B, {
+              broadcast: false,
+            });
+            assert.deepStrictEqual(published, []);
+
+            evictOrganizationSuppressionHashKey(fakeDb, ORG_B);
+            assert.deepStrictEqual(published, [ORG_B]);
+          } finally {
+            unregister();
+          }
+
+          cacheOrganizationSuppressionHashKey(fakeDb, ORG_A, keyA, 0);
+
+          const afterTtlExpiry =
+            yield* getOrganizationSuppressionHashKeyIfPresent(
+              fakeDb,
+              cipher,
+              ORG_A
+            );
+
+          assert.isNull(afterTtlExpiry);
+          assert.strictEqual(selectCalls, 2);
         }).pipe(
           Effect.provide(credentialCipherLayer(Redacted.make(`1:${KEY_V1}`)))
         )

@@ -1,0 +1,113 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "56c4665f-f275-47fe-9a6f-7868837170f4",
+  "prevIds": ["4a753b19-6472-4276-bce5-ab11a82a82d6"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_soft_bounces_hash_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_soft_bounces_hash_idx",
+        "n|idx|public.campaign_recipients_soft_bounces_hash_idx",
+        "e|idx|public.campaign_recipients_soft_bounces_hash_idx",
+        "n|rel|public.campaign_recipients_soft_bounces_hash_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.email_hash",
+        "n|col|public.campaign_recipients.soft_bounced_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "consent_manager_withdrawals",
+        "consent_manager_withdrawals_created_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.consent_manager_withdrawals_created_at_idx",
+        "n|idx|public.consent_manager_withdrawals_created_at_idx",
+        "e|idx|public.consent_manager_withdrawals_created_at_idx",
+        "n|rel|public.consent_manager_withdrawals_created_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.consent_manager_withdrawals",
+        "n|sch|public",
+        "n|col|public.consent_manager_withdrawals.created_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_soft_bounces_hash_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "soft_bounced_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"email_hash\" is not null and \"soft_bounced_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_manager_withdrawals",
+        "name": "consent_manager_withdrawals_created_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

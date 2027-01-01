@@ -1,4 +1,4 @@
-import { currentOrganizationId, Tags } from "@repo/core";
+import { CredentialCipher, currentOrganizationId, Tags } from "@repo/core";
 import type { OrganizationId, TagId } from "@repo/domain";
 import {
   ContactIdSchema,
@@ -18,7 +18,7 @@ import {
   TagNotFound,
 } from "@repo/domain";
 import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
@@ -73,6 +73,11 @@ export const TagsLive = Layer.effect(
   Tags,
   Effect.gen(function* tagsRepository() {
     const db = yield* Database;
+
+    const cipher = Option.getOrUndefined(
+      yield* Effect.serviceOption(CredentialCipher)
+    );
+
     const random = yield* SecureRandom.SecureRandom;
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
@@ -299,7 +304,12 @@ export const TagsLive = Layer.effect(
                 }
               }
 
-              return yield* loadContactById(db, organization, contactId);
+              return yield* loadContactById(
+                db,
+                organization,
+                contactId,
+                cipher
+              );
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
@@ -499,7 +509,12 @@ export const TagsLive = Layer.effect(
                 yield* onDetached({ contactId, tagId });
               }
 
-              return yield* loadContactById(db, organization, contactId);
+              return yield* loadContactById(
+                db,
+                organization,
+                contactId,
+                cipher
+              );
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

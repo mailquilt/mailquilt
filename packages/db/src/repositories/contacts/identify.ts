@@ -842,6 +842,8 @@ const subscribeIdentifiedContact = (
       contact.optedOutAt !== null ||
       (yield* isContactSuppressed(db, organization, orgKey, contact.email))
     ) {
+      yield* recordCmRefLink;
+
       return joinedListIds;
     }
 
