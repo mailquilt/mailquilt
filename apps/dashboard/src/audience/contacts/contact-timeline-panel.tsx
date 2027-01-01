@@ -124,7 +124,9 @@ export const timelineItemTone = (item: ContactTimelineItem) => {
   }
 
   if (item.kind === "consent_event") {
-    return item.action === "unsubscribed" || item.action === "opted_out"
+    return item.action === "unsubscribed" ||
+      item.action === "opted_out" ||
+      item.action === "consent_expired"
       ? ("warn" as const)
       : ("ok" as const);
   }

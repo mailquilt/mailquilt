@@ -40,6 +40,7 @@ import type { DateTime } from "effect";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
+import { invalidateAllBillingQueries } from "../billing/billing-api.ts";
 import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import { withoutInspect } from "./contacts/contact-search.ts";
 import type { ContactSearch } from "./contacts/contact-search.ts";
@@ -1372,31 +1373,34 @@ export const useUpdateSubscriptionConsent = (
               : { consentExpiresAt, legalBasis },
         })
       ),
-    onSuccess: (updated, { contactId }) => {
-      void updateQueryData(
+    onError: (error, { contactId }) => {
+      if (
+        isApiErrorTag(error, "SubscriptionNotSubscribed") ||
+        isApiErrorTag(error, "SubscriptionNotFound")
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: contactKey(organizationId, contactId),
+        });
+      }
+    },
+    onSuccess: async (updated, { contactId }) => {
+      await updateQueryData<Contact | null>(
         queryClient,
         contactKey(organizationId, contactId),
-        () => updated
+        updated
       );
       void queryClient.invalidateQueries({
-        queryKey: contactConsentEventsKey(organizationId, contactId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: contactTimelineKey(organizationId, contactId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: contactsKey(organizationId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: listsKey(organizationId),
+        queryKey: audienceKey(organizationId),
       });
     },
   });
 };
 
 /** Sends a cookieless HMAC-signed CASL implied-to-express re-confirmation email. */
-export const useSendReconfirmation = (organizationId: OrganizationId) =>
-  useMutation({
+export const useSendReconfirmation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
     mutationFn: ({
       contactId,
       listId,
@@ -1409,7 +1413,22 @@ export const useSendReconfirmation = (organizationId: OrganizationId) =>
           params: { contactId, listId, organizationId },
         })
       ),
+    onError: (error, { contactId }) => {
+      if (isApiErrorTag(error, "PlanVolumeLimitReached")) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+
+      if (
+        isApiErrorTag(error, "SubscriptionNotSubscribed") ||
+        isApiErrorTag(error, "SubscriptionNotFound")
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: contactKey(organizationId, contactId),
+        });
+      }
+    },
   });
+};
 
 /**
  * One page of the Organization's Suppressions, newest first. While another

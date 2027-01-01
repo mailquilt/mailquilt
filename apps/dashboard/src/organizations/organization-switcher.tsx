@@ -238,9 +238,11 @@ const filterOrganizations = (
 
 const ActiveOrganizationSwitcher = ({
   active,
+  billingEnabled,
   variant,
 }: {
   readonly active: Organization;
+  readonly billingEnabled: boolean;
   readonly variant: "sidebar" | "topbar";
 }) => {
   const { organizations, switchTo } = useOrganizations();
@@ -254,7 +256,7 @@ const ActiveOrganizationSwitcher = ({
 
   const billing = useOrganizationBilling(active.id, {
     ...BILLING_QUOTA_QUERY_OPTIONS,
-    enabled: isHosted,
+    enabled: isHosted && billingEnabled,
   });
 
   // WARNING: POST /api/organizations checks the signed-in user's own Billing Account, so never display another owner's quota or read-only status.
@@ -693,8 +695,10 @@ const ActiveOrganizationSwitcher = ({
  * asks them to name their first.
  */
 export const OrganizationSwitcher = ({
+  billingEnabled = true,
   variant = "sidebar",
 }: {
+  readonly billingEnabled?: boolean;
   readonly variant?: "sidebar" | "topbar";
 } = {}) => {
   const { active } = useOrganizations();
@@ -703,5 +707,11 @@ export const OrganizationSwitcher = ({
     return null;
   }
 
-  return <ActiveOrganizationSwitcher active={active} variant={variant} />;
+  return (
+    <ActiveOrganizationSwitcher
+      active={active}
+      billingEnabled={billingEnabled}
+      variant={variant}
+    />
+  );
 };

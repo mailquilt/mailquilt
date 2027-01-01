@@ -1103,6 +1103,75 @@ const reportHeroSummaryOf = (
   };
 };
 
+const openMetricsOf = (campaign: Campaign, report: CampaignReport) => {
+  const isOpenOnlyWithUntracked =
+    campaign.trackOpens &&
+    !campaign.trackClicks &&
+    report.untrackedDeliveredCount > 0;
+
+  const denominator = isOpenOnlyWithUntracked
+    ? report.trackedDeliveredCount
+    : report.delivered;
+
+  if (isOpenOnlyWithUntracked) {
+    const trackedSummary = `${formatCount(report.opened)} of ${formatCount(denominator)} tracked deliveries`;
+
+    return {
+      denominator,
+      detail: report.opensInflatedByPrivacyProtection
+        ? `${trackedSummary}. Inflated by Apple Mail Privacy Protection pre-fetches`
+        : trackedSummary,
+    };
+  }
+
+  return {
+    denominator,
+    detail: report.opensInflatedByPrivacyProtection
+      ? "Inflated by Apple Mail Privacy Protection pre-fetches"
+      : undefined,
+  };
+};
+
+const UntrackedDeliveriesNotice = ({
+  campaign,
+  report,
+}: {
+  readonly campaign: Campaign;
+  readonly report: CampaignReport;
+}) => {
+  if (
+    report.untrackedDeliveredCount <= 0 ||
+    (!campaign.trackClicks && !campaign.trackOpens)
+  ) {
+    return null;
+  }
+
+  const denominatorLabel = campaign.trackClicks
+    ? "Verified human CTR"
+    : "Open rate";
+
+  return (
+    <div
+      className="rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-3 text-sm text-kumo-default"
+      role="status"
+    >
+      <span className="font-medium text-kumo-strong">
+        {formatCount(report.untrackedDeliveredCount)}{" "}
+        {report.untrackedDeliveredCount === 1
+          ? "recipient received"
+          : "recipients received"}{" "}
+        this campaign without tracking
+      </span>{" "}
+      due to organization privacy defaults or individual tracking consent.{" "}
+      {denominatorLabel} uses{" "}
+      <span className="tabular-nums">
+        {formatCount(report.trackedDeliveredCount)}
+      </span>{" "}
+      tracked deliveries as its denominator.
+    </div>
+  );
+};
+
 const ReportLedger = ({
   campaign,
   canManage,
@@ -1130,6 +1199,7 @@ const ReportLedger = ({
       : "Rejected or unreachable before the mail server accepted them";
 
   const legacyClicks = isLegacyClickReport(report);
+  const openMetrics = openMetricsOf(campaign, report);
 
   const { acceptedBy, heroSubtitle, heroValue } = reportHeroSummaryOf(
     report,
@@ -1229,13 +1299,9 @@ const ReportLedger = ({
             <>
               {campaign.trackOpens ? (
                 <LedgerRow
-                  detail={
-                    report.opensInflatedByPrivacyProtection
-                      ? "Inflated by Apple Mail Privacy Protection pre-fetches"
-                      : undefined
-                  }
+                  detail={openMetrics.detail}
                   label="Opened"
-                  rate={pct(report.opened, report.delivered)}
+                  rate={pct(report.opened, openMetrics.denominator)}
                   tone="ink"
                   value={report.opened}
                 />
@@ -1280,26 +1346,7 @@ const ReportLedger = ({
         />
       )}
 
-      {report.untrackedDeliveredCount > 0 ? (
-        <div
-          className="rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-3 text-sm text-kumo-default"
-          role="status"
-        >
-          <span className="font-medium text-kumo-strong">
-            {formatCount(report.untrackedDeliveredCount)}{" "}
-            {report.untrackedDeliveredCount === 1
-              ? "recipient received"
-              : "recipients received"}{" "}
-            this campaign without tracking
-          </span>{" "}
-          due to organization privacy defaults or individual tracking consent.
-          Verified human CTR uses{" "}
-          <span className="tabular-nums">
-            {formatCount(report.trackedDeliveredCount)}
-          </span>{" "}
-          tracked deliveries as its denominator.
-        </div>
-      ) : null}
+      <UntrackedDeliveriesNotice campaign={campaign} report={report} />
 
       {report.abTest === null ? null : (
         <>

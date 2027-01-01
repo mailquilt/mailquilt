@@ -169,7 +169,11 @@ export const useLeaveOrganization = (organizationId: OrganizationId) => {
 
   return useMutation({
     mutationFn: () =>
-      callApi((client) => client.members.leave({ params: { organizationId } })),
+      callApi((client) =>
+        client.members
+          .leave({ params: { organizationId } })
+          .pipe(Effect.catchTag("OrganizationNotFound", () => Effect.void))
+      ),
     onSuccess: async () => {
       organizationsState?.suppressFallback(organizationId);
 

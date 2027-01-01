@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
+import { updateQueryData } from "../api.ts";
 import { sentenceEnd } from "../audience/format.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { authClient, refreshSession } from "../auth/auth-client.ts";
@@ -30,6 +31,7 @@ import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx
 import { OrganizationTwoFactorGate } from "../organizations/organization-two-factor-gate.tsx";
 import { OrganizationsUnavailable } from "../organizations/organizations-unavailable.tsx";
 import {
+  organizationsQueryKey,
   parentRouteForOrganizationSwitch,
   useOrganizationFallback,
   useOrganizations,
@@ -60,11 +62,15 @@ const isNonOrganizationRoute = (pathname: string) =>
 const OrganizationNavigation = ({
   onOpenCommandPalette,
   organizationId,
+  queriesEnabled,
 }: {
   readonly onOpenCommandPalette: () => void;
   readonly organizationId: OrganizationId;
+  readonly queriesEnabled: boolean;
 }) => {
-  const { data } = useSidebarCounts(organizationId);
+  const { data } = useSidebarCounts(organizationId, {
+    enabled: queriesEnabled,
+  });
 
   return (
     <Navigation
@@ -149,16 +155,18 @@ const BillingSidebarTrail = ({
 const BillingSidebarItem = ({
   active,
   organizationId,
+  queriesEnabled,
   role,
 }: {
   readonly active: boolean;
   readonly organizationId: OrganizationId;
+  readonly queriesEnabled: boolean;
   readonly role: Organization["role"];
 }) => {
-  const billing = useOrganizationBilling(
-    organizationId,
-    BILLING_NAV_QUERY_OPTIONS
-  );
+  const billing = useOrganizationBilling(organizationId, {
+    ...BILLING_NAV_QUERY_OPTIONS,
+    enabled: queriesEnabled,
+  });
 
   const account = billing.data?.hosted ? billing.data.billingAccount : null;
 
@@ -167,7 +175,7 @@ const BillingSidebarItem = ({
 
   const health = useBillingOrganizationsHealth(organizationId, {
     ...BILLING_NAV_QUERY_OPTIONS,
-    enabled: isBillingOwner && account.status !== "trialing",
+    enabled: queriesEnabled && isBillingOwner && account.status !== "trialing",
   });
 
   const attentionCount =
@@ -225,9 +233,11 @@ const BillingSidebarItem = ({
 
 const SidebarFooterNav = ({
   organizationId,
+  queriesEnabled,
   role,
 }: {
   readonly organizationId: OrganizationId;
+  readonly queriesEnabled: boolean;
   readonly role: Organization["role"];
 }) => {
   const { pathname } = useLocation();
@@ -258,6 +268,7 @@ const SidebarFooterNav = ({
           <BillingSidebarItem
             active={billingActive}
             organizationId={organizationId}
+            queriesEnabled={queriesEnabled}
             role={role}
           />
         ) : null}
@@ -350,6 +361,7 @@ const readTwoFactorErrorOrganizationId = (
 };
 
 const useTwoFactorBlockedOrgId = (
+  accountId: string,
   activeId: OrganizationId | undefined,
   twoFactorEnabled: boolean
 ) => {
@@ -368,32 +380,48 @@ const useTwoFactorBlockedOrgId = (
   useEffect(() => {
     if (!previousTwoFactorRef.current && twoFactorEnabled) {
       setBlockedTwoFactorOrgId(null);
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          isApiErrorTag(query.state.error, "OrganizationTwoFactorRequired"),
+      });
     }
 
     previousTwoFactorRef.current = twoFactorEnabled;
-  }, [twoFactorEnabled]);
+  }, [queryClient, twoFactorEnabled]);
 
   useEffect(() => {
     let active = true;
-    const cache = queryClient.getQueryCache();
 
-    const unsubscribe = cache.subscribe((event) => {
-      if (event.type !== "updated" || event.action.type !== "error") {
-        return;
-      }
-
-      if (!isApiErrorTag(event.action.error, "OrganizationTwoFactorRequired")) {
+    const handleTwoFactorError = (error: Error) => {
+      if (!isApiErrorTag(error, "OrganizationTwoFactorRequired")) {
         return;
       }
 
       const targetOrgId = readTwoFactorErrorOrganizationId(
-        event.action.error,
+        error,
         activeIdRef.current
       );
 
       if (targetOrgId === null || targetOrgId !== activeIdRef.current) {
         return;
       }
+
+      const syncOrganizationsPolicy = async () => {
+        const orgKey = organizationsQueryKey(accountId);
+
+        await updateQueryData<readonly Organization[]>(
+          queryClient,
+          orgKey,
+          (organizations) =>
+            organizations?.map((org) =>
+              org.id === targetOrgId ? { ...org, requireTwoFactor: true } : org
+            )
+        );
+
+        if (active) {
+          void queryClient.invalidateQueries({ queryKey: orgKey });
+        }
+      };
 
       const recheckSession = async () => {
         const result = await refreshSession();
@@ -410,18 +438,44 @@ const useTwoFactorBlockedOrgId = (
           setBlockedTwoFactorOrgId((current) =>
             current === targetOrgId ? null : current
           );
+          void queryClient.invalidateQueries({
+            predicate: (query) =>
+              isApiErrorTag(query.state.error, "OrganizationTwoFactorRequired"),
+          });
         }
       };
 
       setBlockedTwoFactorOrgId(targetOrgId);
+      void syncOrganizationsPolicy();
       void recheckSession();
+    };
+
+    const unsubscribeQuery = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "error") {
+        return;
+      }
+
+      handleTwoFactorError(event.action.error);
     });
+
+    const unsubscribeMutation = queryClient
+      .getMutationCache()
+      .subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error") {
+          return;
+        }
+
+        if (event.action.error instanceof Error) {
+          handleTwoFactorError(event.action.error);
+        }
+      });
 
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribeQuery();
+      unsubscribeMutation();
     };
-  }, [queryClient]);
+  }, [accountId, queryClient]);
 
   return {
     blockedTwoFactorOrgId,
@@ -446,7 +500,11 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   const blockedByOrganizations = status === "failed" && !onNonOrganizationRoute;
 
   const { blockedTwoFactorOrgId, clearBlockedTwoFactor } =
-    useTwoFactorBlockedOrgId(active?.id, account.twoFactorEnabled === true);
+    useTwoFactorBlockedOrgId(
+      account.id,
+      active?.id,
+      account.twoFactorEnabled === true
+    );
 
   const redirectToParentIfDeepEntityRoute = () => {
     const redirectTarget = parentRouteForOrganizationSwitch(pathname);
@@ -456,11 +514,13 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
-  const twoFactorBlocked =
-    !onNonOrganizationRoute &&
+  const activeRequiresTwoFactorEnrollment =
     active !== null &&
     (blockedTwoFactorOrgId === active.id ||
       (account.twoFactorEnabled !== true && active.requireTwoFactor));
+
+  const twoFactorBlocked =
+    !onNonOrganizationRoute && activeRequiresTwoFactorEnrollment;
 
   if (twoFactorBlocked && active !== null) {
     return (
@@ -489,6 +549,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       onNonOrganizationRoute={onNonOrganizationRoute}
       pathname={pathname}
       status={status}
+      tenantQueriesEnabled={!activeRequiresTwoFactorEnrollment}
     >
       {children}
     </AppShellFrame>
@@ -503,6 +564,7 @@ const AppShellFrame = ({
   onNonOrganizationRoute,
   pathname,
   status,
+  tenantQueriesEnabled,
 }: {
   readonly account: ReturnType<typeof useAccount>;
   readonly active: Organization | null;
@@ -511,6 +573,7 @@ const AppShellFrame = ({
   readonly onNonOrganizationRoute: boolean;
   readonly pathname: string;
   readonly status: ReturnType<typeof useOrganizationsStatus>["status"];
+  readonly tenantQueriesEnabled: boolean;
 }) => {
   const navigate = useNavigate();
 
@@ -610,16 +673,28 @@ const AppShellFrame = ({
       account={<AccountMenu account={account} />}
       footerNav={
         active === null ? null : (
-          <SidebarFooterNav organizationId={active.id} role={active.role} />
+          <SidebarFooterNav
+            organizationId={active.id}
+            queriesEnabled={tenantQueriesEnabled}
+            role={active.role}
+          />
         )
       }
-      mobileSwitcher={active ? <OrganizationSwitcher variant="topbar" /> : null}
+      mobileSwitcher={
+        active ? (
+          <OrganizationSwitcher
+            billingEnabled={tenantQueriesEnabled}
+            variant="topbar"
+          />
+        ) : null
+      }
       navigation={
         active ? (
           <OrganizationNavigation
             key={active.id}
             onOpenCommandPalette={openCommandPalette}
             organizationId={active.id}
+            queriesEnabled={tenantQueriesEnabled}
           />
         ) : (
           <Navigation
@@ -632,7 +707,7 @@ const AppShellFrame = ({
       }
       onOpenCommandPalette={openCommandPalette}
       organization={active}
-      switcher={<OrganizationSwitcher />}
+      switcher={<OrganizationSwitcher billingEnabled={tenantQueriesEnabled} />}
     >
       <OrganizationFallbackNotifier />
       <CrashPlaceContext value="page">

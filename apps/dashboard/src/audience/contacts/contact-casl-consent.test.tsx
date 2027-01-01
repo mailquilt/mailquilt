@@ -1,15 +1,26 @@
-import { ContactIdSchema, ListIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen } from "@testing-library/react";
+import {
+  ContactIdSchema,
+  ListIdSchema,
+  Organization,
+  SubscriptionNotSubscribed,
+} from "@repo/domain";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { updateQueryData } from "../../api.ts";
 import {
   ACME,
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../../test-query-client.ts";
 import { server } from "../../test-setup.ts";
-import { ContactDetailPage } from "./contact-detail-page.tsx";
+import {
+  ContactDetailPage,
+  sendReconfirmationFailureMessage,
+  upgradeConsentFailureMessage,
+} from "./contact-detail-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q");
@@ -198,5 +209,142 @@ describe("Contact Detail CASL consent badges and actions", () => {
       { consentExpiresAt: null, legalBasis: "express" },
     ]);
     await expect(screen.findByText("3 subscribed")).resolves.toBeDefined();
+  });
+
+  it("invalidates segments cache after upgrading consent and invalidates billing or contact cache on re-confirmation refusals", async () => {
+    const queryClient = createTestQueryClient();
+
+    const segmentsQueryKey = [
+      "organizations",
+      organization.id,
+      "audience",
+      "segments",
+    ] as const;
+
+    const billingQueryKey = [
+      "organizations",
+      organization.id,
+      "billing",
+    ] as const;
+
+    let reconfirmAttempt = 0;
+    let contactFetches = 0;
+
+    await updateQueryData(queryClient, segmentsQueryKey, []);
+    await updateQueryData(queryClient, billingQueryKey, { hosted: false });
+
+    setupHandlers();
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        () => {
+          contactFetches += 1;
+
+          return HttpResponse.json(BASE_CONTACT);
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/:contactId/lists/:listId/reconfirm",
+        () => {
+          reconfirmAttempt += 1;
+
+          if (reconfirmAttempt === 1) {
+            return HttpResponse.json(
+              {
+                _tag: "PlanVolumeLimitReached",
+                allowance: 1000,
+                limit: 1000,
+                plan: "starter",
+                scope: "account",
+                sentCount: 1000,
+              },
+              { status: 409 }
+            );
+          }
+
+          return HttpResponse.json(
+            {
+              _tag: "SubscriptionNotSubscribed",
+              detail:
+                "Connect a sending provider before sending a re-confirmation email.",
+            },
+            { status: 409 }
+          );
+        }
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/consent",
+        () => HttpResponse.json(BASE_CONTACT)
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactDetailPage contactId={CONTACT_ID} organization={organization} />,
+      { queryClient }
+    );
+
+    const reconfirmButton = await screen.findByRole("button", {
+      name: /Send re-confirmation for Roast Releases/iu,
+    });
+
+    fireEvent.click(reconfirmButton);
+
+    await screen.findByText("Your plan’s monthly send limit has been reached.");
+    expect(
+      queryClient.getQueryState(billingQueryKey)?.isInvalidated
+    ).toBeTruthy();
+
+    const fetchesBeforeNotSubscribed = contactFetches;
+
+    fireEvent.click(reconfirmButton);
+
+    await screen.findByText(
+      "Connect a sending provider before sending a re-confirmation email."
+    );
+    await waitFor(() => {
+      expect(contactFetches).toBeGreaterThan(fetchesBeforeNotSubscribed);
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Upgrade to express for Wholesale Inquiries/iu,
+      })
+    );
+
+    await screen.findByText("Upgraded to express consent");
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryState(segmentsQueryKey)?.isInvalidated
+      ).toBeTruthy();
+    });
+  });
+
+  it("prefers server SubscriptionNotSubscribed.detail before generic fallback copy", () => {
+    const providerDetailError = new SubscriptionNotSubscribed({
+      detail:
+        "  Connect a sending provider before sending a re-confirmation email.  ",
+    });
+
+    const blankDetailError = new SubscriptionNotSubscribed({
+      detail: "   ",
+    });
+
+    expect({
+      reconfirmBlank: sendReconfirmationFailureMessage(blankDetailError),
+      reconfirmDetail: sendReconfirmationFailureMessage(providerDetailError),
+      upgradeBlank: upgradeConsentFailureMessage(blankDetailError),
+      upgradeDetail: upgradeConsentFailureMessage(
+        new SubscriptionNotSubscribed({
+          detail: "Only subscribed contacts can update consent basis.",
+        })
+      ),
+    }).toStrictEqual({
+      reconfirmBlank:
+        "This subscription is not eligible for a re-confirmation email.",
+      reconfirmDetail:
+        "Connect a sending provider before sending a re-confirmation email.",
+      upgradeBlank: "This contact is no longer subscribed to that list.",
+      upgradeDetail: "Only subscribed contacts can update consent basis.",
+    });
   });
 });

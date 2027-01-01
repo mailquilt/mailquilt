@@ -613,6 +613,14 @@ export const initialMappingFor = (
     "consent_expires",
   ]);
 
+  const hasLegalBasisColumn = headers.some(
+    (rawHeader, index) =>
+      roles.emailColumn !== index &&
+      roles.tagsColumn !== index &&
+      roles.attributesColumn !== index &&
+      LEGAL_BASIS_HEADERS.has(normalizeAttrKey(rawHeader))
+  );
+
   const entries = headers.map((rawHeader, index) => {
     if (roles.emailColumn === index) {
       return [index, EMAIL_TARGET] as const;
@@ -642,6 +650,7 @@ export const initialMappingFor = (
     }
 
     if (
+      hasLegalBasisColumn &&
       !usedConsentExpiresAt &&
       CONSENT_EXPIRES_AT_HEADERS.has(normalizeAttrKey(rawHeader))
     ) {

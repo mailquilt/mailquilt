@@ -12,6 +12,9 @@ const HCAPTCHA_SCRIPT_ID = "mailquilt-hcaptcha-script";
 
 const HCAPTCHA_ONLOAD_NAME = "__mailquiltHCaptchaOnLoad";
 
+/** Time to wait after DOM script load for hCaptcha's onload callback before showing Retry. */
+export const HCAPTCHA_READY_TIMEOUT_MS = 5000;
+
 export const HCAPTCHA_SCRIPT_SRC = `https://js.hcaptcha.com/1/api.js?render=explicit&onload=${HCAPTCHA_ONLOAD_NAME}`;
 
 const hcaptchaReadySubscribers = new Set<() => void>();
@@ -121,7 +124,8 @@ declare global {
   }
 }
 
-const getOrCreateHCaptchaScript = () => {
+/** Returns the shared hCaptcha script element, creating it once if absent or replacing a failed tag. */
+export const getOrCreateHCaptchaScript = () => {
   const existing = document.querySelector<HTMLScriptElement>(
     `#${HCAPTCHA_SCRIPT_ID}`
   );
@@ -146,11 +150,13 @@ const getOrCreateHCaptchaScript = () => {
   script.defer = true;
   script.dataset.state = "loading";
 
-  // WARNING: permanent once-listeners ensure a script that fails after unmount still removes itself instead of stranding future mounts on a dead tag.
+  // WARNING: permanent once-listeners ensure a script that fails after unmount still removes itself instead of stranding future mounts on a dead tag, and distinguish DOM load from hCaptcha's async onload callback so remounts do not duplicate the in-flight tag.
   script.addEventListener(
     "load",
     () => {
-      script.dataset.state = "loaded";
+      if (script.dataset.state === "loading") {
+        script.dataset.state = "script-loaded";
+      }
     },
     { once: true }
   );
@@ -300,24 +306,18 @@ export const HCaptchaWidget = ({
     } else {
       ensureHCaptchaOnLoadCallback();
       const { isNew, script } = getOrCreateHCaptchaScript();
+      let readyTimeoutId: number | undefined;
 
-      const handleReady = () => {
-        if (cancelled) {
-          return;
+      const clearReadyTimeout = () => {
+        if (readyTimeoutId !== undefined) {
+          window.clearTimeout(readyTimeoutId);
+          readyTimeoutId = undefined;
         }
-
-        if (!window.hcaptcha) {
-          script.remove();
-          onTokenRef.current(null);
-          setLoadFailed(true);
-
-          return;
-        }
-
-        mountWidget();
       };
 
-      const handleError = () => {
+      const failLoad = () => {
+        clearReadyTimeout();
+        script.dataset.state = "error";
         script.remove();
 
         if (cancelled) {
@@ -328,16 +328,78 @@ export const HCaptchaWidget = ({
         setLoadFailed(true);
       };
 
+      const scheduleReadyTimeout = () => {
+        if (readyTimeoutId !== undefined || cancelled) {
+          return;
+        }
+
+        readyTimeoutId = window.setTimeout(() => {
+          readyTimeoutId = undefined;
+
+          if (cancelled) {
+            return;
+          }
+
+          if (window.hcaptcha) {
+            mountWidget();
+
+            return;
+          }
+
+          failLoad();
+        }, HCAPTCHA_READY_TIMEOUT_MS);
+      };
+
+      const handleReady = () => {
+        clearReadyTimeout();
+
+        if (cancelled) {
+          return;
+        }
+
+        if (!window.hcaptcha) {
+          failLoad();
+
+          return;
+        }
+
+        mountWidget();
+      };
+
+      const handleScriptLoad = () => {
+        if (cancelled) {
+          return;
+        }
+
+        if (window.hcaptcha) {
+          clearReadyTimeout();
+          mountWidget();
+
+          return;
+        }
+
+        scheduleReadyTimeout();
+      };
+
+      const handleError = () => {
+        failLoad();
+      };
+
       hcaptchaReadySubscribers.add(handleReady);
+      script.addEventListener("load", handleScriptLoad);
       script.addEventListener("error", handleError);
 
       if (isNew) {
         document.head.append(script);
+      } else if (script.dataset.state === "script-loaded") {
+        scheduleReadyTimeout();
       }
 
       return () => {
         cancelled = true;
+        clearReadyTimeout();
         hcaptchaReadySubscribers.delete(handleReady);
+        script.removeEventListener("load", handleScriptLoad);
         script.removeEventListener("error", handleError);
         cleanupWidget();
       };

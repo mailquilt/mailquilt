@@ -647,4 +647,25 @@ describe("segment-summary campaign activity and contact date predicates", () => 
       "Legal basis is Implied purchase, Consent expires within next 30 days"
     );
   });
+
+  it("summarizes unresolved null listId predicates as an unassigned list rather than a deleted list", () => {
+    const definition = decodeDefinition({
+      match: "all",
+      rules: [
+        { kind: "list_subscription", listId: null, operator: "subscribed" },
+        { kind: "list_subscription", listId: null, operator: "pending" },
+        { kind: "list_subscription", listId: null, operator: "unsubscribed" },
+        { kind: "list_subscription", listId: null, operator: "not_in" },
+        {
+          kind: "list_subscription",
+          listId: "lst_01h455vb4pex5vsknk084sn0zz",
+          operator: "subscribed",
+        },
+      ],
+    });
+
+    expect(summarizeSegmentDefinition(definition, CONTEXT)).toBe(
+      "List an unassigned list, Pending on an unassigned list, Unsubscribed from an unassigned list, Not on an unassigned list, List a deleted list"
+    );
+  });
 });
