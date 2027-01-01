@@ -62,6 +62,7 @@ import {
   CredentialsRequiredError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
@@ -344,6 +345,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -359,6 +361,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -381,6 +384,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -402,6 +406,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
@@ -420,6 +425,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -439,6 +445,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -458,6 +465,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
@@ -478,6 +486,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           RateLimitedError,
@@ -495,6 +504,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           RateLimitedError,
@@ -512,6 +522,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -532,6 +543,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -553,6 +565,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendFailedError,
@@ -576,6 +589,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           RateLimitedError,
@@ -593,6 +607,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -613,6 +628,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -634,6 +650,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           RateLimitedError,
@@ -651,6 +668,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -671,6 +689,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -692,6 +711,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           RateLimitedError,
@@ -709,6 +729,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -730,6 +751,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
@@ -749,6 +771,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -771,6 +794,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           SesSetupSessionNotFoundError,
           RateLimitedError,
@@ -788,6 +812,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SesSetupSessionNotFoundError,
@@ -809,6 +834,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           ProviderConnectionNotFoundError,
@@ -832,6 +858,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
@@ -853,6 +880,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -875,6 +903,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,
@@ -893,6 +922,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           ProviderConnectionNotFoundError,
@@ -913,6 +943,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           ProviderConnectionNotFoundError,
@@ -931,6 +962,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ProviderConnectionNotFoundError,
           RateLimitedError,
@@ -948,6 +980,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -968,6 +1001,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           ProviderConnectionNotFoundError,

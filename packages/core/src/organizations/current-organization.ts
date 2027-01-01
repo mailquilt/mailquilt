@@ -14,6 +14,7 @@ export class CurrentOrganization extends Context.Service<
   {
     readonly billingReadOnly?: boolean | undefined;
     readonly id: OrganizationId;
+    readonly requireTwoFactor?: boolean | undefined;
     readonly suspended?: boolean | undefined;
   }
 >()("@repo/core/CurrentOrganization") {}

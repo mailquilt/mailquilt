@@ -402,6 +402,7 @@ describe("Accept organization transfer page", () => {
           ...BOLT,
           name: "Northbound Roasters",
           ownBillingAccount: true,
+          requireTwoFactor: false,
           role: "owner",
         });
       })

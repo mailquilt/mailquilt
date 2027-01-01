@@ -414,6 +414,12 @@ export const ENDPOINT_MATRIX = {
         payload: {},
       }),
   },
+  "DELETE /api/organizations/:organizationId/members/me": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.members.leave({ params: { organizationId } }),
+  },
   "DELETE /api/organizations/:organizationId/members/:memberId": {
     access: "session-only",
     role: "owner",
@@ -2294,6 +2300,21 @@ export const ENDPOINT_MATRIX = {
           legalFooter: "Angaben gemäß § 5 DDG",
           recipientLocale: "de",
         },
+      }),
+  },
+  "GET /api/organizations/:organizationId/security-policy": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.organizations.getTwoFactorPolicy({ params: { organizationId } }),
+  },
+  "PUT /api/organizations/:organizationId/security-policy": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updateTwoFactorPolicy({
+        params: { organizationId },
+        payload: { requireTwoFactor: false },
       }),
   },
   "PUT /api/organizations/:organizationId/transactional-settings": {

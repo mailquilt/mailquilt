@@ -416,7 +416,7 @@ describe("Organization settings", () => {
     const generalTab = await screen.findByRole("tab", { name: "General" });
     const membersTab = screen.getByRole("tab", { name: "Members" });
     const apiKeysTab = screen.getByRole("tab", { name: "API keys" });
-    const securityTab = screen.getByRole("tab", { name: "Security log" });
+    const securityTab = screen.getByRole("tab", { name: "Security" });
     const panel = screen.getByRole("tabpanel");
 
     expect({
@@ -531,14 +531,14 @@ describe("Organization settings", () => {
     await screen.findByRole("tab", { name: "General" });
     expect(screen.queryByRole("tab", { name: "API keys" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Incoming webhooks" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Security" })).not.toBeNull();
     expect(screen.getByText("Incoming webhooks are restricted")).toBeDefined();
     expect(
       screen.getByRole("tabpanel").getAttribute("aria-labelledby")
     ).toBeNull();
   });
 
-  it("shows API keys and Incoming webhooks but hides Security log for organization admins", async () => {
+  it("shows API keys, Incoming webhooks, and Security for organization admins", async () => {
     server.use(
       http.get("*/api/organizations", () =>
         HttpResponse.json([{ ...BOLT, role: "admin" as const }])
@@ -552,7 +552,7 @@ describe("Organization settings", () => {
     expect(
       screen.getByRole("tab", { name: "Incoming webhooks" })
     ).toBeDefined();
-    expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Security" })).not.toBeNull();
   });
 
   it("reconciles clean organization name and postal address drafts on background refetch and resets postal address on save", async () => {

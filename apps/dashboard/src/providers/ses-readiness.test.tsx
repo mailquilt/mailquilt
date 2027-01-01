@@ -554,8 +554,8 @@ describe("SES health alerts and bounce-loop preflight UI", () => {
 
         if (domainAttempts === 1) {
           return HttpResponse.json(
-            { _tag: "InsufficientRole", message: "Forbidden" },
-            { status: 403 }
+            { _tag: "OrganizationNotFound" },
+            { status: 404 }
           );
         }
 

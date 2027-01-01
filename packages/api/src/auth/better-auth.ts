@@ -467,6 +467,7 @@ export interface MailquiltAuth {
       readonly email: string;
       readonly id: string;
       readonly instanceAdmin?: boolean | undefined;
+      readonly twoFactorEnabled?: boolean | null | undefined;
     };
   } | null>;
   readonly handler: (request: Request) => Promise<Response>;

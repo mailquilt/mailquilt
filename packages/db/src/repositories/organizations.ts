@@ -20,6 +20,7 @@ import {
   Organization,
   organizationLimitFor,
   OrganizationNotFound,
+  OrganizationTwoFactorPolicy,
   PAGE_TOTAL_CAP,
   PlanSchema,
   resolveRecipientLocale,
@@ -27,6 +28,7 @@ import {
   SidebarCounts,
   TrackingDomainCheck,
   TrackingDomainUnavailable,
+  TwoFactorEnrollmentRequired,
 } from "@repo/domain";
 import {
   and,
@@ -65,6 +67,11 @@ import {
 } from "../schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
+
+const decodeOrganizationTwoFactorPolicy = Schema.decodeUnknownEffect(
+  OrganizationTwoFactorPolicy
+);
+
 const decodeSidebarCounts = Schema.decodeUnknownEffect(SidebarCounts);
 
 interface SidebarCountsRow {
@@ -158,6 +165,7 @@ const decodeOrganizationRow = (row: {
   readonly publicArchiveSlug: string | null;
   readonly publicArchiveTitle: string | null;
   readonly recipientLocale: string;
+  readonly requireTwoFactor: boolean;
   readonly role: string;
   readonly suspendedAt: Date | null;
   readonly suspendedReason: string | null;
@@ -188,6 +196,7 @@ const decodeOrganizationRow = (row: {
       publicArchiveSlug: row.publicArchiveSlug,
       publicArchiveTitle: row.publicArchiveTitle,
       recipientLocale: resolveRecipientLocale(row.recipientLocale),
+      requireTwoFactor: row.requireTwoFactor,
       role: row.role,
       suspendedAt: toNullableUtc(row.suspendedAt),
       suspendedReason: row.suspendedReason,
@@ -211,6 +220,7 @@ const ORGANIZATION_COLUMNS = {
   publicArchiveSlug: organizations.publicArchiveSlug,
   publicArchiveTitle: organizations.publicArchiveTitle,
   recipientLocale: organizations.recipientLocale,
+  requireTwoFactor: organizations.requireTwoFactor,
   suspendedAt: organizations.suspendedAt,
   suspendedReason: organizations.suspendedReason,
   trackingDomain: organizations.trackingDomain,
@@ -292,6 +302,7 @@ export const OrganizationsLive = Layer.effect(
                 publicArchiveSlug: null,
                 publicArchiveTitle: null,
                 recipientLocale: DEFAULT_RECIPIENT_LOCALE,
+                requireTwoFactor: false,
                 role: "owner",
                 suspendedAt: null,
                 suspendedReason: null,
@@ -1221,16 +1232,20 @@ export const OrganizationsLive = Layer.effect(
                 billingId: billingAccounts.id,
                 billingPlan: billingAccounts.plan,
                 billingStatus: billingAccounts.status,
+                organizationName: organizations.name,
                 rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
                   select count(*)::int
                   from organizations as sibling
                   where sibling.billing_account_id = ${organizations.billingAccountId}
                     and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
                 ) end`,
+                requireTwoFactor: organizations.requireTwoFactor,
                 role: members.role,
                 suspendedAt: organizations.suspendedAt,
+                twoFactorEnabled: users.twoFactorEnabled,
               })
               .from(members)
+              .innerJoin(users, eq(users.id, members.userId))
               .innerJoin(
                 organizations,
                 eq(organizations.id, members.organizationId)
@@ -1264,8 +1279,11 @@ export const OrganizationsLive = Layer.effect(
               return Option.some({
                 billingAccountId,
                 billingReadOnly: false,
+                organizationName: row.organizationName,
+                requireTwoFactor: row.requireTwoFactor,
                 role,
                 suspended,
+                twoFactorEnabled: row.twoFactorEnabled,
               });
             }
 
@@ -1273,8 +1291,11 @@ export const OrganizationsLive = Layer.effect(
               return Option.some({
                 billingAccountId,
                 billingReadOnly: true,
+                organizationName: row.organizationName,
+                requireTwoFactor: row.requireTwoFactor,
                 role,
                 suspended,
+                twoFactorEnabled: row.twoFactorEnabled,
               });
             }
 
@@ -1286,8 +1307,11 @@ export const OrganizationsLive = Layer.effect(
               return Option.some({
                 billingAccountId,
                 billingReadOnly: false,
+                organizationName: row.organizationName,
+                requireTwoFactor: row.requireTwoFactor,
                 role,
                 suspended,
+                twoFactorEnabled: row.twoFactorEnabled,
               });
             }
 
@@ -1304,18 +1328,25 @@ export const OrganizationsLive = Layer.effect(
             return Option.some({
               billingAccountId,
               billingReadOnly: Number(row.rankIndex) >= limit,
+              organizationName: row.organizationName,
+              requireTwoFactor: row.requireTwoFactor,
               role,
               suspended,
+              twoFactorEnabled: row.twoFactorEnabled,
             });
           }
 
           const [row] = yield* db
             .select({
               billingAccountId: organizations.billingAccountId,
+              organizationName: organizations.name,
+              requireTwoFactor: organizations.requireTwoFactor,
               role: members.role,
               suspendedAt: organizations.suspendedAt,
+              twoFactorEnabled: users.twoFactorEnabled,
             })
             .from(members)
+            .innerJoin(users, eq(users.id, members.userId))
             .innerJoin(
               organizations,
               eq(organizations.id, members.organizationId)
@@ -1340,9 +1371,119 @@ export const OrganizationsLive = Layer.effect(
               row.billingAccountId === null
                 ? null
                 : BillingAccountIdSchema.make(row.billingAccountId),
+            organizationName: row.organizationName,
+            requireTwoFactor: row.requireTwoFactor,
             role,
             suspended: row.suspendedAt !== null,
+            twoFactorEnabled: row.twoFactorEnabled,
           });
+        }),
+
+      twoFactorPolicy: Effect.gen(function* readOrganizationTwoFactorPolicy() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [orgRow] = yield* db
+          .select({ requireTwoFactor: organizations.requireTwoFactor })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId))
+          .limit(1)
+          .pipe(Effect.orDie);
+
+        if (orgRow === undefined) {
+          return yield* new OrganizationNotFound();
+        }
+
+        const [counts] = yield* db
+          .select({
+            enrolledMemberCount: sql<number>`count(*) filter (where ${users.twoFactorEnabled} = true)::int`,
+            totalMemberCount: sql<number>`count(*)::int`,
+          })
+          .from(members)
+          .innerJoin(users, eq(users.id, members.userId))
+          .where(eq(members.organizationId, organizationId))
+          .pipe(Effect.orDie);
+
+        return yield* decodeOrganizationTwoFactorPolicy({
+          enrolledMemberCount: counts?.enrolledMemberCount ?? 0,
+          requireTwoFactor: orgRow.requireTwoFactor,
+          totalMemberCount: counts?.totalMemberCount ?? 0,
+        }).pipe(Effect.orDie);
+      }),
+
+      updateTwoFactorPolicy: (requireTwoFactor) =>
+        Effect.gen(function* saveOrganizationTwoFactorPolicy() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateTwoFactorInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                if (requireTwoFactor) {
+                  const [caller] = yield* db
+                    .select({ twoFactorEnabled: users.twoFactorEnabled })
+                    .from(users)
+                    .where(eq(users.id, actorId))
+                    .for("share")
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  if (caller?.twoFactorEnabled !== true) {
+                    return yield* new TwoFactorEnrollmentRequired({
+                      detail:
+                        "Enable two-factor authentication on your own account before requiring it for everyone.",
+                    });
+                  }
+                }
+
+                const [before] = yield* db
+                  .select({ requireTwoFactor: organizations.requireTwoFactor })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .limit(1)
+                  .pipe(Effect.orDie);
+
+                if (before === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const changed = before.requireTwoFactor !== requireTwoFactor;
+
+                if (changed) {
+                  yield* db
+                    .update(organizations)
+                    .set({ requireTwoFactor, updatedAt: sql`now()` })
+                    .where(eq(organizations.id, organizationId))
+                    .pipe(Effect.orDie);
+                }
+
+                const [counts] = yield* db
+                  .select({
+                    enrolledMemberCount: sql<number>`count(*) filter (where ${users.twoFactorEnabled} = true)::int`,
+                    totalMemberCount: sql<number>`count(*)::int`,
+                  })
+                  .from(members)
+                  .innerJoin(users, eq(users.id, members.userId))
+                  .where(eq(members.organizationId, organizationId))
+                  .pipe(Effect.orDie);
+
+                const policy = yield* decodeOrganizationTwoFactorPolicy({
+                  enrolledMemberCount: counts?.enrolledMemberCount ?? 0,
+                  requireTwoFactor,
+                  totalMemberCount: counts?.totalMemberCount ?? 0,
+                }).pipe(Effect.orDie);
+
+                return { changed, policy };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       roleOf: (user, organization) =>

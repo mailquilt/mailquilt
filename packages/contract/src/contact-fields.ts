@@ -15,6 +15,7 @@ import {
   ContactFieldNotFoundError,
   InsufficientScopeError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -39,6 +40,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
         ],
@@ -55,6 +57,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -79,6 +82,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactFieldNotFoundError,
@@ -96,6 +100,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -117,6 +122,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

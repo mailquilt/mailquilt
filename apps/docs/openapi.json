@@ -479,11 +479,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -649,11 +656,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -1056,6 +1070,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -1146,11 +1170,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -1260,6 +1287,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -1359,11 +1396,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -1491,11 +1531,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -1636,11 +1679,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -1768,11 +1814,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -1962,11 +2011,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -2097,11 +2149,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -2354,11 +2409,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -2536,11 +2594,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -2685,11 +2746,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -2969,11 +3033,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -3142,11 +3209,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -3270,11 +3344,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -3422,11 +3499,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -3573,6 +3653,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -3670,11 +3760,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -3751,6 +3844,260 @@
         "description": "Updates the Organization's built-in email address check policy (`block`, `flag`, or `off` per check; syntax is always enforced and recipient SMTP servers on port 25 are never probed). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/security-policy": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "organizations.getTwoFactorPolicy",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationTwoFactorPolicy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorPolicyEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get two-factor authentication policy",
+        "description": "Returns the Organization's two-factor authentication enforcement policy together with enrolled and total member counts. Readable by all Members.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateTwoFactorPolicy",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationTwoFactorPolicy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorPolicyEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TwoFactorEnrollmentRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnrollmentRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requireTwoFactor": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["requireTwoFactor"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update two-factor authentication policy",
+        "description": "Enables or disables Organization-required two-factor authentication for browser sessions and MCP OAuth grants (API keys remain exempt). Requires owner or admin role, a sign-in within the last 10 minutes, and enrolled 2FA on the caller's own account when enabling.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/ownership-transfer": {
       "get": {
         "tags": ["organizationTransfers"],
@@ -3802,11 +4149,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -3918,11 +4272,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -4095,11 +4452,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4458,6 +4822,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -4557,11 +4931,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4736,11 +5117,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4874,11 +5262,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5061,11 +5456,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5179,11 +5581,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5300,11 +5709,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5457,11 +5873,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5586,11 +6009,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5745,11 +6175,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5851,11 +6288,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -6050,11 +6490,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6163,6 +6610,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
                 }
               }
             }
@@ -6277,11 +6734,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -6386,6 +6846,107 @@
         "description": "Changes a Member's role (`owner`, `admin`, or `member`), preserving at least one owner. Requires owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/members/me": {
+      "delete": {
+        "tags": ["members"],
+        "operationId": "members.leave",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LastOwnerRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastOwnerRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Leave Organization",
+        "description": "Removes the signed-in user's own membership from the Organization while preserving at least one owner and the hosted Billing Account owner. Exempt from Organization-required 2FA enforcement so unenrolled members can leave.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/members/{memberId}": {
       "delete": {
         "tags": ["members"],
@@ -6434,11 +6995,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -6569,11 +7133,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6675,11 +7246,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -6845,11 +7419,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -6987,11 +7564,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7591,11 +8175,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7697,11 +8288,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -7864,11 +8458,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7988,11 +8589,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -8129,11 +8733,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -8273,11 +8880,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -8410,11 +9024,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -8585,11 +9202,18 @@
             }
           },
           "403": {
-            "description": "BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -8762,11 +9386,18 @@
             }
           },
           "403": {
-            "description": "BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -8984,11 +9615,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -9101,11 +9739,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -9254,11 +9895,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -9390,11 +10038,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -9650,11 +10301,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -9794,11 +10452,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10006,11 +10671,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10135,11 +10807,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -10498,11 +11173,18 @@
             }
           },
           "403": {
-            "description": "RecentSignInRequired",
+            "description": "RecentSignInRequired | OrganizationTwoFactorRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10640,11 +11322,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10764,11 +11453,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -11013,11 +11705,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -11149,11 +11844,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11307,11 +12009,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11422,11 +12131,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -11592,11 +12304,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11729,11 +12448,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -11876,11 +12598,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -12031,11 +12756,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -12156,11 +12884,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -12335,11 +13066,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -12504,11 +13238,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -12636,11 +13373,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -12771,11 +13511,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -12912,11 +13659,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13076,11 +13830,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13182,11 +13943,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -13369,11 +14133,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13481,11 +14252,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -13616,11 +14390,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13722,11 +14503,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -13901,11 +14685,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14025,11 +14816,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -14198,11 +14992,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -14341,11 +15138,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -14510,11 +15310,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly | OrganizationSuspended",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -14659,11 +15462,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14783,11 +15593,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -15242,11 +16055,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -15421,11 +16237,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -15533,11 +16356,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -15651,11 +16481,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -15790,13 +16627,16 @@
             }
           },
           "403": {
-            "description": "McpHumanApprovalRequired | InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
+            "description": "McpHumanApprovalRequired | OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/McpHumanApprovalRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
@@ -16053,13 +16893,16 @@
             }
           },
           "403": {
-            "description": "McpHumanApprovalRequired | InsufficientRole | BillingAccountReadOnly",
+            "description": "McpHumanApprovalRequired | OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/McpHumanApprovalRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
@@ -16221,11 +17064,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16327,11 +17177,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -16497,11 +17350,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16649,11 +17509,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16773,11 +17640,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -16926,11 +17796,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -17091,11 +17964,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -17217,11 +18097,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -17377,11 +18260,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -17483,11 +18373,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -17643,11 +18536,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -17767,11 +18667,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -17918,11 +18821,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -18071,6 +18977,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -18187,11 +19103,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -18969,11 +19888,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -19670,11 +20592,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -19822,11 +20747,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -19977,11 +20905,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -20113,11 +21044,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -20259,11 +21193,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -20385,11 +21326,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -20538,11 +21486,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -20684,11 +21635,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -20866,11 +21820,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -21032,11 +21989,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -21185,11 +22149,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -21331,11 +22298,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -21494,11 +22464,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -21647,11 +22624,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -21793,11 +22773,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -21956,11 +22939,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -22082,11 +23072,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -22243,11 +23236,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -22375,11 +23371,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -22524,11 +23523,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -23081,11 +24087,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -23538,11 +24547,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -23701,11 +24713,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -23864,11 +24879,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -24077,11 +25095,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -24210,11 +25231,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -24399,11 +25423,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -24532,11 +25559,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -24658,11 +25692,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -24809,11 +25846,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -24937,6 +25977,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -25034,11 +26084,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -25194,11 +26247,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -25349,11 +26405,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -25459,6 +26522,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
                 }
               }
             }
@@ -25570,11 +26643,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -25749,11 +26825,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -25874,11 +26957,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -26072,11 +27158,18 @@
             }
           },
           "403": {
-            "description": "BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -26258,11 +27351,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -26364,11 +27464,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -26780,11 +27883,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -26904,11 +28014,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -27310,11 +28423,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -27436,11 +28556,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -27589,11 +28712,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -27718,11 +28848,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -27836,11 +28973,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -27949,11 +29089,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -28203,11 +29346,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -28329,11 +29475,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -28475,11 +29624,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -28606,11 +29758,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -28814,11 +29969,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -28947,11 +30105,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -29083,11 +30244,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -29259,11 +30423,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -29378,11 +30549,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -29510,11 +30684,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -29618,11 +30799,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly | OrganizationSuspended",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -29871,6 +31055,8 @@
                 "invitation_revoked",
                 "organization_deleted",
                 "organization_suspended",
+                "organization_two_factor_required_disabled",
+                "organization_two_factor_required_enabled",
                 "organization_unsuspended",
                 "organization_transfer_initiated",
                 "organization_transfer_cancelled",
@@ -29909,11 +31095,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -30019,6 +31212,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound",
             "content": {
@@ -30116,11 +31319,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -30285,6 +31491,16 @@
               }
             }
           },
+          "403": {
+            "description": "OrganizationTwoFactorRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                }
+              }
+            }
+          },
           "404": {
             "description": "OrganizationNotFound | SendingDomainNotFound",
             "content": {
@@ -30410,11 +31626,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -30572,11 +31791,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -30705,11 +31927,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -30997,11 +32222,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -31208,11 +32436,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -31344,11 +32579,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -31524,11 +32762,14 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
                     },
@@ -31705,11 +32946,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -31821,11 +33069,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -32469,11 +33720,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -32650,11 +33908,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -32779,11 +34044,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -32913,11 +34185,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -33584,11 +34859,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -33727,11 +35005,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -33886,11 +35171,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -34012,11 +35304,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -34182,11 +35477,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -34335,11 +35633,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -34552,11 +35853,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -34776,11 +36080,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -34919,11 +36226,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -35062,11 +36372,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -35234,11 +36547,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -35394,11 +36710,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -35568,11 +36887,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -35831,11 +37157,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -36071,11 +37404,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -36381,11 +37717,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -36507,11 +37850,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -36651,11 +37997,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -36787,11 +38136,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -36931,11 +38283,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -37067,11 +38422,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -37224,11 +38582,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -37372,11 +38733,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -37500,11 +38864,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -37606,11 +38977,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -37768,11 +39142,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -37892,11 +39273,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -38058,11 +39442,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -38201,11 +39588,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -38398,11 +39788,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -38548,11 +39941,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -38701,11 +40097,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -38897,11 +40296,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -39037,11 +40443,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -39180,11 +40593,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -39309,11 +40729,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -39609,11 +41032,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -39751,11 +41181,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -39983,11 +41416,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -40101,11 +41541,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -40526,11 +41969,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -40980,11 +42426,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -41106,11 +42559,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -41286,11 +42742,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -41422,11 +42885,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -41631,11 +43097,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -41737,11 +43210,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -42155,11 +43631,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -42340,11 +43819,18 @@
             }
           },
           "403": {
-            "description": "BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -42481,11 +43967,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -42605,11 +44098,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -43050,11 +44546,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -43183,11 +44682,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -43376,11 +44878,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -43513,11 +45022,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -43653,11 +45169,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -43843,11 +45362,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -44219,11 +45741,14 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
+            "description": "OrganizationTwoFactorRequired | OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | CrossOrganizationCloneNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
                     },
@@ -44378,11 +45903,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -44504,11 +46036,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -44638,11 +46173,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -44774,11 +46312,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -44931,11 +46472,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -45079,11 +46623,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -45225,11 +46772,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -45331,11 +46885,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -45539,11 +47096,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -45663,11 +47227,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -45862,11 +47429,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -45995,11 +47565,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -46131,11 +47708,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly | LockedRegionModificationNotAllowed",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -46313,11 +47893,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -46429,11 +48016,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -46618,11 +48208,14 @@
             }
           },
           "403": {
-            "description": "InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
                     },
@@ -49521,6 +51114,28 @@
         "required": ["_tag", "required"],
         "additionalProperties": false,
         "description": "Returned with `403` when the Organization API key does not grant the required scope."
+      },
+      "OrganizationTwoFactorRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationTwoFactorRequired"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "organizationName": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail", "organizationId"],
+        "additionalProperties": false,
+        "description": "Organization Two Factor Required schema."
       },
       "ImageNotFoundEncoded": {
         "type": "object",
@@ -58798,6 +60413,8 @@
               "invitation_revoked",
               "organization_deleted",
               "organization_suspended",
+              "organization_two_factor_required_disabled",
+              "organization_two_factor_required_enabled",
               "organization_unsuspended",
               "organization_transfer_initiated",
               "organization_transfer_cancelled",
@@ -67101,6 +68718,9 @@
               }
             ]
           },
+          "requireTwoFactor": {
+            "type": "boolean"
+          },
           "ownBillingAccount": {
             "type": "boolean"
           },
@@ -67127,6 +68747,7 @@
           "trackingDomainLastCheck",
           "suspendedAt",
           "suspendedReason",
+          "requireTwoFactor",
           "ownBillingAccount",
           "role"
         ],
@@ -68618,6 +70239,46 @@
         ],
         "additionalProperties": false,
         "description": "Hosted Organization ownership transfer request metadata visible to the source Billing Account owner."
+      },
+      "TwoFactorEnrollmentRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TwoFactorEnrollmentRequired"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false,
+        "description": "Two Factor Enrollment Required schema."
+      },
+      "OrganizationTwoFactorPolicyEncoded": {
+        "type": "object",
+        "properties": {
+          "enrolledMemberCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "requireTwoFactor": {
+            "type": "boolean"
+          },
+          "totalMemberCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "enrolledMemberCount",
+          "requireTwoFactor",
+          "totalMemberCount"
+        ],
+        "additionalProperties": false,
+        "description": "Organization Two Factor Policy schema."
       },
       "AddressCheckSettings": {
         "type": "object",

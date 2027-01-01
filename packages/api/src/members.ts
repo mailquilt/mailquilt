@@ -1,6 +1,8 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
+  asMemberOfIgnoringTwoFactor,
+  leaveOrganization,
   listMembers,
   removeMember,
   updateMemberRole,
@@ -22,6 +24,12 @@ export const MembersHandlers = HttpApiBuilder.group(
       .handle("updateRole", ({ params, payload }) =>
         updateMemberRole(params.memberId, payload.role).pipe(
           asWritableMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("leave", ({ params }) =>
+        leaveOrganization.pipe(
+          asMemberOfIgnoringTwoFactor(params.organizationId, "member"),
           signedIn
         )
       )

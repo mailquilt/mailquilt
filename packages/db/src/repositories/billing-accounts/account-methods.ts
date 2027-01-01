@@ -635,6 +635,7 @@ export const makeBillingAccountMethods = (deps: {
                 publicArchiveSlug: null,
                 publicArchiveTitle: null,
                 recipientLocale: "en",
+                requireTwoFactor: false,
                 role: "owner",
                 suspendedAt: null,
                 suspendedReason: null,

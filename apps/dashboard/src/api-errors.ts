@@ -17,6 +17,7 @@ const PLAN_LABELS: Record<Plan, string> = {
 const COMMON_API_ERROR_TAGS = [
   "RecentSignInRequired",
   "OrganizationSuspended",
+  "OrganizationTwoFactorRequired",
   "TrackingDomainRequired",
   "BillingAccountReadOnly",
   "OrganizationLimitReached",
@@ -25,6 +26,7 @@ const COMMON_API_ERROR_TAGS = [
   "CrossOrganizationCloneNotAllowed",
   "RateLimited",
   "SignInRequired",
+  "TwoFactorEnrollmentRequired",
 ] as const;
 
 export type CommonApiErrorTag = (typeof COMMON_API_ERROR_TAGS)[number];
@@ -209,11 +211,15 @@ const DEFAULT_API_ERROR_MESSAGES: Record<
   OrganizationLimitReached: (error) => organizationLimitReachedMessage(error),
   OrganizationSuspended:
     "Sending for this organization is suspended. Contact your instance administrator before sending.",
+  OrganizationTwoFactorRequired:
+    "This organization requires two-factor authentication. Set up 2FA on your account to continue.",
   RateLimited: (error) => rateLimitedMessage(error),
   RecentSignInRequired: () => recentSignInMessage(),
   SignInRequired: "You’ve been signed out. Sign in again, then try again.",
   TrackingDomainRequired:
     "Verify a tracking domain in Organization settings or turn off open and click tracking, then try again.",
+  TwoFactorEnrollmentRequired:
+    "Enable two-factor authentication on your own account before requiring it for everyone.",
 };
 
 const resolveHandler = (handler: ApiErrorHandler, error: Error) =>

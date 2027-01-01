@@ -504,6 +504,7 @@ export type {
 
 export {
   asMemberOf,
+  asMemberOfIgnoringTwoFactor,
   asWritableMemberOf as asWritableOrganizationMemberOf,
   createOrganization,
   deleteOrganization,
@@ -557,11 +558,17 @@ export {
 } from "./organizations/security-events.ts";
 
 export {
+  leaveOrganization,
   listMembers,
   Members,
   removeMember,
   updateMemberRole,
 } from "./organizations/members.ts";
+
+export {
+  getOrganizationTwoFactorPolicy,
+  updateOrganizationTwoFactorPolicy,
+} from "./organizations/two-factor-policy.ts";
 
 export {
   acceptInvitation,

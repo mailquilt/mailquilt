@@ -2494,6 +2494,17 @@ export type OrganizationSuspendedEncoded = {
 };
 
 /**
+ * Organization Two Factor Required schema.
+ * @public
+ */
+export type OrganizationTwoFactorRequiredEncoded = {
+  readonly _tag: "OrganizationTwoFactorRequired";
+  readonly detail: string;
+  readonly organizationId: string;
+  readonly organizationName?: string | undefined;
+};
+
+/**
  * Outbound Webhook Delivery schema.
  * @public
  */
@@ -3769,6 +3780,7 @@ export type MailquiltErrorTag =
   | "NoSubscribedContacts"
   | "OrganizationNotFound"
   | "OrganizationSuspended"
+  | "OrganizationTwoFactorRequired"
   | "OutboundWebhookDeliveryNotFound"
   | "OutboundWebhookDeliveryNotRetryable"
   | "OutboundWebhookLimitReached"

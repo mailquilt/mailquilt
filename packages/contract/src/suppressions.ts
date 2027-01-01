@@ -14,6 +14,7 @@ import {
   BillingAccountReadOnlyError,
   InsufficientScopeError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
   SuppressionNotFoundError,
@@ -45,6 +46,7 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -61,6 +63,7 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
         ],
@@ -83,6 +86,7 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -104,6 +108,7 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

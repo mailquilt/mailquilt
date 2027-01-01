@@ -25,6 +25,7 @@ import {
   McpOAuthInvalidGrant,
   McpOAuthInvalidRequest,
   McpOAuthInvalidScope,
+  OrganizationTwoFactorRequired,
   parseRequestedMcpScopes,
   SignInRequired,
   validateCimdClientId,
@@ -566,6 +567,23 @@ export const authenticateMcpBearerToken = (rawToken: string) =>
       }
 
       const grant = found.value;
+
+      if (grant.requireTwoFactor === true && grant.twoFactorEnabled !== true) {
+        const detail =
+          "This organization requires two-factor authentication. Enroll 2FA on your account before using MCP OAuth tokens.";
+
+        return yield* grant.organizationName === undefined
+          ? new OrganizationTwoFactorRequired({
+              detail,
+              organizationId: grant.organizationId,
+            })
+          : new OrganizationTwoFactorRequired({
+              detail,
+              organizationId: grant.organizationId,
+              organizationName: grant.organizationName,
+            });
+      }
+
       const rateLimitKey = `mcp-grant:${grant.id}`;
       yield* consumeRateLimit(rateLimitKey, MCP_OAUTH_RATE_LIMIT_RULE);
       yield* store.touchGrantLastUsed(grant.id, now);

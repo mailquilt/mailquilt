@@ -1051,15 +1051,14 @@ layer(MembersAndRolesApp, { timeout: "2 minutes" })(
       Effect.gen(function* enforceMemberAllowed() {
         const { memberAllowed } = yield* RoleMatrixFixtures;
 
-        const memberEntries = tenantEndpointMatrixEntries().filter(
-          ([, { role }]) => role === "member"
-        );
-
         yield* runAllowedTier(
           "member",
-          memberEntries,
+          tenantEndpointMatrixEntries().filter(
+            ([, { role }]) => role === "member"
+          ),
           memberAllowed.member,
-          memberAllowed.target
+          memberAllowed.target,
+          "DELETE /api/organizations/:organizationId/members/me"
         );
       })
     );

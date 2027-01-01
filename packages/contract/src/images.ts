@@ -14,6 +14,7 @@ import {
   InsufficientScopeError,
   InvalidImageFileError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
   StorageUnavailableError,
@@ -38,6 +39,7 @@ export class ImagesApi extends HttpApiGroup.make("images")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -51,6 +53,7 @@ export class ImagesApi extends HttpApiGroup.make("images")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -82,6 +85,7 @@ export class ImagesApi extends HttpApiGroup.make("images")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

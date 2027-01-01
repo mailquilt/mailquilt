@@ -1,7 +1,9 @@
 import { Sidebar } from "@cloudflare/kumo";
-import { hasRole } from "@repo/domain";
+import { hasRole, OrganizationIdSchema } from "@repo/domain";
 import type { Organization, OrganizationId } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Option, Predicate, Schema } from "effect";
 import {
   lazy,
   Suspense,
@@ -11,8 +13,10 @@ import {
   useState,
 } from "react";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { sentenceEnd } from "../audience/format.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
+import { authClient, refreshSession } from "../auth/auth-client.ts";
 import {
   useBillingOrganizationsHealth,
   useOrganizationBilling,
@@ -23,6 +27,7 @@ import { countHealthBuckets } from "../billing/organizations-health.ts";
 import { CreditCardIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx";
+import { OrganizationTwoFactorGate } from "../organizations/organization-two-factor-gate.tsx";
 import { OrganizationsUnavailable } from "../organizations/organizations-unavailable.tsx";
 import {
   parentRouteForOrganizationSwitch,
@@ -326,6 +331,106 @@ const OrganizationFallbackNotifier = () => {
   return null;
 };
 
+const decodeOrganizationIdOption =
+  Schema.decodeUnknownOption(OrganizationIdSchema);
+
+const readTwoFactorErrorOrganizationId = (
+  error: Error,
+  fallbackId: OrganizationId | undefined
+) => {
+  if (Predicate.hasProperty(error, "organizationId")) {
+    const parsed = decodeOrganizationIdOption(error.organizationId);
+
+    if (Option.isSome(parsed)) {
+      return parsed.value;
+    }
+  }
+
+  return fallbackId ?? null;
+};
+
+const useTwoFactorBlockedOrgId = (
+  activeId: OrganizationId | undefined,
+  twoFactorEnabled: boolean
+) => {
+  const queryClient = useQueryClient();
+
+  const [blockedTwoFactorOrgId, setBlockedTwoFactorOrgId] =
+    useState<OrganizationId | null>(null);
+
+  const activeIdRef = useRef(activeId);
+  const previousTwoFactorRef = useRef(twoFactorEnabled);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!previousTwoFactorRef.current && twoFactorEnabled) {
+      setBlockedTwoFactorOrgId(null);
+    }
+
+    previousTwoFactorRef.current = twoFactorEnabled;
+  }, [twoFactorEnabled]);
+
+  useEffect(() => {
+    let active = true;
+    const cache = queryClient.getQueryCache();
+
+    const unsubscribe = cache.subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "error") {
+        return;
+      }
+
+      if (!isApiErrorTag(event.action.error, "OrganizationTwoFactorRequired")) {
+        return;
+      }
+
+      const targetOrgId = readTwoFactorErrorOrganizationId(
+        event.action.error,
+        activeIdRef.current
+      );
+
+      if (targetOrgId === null || targetOrgId !== activeIdRef.current) {
+        return;
+      }
+
+      const recheckSession = async () => {
+        const result = await refreshSession();
+
+        if (!active || !result.ok || !result.hasSession) {
+          return;
+        }
+
+        const refreshedTwoFactor =
+          authClient.$store.atoms.session?.get().data?.user.twoFactorEnabled ===
+          true;
+
+        if (refreshedTwoFactor) {
+          setBlockedTwoFactorOrgId((current) =>
+            current === targetOrgId ? null : current
+          );
+        }
+      };
+
+      setBlockedTwoFactorOrgId(targetOrgId);
+      void recheckSession();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [queryClient]);
+
+  return {
+    blockedTwoFactorOrgId,
+    clearBlockedTwoFactor: () => {
+      setBlockedTwoFactorOrgId(null);
+    },
+  };
+};
+
 /**
  * Everything a signed-in person sees: the page in the frame (`Frame`), with
  * their Organization, its navigation counts and their account. Pages own
@@ -333,12 +438,81 @@ const OrganizationFallbackNotifier = () => {
  */
 export const AppShell = ({ children }: { children: React.ReactNode }) => {
   const account = useAccount();
-  const { active } = useOrganizations();
+  const { active, organizations, switchTo } = useOrganizations();
   const { status } = useOrganizationsStatus();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const onNonOrganizationRoute = isNonOrganizationRoute(pathname);
   const blockedByOrganizations = status === "failed" && !onNonOrganizationRoute;
+
+  const { blockedTwoFactorOrgId, clearBlockedTwoFactor } =
+    useTwoFactorBlockedOrgId(active?.id, account.twoFactorEnabled === true);
+
+  const redirectToParentIfDeepEntityRoute = () => {
+    const redirectTarget = parentRouteForOrganizationSwitch(pathname);
+
+    if (redirectTarget !== null) {
+      void navigate({ ...redirectTarget, replace: true });
+    }
+  };
+
+  const twoFactorBlocked =
+    !onNonOrganizationRoute &&
+    active !== null &&
+    (blockedTwoFactorOrgId === active.id ||
+      (account.twoFactorEnabled !== true && active.requireTwoFactor));
+
+  if (twoFactorBlocked && active !== null) {
+    return (
+      <OrganizationTwoFactorGate
+        account={account}
+        onLeftOrganization={() => {
+          clearBlockedTwoFactor();
+          redirectToParentIfDeepEntityRoute();
+        }}
+        onSelectOrganization={(nextId) => {
+          clearBlockedTwoFactor();
+          switchTo(nextId);
+          redirectToParentIfDeepEntityRoute();
+        }}
+        organization={active}
+        organizations={organizations}
+      />
+    );
+  }
+
+  return (
+    <AppShellFrame
+      account={account}
+      active={active}
+      blockedByOrganizations={blockedByOrganizations}
+      onNonOrganizationRoute={onNonOrganizationRoute}
+      pathname={pathname}
+      status={status}
+    >
+      {children}
+    </AppShellFrame>
+  );
+};
+
+const AppShellFrame = ({
+  account,
+  active,
+  blockedByOrganizations,
+  children,
+  onNonOrganizationRoute,
+  pathname,
+  status,
+}: {
+  readonly account: ReturnType<typeof useAccount>;
+  readonly active: Organization | null;
+  readonly blockedByOrganizations: boolean;
+  readonly children: React.ReactNode;
+  readonly onNonOrganizationRoute: boolean;
+  readonly pathname: string;
+  readonly status: ReturnType<typeof useOrganizationsStatus>["status"];
+}) => {
+  const navigate = useNavigate();
 
   const [paletteMounted, setPaletteMounted] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);

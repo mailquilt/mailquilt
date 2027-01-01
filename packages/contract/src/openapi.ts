@@ -332,6 +332,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "mcp.rejectApproval",
   "mcp.revokeGrant",
   "members.list",
+  "members.leave",
   "members.remove",
   "members.updateRole",
   "operations.listFailedJobs",
@@ -349,6 +350,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.get",
   "organizations.getAddressCheckSettings",
   "organizations.getTrackingDomainConnect",
+  "organizations.getTwoFactorPolicy",
   "organizations.list",
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.sidebarCounts",
@@ -362,6 +364,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
   "organizations.updateTransactionalSettings",
+  "organizations.updateTwoFactorPolicy",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
   "providerConnections.configurePostmarkWebhooks",
@@ -994,6 +997,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "organizations.getTwoFactorPolicy",
+    {
+      description:
+        "Returns the Organization's two-factor authentication enforcement policy together with enrolled and total member counts. Readable by all Members.",
+      summary: "Get two-factor authentication policy",
+    },
+  ],
+  [
+    "organizations.updateTwoFactorPolicy",
+    {
+      description:
+        "Enables or disables Organization-required two-factor authentication for browser sessions and MCP OAuth grants (API keys remain exempt). Requires owner or admin role, a sign-in within the last 10 minutes, and enrolled 2FA on the caller's own account when enabling.",
+      summary: "Update two-factor authentication policy",
+    },
+  ],
+  [
     "apiKeys.list",
     {
       description:
@@ -1030,6 +1049,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Changes a Member's role (`owner`, `admin`, or `member`), preserving at least one owner. Requires owner role and a sign-in within the last 10 minutes.",
       summary: "Update a Member's role",
+    },
+  ],
+  [
+    "members.leave",
+    {
+      description:
+        "Removes the signed-in user's own membership from the Organization while preserving at least one owner and the hosted Billing Account owner. Exempt from Organization-required 2FA enforcement so unenrolled members can leave.",
+      summary: "Leave Organization",
     },
   ],
   [

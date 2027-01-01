@@ -162,6 +162,50 @@ export const useRemoveMember = (organizationId: OrganizationId) => {
   });
 };
 
+export const useLeaveOrganization = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+  const organizationsState = useContext(OrganizationsContext);
+  const account = useAccount();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) => client.members.leave({ params: { organizationId } })),
+    onSuccess: async () => {
+      organizationsState?.suppressFallback(organizationId);
+
+      const orgQueryKey = organizationsQueryKey(account.id);
+
+      const currentList =
+        queryClient.getQueryData<readonly Organization[]>(orgQueryKey) ?? [];
+
+      if (organizationsState?.active?.id === organizationId) {
+        const next = currentList.find(
+          (organization) => organization.id !== organizationId
+        );
+
+        if (next) {
+          organizationsState.choose(next.id);
+        } else {
+          organizationsState.clearChoice();
+        }
+      }
+
+      await updateQueryData<readonly Organization[]>(
+        queryClient,
+        orgQueryKey,
+        (organizations = []) =>
+          organizations.filter(
+            (organization) => organization.id !== organizationId
+          )
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: orgQueryKey,
+      });
+    },
+  });
+};
+
 export const useInvitations = (
   organizationId: OrganizationId,
   enabled: boolean

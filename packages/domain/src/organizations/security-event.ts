@@ -39,6 +39,8 @@ export const SecurityEventKindSchema = Schema.Literals([
   "invitation_revoked",
   "organization_deleted",
   "organization_suspended",
+  "organization_two_factor_required_disabled",
+  "organization_two_factor_required_enabled",
   "organization_unsuspended",
   "organization_transfer_initiated",
   "organization_transfer_cancelled",

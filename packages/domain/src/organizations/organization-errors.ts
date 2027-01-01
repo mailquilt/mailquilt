@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { BillingStatusSchema, PlanSchema } from "../billing/billing.ts";
+import { OrganizationIdSchema } from "../ids.ts";
 import { ApiKeyScopeSchema } from "./api-key.ts";
 import { RoleSchema } from "./organization.ts";
 
@@ -52,6 +53,30 @@ export class OrganizationNotFound extends Schema.TaggedError<OrganizationNotFoun
 export class OrganizationSuspended extends Schema.TaggedError<OrganizationSuspended>()(
   "OrganizationSuspended",
   {}
+) {}
+
+/**
+ * The Organization requires enrolled two-factor authentication for browser
+ * sessions and MCP OAuth grants, and the acting user has not enabled 2FA.
+ */
+export class OrganizationTwoFactorRequired extends Schema.TaggedError<OrganizationTwoFactorRequired>()(
+  "OrganizationTwoFactorRequired",
+  {
+    detail: Schema.String,
+    organizationId: OrganizationIdSchema,
+    organizationName: Schema.optionalKey(Schema.String),
+  }
+) {}
+
+/**
+ * Enabling Organization-required two-factor authentication requires the acting
+ * owner or admin to enroll 2FA on their own account first to prevent lockout.
+ */
+export class TwoFactorEnrollmentRequired extends Schema.TaggedError<TwoFactorEnrollmentRequired>()(
+  "TwoFactorEnrollmentRequired",
+  {
+    detail: Schema.String,
+  }
 ) {}
 
 /** The Organization has no postal address yet, and every Campaign must end with one. */

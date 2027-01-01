@@ -18,6 +18,7 @@ import {
   InvalidTemplateContentError,
   LockedRegionModificationNotAllowedError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -40,6 +41,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -53,6 +55,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         ContentBlockLimitReachedError,
@@ -72,6 +75,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContentBlockNotFoundError,
@@ -89,6 +93,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           InvalidTemplateContentError,
@@ -110,6 +115,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           InvalidTemplateContentError,
           RateLimitedError,
@@ -128,6 +134,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           InvalidTemplateContentError,
@@ -149,6 +156,7 @@ export class ContentBlocksApi extends HttpApiGroup.make("contentBlocks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

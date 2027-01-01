@@ -405,6 +405,8 @@ export const organizations = pgTable(
     }),
     /** Latest CNAME verification diagnostics for the custom tracking domain, or `null` before first check or after a change. */
     trackingDomainLastCheck: jsonb("tracking_domain_last_check"),
+    /** Whether browser sessions and MCP OAuth grants require enrolled two-factor authentication. */
+    requireTwoFactor: boolean("require_two_factor").notNull().default(false),
     /** When an instance admin suspended sending for this Organization, or `null` when active. */
     suspendedAt: timestamp("suspended_at", { withTimezone: true }),
     /** Why an instance admin suspended this Organization, or `null` when active. */
@@ -2688,7 +2690,7 @@ export const securityEvents = pgTable(
     index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_two_factor_required_disabled', 'organization_two_factor_required_enabled', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')`
     ),
   ]
 );

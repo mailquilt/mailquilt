@@ -118,6 +118,7 @@ const makeOrg = (trackingDomain: string | null) =>
     name: "Fernhill Coffee",
     onboardingGoal: null,
     ownBillingAccount: true,
+    requireTwoFactor: false,
     postalAddress: "412 Cedar Lane, Portland, OR",
     publicArchiveDescription: null,
     publicArchiveEnabled: false,

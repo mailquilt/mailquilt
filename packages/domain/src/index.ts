@@ -119,9 +119,11 @@ export {
   OrganizationLimitReached,
   OrganizationNotFound,
   OrganizationSuspended,
+  OrganizationTwoFactorRequired,
   PostalAddressRequired,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
+  TwoFactorEnrollmentRequired,
 } from "./organizations/organization-errors.ts";
 
 export {
@@ -690,6 +692,7 @@ export {
   OnboardingGoalSchema,
   Organization,
   OrganizationName,
+  OrganizationTwoFactorPolicy,
   PostalAddress,
   RoleSchema,
   SidebarCounts,

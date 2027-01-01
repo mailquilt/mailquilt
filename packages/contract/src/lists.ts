@@ -19,6 +19,7 @@ import {
   ListInUseError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
@@ -46,6 +47,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -58,6 +60,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -77,6 +80,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
         ListNotFoundError,
@@ -93,6 +97,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -117,6 +122,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -136,6 +142,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -160,6 +167,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           OrganizationSuspendedError,
@@ -181,6 +189,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ListNotFoundError,
@@ -198,6 +207,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

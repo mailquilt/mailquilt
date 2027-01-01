@@ -46,6 +46,7 @@ export const AccountSessionsLive = Layer.effect(
             ipAddress: sessions.ipAddress,
             sessionId: sessions.id,
             token: sessions.token,
+            twoFactorEnabled: users.twoFactorEnabled,
             userId: users.id,
           })
           .from(sessions)
@@ -66,6 +67,7 @@ export const AccountSessionsLive = Layer.effect(
                     ipAddress: row.ipAddress,
                     sessionId: row.sessionId,
                     token: row.token,
+                    twoFactorEnabled: row.twoFactorEnabled,
                     userId: UserIdSchema.make(row.userId),
                   })
             ),
@@ -86,16 +88,19 @@ export const AccountSessionsLive = Layer.effect(
                 expiresAt: sessions.expiresAt,
                 instanceAdmin: users.instanceAdmin,
                 ipAddress: sessions.ipAddress,
+                organizationName: organizations.name,
                 rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
                   select count(*)::int
                   from organizations as sibling
                   where sibling.billing_account_id = ${organizations.billingAccountId}
                     and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
                 ) end`,
+                requireTwoFactor: organizations.requireTwoFactor,
                 role: members.role,
                 sessionId: sessions.id,
                 suspendedAt: organizations.suspendedAt,
                 token: sessions.token,
+                twoFactorEnabled: users.twoFactorEnabled,
                 userId: users.id,
               })
               .from(sessions)
@@ -143,6 +148,7 @@ export const AccountSessionsLive = Layer.effect(
                 },
                 sessionId: row.sessionId,
                 token: row.token,
+                twoFactorEnabled: row.twoFactorEnabled,
                 userId: UserIdSchema.make(row.userId),
               });
             }
@@ -185,11 +191,14 @@ export const AccountSessionsLive = Layer.effect(
               organizationAccess: {
                 billingReadOnly,
                 organizationId,
+                organizationName: row.organizationName ?? undefined,
+                requireTwoFactor: row.requireTwoFactor === true,
                 role,
                 suspended,
               },
               sessionId: row.sessionId,
               token: row.token,
+              twoFactorEnabled: row.twoFactorEnabled,
               userId: UserIdSchema.make(row.userId),
             });
           }
@@ -201,10 +210,13 @@ export const AccountSessionsLive = Layer.effect(
               expiresAt: sessions.expiresAt,
               instanceAdmin: users.instanceAdmin,
               ipAddress: sessions.ipAddress,
+              organizationName: organizations.name,
+              requireTwoFactor: organizations.requireTwoFactor,
               role: members.role,
               sessionId: sessions.id,
               suspendedAt: organizations.suspendedAt,
               token: sessions.token,
+              twoFactorEnabled: users.twoFactorEnabled,
               userId: users.id,
             })
             .from(sessions)
@@ -243,11 +255,14 @@ export const AccountSessionsLive = Layer.effect(
             ipAddress: row.ipAddress,
             organizationAccess: {
               organizationId,
+              organizationName: row.organizationName ?? undefined,
+              requireTwoFactor: row.requireTwoFactor === true,
               role,
               suspended: row.suspendedAt !== null,
             },
             sessionId: row.sessionId,
             token: row.token,
+            twoFactorEnabled: row.twoFactorEnabled,
             userId: UserIdSchema.make(row.userId),
           });
         }),

@@ -23,6 +23,7 @@ import {
   IntegrationNotFoundError,
   InvalidIntegrationApiKeyError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -45,6 +46,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -60,6 +62,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           InvalidIntegrationApiKeyError,
@@ -80,6 +83,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           IntegrationNotFoundError,
@@ -101,6 +105,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           IntegrationNotFoundError,
           RateLimitedError,
@@ -118,6 +123,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -133,6 +139,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           CredentialsRequiredError,
@@ -155,6 +162,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           CredentialsRequiredError,
@@ -178,6 +186,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           AiWritingNotConfiguredError,
           RateLimitedError,
@@ -195,6 +204,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           BillingAccountReadOnlyError,
           AiWritingNotConfiguredError,
           InvalidIntegrationApiKeyError,

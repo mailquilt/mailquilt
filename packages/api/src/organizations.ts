@@ -6,6 +6,7 @@ import {
   deleteOrganization,
   getAddressCheckSettings,
   getOrganization,
+  getOrganizationTwoFactorPolicy,
   getSidebarCounts,
   getTrackingDomainConnect,
   listOrganizations,
@@ -16,6 +17,7 @@ import {
   updateBrandKit,
   updateOnboardingGoal,
   updateOrganizationName,
+  updateOrganizationTwoFactorPolicy,
   updatePostalAddress,
   updatePublicArchiveSettings,
   updateRecipientSettings,
@@ -201,6 +203,18 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateAddressCheckSettings", ({ params, payload }) =>
         updateAddressCheckSettings(payload).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("getTwoFactorPolicy", ({ params }) =>
+        getOrganizationTwoFactorPolicy.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("updateTwoFactorPolicy", ({ params, payload }) =>
+        updateOrganizationTwoFactorPolicy(payload.requireTwoFactor).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

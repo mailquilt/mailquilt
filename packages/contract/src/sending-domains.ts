@@ -21,6 +21,7 @@ import {
   DomainConnectUnavailableError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SendFailedError,
   SendingDomainAlreadyExistsError,
@@ -50,6 +51,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -65,6 +67,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainAlreadyExistsError,
@@ -84,6 +87,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           SendingDomainNotFoundError,
           RateLimitedError,
         ],
@@ -100,6 +104,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainNameTooLongError,
@@ -120,6 +125,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
@@ -139,6 +145,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
@@ -170,6 +177,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           SendingDomainNotFoundError,
           RateLimitedError,
@@ -187,6 +195,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
@@ -211,6 +220,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
@@ -234,6 +244,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           SendingDomainNotFoundError,

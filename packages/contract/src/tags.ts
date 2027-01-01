@@ -6,6 +6,7 @@ import {
   BillingAccountReadOnlyError,
   InsufficientScopeError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
   TagAlreadyExistsError,
@@ -28,6 +29,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -40,6 +42,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -58,6 +61,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
         TagNotFoundError,
@@ -74,6 +78,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -96,6 +101,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

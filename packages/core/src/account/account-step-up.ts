@@ -35,6 +35,7 @@ export interface ActiveAccountSession {
   readonly userId: UserId;
   readonly email: string;
   readonly instanceAdmin: boolean;
+  readonly twoFactorEnabled?: boolean | undefined;
   readonly organizationAccess?: PrefetchedOrganizationAccess | undefined;
 }
 

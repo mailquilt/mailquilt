@@ -96,6 +96,7 @@ const ORG_WITH_BRAND_KIT = {
   name: "Acme",
   onboardingGoal: null,
   ownBillingAccount: true,
+  requireTwoFactor: false,
   postalAddress: null,
   publicArchiveDescription: null,
   publicArchiveEnabled: false,

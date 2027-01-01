@@ -8,6 +8,7 @@ import {
   LastOwnerRequiredError,
   MemberNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
@@ -24,7 +25,12 @@ const memberParams = { ...organizationParams, memberId: MemberIdSchema };
 export class MembersApi extends HttpApiGroup.make("members")
   .add(
     HttpApiEndpoint.get("list", "/organizations/:organizationId/members", {
-      error: [SignInRequiredError, OrganizationNotFoundError, RateLimitedError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       success: Schema.Array(Member),
     })
@@ -37,6 +43,7 @@ export class MembersApi extends HttpApiGroup.make("members")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RecentSignInRequiredError,
@@ -52,12 +59,29 @@ export class MembersApi extends HttpApiGroup.make("members")
   )
   .add(
     HttpApiEndpoint.delete(
+      "leave",
+      "/organizations/:organizationId/members/me",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          LastOwnerRequiredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
       "remove",
       "/organizations/:organizationId/members/:memberId",
       {
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RecentSignInRequiredError,
           MemberNotFoundError,

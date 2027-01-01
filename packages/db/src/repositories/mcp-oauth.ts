@@ -218,17 +218,21 @@ export const McpOAuthStoreLive = Layer.effect(
               clientName: mcpOAuthTokens.clientName,
               id: mcpOAuthTokens.id,
               organizationId: mcpOAuthTokens.organizationId,
+              organizationName: organizations.name,
               rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
                 select count(*)::int
                 from organizations as sibling
                 where sibling.billing_account_id = ${organizations.billingAccountId}
                   and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
               ) end`,
+              requireTwoFactor: organizations.requireTwoFactor,
               scopes: mcpOAuthTokens.scopes,
               suspendedAt: organizations.suspendedAt,
+              twoFactorEnabled: users.twoFactorEnabled,
               userId: mcpOAuthTokens.userId,
             })
             .from(mcpOAuthTokens)
+            .innerJoin(users, eq(users.id, mcpOAuthTokens.userId))
             .innerJoin(
               members,
               and(
@@ -296,8 +300,11 @@ export const McpOAuthStoreLive = Layer.effect(
             clientName: row.clientName,
             id: McpOAuthGrantIdSchema.make(row.id),
             organizationId: OrganizationIdSchema.make(row.organizationId),
+            organizationName: row.organizationName,
+            requireTwoFactor: row.requireTwoFactor,
             scopes,
             suspended: row.suspendedAt !== null,
+            twoFactorEnabled: row.twoFactorEnabled,
             userId: UserIdSchema.make(row.userId),
           });
         }),
