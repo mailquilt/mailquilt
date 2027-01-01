@@ -9,8 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   collectUnmappedListmonkKeys,
+  CONSENT_EXPIRES_AT_TARGET,
   EMAIL_TARGET,
   initialMappingFor,
+  LEGAL_BASIS_TARGET,
   platformOptionFor,
   SKIP_COLUMN,
   statusColumnIndicesFor,
@@ -452,5 +454,17 @@ describe(validateFile, () => {
     });
 
     expect(statusColumnIndicesFor(job)).toStrictEqual(new Set([1, 2, 3, 4]));
+  });
+
+  it("auto-detects legal_basis and consent_expires_at columns in initialMappingFor", () => {
+    const mapped = initialMappingFor(
+      "csv",
+      ["email", "legal_basis", "consent_expires_at"],
+      []
+    );
+
+    expect(mapped[0]).toBe(EMAIL_TARGET);
+    expect(mapped[1]).toBe(LEGAL_BASIS_TARGET);
+    expect(mapped[2]).toBe(CONSENT_EXPIRES_AT_TARGET);
   });
 });

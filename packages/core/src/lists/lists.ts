@@ -2,6 +2,7 @@ import type {
   AddedToList,
   ConfirmationEmail,
   ConfirmationEmailInput,
+  ConsentLegalBasis,
   ContactId,
   ContactNotFound,
   ListId,
@@ -11,9 +12,12 @@ import type {
   ProviderConnectionNotFound,
   SubscriptionNotPending,
 } from "@repo/domain";
-import { List } from "@repo/domain";
-import { Context, Effect, Option } from "effect";
-import type { DateTime } from "effect";
+import {
+  InvalidConsentExpiry,
+  List,
+  resolveConsentExpiryInput,
+} from "@repo/domain";
+import { Context, DateTime, Effect, Option } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
@@ -121,7 +125,11 @@ export class Lists extends Context.Service<
       contacts: readonly ContactId[],
       onPending: (contactIds: readonly ContactId[]) => Effect.Effect<void>,
       source?: MembershipActor,
-      onSubscribed?: (contactIds: readonly ContactId[]) => Effect.Effect<void>
+      onSubscribed?: (contactIds: readonly ContactId[]) => Effect.Effect<void>,
+      consent?: {
+        readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+        readonly legalBasis?: ConsentLegalBasis | undefined;
+      }
     ) => Effect.Effect<
       AddedToList,
       ListNotFound | ContactNotFound,
@@ -247,12 +255,32 @@ export const getList = (id: ListId) =>
  * to it. On a double opt-in List, new Subscriptions start `pending` and their
  * confirmation emails are queued in the same transaction.
  */
-export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
+export const addToList = (
+  list: ListId,
+  contacts: readonly ContactId[],
+  consent?: {
+    readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+    readonly legalBasis?: ConsentLegalBasis | undefined;
+  }
+) =>
   Effect.gen(function* addContactsToList() {
     const lists = yield* Lists;
     const queue = yield* Queue;
     const organizationId = yield* currentOrganizationId;
     const source = yield* currentConsentActor;
+    const now = yield* DateTime.now;
+
+    const resolvedConsent = resolveConsentExpiryInput(
+      consent?.legalBasis ?? "express",
+      consent?.consentExpiresAt,
+      now
+    );
+
+    if (!resolvedConsent.ok) {
+      return yield* new InvalidConsentExpiry({
+        detail: resolvedConsent.detail,
+      });
+    }
 
     const subscribedContactIds: ContactId[] = [];
 
@@ -286,7 +314,11 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
       (addedIds) =>
         Effect.sync(() => {
           subscribedContactIds.push(...addedIds);
-        })
+        }),
+      {
+        consentExpiresAt: resolvedConsent.consentExpiresAt,
+        legalBasis: resolvedConsent.legalBasis,
+      }
     );
 
     for (const contactId of subscribedContactIds) {

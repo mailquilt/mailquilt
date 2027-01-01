@@ -1605,6 +1605,27 @@ export const ENDPOINT_MATRIX = {
     ],
     scopes: ["contacts:write"],
   },
+  "PUT /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/consent":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { contactId, listId, organizationId }) =>
+        client.contacts.updateSubscriptionConsent({
+          params: { contactId, listId, organizationId },
+          payload: { legalBasis: "express" },
+        }),
+      scopes: ["contacts:write"],
+    },
+  "POST /api/organizations/:organizationId/contacts/:contactId/lists/:listId/reconfirm":
+    {
+      access: "api-key",
+      role: "member",
+      call: (client, { contactId, listId, organizationId }) =>
+        client.contacts.sendReconfirmation({
+          params: { contactId, listId, organizationId },
+        }),
+      scopes: ["contacts:write"],
+    },
   "POST /api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe":
     {
       access: "api-key",

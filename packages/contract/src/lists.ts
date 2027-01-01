@@ -1,6 +1,7 @@
 import {
   AddedToList,
   ConfirmationEmailInput,
+  ConsentLegalBasisSchema,
   ContactIdSchema,
   List,
   ListIdSchema,
@@ -16,6 +17,7 @@ import {
   BillingAccountReadOnlyError,
   ContactNotFoundError,
   InsufficientScopeError,
+  InvalidConsentExpiryError,
   ListInUseError,
   ListNotFoundError,
   OrganizationNotFoundError,
@@ -150,12 +152,17 @@ export class ListsApi extends HttpApiGroup.make("lists")
           RateLimitedError,
           ListNotFoundError,
           ContactNotFoundError,
+          InvalidConsentExpiryError,
         ],
         params: listParams,
         payload: Schema.Struct({
+          consentExpiresAt: Schema.optionalKey(
+            Schema.NullOr(Schema.DateTimeUtc)
+          ),
           contactIds: Schema.NonEmptyArray(ContactIdSchema).check(
             Schema.isMaxLength(MAX_CONTACTS_ADDED_AT_ONCE)
           ),
+          legalBasis: Schema.optionalKey(ConsentLegalBasisSchema),
         }),
         success: AddedToList,
       }

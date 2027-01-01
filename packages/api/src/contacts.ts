@@ -14,9 +14,12 @@ import {
   listContactConsentEvents,
   listContacts,
   removeContact,
+  sendReconfirmationEmail,
   unsubscribeContactFromList,
   updateContact,
+  updateSubscriptionConsent,
 } from "@repo/core";
+import { SendFailed } from "@repo/domain";
 import type { ApiKeyScope, ContactTimelineCategory } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
@@ -98,7 +101,9 @@ export const ContactsHandlers = HttpApiBuilder.group(
           payload.fields ?? {},
           {
             clickProfilingAllowed: payload.clickProfilingAllowed,
+            consentExpiresAt: payload.consentExpiresAt,
             consentManagerRef,
+            legalBasis: payload.legalBasis,
             locale: payload.locale,
             openPixelAllowed: payload.openPixelAllowed,
             testContact: payload.testContact,
@@ -147,8 +152,10 @@ export const ContactsHandlers = HttpApiBuilder.group(
             : null;
 
         return identifyContact({
+          consentExpiresAt: payload.consentExpiresAt,
           consentManagerRef,
           email: payload.email,
+          legalBasis: payload.legalBasis,
           listIds: payload.listIds,
           traits: payload.traits,
           userId: payload.userId,
@@ -186,6 +193,57 @@ export const ContactsHandlers = HttpApiBuilder.group(
           locale: payload.locale,
           openPixelAllowed: payload.openPixelAllowed,
         }).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
+        )
+      )
+      .handle("updateSubscriptionConsent", ({ params, payload }) =>
+        updateSubscriptionConsent(params.contactId, params.listId, {
+          consentExpiresAt: payload.consentExpiresAt,
+          legalBasis: payload.legalBasis,
+        }).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
+          })
+        )
+      )
+      .handle("sendReconfirmation", ({ params }) =>
+        sendReconfirmationEmail(params.contactId, params.listId).pipe(
+          Effect.catchTags({
+            CredentialsUnreadable: () =>
+              Effect.fail(
+                new SendFailed({
+                  detail:
+                    "Could not read the provider connection credentials for this organization.",
+                  reason: "auth",
+                })
+              ),
+            ProviderConnectionNotFound: () =>
+              Effect.fail(
+                new SendFailed({
+                  detail:
+                    "The provider connection configured for this list no longer exists.",
+                  reason: "unavailable",
+                })
+              ),
+            SendBounced: (error) =>
+              Effect.fail(
+                new SendFailed({
+                  detail: error.failed.detail,
+                  reason: "rejected",
+                })
+              ),
+            SendDeferred: (error) =>
+              Effect.fail(
+                new SendFailed({
+                  detail: error.failed.detail,
+                  reason: error.failed.reason,
+                })
+              ),
+          }),
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",

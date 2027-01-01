@@ -80,6 +80,7 @@ const TOKEN_PUBLIC_PREFIXES = [
   "/onboarding-unsubscribe",
   "/preferences",
   "/confirm",
+  "/reconfirm",
   "/subscribe",
   "/proof",
   "/report",

@@ -38,6 +38,7 @@ import { ProviderConnectionsLive } from "./repositories/provider-connections.ts"
 import { ProviderSetupSessionsLive } from "./repositories/provider-setup-sessions.ts";
 import { PublicArchiveLive } from "./repositories/public-archive.ts";
 import { RateLimiterLive } from "./repositories/rate-limiter.ts";
+import { ReconfirmationsLive } from "./repositories/reconfirmations.ts";
 import { OperationalRetentionLive } from "./repositories/retention.ts";
 import { SecurityEventsLive } from "./repositories/security-events.ts";
 import { SegmentsLive } from "./repositories/segments.ts";
@@ -83,6 +84,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   CampaignsLive,
   ConfirmationsLive,
   ConsentManagerLive,
+  ReconfirmationsLive,
   ContactEventPartitionsLive,
   ContactEventsLive,
   ContactFieldsLive,

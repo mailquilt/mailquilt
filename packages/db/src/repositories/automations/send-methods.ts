@@ -292,6 +292,7 @@ export const makeSendMethods = (deps: {
                   and sub.contact_id = c.id
                   and sub.list_id = ${triggerListId}
                   and sub.status = 'subscribed'
+                  and (sub.consent_expires_at is null or sub.consent_expires_at > now())
               )
             end as has_trigger_list_sub,
             coalesce(sub_counts.total_count, 0)::int as total_sub_count,
@@ -308,7 +309,7 @@ export const makeSendMethods = (deps: {
           left join lateral (
             select
               count(*)::int as total_count,
-              (count(*) filter (where status = 'subscribed'))::int as subscribed_count
+              (count(*) filter (where status = 'subscribed' and (consent_expires_at is null or consent_expires_at > now())))::int as subscribed_count
             from subscriptions sub
             where ${triggerListId}::text is null
               and c.id is not null

@@ -394,7 +394,9 @@ describe(useAddTestContact, () => {
             id: "cnt_01h455vb4pex5vsknk084sn02b",
             subscriptions: [
               {
+                consentExpiresAt: null,
                 consentSource: "member",
+                legalBasis: "express",
                 consentedAt: null,
                 createdAt: "2026-11-12T09:00:00.000Z",
                 listId: doubleOptInList.id,

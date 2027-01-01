@@ -303,7 +303,11 @@ const compileListSubscriptionPredicate: PredicateCompiler<
     where s.organization_id = ${organizationId}
       and s.contact_id = ${contactAlias}.id
       and s.list_id = ${predicate.listId}
-      and s.status = ${predicate.operator}
+      and ${
+        predicate.operator === "subscribed"
+          ? activeSubscriptionCondition()
+          : sql`s.status = ${predicate.operator}`
+      }
   )`;
 };
 
@@ -324,6 +328,9 @@ const compileOpenPixelAllowedPredicate: PredicateCompiler<
       and coalesce(${contactAlias}.open_pixel_allowed, o_tp.tracking_privacy_profile <> 'strict_default_off') = ${predicate.value}
   )`;
 
+const activeSubscriptionCondition = (alias: SQL = sql.raw("s")) =>
+  sql`${alias}.status = 'subscribed' and (${alias}.consent_expires_at is null or ${alias}.consent_expires_at > now())`;
+
 const compileClickProfilingAllowedPredicate: PredicateCompiler<
   "click_profiling_allowed"
 > = (predicate, { contactAlias, organizationId }) =>
@@ -331,6 +338,35 @@ const compileClickProfilingAllowedPredicate: PredicateCompiler<
     select 1 from organizations o_tp
     where o_tp.id = ${organizationId}
       and coalesce(${contactAlias}.click_profiling_allowed, o_tp.tracking_privacy_profile <> 'strict_default_off') = ${predicate.value}
+  )`;
+
+const compileLegalBasisPredicate: PredicateCompiler<"legal_basis"> = (
+  predicate,
+  { contactAlias, organizationId }
+) => {
+  const subquery = sql`(
+    select 1 from subscriptions s
+    where s.organization_id = ${organizationId}
+      and s.contact_id = ${contactAlias}.id
+      and ${activeSubscriptionCondition()}
+      and s.legal_basis = ${predicate.value}
+  )`;
+
+  return predicate.operator === "eq"
+    ? sql`exists ${subquery}`
+    : sql`not exists ${subquery}`;
+};
+
+const compileConsentExpiresWithinDaysPredicate: PredicateCompiler<
+  "consent_expires_within_days"
+> = (predicate, { contactAlias, organizationId }) => sql`exists (
+    select 1 from subscriptions s
+    where s.organization_id = ${organizationId}
+      and s.contact_id = ${contactAlias}.id
+      and s.status = 'subscribed'
+      and s.consent_expires_at is not null
+      and s.consent_expires_at > now()
+      and s.consent_expires_at <= now() + make_interval(days => ${predicate.days})
   )`;
 
 const compileEngagementCountCondition = (
@@ -626,7 +662,7 @@ const compileContactDatePredicate: PredicateCompiler<"contact_date"> = (
     select 1 from subscriptions s
     where s.organization_id = ${organizationId}
       and s.contact_id = ${contactAlias}.id
-      and s.status = 'subscribed'
+      and ${activeSubscriptionCondition()}
     group by s.contact_id
     having ${condition}
   )`;
@@ -716,7 +752,7 @@ const compilePositiveContactDateSelect = (
     return;
   }
 
-  return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.status = 'subscribed' group by s.contact_id having ${condition}`;
+  return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and ${activeSubscriptionCondition()} group by s.contact_id having ${condition}`;
 };
 
 const compilePositiveAddressFlagOrEmailSelect = (
@@ -778,6 +814,24 @@ const compilePositiveLocaleSelect = (
   return sql`select c_loc.id as contact_id from contacts c_loc where c_loc.organization_id = ${context.organizationId} and ${localeCondition}`;
 };
 
+const compilePositiveConsentSelect = (
+  predicate: SegmentPredicate,
+  organizationId: OrganizationId
+) => {
+  if (predicate.kind === "legal_basis" && predicate.operator === "eq") {
+    return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and ${activeSubscriptionCondition()} and s.legal_basis = ${predicate.value}`;
+  }
+
+  if (predicate.kind === "consent_expires_within_days") {
+    return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.status = 'subscribed' and s.consent_expires_at is not null and s.consent_expires_at > now() and s.consent_expires_at <= now() + make_interval(days => ${predicate.days})`;
+  }
+};
+
+const listSubscriptionStatusCondition = (operator: string) =>
+  operator === "subscribed"
+    ? activeSubscriptionCondition()
+    : sql`s.status = ${operator}`;
+
 const compilePositiveContactIdSelect = (
   predicate: SegmentPredicate,
   context: SegmentCompileContext
@@ -813,7 +867,7 @@ const compilePositiveContactIdSelect = (
     predicate.operator !== "not_in" &&
     predicate.listId !== null
   ) {
-    return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.list_id = ${predicate.listId} and s.status = ${predicate.operator}`;
+    return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.list_id = ${predicate.listId} and ${listSubscriptionStatusCondition(predicate.operator)}`;
   }
 
   if (predicate.kind === "field") {
@@ -840,6 +894,12 @@ const compilePositiveContactIdSelect = (
     return compilePositiveLocaleSelect(predicate, context);
   }
 
+  const consentSelect = compilePositiveConsentSelect(predicate, organizationId);
+
+  if (consentSelect !== undefined) {
+    return consentSelect;
+  }
+
   if (predicate.kind === "address_flag" || predicate.kind === "email") {
     return compilePositiveAddressFlagOrEmailSelect(predicate, context);
   }
@@ -848,11 +908,13 @@ const compilePositiveContactIdSelect = (
 const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   address_flag: compileAddressFlagPredicate,
   campaign_activity: compileCampaignActivityPredicate,
+  consent_expires_within_days: compileConsentExpiresWithinDaysPredicate,
   contact_date: compileContactDatePredicate,
   email: compileEmailPredicate,
   engagement: compileEngagementPredicate,
   event: compileEventPredicate,
   field: compileFieldPredicate,
+  legal_basis: compileLegalBasisPredicate,
   list_subscription: compileListSubscriptionPredicate,
   locale: compileLocalePredicate,
   click_profiling_allowed: compileClickProfilingAllowedPredicate,
@@ -1134,7 +1196,7 @@ export const emailableContactCondition = (
     select 1 from subscriptions s
     where s.organization_id = ${organizationId}
       and s.contact_id = ${contactAlias}.id
-      and s.status = 'subscribed'
+      and ${activeSubscriptionCondition()}
   )
   and not exists (
     select 1 from suppressions x
@@ -1182,7 +1244,7 @@ const compileCampaignTargetClause = ({
         select 1 from subscriptions s
         where s.organization_id = c.organization_id
           and s.contact_id = c.id
-          and s.status = 'subscribed'
+          and ${activeSubscriptionCondition()}
           and s.list_id in (${listParams})
       )`;
     }
@@ -1192,7 +1254,7 @@ const compileCampaignTargetClause = ({
       select 1 from subscriptions s
       where s.organization_id = c.organization_id
         and s.contact_id = c.id
-        and s.status = 'subscribed'
+        and ${activeSubscriptionCondition()}
         and coalesce(s.list_id, '') = any(${sql.param([...listIds])}::text[])
       offset 0
     )`;
@@ -1212,7 +1274,7 @@ const compileCampaignTargetClause = ({
       select 1 from subscriptions s
       where s.organization_id = c.organization_id
         and s.contact_id = c.id
-        and s.status = 'subscribed'
+        and ${activeSubscriptionCondition()}
       ${subscriptionFence}
     ))`;
   }
@@ -1230,7 +1292,7 @@ const compileCampaignTargetClause = ({
         select s.contact_id
         from subscriptions s
         where s.organization_id = ${organizationId}
-          and s.status = 'subscribed'
+          and ${activeSubscriptionCondition()}
           and s.list_id in (${listParams})
       `);
     } else {
@@ -1239,7 +1301,7 @@ const compileCampaignTargetClause = ({
         from subscriptions s
         where s.organization_id = ${organizationId}
           and s.contact_id = any(${candidateIdsParam})
-          and s.status = 'subscribed'
+          and ${activeSubscriptionCondition()}
           and coalesce(s.list_id, '') = any(${sql.param([...listIds])}::text[])
       `);
     }
@@ -1266,7 +1328,7 @@ const compileCampaignTargetClause = ({
             select 1 from subscriptions s
             where s.organization_id = tc.organization_id
               and s.contact_id = tc.id
-              and s.status = 'subscribed'
+              and ${activeSubscriptionCondition()}
           )
       `);
     } else {
@@ -1281,7 +1343,7 @@ const compileCampaignTargetClause = ({
             select 1 from subscriptions s
             where s.organization_id = tc.organization_id
               and s.contact_id = tc.id
-              and s.status = 'subscribed'
+              and ${activeSubscriptionCondition()}
             offset 0
           )
       `);

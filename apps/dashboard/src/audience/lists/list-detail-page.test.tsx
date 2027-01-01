@@ -53,7 +53,9 @@ const OTHER_LIST = {
 const ADA = makeContactFixture({
   subscriptions: [
     {
+      consentExpiresAt: null,
       consentSource: "double-opt-in",
+      legalBasis: "express",
       consentedAt: "2026-11-21T09:00:00.000Z",
       createdAt: "2026-11-21T09:00:00.000Z",
       listId: LIST_ID,

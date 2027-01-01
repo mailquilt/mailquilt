@@ -183,7 +183,9 @@ describe("audience regressions", () => {
     const contact = makeContactFixture({
       subscriptions: [
         {
+          consentExpiresAt: null,
           consentSource: null,
+          legalBasis: "express",
           consentedAt: null,
           createdAt: "2026-12-01T09:00:00.000Z",
           listId: AUDIENCE_LIST_ID,
@@ -192,7 +194,9 @@ describe("audience regressions", () => {
           updatedAt: "2026-12-01T09:00:00.000Z",
         },
         {
+          consentExpiresAt: null,
           consentSource: null,
+          legalBasis: "express",
           consentedAt: null,
           createdAt: "2026-12-01T09:00:00.000Z",
           listId: AUDIENCE_OTHER_LIST_ID,

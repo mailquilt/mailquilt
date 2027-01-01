@@ -143,6 +143,7 @@ export const normalizeConsentUtm = (raw: {
 const ConsentArtifactKindSchema = Schema.Literals([
   "signup_form",
   "double_opt_in",
+  "reconfirm",
 ]);
 
 const ConsentArtifactSha256 = Schema.String.check(

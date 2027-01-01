@@ -694,6 +694,70 @@ const resolveConfirmationCutoff = (
   fixedRetentionCutoff: DateTime.Utc
 ) => DateTime.formatIso(confirmationRetentionCutoff ?? fixedRetentionCutoff);
 
+const recordExpiredConsentEvents = (
+  executeDeleteChunk: (query: SQL) => Effect.Effect<number>,
+  nowIso: string,
+  chunkSize: number,
+  maxChunks: number
+) =>
+  pruneTableInBoundedChunks(
+    () =>
+      executeDeleteChunk(sql`
+        with candidates as (
+          select
+            s.id,
+            s.organization_id,
+            s.contact_id,
+            s.list_id,
+            s.consent_expires_at
+          from subscriptions s
+          where s.status = 'subscribed'
+            and s.consent_expires_at is not null
+            and s.consent_expired_recorded_at is null
+            and s.consent_expires_at <= ${nowIso}::timestamptz
+          order by s.consent_expires_at asc, s.id asc
+          limit ${chunkSize}
+          for update of s skip locked
+        ),
+        marked as (
+          update subscriptions s
+          set consent_expired_recorded_at = ${nowIso}::timestamptz
+          from candidates c
+          where s.id = c.id
+          returning
+            s.organization_id,
+            s.contact_id,
+            s.list_id
+        ),
+        inserted as (
+          insert into contact_consent_events (
+            organization_id,
+            contact_id,
+            list_id,
+            action,
+            source,
+            ip_address,
+            user_agent,
+            occurred_at
+          )
+          select
+            m.organization_id,
+            m.contact_id,
+            m.list_id,
+            'consent_expired',
+            'system',
+            null,
+            null,
+            ${nowIso}::timestamptz
+          from marked m
+          returning 1
+        )
+        select count(*)::int as deleted from inserted
+      `),
+    chunkSize,
+    maxChunks
+  );
+
 /**
  * Bounded `FOR UPDATE SKIP LOCKED` operational table retention pruner in
  * Postgres. Deletes expired rows in fixed-size chunks with a per-table chunk
@@ -1010,78 +1074,98 @@ export const OperationalRetentionLive = Layer.effect(
 
           reachedLimit ||= altchaChallengesResult.reachedLimit;
 
-          const mcpCodesResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select id
-                  from mcp_oauth_codes
-                  where expires_at < ${nowIso}::timestamptz
-                  order by expires_at asc, id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from mcp_oauth_codes
-                  where id in (select id from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
+          const mcpAndConsent = yield* Effect.gen(
+            function* pruneMcpAndConsent() {
+              const codes = yield* pruneTableInBoundedChunks(
+                () =>
+                  executeDeleteChunk(sql`
+                    with doomed as (
+                      select id
+                      from mcp_oauth_codes
+                      where expires_at < ${nowIso}::timestamptz
+                      order by expires_at asc, id asc
+                      limit ${chunkSize}
+                      for update skip locked
+                    ),
+                    removed as (
+                      delete from mcp_oauth_codes
+                      where id in (select id from doomed)
+                      returning 1
+                    )
+                    select count(*)::int as deleted from removed
+                  `),
+                chunkSize,
+                maxChunks
+              );
+
+              const tokens = yield* pruneTableInBoundedChunks(
+                () =>
+                  executeDeleteChunk(sql`
+                    with doomed as (
+                      select id
+                      from mcp_oauth_tokens
+                      where refresh_token_expires_at < ${nowIso}::timestamptz
+                        or (revoked_at is not null and revoked_at < ${fixedCutoff}::timestamptz)
+                      order by refresh_token_expires_at asc, id asc
+                      limit ${chunkSize}
+                      for update skip locked
+                    ),
+                    removed as (
+                      delete from mcp_oauth_tokens
+                      where id in (select id from doomed)
+                      returning 1
+                    )
+                    select count(*)::int as deleted from removed
+                  `),
+                chunkSize,
+                maxChunks
+              );
+
+              const approvals = yield* pruneTableInBoundedChunks(
+                () =>
+                  executeDeleteChunk(sql`
+                    with doomed as (
+                      select id
+                      from mcp_approval_requests
+                      where expires_at < ${fixedCutoff}::timestamptz
+                      order by expires_at asc, id asc
+                      limit ${chunkSize}
+                      for update skip locked
+                    ),
+                    removed as (
+                      delete from mcp_approval_requests
+                      where id in (select id from doomed)
+                      returning 1
+                    )
+                    select count(*)::int as deleted from removed
+                  `),
+                chunkSize,
+                maxChunks
+              );
+
+              // WARNING: records one idempotent `consent_expired` audit event per expired implied Subscription without altering `status`, so Contact Detail retains list history and shows the Expired badge + Upgrade action while SQL eligibility gates automatically exclude the Contact from marketing sends.
+              const consentExpired = yield* recordExpiredConsentEvents(
+                executeDeleteChunk,
+                nowIso,
+                chunkSize,
+                maxChunks
+              );
+
+              return {
+                approvals: approvals.deleted,
+                codes: codes.deleted,
+                consentExpired: consentExpired.deleted,
+                reachedLimit:
+                  codes.reachedLimit ||
+                  tokens.reachedLimit ||
+                  approvals.reachedLimit ||
+                  consentExpired.reachedLimit,
+                tokens: tokens.deleted,
+              };
+            }
           );
 
-          reachedLimit ||= mcpCodesResult.reachedLimit;
-
-          const mcpTokensResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select id
-                  from mcp_oauth_tokens
-                  where refresh_token_expires_at < ${nowIso}::timestamptz
-                    or (revoked_at is not null and revoked_at < ${fixedCutoff}::timestamptz)
-                  order by refresh_token_expires_at asc, id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from mcp_oauth_tokens
-                  where id in (select id from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
-
-          reachedLimit ||= mcpTokensResult.reachedLimit;
-
-          const mcpApprovalsResult = yield* pruneTableInBoundedChunks(
-            () =>
-              executeDeleteChunk(sql`
-                with doomed as (
-                  select id
-                  from mcp_approval_requests
-                  where expires_at < ${fixedCutoff}::timestamptz
-                  order by expires_at asc, id asc
-                  limit ${chunkSize}
-                  for update skip locked
-                ),
-                removed as (
-                  delete from mcp_approval_requests
-                  where id in (select id from doomed)
-                  returning 1
-                )
-                select count(*)::int as deleted from removed
-              `),
-            chunkSize,
-            maxChunks
-          );
-
-          reachedLimit ||= mcpApprovalsResult.reachedLimit;
+          reachedLimit ||= mcpAndConsent.reachedLimit;
 
           return {
             automationDeliveries: automationDeliveriesDeleted,
@@ -1089,10 +1173,11 @@ export const OperationalRetentionLive = Layer.effect(
             billingWebhookEvents: billingWebhooksResult.deleted,
             campaignRecipientLinkClicks: campaignRecipientLinkClicksDeleted,
             confirmationDeliveries: confirmationResult.deleted,
+            consentExpiredEvents: mcpAndConsent.consentExpired,
             contactImportSkippedRows: skippedRowsResult.deleted,
-            mcpApprovalRequests: mcpApprovalsResult.deleted,
-            mcpOAuthCodes: mcpCodesResult.deleted,
-            mcpOAuthTokens: mcpTokensResult.deleted,
+            mcpApprovalRequests: mcpAndConsent.approvals,
+            mcpOAuthCodes: mcpAndConsent.codes,
+            mcpOAuthTokens: mcpAndConsent.tokens,
             reachedLimit,
             sessions: sessionsResult.deleted,
             transactionalMessages: transactionalMessagesDeleted,

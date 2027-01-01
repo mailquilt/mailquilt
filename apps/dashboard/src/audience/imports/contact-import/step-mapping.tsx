@@ -36,9 +36,11 @@ import {
 import {
   ATTRIBUTES_TARGET,
   collectUnmappedListmonkKeys,
+  CONSENT_EXPIRES_AT_TARGET,
   CREATE_FIELD_TARGET,
   DiscardImportDialog,
   EMAIL_TARGET,
+  LEGAL_BASIS_TARGET,
   LOCALE_TARGET,
   FIELD_TYPE_LABELS,
   formatTagPreview,
@@ -55,8 +57,10 @@ import {
 
 interface MutableMappingDraft {
   attributesColumn?: number;
+  consentExpiresAtColumn?: number;
   emailColumn: number;
   fields: Record<string, number>;
+  legalBasisColumn?: number;
   localeColumn?: number;
   tagsColumn?: number;
 }
@@ -69,15 +73,35 @@ interface StartImportMutationDraft {
   skipAddressVerification?: boolean;
 }
 
+type SpecialColumnField =
+  | "attributesColumn"
+  | "consentExpiresAtColumn"
+  | "emailColumn"
+  | "legalBasisColumn"
+  | "localeColumn"
+  | "tagsColumn";
+
+const SPECIAL_COLUMN_MAP = new Map<
+  string,
+  { readonly field: SpecialColumnField; readonly label: string }
+>([
+  [ATTRIBUTES_TARGET, { field: "attributesColumn", label: "JSON attributes" }],
+  [
+    CONSENT_EXPIRES_AT_TARGET,
+    { field: "consentExpiresAtColumn", label: "Consent expires at" },
+  ],
+  [EMAIL_TARGET, { field: "emailColumn", label: "Email" }],
+  [LEGAL_BASIS_TARGET, { field: "legalBasisColumn", label: "Legal basis" }],
+  [LOCALE_TARGET, { field: "localeColumn", label: "Preferred language" }],
+  [TAGS_TARGET, { field: "tagsColumn", label: "Tags" }],
+]);
+
 const buildMappingDraft = (
   headers: readonly string[],
   columnTargets: Readonly<Record<number, string>>,
   customFields: readonly ContactField[]
 ) => {
-  let emailColumn: number | undefined;
-  let localeColumn: number | undefined;
-  let tagsColumn: number | undefined;
-  let attributesColumn: number | undefined;
+  const specials = new Map<SpecialColumnField, number>();
   const fields: Record<string, number> = {};
 
   for (const [index] of headers.entries()) {
@@ -87,45 +111,17 @@ const buildMappingDraft = (
       continue;
     }
 
-    if (target === EMAIL_TARGET) {
-      if (emailColumn !== undefined) {
-        return { error: "Map only one column to Email.", ok: false as const };
-      }
+    const spec = SPECIAL_COLUMN_MAP.get(target);
 
-      emailColumn = index;
-      continue;
-    }
-
-    if (target === LOCALE_TARGET) {
-      if (localeColumn !== undefined) {
+    if (spec !== undefined) {
+      if (specials.has(spec.field)) {
         return {
-          error: "Map only one column to Preferred language.",
+          error: `Map only one column to ${spec.label}.`,
           ok: false as const,
         };
       }
 
-      localeColumn = index;
-      continue;
-    }
-
-    if (target === TAGS_TARGET) {
-      if (tagsColumn !== undefined) {
-        return { error: "Map only one column to Tags.", ok: false as const };
-      }
-
-      tagsColumn = index;
-      continue;
-    }
-
-    if (target === ATTRIBUTES_TARGET) {
-      if (attributesColumn !== undefined) {
-        return {
-          error: "Map only one column to JSON attributes.",
-          ok: false as const,
-        };
-      }
-
-      attributesColumn = index;
+      specials.set(spec.field, index);
       continue;
     }
 
@@ -141,6 +137,8 @@ const buildMappingDraft = (
     fields[target] = index;
   }
 
+  const emailColumn = specials.get("emailColumn");
+
   if (emailColumn === undefined) {
     return {
       error: "Choose which column holds the Email address.",
@@ -153,16 +151,18 @@ const buildMappingDraft = (
     fields,
   };
 
-  if (attributesColumn !== undefined) {
-    mapping.attributesColumn = attributesColumn;
-  }
+  for (const field of [
+    "attributesColumn",
+    "consentExpiresAtColumn",
+    "legalBasisColumn",
+    "localeColumn",
+    "tagsColumn",
+  ] as const) {
+    const columnIndex = specials.get(field);
 
-  if (localeColumn !== undefined) {
-    mapping.localeColumn = localeColumn;
-  }
-
-  if (tagsColumn !== undefined) {
-    mapping.tagsColumn = tagsColumn;
+    if (columnIndex !== undefined) {
+      mapping[field] = columnIndex;
+    }
   }
 
   return { mapping, ok: true as const };
@@ -384,6 +384,18 @@ export const StepMapping = ({
         id: LOCALE_TARGET,
         label: "Preferred language",
         searchText: "locale language lang preferred bcp-47",
+      },
+      {
+        detail: "CASL / GDPR",
+        id: LEGAL_BASIS_TARGET,
+        label: "Legal basis",
+        searchText: "legal basis casl consent express implied purchase inquiry",
+      },
+      {
+        detail: "ISO date",
+        id: CONSENT_EXPIRES_AT_TARGET,
+        label: "Consent expires at",
+        searchText: "consent expires expiry date casl implied",
       },
     ];
 

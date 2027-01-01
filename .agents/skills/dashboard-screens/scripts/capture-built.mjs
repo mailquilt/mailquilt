@@ -249,11 +249,39 @@ export const createDefaultCaptureFixtures = ({
         clickProfilingAllowed: null,
         subscriptions: [
           {
+            consentExpiresAt: null,
             consentSource: "double-opt-in",
             consentedAt: nowIso,
             createdAt: nowIso,
+            legalBasis: "express",
             listId: DEFAULT_LIST_ID,
             listName: "Weekly Dispatch",
+            status: "subscribed",
+            updatedAt: nowIso,
+          },
+          {
+            consentExpiresAt: new Date(
+              Date.now() + 14 * 86_400_000
+            ).toISOString(),
+            consentSource: "import",
+            consentedAt: nowIso,
+            createdAt: nowIso,
+            legalBasis: "implied_purchase",
+            listId: SECOND_LIST_ID,
+            listName: "Roast Releases",
+            status: "subscribed",
+            updatedAt: nowIso,
+          },
+          {
+            consentExpiresAt: new Date(
+              Date.now() - 10 * 86_400_000
+            ).toISOString(),
+            consentSource: "api",
+            consentedAt: nowIso,
+            createdAt: nowIso,
+            legalBasis: "implied_inquiry",
+            listId: "lst_01h455vb4pex5vsknk084sn02s",
+            listName: "Wholesale Inquiries",
             status: "subscribed",
             updatedAt: nowIso,
           },

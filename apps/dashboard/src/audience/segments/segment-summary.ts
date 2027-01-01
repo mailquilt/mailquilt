@@ -52,10 +52,12 @@ export interface SegmentContextData {
 export type AttributeId =
   | "address_flag"
   | "campaign_activity"
+  | "consent_expires_within_days"
   | "contact_date:created_at"
   | "contact_date:subscribed_at"
   | "email"
   | "event"
+  | "legal_basis"
   | "list_subscription"
   | "locale"
   | "tag"
@@ -189,6 +191,22 @@ const OPTED_OUT_OPERATORS: readonly OperatorOption[] = [
   { id: "eq", label: "is" },
 ];
 
+const LEGAL_BASIS_OPERATORS: readonly OperatorOption[] = [
+  { id: "eq", label: "is" },
+  { id: "neq", label: "is not" },
+];
+
+const CONSENT_EXPIRY_OPERATORS: readonly OperatorOption[] = [
+  { id: "within_days", label: "within next" },
+];
+
+const LEGAL_BASIS_DISPLAY_LABELS = new Map<string, string>([
+  ["express", "Express"],
+  ["implied_inquiry", "Implied inquiry"],
+  ["implied_purchase", "Implied purchase"],
+  ["legitimate_interest", "Legitimate interest"],
+]);
+
 const ADDRESS_FLAG_OPERATORS: readonly OperatorOption[] = [
   { id: "clean", label: "has no flags" },
   { id: "any_flag", label: "has any flag" },
@@ -258,6 +276,7 @@ const FIELD_OPERATORS: Record<ContactFieldType, readonly OperatorOption[]> = {
 const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["address_flag", "Address flag"],
   ["campaign_activity", "Campaign activity"],
+  ["consent_expires_within_days", "Consent expires"],
   ["contact_date:created_at", "Created at"],
   ["contact_date:subscribed_at", "Subscribed at"],
   ["email", "Email"],
@@ -268,6 +287,7 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["engagement:opened_count", "Emails opened"],
   ["engagement:sent_count", "Emails sent"],
   ["event", "Event"],
+  ["legal_basis", "Legal basis"],
   ["list_subscription", "List"],
   ["locale", "Locale"],
   ["click_profiling_allowed", "Click tracking allowed"],
@@ -386,6 +406,19 @@ export const buildAttributeOptions = (
     },
     { group: "Engagement", id: "engagement:sent_count", label: "Emails sent" },
     { group: "Events", id: "event", label: "Event" },
+    {
+      group: "Consent",
+      id: "legal_basis",
+      label: "Legal basis",
+      searchText:
+        "casl consent express implied purchase inquiry legitimate interest",
+    },
+    {
+      group: "Consent",
+      id: "consent_expires_within_days",
+      label: "Consent expires",
+      searchText: "casl implied consent expiry expiring days reconfirm",
+    },
   ];
 
   for (const field of fields) {
@@ -467,6 +500,14 @@ export const operatorOptionsFor = (
     return OPTED_OUT_OPERATORS;
   }
 
+  if (attribute === "legal_basis") {
+    return LEGAL_BASIS_OPERATORS;
+  }
+
+  if (attribute === "consent_expires_within_days") {
+    return CONSENT_EXPIRY_OPERATORS;
+  }
+
   if (attribute === "address_flag") {
     return ADDRESS_FLAG_OPERATORS;
   }
@@ -517,6 +558,7 @@ const DIRECT_VALUE_INPUT_KINDS = new Map<
   | "address_flag"
   | "campaign"
   | "event"
+  | "legal_basis"
   | "list"
   | "opted_out"
   | "tag"
@@ -525,6 +567,7 @@ const DIRECT_VALUE_INPUT_KINDS = new Map<
   ["address_flag", "address_flag"],
   ["campaign_activity", "campaign"],
   ["event", "event"],
+  ["legal_basis", "legal_basis"],
   ["list_subscription", "list"],
   ["click_profiling_allowed", "tracking_allowed"],
   ["open_pixel_allowed", "tracking_allowed"],
@@ -574,6 +617,10 @@ export const valueInputKind = (
     return "count" as const;
   }
 
+  if (attribute === "consent_expires_within_days") {
+    return "days" as const;
+  }
+
   if (
     CONTACT_DATE_ATTRIBUTES.has(attribute) ||
     ENGAGEMENT_TIME_ATTRIBUTES.has(attribute)
@@ -606,6 +653,8 @@ const STATIC_ATTRIBUTE_DEFAULTS = new Map<
   { readonly operator: string; readonly value: string }
 >([
   ["address_flag", { operator: "clean", value: "" }],
+  ["consent_expires_within_days", { operator: "within_days", value: "30" }],
+  ["legal_basis", { operator: "eq", value: "implied_purchase" }],
   ["locale", { operator: "is_one_of", value: "" }],
   ["click_profiling_allowed", { operator: "eq", value: "true" }],
   ["open_pixel_allowed", { operator: "eq", value: "true" }],
@@ -894,89 +943,86 @@ const booleanConsentPredicateToDraftRule = (
     value: predicate.value ? "true" : "false",
   }) satisfies DraftRule;
 
-const predicateToDraftRule = (predicate: SegmentPredicate) => {
+type PredicateToDraftRegistry = {
+  readonly [K in SegmentPredicate["kind"]]: (
+    predicate: Extract<SegmentPredicate, { readonly kind: K }>,
+    id: string
+  ) => DraftRule;
+};
+
+const PREDICATE_TO_DRAFT: PredicateToDraftRegistry = {
+  address_flag: (predicate, id) => ({
+    attribute: "address_flag",
+    id,
+    operator: predicate.operator,
+    value: "flag" in predicate ? predicate.flag : "",
+  }),
+  campaign_activity: (predicate, id) => ({
+    attribute: "campaign_activity",
+    id,
+    operator: predicate.operator,
+    value: predicate.campaignId ?? "",
+  }),
+  click_profiling_allowed: (predicate, id) =>
+    booleanConsentPredicateToDraftRule(predicate, id),
+  consent_expires_within_days: (predicate, id) => ({
+    attribute: "consent_expires_within_days",
+    id,
+    operator: predicate.operator,
+    value: String(predicate.days),
+  }),
+  contact_date: (predicate, id) => ({
+    attribute: `contact_date:${predicate.field}`,
+    id,
+    operator: predicate.operator,
+    value: "days" in predicate ? String(predicate.days) : predicate.date,
+  }),
+  email: (predicate, id) => ({
+    attribute: "email",
+    id,
+    operator: predicate.operator,
+    value: predicate.value,
+  }),
+  engagement: engagementPredicateToDraftRule,
+  event: eventPredicateToDraftRule,
+  field: (predicate, id) => ({
+    attribute: `field:${predicate.fieldKey ?? ""}`,
+    id,
+    operator: predicate.operator,
+    value: "value" in predicate ? String(predicate.value) : "",
+  }),
+  legal_basis: (predicate, id) => ({
+    attribute: "legal_basis",
+    id,
+    operator: predicate.operator,
+    value: predicate.value,
+  }),
+  list_subscription: (predicate, id) => ({
+    attribute: "list_subscription",
+    id,
+    operator: predicate.operator,
+    value: predicate.listId ?? "",
+  }),
+  locale: localePredicateToDraftRule,
+  open_pixel_allowed: (predicate, id) =>
+    booleanConsentPredicateToDraftRule(predicate, id),
+  opted_out: (predicate, id) =>
+    booleanConsentPredicateToDraftRule(predicate, id),
+  tag: (predicate, id) => ({
+    attribute: "tag",
+    id,
+    operator: predicate.operator,
+    value: predicate.tagId ?? "",
+  }),
+};
+
+const predicateToDraftRule = <K extends SegmentPredicate["kind"]>(
+  predicate: Extract<SegmentPredicate, { readonly kind: K }>
+) => {
   const id = newDraftId("rule");
+  const handler = PREDICATE_TO_DRAFT[predicate.kind];
 
-  if (predicate.kind === "email") {
-    return {
-      attribute: "email",
-      id,
-      operator: predicate.operator,
-      value: predicate.value,
-    } satisfies DraftRule;
-  }
-
-  if (predicate.kind === "locale") {
-    return localePredicateToDraftRule(predicate, id);
-  }
-
-  if (predicate.kind === "list_subscription") {
-    return {
-      attribute: "list_subscription",
-      id,
-      operator: predicate.operator,
-      value: predicate.listId ?? "",
-    } satisfies DraftRule;
-  }
-
-  if (predicate.kind === "tag") {
-    return {
-      attribute: "tag",
-      id,
-      operator: predicate.operator,
-      value: predicate.tagId ?? "",
-    } satisfies DraftRule;
-  }
-
-  if (
-    predicate.kind === "opted_out" ||
-    predicate.kind === "open_pixel_allowed" ||
-    predicate.kind === "click_profiling_allowed"
-  ) {
-    return booleanConsentPredicateToDraftRule(predicate, id);
-  }
-
-  if (predicate.kind === "address_flag") {
-    return {
-      attribute: "address_flag",
-      id,
-      operator: predicate.operator,
-      value: "flag" in predicate ? predicate.flag : "",
-    } satisfies DraftRule;
-  }
-
-  if (predicate.kind === "campaign_activity") {
-    return {
-      attribute: "campaign_activity",
-      id,
-      operator: predicate.operator,
-      value: predicate.campaignId ?? "",
-    } satisfies DraftRule;
-  }
-
-  if (predicate.kind === "contact_date") {
-    return {
-      attribute: `contact_date:${predicate.field}`,
-      id,
-      operator: predicate.operator,
-      value: "days" in predicate ? String(predicate.days) : predicate.date,
-    } satisfies DraftRule;
-  }
-
-  if (predicate.kind === "field") {
-    return {
-      attribute: `field:${predicate.fieldKey ?? ""}`,
-      id,
-      operator: predicate.operator,
-      value: "value" in predicate ? String(predicate.value) : "",
-    } satisfies DraftRule;
-  }
-
-  if (predicate.kind === "event") {
-    return eventPredicateToDraftRule(predicate, id);
-  }
-
-  return engagementPredicateToDraftRule(predicate, id);
+  return handler(predicate, id);
 };
 
 /** Converts a saved `SegmentDefinition` into editable rule-builder state. */
@@ -1053,6 +1099,16 @@ type CandidatePredicateInput =
         readonly value: string | number | boolean | null;
       };
       readonly withinDays?: number;
+    }
+  | {
+      readonly kind: "legal_basis";
+      readonly operator: string;
+      readonly value: string;
+    }
+  | {
+      readonly days: number;
+      readonly kind: "consent_expires_within_days";
+      readonly operator: string;
     }
   | {
       readonly kind: "list_subscription";
@@ -1646,6 +1702,39 @@ const compileLocaleRule = (rule: DraftRule) => {
   );
 };
 
+const compileConsentBasisRule = (rule: DraftRule) => {
+  if (rule.attribute === "legal_basis") {
+    return parseCandidatePredicate(
+      {
+        kind: "legal_basis",
+        operator: rule.operator,
+        value: rule.value,
+      },
+      "Choose a legal basis."
+    );
+  }
+
+  if (rule.attribute === "consent_expires_within_days") {
+    const parsedDays = Number(rule.value.trim());
+
+    if (!Number.isInteger(parsedDays) || parsedDays < 1) {
+      return {
+        error: "Enter at least 1 day.",
+        ok: false,
+      } satisfies CompiledRule;
+    }
+
+    return parseCandidatePredicate(
+      {
+        days: parsedDays,
+        kind: "consent_expires_within_days",
+        operator: "within_days",
+      },
+      `Use between 1 and ${MAX_SEGMENT_RELATIVE_DAYS} days.`
+    );
+  }
+};
+
 /** Compiles a single editable draft rule into a `SegmentPredicate` or returns a validation message. */
 export const compileDraftRule = (
   rule: DraftRule,
@@ -1756,6 +1845,12 @@ export const compileDraftRule = (
         value: rule.value === "true",
       },
     } satisfies CompiledRule;
+  }
+
+  const consentCompiled = compileConsentBasisRule(rule);
+
+  if (consentCompiled !== undefined) {
+    return consentCompiled;
   }
 
   if (rule.attribute === "address_flag") {
@@ -2041,62 +2136,58 @@ const summarizeLocalePredicate = (
   return `Locale = ${predicate.operator === "equals" ? predicate.value : ""}`;
 };
 
-const summarizePredicate = (
-  predicate: SegmentPredicate,
-  context: SegmentContextData
-) => {
-  if (predicate.kind === "email") {
-    return `Email ${SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator} ${predicate.value}`;
+const summarizeConsentBasisPredicate = (predicate: SegmentPredicate) => {
+  if (predicate.kind === "legal_basis") {
+    const basisLabel =
+      LEGAL_BASIS_DISPLAY_LABELS.get(predicate.value) ?? predicate.value;
+
+    return predicate.operator === "eq"
+      ? `Legal basis is ${basisLabel}`
+      : `Legal basis is not ${basisLabel}`;
   }
 
-  if (predicate.kind === "locale") {
-    return summarizeLocalePredicate(predicate);
-  }
+  if (predicate.kind === "consent_expires_within_days") {
+    const dayLabel = predicate.days === 1 ? "day" : "days";
 
-  if (predicate.kind === "list_subscription") {
-    return summarizeListPredicate(predicate, context.lists);
+    return `Consent expires within next ${predicate.days} ${dayLabel}`;
   }
-
-  if (predicate.kind === "tag") {
-    return summarizeTagPredicate(predicate, context.tags);
-  }
-
-  if (predicate.kind === "opted_out") {
-    return predicate.value ? "Opted out" : "Not opted out";
-  }
-
-  if (predicate.kind === "open_pixel_allowed") {
-    return predicate.value ? "Open pixel allowed" : "Open pixel blocked";
-  }
-
-  if (predicate.kind === "click_profiling_allowed") {
-    return predicate.value
-      ? "Click tracking allowed"
-      : "Click tracking blocked";
-  }
-
-  if (predicate.kind === "address_flag") {
-    return summarizeAddressFlagPredicate(predicate);
-  }
-
-  if (predicate.kind === "campaign_activity") {
-    return summarizeCampaignActivityPredicate(predicate, context);
-  }
-
-  if (predicate.kind === "contact_date") {
-    return summarizeContactDatePredicate(predicate);
-  }
-
-  if (predicate.kind === "field") {
-    return summarizeFieldPredicate(predicate, context.fields);
-  }
-
-  if (predicate.kind === "event") {
-    return summarizeEventPredicate(predicate);
-  }
-
-  return summarizeEngagementPredicate(predicate);
 };
+
+type PredicateSummarizerRegistry = {
+  readonly [K in SegmentPredicate["kind"]]: (
+    predicate: Extract<SegmentPredicate, { readonly kind: K }>,
+    context: SegmentContextData
+  ) => string;
+};
+
+const PREDICATE_SUMMARIZERS: PredicateSummarizerRegistry = {
+  address_flag: (predicate) => summarizeAddressFlagPredicate(predicate),
+  campaign_activity: summarizeCampaignActivityPredicate,
+  click_profiling_allowed: (predicate) =>
+    predicate.value ? "Click tracking allowed" : "Click tracking blocked",
+  consent_expires_within_days: (predicate) =>
+    summarizeConsentBasisPredicate(predicate) ?? "",
+  contact_date: (predicate) => summarizeContactDatePredicate(predicate),
+  email: (predicate) =>
+    `Email ${SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator} ${predicate.value}`,
+  engagement: (predicate) => summarizeEngagementPredicate(predicate),
+  event: (predicate) => summarizeEventPredicate(predicate),
+  field: (predicate, context) =>
+    summarizeFieldPredicate(predicate, context.fields),
+  legal_basis: (predicate) => summarizeConsentBasisPredicate(predicate) ?? "",
+  list_subscription: (predicate, context) =>
+    summarizeListPredicate(predicate, context.lists),
+  locale: (predicate) => summarizeLocalePredicate(predicate),
+  open_pixel_allowed: (predicate) =>
+    predicate.value ? "Open pixel allowed" : "Open pixel blocked",
+  opted_out: (predicate) => (predicate.value ? "Opted out" : "Not opted out"),
+  tag: (predicate, context) => summarizeTagPredicate(predicate, context.tags),
+};
+
+const summarizePredicate = <K extends SegmentPredicate["kind"]>(
+  predicate: Extract<SegmentPredicate, { readonly kind: K }>,
+  context: SegmentContextData
+) => PREDICATE_SUMMARIZERS[predicate.kind](predicate, context);
 
 /** Generates a concise, plain-text summary of a Segment's rules for the `/segments` index. */
 export const summarizeSegmentDefinition = (

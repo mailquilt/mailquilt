@@ -1225,7 +1225,7 @@ export type ConfirmationEmailEncoded = {
 export type ConsentArtifactEncoded = {
   readonly createdAt: string;
   readonly id: string;
-  readonly kind: "signup_form" | "double_opt_in";
+  readonly kind: "signup_form" | "double_opt_in" | "reconfirm";
   readonly payload: {
     readonly additionalLists: readonly ({
       readonly id: string;
@@ -1244,7 +1244,7 @@ export type ConsentArtifactEncoded = {
     } | null;
     readonly consentText: string | null;
     readonly grievanceOfficerContact?: string | null | undefined;
-    readonly kind: "signup_form" | "double_opt_in";
+    readonly kind: "signup_form" | "double_opt_in" | "reconfirm";
     readonly legalFooter: string | null;
     readonly listId: string;
     readonly listName: string;
@@ -1261,7 +1261,7 @@ export type ConsentArtifactEncoded = {
  * @public
  */
 export type ConsentEventEncoded = {
-  readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
+  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
   readonly consentArtifactId: string | null;
   readonly consentManagerId: string | null;
   readonly externalRef: string | null;
@@ -1276,7 +1276,7 @@ export type ConsentEventEncoded = {
     readonly previousOpenPixelAllowed: boolean | null;
   } | null;
   readonly occurredAt: string;
-  readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager";
+  readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system";
   readonly userAgent: string | null;
   readonly utm: {
     readonly campaign?: string | undefined;
@@ -1286,6 +1286,16 @@ export type ConsentEventEncoded = {
     readonly source?: string | undefined;
     readonly term?: string | undefined;
   } | null;
+};
+
+/**
+ * Matches Contacts with at least one active subscribed Subscription whose CASL implied consent expires after `now()` and within the next `days` days.
+ * @public
+ */
+export type ConsentExpiresWithinDaysSegmentPredicate = {
+  readonly days: number;
+  readonly kind: "consent_expires_within_days";
+  readonly operator: "within_days";
 };
 
 /**
@@ -1471,8 +1481,10 @@ export type ContactImportEncoded = {
   readonly mapping: {
     readonly attributesColumn: number | null;
     readonly clickProfilingAllowedColumn?: number | null | undefined;
+    readonly consentExpiresAtColumn?: number | null | undefined;
     readonly emailColumn: number;
     readonly fields: Readonly<Record<string, number>>;
+    readonly legalBasisColumn?: number | null | undefined;
     readonly localeColumn?: number | null | undefined;
     readonly openPixelAllowedColumn?: number | null | undefined;
     readonly tagsColumn: number | null;
@@ -1575,8 +1587,10 @@ export type ContactImportSummaryEncoded = {
   readonly mapping: {
     readonly attributesColumn: number | null;
     readonly clickProfilingAllowedColumn?: number | null | undefined;
+    readonly consentExpiresAtColumn?: number | null | undefined;
     readonly emailColumn: number;
     readonly fields: Readonly<Record<string, number>>;
+    readonly legalBasisColumn?: number | null | undefined;
     readonly localeColumn?: number | null | undefined;
     readonly openPixelAllowedColumn?: number | null | undefined;
     readonly tagsColumn: number | null;
@@ -1761,14 +1775,14 @@ export type ContactTimelinePageEncoded = {
     readonly summary: string | null;
     readonly title: string;
   } | {
-    readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
+    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
     readonly consentArtifactId: string | null;
     readonly id: string;
     readonly kind: "consent_event";
     readonly listId: string | null;
     readonly listName: string | null;
     readonly occurredAt: string;
-    readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager";
+    readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system";
     readonly summary: string | null;
     readonly title: string;
   } | {
@@ -2227,6 +2241,15 @@ export type InsufficientScopeEncoded = {
 };
 
 /**
+ * Invalid Consent Expiry schema.
+ * @public
+ */
+export type InvalidConsentExpiryEncoded = {
+  readonly _tag: "InvalidConsentExpiry";
+  readonly detail: string;
+};
+
+/**
  * Invalid Contact Field Value schema.
  * @public
  */
@@ -2288,6 +2311,16 @@ export type InvalidSegmentDefinitionEncoded = {
 export type InvalidTemplateContentEncoded = {
   readonly _tag: "InvalidTemplateContent";
   readonly detail: string;
+};
+
+/**
+ * Matches Contacts holding an active (non-expired) subscribed Subscription with the given CASL/GDPR legal basis.
+ * @public
+ */
+export type LegalBasisSegmentPredicate = {
+  readonly kind: "legal_basis";
+  readonly operator: "eq" | "neq";
+  readonly value: "express" | "implied_purchase" | "implied_inquiry" | "legitimate_interest";
 };
 
 /**
@@ -2886,9 +2919,11 @@ export type SegmentEncoded = {
  * @public
  */
 export type SegmentIdentifyPayload = {
+  readonly consentExpiresAt?: string | null | undefined;
   readonly consentManagerId?: string | undefined;
   readonly email?: string | undefined;
   readonly externalRef?: string | undefined;
+  readonly legalBasis?: "express" | "implied_purchase" | "implied_inquiry" | "legitimate_interest" | undefined;
   readonly listIds?: readonly (string)[] | undefined;
   readonly messageId?: string | undefined;
   readonly timestamp?: string | undefined;
@@ -2917,7 +2952,7 @@ export type SegmentNotFoundEncoded = {
  * Segment Predicate schema.
  * @public
  */
-export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | OpenPixelAllowedSegmentPredicate | ClickProfilingAllowedSegmentPredicate | EngagementSegmentPredicate;
+export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ConsentExpiresWithinDaysSegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LegalBasisSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | OpenPixelAllowedSegmentPredicate | ClickProfilingAllowedSegmentPredicate | EngagementSegmentPredicate;
 
 /**
  * Request payload for live-evaluating an unsaved Segment rule tree.
@@ -3100,13 +3135,23 @@ export type StorageUnavailableEncoded = {
  * @public
  */
 export type SubscriptionEncoded = {
-  readonly consentSource: "api" | "automation" | "double-opt-in" | "import" | "incoming-webhook" | "member" | "preferences" | "signup-form" | null;
+  readonly consentExpiresAt: string | null;
+  readonly consentSource: "api" | "automation" | "double-opt-in" | "import" | "incoming-webhook" | "member" | "preferences" | "reconfirm-link" | "signup-form" | null;
   readonly consentedAt: string | null;
   readonly createdAt: string;
+  readonly legalBasis: "express" | "implied_purchase" | "implied_inquiry" | "legitimate_interest";
   readonly listId: string;
   readonly listName: string;
   readonly status: "subscribed" | "pending" | "unsubscribed";
   readonly updatedAt: string;
+};
+
+/**
+ * Returned with `404` when the requested Subscription does not exist in this scope.
+ * @public
+ */
+export type SubscriptionNotFoundEncoded = {
+  readonly _tag: "SubscriptionNotFound";
 };
 
 /**
@@ -3115,6 +3160,15 @@ export type SubscriptionEncoded = {
  */
 export type SubscriptionNotPendingEncoded = {
   readonly _tag: "SubscriptionNotPending";
+};
+
+/**
+ * Subscription Not Subscribed schema.
+ * @public
+ */
+export type SubscriptionNotSubscribedEncoded = {
+  readonly _tag: "SubscriptionNotSubscribed";
+  readonly detail: string;
 };
 
 /**
@@ -3835,6 +3889,7 @@ export type MailquiltErrorTag =
   | "ImageNotFound"
   | "InsufficientRole"
   | "InsufficientScope"
+  | "InvalidConsentExpiry"
   | "InvalidContactFieldValue"
   | "InvalidContactImportMapping"
   | "InvalidCsvFile"
@@ -3876,7 +3931,9 @@ export type MailquiltErrorTag =
   | "SignupFormSlugRequired"
   | "SignupFormSlugTaken"
   | "StorageUnavailable"
+  | "SubscriptionNotFound"
   | "SubscriptionNotPending"
+  | "SubscriptionNotSubscribed"
   | "SuppressionNotFound"
   | "SuppressionNotRemovable"
   | "TagAlreadyExists"
@@ -4668,8 +4725,10 @@ export interface MailquiltOperations {
       readonly mapping: {
         readonly attributesColumn?: number | null | undefined;
         readonly clickProfilingAllowedColumn?: number | null | undefined;
+        readonly consentExpiresAtColumn?: number | null | undefined;
         readonly emailColumn: number;
         readonly fields: Readonly<Record<string, number>>;
+        readonly legalBasisColumn?: number | null | undefined;
         readonly localeColumn?: number | null | undefined;
         readonly openPixelAllowedColumn?: number | null | undefined;
         readonly tagsColumn?: number | null | undefined;
@@ -4750,10 +4809,12 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
     readonly body: {
       readonly clickProfilingAllowed?: boolean | null | undefined;
+      readonly consentExpiresAt?: string | null | undefined;
       readonly consentManagerId?: string | undefined;
       readonly email: string;
       readonly externalRef?: string | undefined;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
+      readonly legalBasis?: "express" | "implied_purchase" | "implied_inquiry" | "legitimate_interest" | undefined;
       readonly listIds?: readonly (string)[] | undefined;
       readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;
       readonly openPixelAllowed?: boolean | null | undefined;
@@ -4847,6 +4908,17 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/contacts/{contactId}/tags/{tagId}";
     readonly response: ContactEncoded;
   };
+  readonly "contacts.sendReconfirmation": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly contactId: string;
+    readonly listId: string;
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/contacts/{contactId}/lists/{listId}/reconfirm";
+    readonly response: void;
+  };
   readonly "contacts.timeline": {
     readonly hasRequiredParams: true;
     readonly method: "GET";
@@ -4888,6 +4960,21 @@ export interface MailquiltOperations {
     };
   };
     readonly path: "/api/organizations/{organizationId}/contacts/{contactId}";
+    readonly response: ContactEncoded;
+  };
+  readonly "contacts.updateSubscriptionConsent": {
+    readonly hasRequiredParams: true;
+    readonly method: "PUT";
+    readonly params: {
+    readonly contactId: string;
+    readonly listId: string;
+    readonly organizationId?: string | undefined;
+    readonly body: {
+      readonly consentExpiresAt?: string | null | undefined;
+      readonly legalBasis: "express" | "implied_purchase" | "implied_inquiry" | "legitimate_interest";
+    };
+  };
+    readonly path: "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/consent";
     readonly response: ContactEncoded;
   };
   readonly "contentBlocks.create": {
@@ -5071,7 +5158,9 @@ export interface MailquiltOperations {
     readonly listId: string;
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly consentExpiresAt?: string | null | undefined;
       readonly contactIds: readonly [string, ...(string)[]];
+      readonly legalBasis?: "express" | "implied_purchase" | "implied_inquiry" | "legitimate_interest" | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/lists/{listId}/subscriptions";

@@ -4,6 +4,7 @@ import type {
   PendingSubscription,
 } from "@repo/core";
 import type {
+  ConsentLegalBasis,
   ContactFieldType,
   ContactFieldValue,
   JsonValue,
@@ -25,7 +26,7 @@ import {
 } from "@repo/domain";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { Effect, Predicate, Schema } from "effect";
+import { DateTime, Effect, Predicate, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { toContactFieldValueRow } from "../../helpers/contact-field-values.ts";
@@ -652,6 +653,27 @@ const applyIdentifyTraits = (
     return changedFields;
   });
 
+const resolveSubscriptionConsentValues = (
+  doubleOptIn: boolean,
+  consent?: {
+    readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+    readonly legalBasis?: ConsentLegalBasis | undefined;
+  }
+) => {
+  if (doubleOptIn) {
+    return { consentExpiresAt: null, legalBasis: "express" as const };
+  }
+
+  return {
+    consentExpiresAt:
+      consent?.consentExpiresAt === undefined ||
+      consent.consentExpiresAt === null
+        ? null
+        : DateTime.toDateUtc(consent.consentExpiresAt),
+    legalBasis: consent?.legalBasis ?? "express",
+  };
+};
+
 const subscribeIdentifiedContact = (
   db: EffectPgDatabase,
   random: SecureRandom.SecureRandom["Service"],
@@ -666,7 +688,11 @@ const subscribeIdentifiedContact = (
   uniqueListIds: readonly ListId[],
   source: NonNullable<IdentifyContactInput["source"]>,
   onPending: IdentifyContactInput["onPending"],
-  consentManagerRef: IdentifyContactInput["consentManagerRef"] = null
+  consentManagerRef: IdentifyContactInput["consentManagerRef"] = null,
+  consent?: {
+    readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+    readonly legalBasis?: ConsentLegalBasis | undefined;
+  }
 ) =>
   Effect.gen(function* subscribeToLists() {
     const joinedListIds: ListId[] = [];
@@ -722,6 +748,11 @@ const subscribeIdentifiedContact = (
     for (const listId of uniqueListIds) {
       const doubleOptIn = listById.get(listId)?.doubleOptIn ?? false;
 
+      const consentValues = resolveSubscriptionConsentValues(
+        doubleOptIn,
+        consent
+      );
+
       const subscriptionId = yield* Effect.provideService(
         newSubscriptionId,
         SecureRandom.SecureRandom,
@@ -732,10 +763,12 @@ const subscribeIdentifiedContact = (
       const [insertedSub] = yield* db
         .insert(subscriptions)
         .values({
+          consentExpiresAt: consentValues.consentExpiresAt,
           consentSource: doubleOptIn ? null : source,
           consentedAt: doubleOptIn ? null : sql`now()`,
           contactId: contact.id,
           id: subscriptionId,
+          legalBasis: consentValues.legalBasis,
           listId,
           organizationId: organization,
           status: doubleOptIn ? "pending" : "subscribed",
@@ -871,7 +904,11 @@ export const executeIdentifyContact = (
           uniqueListIds,
           source,
           input.onPending,
-          input.consentManagerRef ?? null
+          input.consentManagerRef ?? null,
+          {
+            consentExpiresAt: input.consentExpiresAt,
+            legalBasis: input.legalBasis,
+          }
         );
 
         const hydrated = yield* loadContact(organization, resolvedContact.id);

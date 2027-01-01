@@ -1086,6 +1086,11 @@ export const subscriptions = pgTable(
     listId: text("list_id").notNull(),
     contactId: text("contact_id").notNull(),
     status: text("status").notNull(),
+    legalBasis: text("legal_basis").notNull().default("express"),
+    consentExpiresAt: timestamp("consent_expires_at", { withTimezone: true }),
+    consentExpiredRecordedAt: timestamp("consent_expired_recorded_at", {
+      withTimezone: true,
+    }),
     consentSource: text("consent_source"),
     consentedAt: timestamp("consented_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -1114,6 +1119,16 @@ export const subscriptions = pgTable(
     index("subscriptions_org_unsubscribed_updated_at_idx")
       .on(table.organizationId, table.updatedAt)
       .where(sql`${table.status} = 'unsubscribed'`),
+    index("subscriptions_org_active_consent_expires_at_idx")
+      .on(table.organizationId, table.consentExpiresAt)
+      .where(
+        sql`${table.status} = 'subscribed' and ${table.consentExpiresAt} is not null`
+      ),
+    index("subscriptions_unrecorded_consent_expiry_idx")
+      .on(table.consentExpiresAt, table.id)
+      .where(
+        sql`${table.status} = 'subscribed' and ${table.consentExpiresAt} is not null and ${table.consentExpiredRecordedAt} is null`
+      ),
     foreignKey({
       columns: [table.organizationId, table.listId],
       foreignColumns: [lists.organizationId, lists.id],
@@ -1129,8 +1144,16 @@ export const subscriptions = pgTable(
       sql`${table.status} in ('pending', 'subscribed', 'unsubscribed')`
     ),
     check(
+      "subscriptions_legal_basis_check",
+      sql`${table.legalBasis} in ('express', 'implied_purchase', 'implied_inquiry', 'legitimate_interest')`
+    ),
+    check(
+      "subscriptions_consent_expiry_basis_check",
+      sql`${table.consentExpiresAt} is null or ${table.legalBasis} in ('implied_purchase', 'implied_inquiry')`
+    ),
+    check(
       "subscriptions_consent_source_check",
-      sql`${table.consentSource} in ('api', 'automation', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'signup-form')`
+      sql`${table.consentSource} in ('api', 'automation', 'double-opt-in', 'import', 'incoming-webhook', 'member', 'preferences', 'reconfirm-link', 'signup-form')`
     ),
     check(
       "subscriptions_consent_pair_check",
@@ -1171,7 +1194,7 @@ export const consentArtifacts = pgTable(
     }).onDelete("cascade"),
     check(
       "consent_artifacts_kind_check",
-      sql`${table.kind} in ('signup_form', 'double_opt_in')`
+      sql`${table.kind} in ('signup_form', 'double_opt_in', 'reconfirm')`
     ),
     check(
       "consent_artifacts_sha256_check",
@@ -1264,11 +1287,11 @@ export const contactConsentEvents = pgTable(
     }).onDelete("restrict"),
     check(
       "contact_consent_events_action_check",
-      sql`${table.action} in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated')`
+      sql`${table.action} in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated')`
     ),
     check(
       "contact_consent_events_source_check",
-      sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager')`
+      sql`${table.source} in ('signup-form', 'double-opt-in', 'reconfirm-link', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager', 'system')`
     ),
     check(
       "contact_consent_events_cm_ref_pair_check",

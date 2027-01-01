@@ -112,6 +112,9 @@ export const ConfirmationsLive = Layer.effect(
                 confirmed as (
                   update subscriptions
                   set status = 'subscribed',
+                      legal_basis = 'express',
+                      consent_expires_at = null,
+                      consent_expired_recorded_at = null,
                       consent_source = 'double-opt-in',
                       consented_at = now(),
                       updated_at = now()

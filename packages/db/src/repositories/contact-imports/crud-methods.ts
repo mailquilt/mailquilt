@@ -98,6 +98,21 @@ const validateTrackingColumnsRange = (
     return `Click tracking column index ${mapping.clickProfilingAllowedColumn} is out of range for ${headerCount} CSV columns.`;
   }
 
+  if (
+    isOutOfRangeOptionalColumn(mapping.legalBasisColumn ?? null, headerCount)
+  ) {
+    return `Legal basis column index ${mapping.legalBasisColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
+  if (
+    isOutOfRangeOptionalColumn(
+      mapping.consentExpiresAtColumn ?? null,
+      headerCount
+    )
+  ) {
+    return `Consent expiry column index ${mapping.consentExpiresAtColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
   return null;
 };
 
@@ -1023,8 +1038,11 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
               attributesColumn: mappingInput.attributesColumn ?? null,
               clickProfilingAllowedColumn:
                 mappingInput.clickProfilingAllowedColumn ?? null,
+              consentExpiresAtColumn:
+                mappingInput.consentExpiresAtColumn ?? null,
               emailColumn: mappingInput.emailColumn,
               fields: mappingInput.fields,
+              legalBasisColumn: mappingInput.legalBasisColumn ?? null,
               localeColumn: mappingInput.localeColumn ?? null,
               openPixelAllowedColumn:
                 mappingInput.openPixelAllowedColumn ?? null,

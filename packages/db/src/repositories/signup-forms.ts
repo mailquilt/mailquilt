@@ -668,6 +668,65 @@ const subscribeTargetsWithArtifact = (input: {
         .pipe(Effect.orDie);
 
       if (inserted === undefined) {
+        if (target.doubleOptIn) {
+          continue;
+        }
+
+        const { rows: upgraded } = yield* input.db
+          .execute<{ readonly contactId: string }>(sql`
+            update subscriptions
+            set legal_basis = 'express',
+                consent_expires_at = null,
+                consent_expired_recorded_at = null,
+                consent_source = 'signup-form',
+                consented_at = now(),
+                updated_at = now()
+            where organization_id = ${input.organizationId}
+              and list_id = ${target.id}
+              and contact_id = ${input.contactId}
+              and status = 'subscribed'
+              and legal_basis <> 'express'
+            returning contact_id as "contactId"
+          `)
+          .pipe(Effect.orDie);
+
+        const [upgradedRow] = upgraded;
+
+        if (upgradedRow === undefined) {
+          continue;
+        }
+
+        insertedAny = true;
+        insertedListIds.push(target.id);
+
+        let upgradedArtifactId = artifactIdByListId.get(target.id);
+
+        if (upgradedArtifactId === undefined) {
+          upgradedArtifactId = yield* recordConsentArtifact(
+            input.db,
+            input.random,
+            input.organizationId,
+            input.artifactPayloadByListId.get(target.id) ??
+              input.defaultArtifactPayload
+          );
+          artifactIdByListId.set(target.id, upgradedArtifactId);
+        }
+
+        yield* input.db
+          .insert(contactConsentEvents)
+          .values({
+            action: "reconfirmed",
+            consentArtifactId: upgradedArtifactId,
+            contactId: upgradedRow.contactId,
+            ipAddress: input.resolvedProof.ipAddress,
+            listId: target.id,
+            organizationId: input.organizationId,
+            source: "signup-form",
+            userAgent: input.resolvedProof.userAgent,
+            utm: input.resolvedProof.utm ?? null,
+          })
+          .pipe(Effect.orDie);
+
         continue;
       }
 

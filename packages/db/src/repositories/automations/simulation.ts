@@ -82,6 +82,7 @@ interface SimulationState {
     Record<string, string | number | boolean | null>
   > | null;
   readonly fields: Map<string, ScalarValue>;
+  readonly expiredListIds: Set<string>;
   readonly optedOut: boolean;
   readonly subscriptionStatuses: Map<string, string>;
   readonly suppressedReason: string | null;
@@ -450,6 +451,7 @@ const simulateListActionStep = (
   if (step.kind === "remove_from_list") {
     if (currentStatus === "subscribed" || currentStatus === "pending") {
       state.subscriptionStatuses.set(step.listId, "unsubscribed");
+      state.expiredListIds.delete(step.listId);
 
       return {
         detail: `Would unsubscribe contact from "${listName}".`,
@@ -500,6 +502,16 @@ const simulateListActionStep = (
   }
 
   if (currentStatus === "subscribed") {
+    if (state.expiredListIds.has(step.listId)) {
+      return {
+        detail: `Would skip adding to "${listName}": implied consent has expired.`,
+        kind: "add_to_list",
+        outcome: "skipped",
+        stepId: step.id,
+        title: "Add to list",
+      } satisfies typeof AutomationSimulationStep.Type;
+    }
+
     return {
       detail: `Already subscribed to "${listName}".`,
       kind: "add_to_list",
@@ -664,7 +676,7 @@ const evaluateLiveSendConsent = (
   const subscribedListIds = new Set<string>();
 
   for (const [listId, status] of state.subscriptionStatuses.entries()) {
-    if (status === "subscribed") {
+    if (status === "subscribed" && !state.expiredListIds.has(listId)) {
       subscribedListIds.add(listId);
     }
   }
@@ -1074,6 +1086,7 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
 
                 const subscriptionRows = yield* db
                   .select({
+                    consentExpiresAt: subscriptions.consentExpiresAt,
                     listId: subscriptions.listId,
                     status: subscriptions.status,
                   })
@@ -1197,9 +1210,27 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   tagNameRows.map((row) => [row.id, row.name])
                 );
 
+                const nowMs = Date.now();
+
                 const subscribedListIds = new Set(
                   subscriptionRows
-                    .filter((row) => row.status === "subscribed")
+                    .filter(
+                      (row) =>
+                        row.status === "subscribed" &&
+                        (row.consentExpiresAt === null ||
+                          row.consentExpiresAt.getTime() > nowMs)
+                    )
+                    .map((row) => row.listId)
+                );
+
+                const expiredListIds = new Set(
+                  subscriptionRows
+                    .filter(
+                      (row) =>
+                        row.status === "subscribed" &&
+                        row.consentExpiresAt !== null &&
+                        row.consentExpiresAt.getTime() <= nowMs
+                    )
                     .map((row) => row.listId)
                 );
 
@@ -1240,6 +1271,7 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                     eventName,
                     eventProperties,
                     fields,
+                    expiredListIds,
                     optedOut: contact.optedOutAt !== null,
                     subscriptionStatuses,
                     suppressedReason,

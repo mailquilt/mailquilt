@@ -446,7 +446,10 @@ export {
   ContactNotFound,
   ContactTagLimitReached,
   InvalidContactFieldValue,
+  InvalidConsentExpiry,
+  SubscriptionNotFound,
   SubscriptionNotPending,
+  SubscriptionNotSubscribed,
 } from "./contacts/contact-errors.ts";
 
 export {
@@ -1499,11 +1502,29 @@ export type {
 } from "./templates/template-variables.ts";
 
 export {
+  reconfirmEmailCopy,
+  reconfirmEmailHtml,
+  reconfirmEmailText,
+} from "./lists/reconfirm-email.ts";
+
+export {
+  ConsentLegalBasisSchema,
+  daysUntilConsentExpiry,
+  isSubscriptionActive,
+  isSubscriptionConsentExpired,
+  legalBasisRank,
+  legalBasisSupportsExpiry,
+  parseCsvConsentExpiresAtValue,
+  parseCsvLegalBasisValue,
+  resolveConsentExpiryInput,
   Subscription,
   SubscriptionStatusSchema,
 } from "./lists/subscription.ts";
 
-export type { SubscriptionStatus } from "./lists/subscription.ts";
+export type {
+  ConsentLegalBasis,
+  SubscriptionStatus,
+} from "./lists/subscription.ts";
 
 export {
   SuppressionNotFound,

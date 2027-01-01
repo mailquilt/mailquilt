@@ -137,8 +137,12 @@ const ContactImportMappingInputSchema = Schema.Struct({
   clickProfilingAllowedColumn: Schema.optionalKey(
     Schema.NullOr(ContactImportColumnIndex)
   ),
+  consentExpiresAtColumn: Schema.optionalKey(
+    Schema.NullOr(ContactImportColumnIndex)
+  ),
   emailColumn: ContactImportColumnIndex,
   fields: ContactImportMappingFieldsSchema,
+  legalBasisColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   localeColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   openPixelAllowedColumn: Schema.optionalKey(
     Schema.NullOr(ContactImportColumnIndex)
@@ -162,8 +166,12 @@ export const ContactImportMappingSchema = Schema.Struct({
   clickProfilingAllowedColumn: Schema.optionalKey(
     Schema.NullOr(ContactImportColumnIndex)
   ),
+  consentExpiresAtColumn: Schema.optionalKey(
+    Schema.NullOr(ContactImportColumnIndex)
+  ),
   emailColumn: ContactImportColumnIndex,
   fields: ContactImportMappingFieldsSchema,
+  legalBasisColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   localeColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
   openPixelAllowedColumn: Schema.optionalKey(
     Schema.NullOr(ContactImportColumnIndex)

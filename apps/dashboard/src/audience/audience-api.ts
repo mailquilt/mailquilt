@@ -1,6 +1,7 @@
 import { ContactEmail, ContactTimelinePage } from "@repo/domain";
 import type {
   ConfirmationEmailInput,
+  ConsentLegalBasis,
   Contact,
   ContactField,
   ContactFieldId,
@@ -35,6 +36,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Schema, Stream } from "effect";
+import type { DateTime } from "effect";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
@@ -1342,6 +1344,72 @@ export const useResendListConfirmation = (organizationId: OrganizationId) => {
     },
   });
 };
+
+/** Updates a Subscription's legal basis and optional CASL expiry timestamp. */
+export const useUpdateSubscriptionConsent = (
+  organizationId: OrganizationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      consentExpiresAt,
+      contactId,
+      legalBasis,
+      listId,
+    }: {
+      readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+      readonly contactId: ContactId;
+      readonly legalBasis: ConsentLegalBasis;
+      readonly listId: ListId;
+    }) =>
+      callApi((client) =>
+        client.contacts.updateSubscriptionConsent({
+          params: { contactId, listId, organizationId },
+          payload:
+            consentExpiresAt === undefined
+              ? { legalBasis }
+              : { consentExpiresAt, legalBasis },
+        })
+      ),
+    onSuccess: (updated, { contactId }) => {
+      void updateQueryData(
+        queryClient,
+        contactKey(organizationId, contactId),
+        () => updated
+      );
+      void queryClient.invalidateQueries({
+        queryKey: contactConsentEventsKey(organizationId, contactId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: contactTimelineKey(organizationId, contactId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: contactsKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: listsKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Sends a cookieless HMAC-signed CASL implied-to-express re-confirmation email. */
+export const useSendReconfirmation = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: ({
+      contactId,
+      listId,
+    }: {
+      readonly contactId: ContactId;
+      readonly listId: ListId;
+    }) =>
+      callApi((client) =>
+        client.contacts.sendReconfirmation({
+          params: { contactId, listId, organizationId },
+        })
+      ),
+  });
 
 /**
  * One page of the Organization's Suppressions, newest first. While another

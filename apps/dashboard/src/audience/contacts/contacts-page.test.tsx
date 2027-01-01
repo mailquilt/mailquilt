@@ -77,7 +77,9 @@ const UPDATES = {
 };
 
 const subscribed = (listId: string, status: string) => ({
+  consentExpiresAt: null,
   consentSource: status === "pending" ? null : "member",
+  legalBasis: "express",
   consentedAt: status === "pending" ? null : "2026-11-20T09:00:00.000Z",
   createdAt: "2026-11-20T09:00:00.000Z",
   listId,

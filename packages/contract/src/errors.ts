@@ -60,6 +60,7 @@ import {
   InsufficientRole,
   InsufficientScope,
   IntegrationNotFound,
+  InvalidConsentExpiry,
   InvalidContactFieldValue,
   InvalidContactImportMapping,
   InvalidCsvFile,
@@ -134,7 +135,9 @@ import {
   SignupFormSlugRequired,
   SignupFormSlugTaken,
   StorageUnavailable,
+  SubscriptionNotFound,
   SubscriptionNotPending,
+  SubscriptionNotSubscribed,
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
@@ -301,6 +304,21 @@ export const AddressBlockedError = AddressBlocked.pipe(
 /** A Contact custom field value or filter is unknown or doesn't match its field's type. */
 export const InvalidContactFieldValueError = InvalidContactFieldValue.pipe(
   HttpApiSchema.status(422)
+);
+
+/** Consent expiry cannot be set on express or legitimate_interest legal bases. */
+export const InvalidConsentExpiryError = InvalidConsentExpiry.pipe(
+  HttpApiSchema.status(422)
+);
+
+/** No Subscription exists for this Contact and List. */
+export const SubscriptionNotFoundError = SubscriptionNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The Subscription is not eligible for an implied-consent re-confirmation email. */
+export const SubscriptionNotSubscribedError = SubscriptionNotSubscribed.pipe(
+  HttpApiSchema.status(409)
 );
 
 export const ContactImportNotFoundError = ContactImportNotFound.pipe(

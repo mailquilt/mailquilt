@@ -31,6 +31,8 @@ import {
   PAGE_SIZE,
   PAGE_TOTAL_CAP,
   parseContactFieldFilterValue,
+  SubscriptionNotFound,
+  SubscriptionNotSubscribed,
   SubscriptionStatusSchema,
   SuppressionReasonSchema,
   TagNotFound,
@@ -103,6 +105,8 @@ interface ContactSubscriptionInput {
   readonly listId: string;
   readonly listName: string;
   readonly status: string;
+  readonly legalBasis: string;
+  readonly consentExpiresAt: Date | string | null;
   readonly consentSource: string | null;
   readonly consentedAt: Date | string | null;
   readonly createdAt: Date | string;
@@ -111,15 +115,18 @@ interface ContactSubscriptionInput {
 
 interface SubscriptionRow extends ContactSubscriptionInput {
   readonly contactId: string;
+  readonly consentExpiresAt: Date | null;
   readonly consentedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
 
 interface HydratedSubscriptionJson {
+  readonly consentExpiresAt: string | null;
   readonly consentSource: string | null;
   readonly consentedAt: string | null;
   readonly createdAt: string;
+  readonly legalBasis: string;
   readonly listId: string;
   readonly listName: string;
   readonly status: string;
@@ -347,6 +354,8 @@ const hydratedSubscriptionsSql = (organization: OrganizationId) =>
           'listId', s.list_id,
           'listName', l.name,
           'status', s.status,
+          'legalBasis', s.legal_basis,
+          'consentExpiresAt', s.consent_expires_at,
           'consentSource', s.consent_source,
           'consentedAt', s.consented_at,
           'createdAt', s.created_at,
@@ -360,6 +369,8 @@ const hydratedSubscriptionsSql = (organization: OrganizationId) =>
           organization_id,
           list_id,
           status,
+          legal_basis,
+          consent_expires_at,
           consent_source,
           consented_at,
           created_at,
@@ -475,10 +486,12 @@ const selectHydratedContacts = (
     );
 
 const subscriptionColumns = {
+  consentExpiresAt: subscriptions.consentExpiresAt,
   consentSource: subscriptions.consentSource,
   consentedAt: subscriptions.consentedAt,
   contactId: subscriptions.contactId,
   createdAt: subscriptions.createdAt,
+  legalBasis: subscriptions.legalBasis,
   listId: subscriptions.listId,
   listName: lists.name,
   status: subscriptions.status,
@@ -544,12 +557,17 @@ const toContact = (
   openPixelAllowed: row.openPixelAllowed,
   optedOutAt: optionalDate(row.optedOutAt),
   subscriptions: subscriptionRows.map((subscription) => ({
+    consentExpiresAt:
+      subscription.consentExpiresAt === null
+        ? null
+        : toDateTime(subscription.consentExpiresAt),
     consentSource: subscription.consentSource,
     consentedAt:
       subscription.consentedAt === null
         ? null
         : toDateTime(subscription.consentedAt),
     createdAt: toDateTime(subscription.createdAt),
+    legalBasis: subscription.legalBasis,
     listId: subscription.listId,
     listName: subscription.listName,
     status: subscription.status,
@@ -641,10 +659,17 @@ const listPredicate = (organization: OrganizationId, filter: ContactFilter) => {
     return;
   }
 
-  const status =
-    filter.status === undefined
-      ? sql``
-      : sql`and ${subscriptions.status} = ${filter.status}`;
+  const status = (() => {
+    if (filter.status === undefined) {
+      return sql``;
+    }
+
+    if (filter.status === "subscribed") {
+      return sql`and ${subscriptions.status} = 'subscribed' and (${subscriptions.consentExpiresAt} is null or ${subscriptions.consentExpiresAt} > now())`;
+    }
+
+    return sql`and ${subscriptions.status} = ${filter.status}`;
+  })();
 
   return sql`exists (select 1 from ${subscriptions} where ${subscriptions.organizationId} = ${organization} and ${subscriptions.contactId} = ${contacts.id} and ${subscriptions.listId} = ${filter.listId} ${status})`;
 };
@@ -1109,6 +1134,8 @@ const loadFirstContactsPage = (
                   'listId', s.list_id,
                   'listName', l.name,
                   'status', s.status,
+                  'legalBasis', s.legal_basis,
+                  'consentExpiresAt', s.consent_expires_at,
                   'consentSource', s.consent_source,
                   'consentedAt', s.consented_at,
                   'createdAt', s.created_at,
@@ -1122,6 +1149,8 @@ const loadFirstContactsPage = (
                   organization_id,
                   list_id,
                   status,
+                  legal_basis,
+                  consent_expires_at,
                   consent_source,
                   consented_at,
                   created_at,
@@ -1765,11 +1794,24 @@ export const ContactsLive = Layer.effect(
                             const doubleOptIn =
                               listById.get(listId)?.doubleOptIn ?? false;
 
+                            const legalBasis = doubleOptIn
+                              ? "express"
+                              : (tracking?.legalBasis ?? "express");
+
+                            const consentExpiresAt =
+                              doubleOptIn ||
+                              tracking?.consentExpiresAt === undefined ||
+                              tracking.consentExpiresAt === null
+                                ? null
+                                : DateTime.toDateUtc(tracking.consentExpiresAt);
+
                             return {
+                              consentExpiresAt,
                               consentSource: doubleOptIn ? null : source,
                               consentedAt: doubleOptIn ? null : sql`now()`,
                               contactId: id,
                               id: subscriptionIds[index] ?? "",
+                              legalBasis,
                               listId,
                               organizationId: organization,
                               status: doubleOptIn ? "pending" : "subscribed",
@@ -1777,11 +1819,13 @@ export const ContactsLive = Layer.effect(
                           })
                         )
                         .returning({
+                          consentExpiresAt: subscriptions.consentExpiresAt,
                           consentSource: subscriptions.consentSource,
                           consentedAt: subscriptions.consentedAt,
                           contactId: subscriptions.contactId,
                           createdAt: subscriptions.createdAt,
                           id: subscriptions.id,
+                          legalBasis: subscriptions.legalBasis,
                           listId: subscriptions.listId,
                           status: subscriptions.status,
                           updatedAt: subscriptions.updatedAt,
@@ -2389,6 +2433,138 @@ export const ContactsLive = Layer.effect(
                 changed: updated.length > 0,
                 contact: yield* loadOneContact(organization, id),
               };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      updateSubscriptionConsent: (id, listId, consent, source = "member") =>
+        db
+          .transaction(() =>
+            Effect.gen(function* updateContactSubscriptionConsent() {
+              const organization = yield* currentOrganizationId;
+
+              const [locked] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, id)
+                  )
+                )
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (locked === undefined) {
+                return yield* new ContactNotFound();
+              }
+
+              const [list] = yield* db
+                .select({ id: lists.id })
+                .from(lists)
+                .where(
+                  and(
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
+                  )
+                )
+                .for("key share")
+                .pipe(Effect.orDie);
+
+              if (list === undefined) {
+                return yield* new ListNotFound();
+              }
+
+              const [existing] = yield* db
+                .select({
+                  consentExpiresAt: subscriptions.consentExpiresAt,
+                  legalBasis: subscriptions.legalBasis,
+                  status: subscriptions.status,
+                })
+                .from(subscriptions)
+                .where(
+                  and(
+                    eq(subscriptions.organizationId, organization),
+                    eq(subscriptions.contactId, id),
+                    eq(subscriptions.listId, listId)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new SubscriptionNotFound();
+              }
+
+              if (existing.status !== "subscribed") {
+                return yield* new SubscriptionNotSubscribed({
+                  detail:
+                    "Only an actively subscribed list membership can update its consent legal basis.",
+                });
+              }
+
+              const nextExpiresAt =
+                consent.consentExpiresAt === null
+                  ? null
+                  : DateTime.toDateUtc(consent.consentExpiresAt);
+
+              const upgradedToExpress =
+                existing.legalBasis !== "express" &&
+                consent.legalBasis === "express";
+
+              const changed =
+                existing.legalBasis !== consent.legalBasis ||
+                (existing.consentExpiresAt?.getTime() ?? null) !==
+                  (nextExpiresAt?.getTime() ?? null);
+
+              const clearExpiredWatermark =
+                nextExpiresAt === null || nextExpiresAt.getTime() > Date.now();
+
+              if (changed) {
+                const whereSubscription = and(
+                  eq(subscriptions.organizationId, organization),
+                  eq(subscriptions.contactId, id),
+                  eq(subscriptions.listId, listId)
+                );
+
+                yield* (
+                  upgradedToExpress
+                    ? db.update(subscriptions).set({
+                        consentExpiredRecordedAt: null,
+                        consentExpiresAt: nextExpiresAt,
+                        consentSource: source,
+                        consentedAt: sql`now()`,
+                        legalBasis: consent.legalBasis,
+                        updatedAt: sql`now()`,
+                      })
+                    : db.update(subscriptions).set({
+                        consentExpiredRecordedAt: clearExpiredWatermark
+                          ? null
+                          : undefined,
+                        consentExpiresAt: nextExpiresAt,
+                        legalBasis: consent.legalBasis,
+                        updatedAt: sql`now()`,
+                      })
+                )
+                  .where(whereSubscription)
+                  .pipe(Effect.orDie);
+
+                if (upgradedToExpress) {
+                  yield* db
+                    .insert(contactConsentEvents)
+                    .values({
+                      action: "reconfirmed",
+                      contactId: id,
+                      ipAddress: null,
+                      listId,
+                      organizationId: organization,
+                      source,
+                      userAgent: null,
+                    })
+                    .pipe(Effect.orDie);
+                }
+              }
+
+              return yield* loadOneContact(organization, id);
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

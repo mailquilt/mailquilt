@@ -975,6 +975,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "contacts",
   },
+  "contacts.sendReconfirmation": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "sendReconfirmation",
+    operationId: "contacts.sendReconfirmation",
+    path: "/api/organizations/{organizationId}/contacts/{contactId}/lists/{listId}/reconfirm",
+    pathParamNames: ["contactId", "listId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "void",
+    tag: "contacts",
+  },
   "contacts.timeline": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -1011,6 +1025,20 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     operationId: "contacts.update",
     path: "/api/organizations/{organizationId}/contacts/{contactId}",
     pathParamNames: ["contactId", "organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "contacts",
+  },
+  "contacts.updateSubscriptionConsent": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "PUT",
+    methodName: "updateSubscriptionConsent",
+    operationId: "contacts.updateSubscriptionConsent",
+    path: "/api/organizations/{organizationId}/contacts/{contactId}/subscriptions/{listId}/consent",
+    pathParamNames: ["contactId", "listId", "organizationId"],
     queryParamNames: [],
     requestContentTypes: ["application/json"],
     requestKind: "json",
@@ -2108,9 +2136,11 @@ export const TAG_OPERATIONS = {
     list: "contacts.list",
     remove: "contacts.remove",
     removeTag: "contacts.removeTag",
+    sendReconfirmation: "contacts.sendReconfirmation",
     timeline: "contacts.timeline",
     unsubscribe: "contacts.unsubscribe",
     update: "contacts.update",
+    updateSubscriptionConsent: "contacts.updateSubscriptionConsent",
   },
   contentBlocks: {
     create: "contentBlocks.create",
@@ -2361,12 +2391,16 @@ export interface MailquiltResources<TOptions> {
     readonly remove: OperationMethod<"contacts.remove", TOptions>;
     /** Detach a Tag from a Contact */
     readonly removeTag: OperationMethod<"contacts.removeTag", TOptions>;
+    /** Send a consent re-confirmation email */
+    readonly sendReconfirmation: OperationMethod<"contacts.sendReconfirmation", TOptions>;
     /** List Contact activity timeline */
     readonly timeline: OperationMethod<"contacts.timeline", TOptions>;
     /** Unsubscribe a Contact from a List */
     readonly unsubscribe: OperationMethod<"contacts.unsubscribe", TOptions>;
     /** Update a Contact */
     readonly update: OperationMethod<"contacts.update", TOptions>;
+    /** Update Subscription consent */
+    readonly updateSubscriptionConsent: OperationMethod<"contacts.updateSubscriptionConsent", TOptions>;
   };
   readonly contentBlocks: {
     /** Create a Saved Content Block */

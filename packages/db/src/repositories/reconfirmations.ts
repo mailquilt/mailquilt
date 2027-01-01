@@ -1,0 +1,346 @@
+import { currentOrganizationId, Reconfirmations } from "@repo/core";
+import {
+  ConsentLegalBasisSchema,
+  EMPTY_CONSENT_PROOF,
+  ProviderConnectionIdSchema,
+  resolveRecipientLocale,
+  SubscriptionStatusSchema,
+} from "@repo/domain";
+import type { ConsentArtifactPayload } from "@repo/domain";
+import { and, eq, sql } from "drizzle-orm";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { Database } from "../database.ts";
+import { recordConsentArtifact } from "../helpers/consent-artifacts.ts";
+import {
+  contactConsentEvents,
+  contacts,
+  lists,
+  organizations,
+} from "../schema.ts";
+
+const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
+const decodeLegalBasis = Schema.decodeUnknownEffect(ConsentLegalBasisSchema);
+
+interface ReconfirmRow {
+  readonly consent_expires_at: Date | null;
+  readonly email: string;
+  readonly legal_basis: string;
+  readonly list_name: string;
+  readonly opted_out: boolean;
+  readonly organization_name: string;
+  readonly recipient_locale: string;
+  readonly status: string;
+}
+
+interface ReconfirmSendRow {
+  readonly consent_expires_at: Date | null;
+  readonly email: string;
+  readonly legal_basis: string;
+  readonly legal_footer: string | null;
+  readonly list_name: string;
+  readonly opted_out: boolean;
+  readonly organization_name: string;
+  readonly postal_address: string | null;
+  readonly provider_connection_id: string | null;
+  readonly recipient_locale: string;
+  readonly status: string;
+  readonly suppressed: boolean;
+}
+
+const toNullableUtc = (date: Date | null) =>
+  date === null ? null : DateTime.fromDateUnsafe(date);
+
+/**
+ * Postgres implementation of `Reconfirmations`. Atomically upgrades an
+ * implied-consent Subscription to `express`, clears `consent_expires_at`,
+ * freezes a `consent_artifacts` snapshot (`kind: "reconfirm"`), and appends a
+ * `reconfirmed` entry to `contact_consent_events`.
+ */
+export const ReconfirmationsLive = Layer.effect(
+  Reconfirmations,
+  Effect.gen(function* reconfirmationsRepository() {
+    const db = yield* Database;
+    const random = yield* SecureRandom.SecureRandom;
+
+    return {
+      reconfirm: (listId, contactId, rawProof) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* reconfirmSubscriptionTx() {
+              const proof = rawProof ?? EMPTY_CONSENT_PROOF;
+              const organization = yield* currentOrganizationId;
+
+              const [organizationRow] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization));
+
+              if (
+                organizationRow === undefined ||
+                organizationRow.suspendedAt !== null
+              ) {
+                return "notFound" as const;
+              }
+
+              const [contact] = yield* db
+                .select({
+                  id: contacts.id,
+                  optedOutAt: contacts.optedOutAt,
+                })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              if (contact === undefined) {
+                return "notFound" as const;
+              }
+
+              if (contact.optedOutAt !== null) {
+                return "notEligible" as const;
+              }
+
+              const { rows } = yield* db.execute<{
+                readonly did_reconfirm: boolean;
+                readonly found: boolean;
+                readonly legal_basis: string | null;
+                readonly status: string | null;
+              }>(sql`
+                with existing as (
+                  select status, legal_basis
+                  from subscriptions
+                  where organization_id = ${organization}
+                    and list_id = ${listId}
+                    and contact_id = ${contactId}
+                ),
+                updated as (
+                  update subscriptions
+                  set status = 'subscribed',
+                      legal_basis = 'express',
+                      consent_expires_at = null,
+                      consent_expired_recorded_at = null,
+                      consent_source = 'reconfirm-link',
+                      consented_at = now(),
+                      updated_at = now()
+                  where organization_id = ${organization}
+                    and list_id = ${listId}
+                    and contact_id = ${contactId}
+                    and status = 'subscribed'
+                    and legal_basis <> 'express'
+                  returning list_id
+                )
+                select
+                  exists(select 1 from existing) as found,
+                  (select status from existing limit 1) as status,
+                  (select legal_basis from existing limit 1) as legal_basis,
+                  exists(select 1 from updated) as did_reconfirm
+              `);
+
+              const [outcome] = rows;
+
+              if (outcome === undefined || !outcome.found) {
+                return "notFound" as const;
+              }
+
+              if (outcome.status !== "subscribed") {
+                return "notEligible" as const;
+              }
+
+              if (!outcome.did_reconfirm) {
+                return outcome.legal_basis === "express"
+                  ? ("alreadyExpress" as const)
+                  : ("notEligible" as const);
+              }
+
+              const [listContext] = yield* db
+                .select({
+                  legalFooter: organizations.legalFooter,
+                  name: lists.name,
+                  recipientLocale: organizations.recipientLocale,
+                })
+                .from(lists)
+                .innerJoin(
+                  organizations,
+                  eq(organizations.id, lists.organizationId)
+                )
+                .where(
+                  and(
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
+                  )
+                );
+
+              let artifactId: string | null = null;
+
+              if (listContext !== undefined) {
+                const locale = resolveRecipientLocale(
+                  listContext.recipientLocale
+                );
+
+                const payload: ConsentArtifactPayload = {
+                  additionalLists: [],
+                  collectedFields: [
+                    {
+                      key: "email",
+                      label: "Email address",
+                      required: true,
+                      type: "email",
+                    },
+                  ],
+                  confirmationEmail: null,
+                  consentText:
+                    "Subscriber confirmed express consent via re-confirmation link.",
+                  kind: "reconfirm",
+                  legalFooter: listContext.legalFooter,
+                  listId,
+                  listName: listContext.name,
+                  locale,
+                  version: 1,
+                };
+
+                artifactId = yield* recordConsentArtifact(
+                  db,
+                  random,
+                  organization,
+                  payload
+                );
+              }
+
+              yield* db.insert(contactConsentEvents).values({
+                action: "reconfirmed",
+                consentArtifactId: artifactId,
+                contactId,
+                ipAddress: proof.ipAddress,
+                listId,
+                organizationId: organization,
+                source: "reconfirm-link",
+                userAgent: proof.userAgent,
+              });
+
+              return "reconfirmed" as const;
+            })
+          )
+          .pipe(Effect.orDie),
+
+      reconfirmationOf: (listId, contactId) =>
+        Effect.gen(function* findReconfirmation() {
+          const organization = yield* currentOrganizationId;
+
+          const { rows } = yield* db.execute<ReconfirmRow>(sql`
+            select
+              o.name as organization_name,
+              o.recipient_locale,
+              l.name as list_name,
+              c.email,
+              s.status,
+              s.legal_basis,
+              s.consent_expires_at,
+              c.opted_out_at is not null as opted_out
+            from subscriptions s
+            join organizations o on o.id = s.organization_id
+            join lists l on l.organization_id = s.organization_id and l.id = s.list_id
+            join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
+            where s.organization_id = ${organization}
+              and s.list_id = ${listId}
+              and s.contact_id = ${contactId}
+              and o.suspended_at is null
+          `);
+
+          const [row] = rows;
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          return Option.some({
+            consentExpiresAt: toNullableUtc(row.consent_expires_at),
+            email: row.email,
+            legalBasis: yield* decodeLegalBasis(row.legal_basis),
+            listName: row.list_name,
+            optedOut: row.opted_out,
+            organizationName: row.organization_name,
+            recipientLocale: resolveRecipientLocale(row.recipient_locale),
+            status: yield* decodeStatus(row.status),
+          });
+        }).pipe(Effect.orDie),
+
+      targetForSend: (listId, contactId) =>
+        Effect.gen(function* findReconfirmationTarget() {
+          const organization = yield* currentOrganizationId;
+
+          const { rows } = yield* db.execute<ReconfirmSendRow>(sql`
+            select
+              c.email,
+              o.name as organization_name,
+              o.postal_address,
+              o.legal_footer,
+              o.recipient_locale,
+              l.name as list_name,
+              s.status,
+              s.legal_basis,
+              s.consent_expires_at,
+              c.opted_out_at is not null as opted_out,
+              exists (
+                select 1 from suppressions x
+                where x.organization_id = c.organization_id
+                  and (
+                    lower(x.email) = lower(c.email)
+                    or (
+                      x.email_hash is not null
+                      and c.email_hash is not null
+                      and x.email_hash = c.email_hash
+                    )
+                  )
+              ) as suppressed,
+              coalesce(
+                l.confirmation_provider_connection_id,
+                (
+                  select pc.id from provider_connections pc
+                  where pc.organization_id = l.organization_id
+                  order by pc.default_for_campaigns desc, pc.created_at asc, pc.id asc
+                  limit 1
+                )
+              ) as provider_connection_id
+            from subscriptions s
+            join organizations o on o.id = s.organization_id
+            join lists l on l.organization_id = s.organization_id and l.id = s.list_id
+            join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
+            where s.organization_id = ${organization}
+              and s.list_id = ${listId}
+              and s.contact_id = ${contactId}
+              and o.suspended_at is null
+          `);
+
+          const [row] = rows;
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          return Option.some({
+            consentExpiresAt: toNullableUtc(row.consent_expires_at),
+            email: row.email,
+            legalBasis: yield* decodeLegalBasis(row.legal_basis),
+            legalFooter: row.legal_footer,
+            listName: row.list_name,
+            optedOut: row.opted_out,
+            organizationName: row.organization_name,
+            postalAddress: row.postal_address,
+            providerConnectionId:
+              row.provider_connection_id === null
+                ? null
+                : ProviderConnectionIdSchema.make(row.provider_connection_id),
+            recipientLocale: resolveRecipientLocale(row.recipient_locale),
+            status: yield* decodeStatus(row.status),
+            suppressed: row.suppressed,
+          });
+        }).pipe(Effect.orDie),
+    };
+  })
+);

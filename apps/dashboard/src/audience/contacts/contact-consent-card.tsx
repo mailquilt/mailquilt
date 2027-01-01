@@ -68,11 +68,15 @@ const matchesFilter = (action: ConsentEventAction, filter: ConsentFilter) => {
   }
 
   if (filter === "subscribed") {
-    return action === "subscribed" || action === "confirmed";
+    return (
+      action === "subscribed" ||
+      action === "confirmed" ||
+      action === "reconfirmed"
+    );
   }
 
   if (filter === "unsubscribed") {
-    return action === "unsubscribed";
+    return action === "unsubscribed" || action === "consent_expired";
   }
 
   return action === "opted_out" || action === "opt_out_lifted";
@@ -91,6 +95,10 @@ const sourceLabelFor = (
       return "Updated by member";
     }
 
+    if (action === "reconfirmed") {
+      return "Upgraded by member";
+    }
+
     return "Added by member";
   }
 
@@ -103,7 +111,9 @@ const sourceLabelFor = (
     "incoming-webhook": "Incoming webhook",
     "one-click": "One-click header",
     preferences: "Preferences page",
+    "reconfirm-link": "Re-confirmation link",
     "signup-form": "Signup form",
+    system: "Automatic expiry",
     "unsubscribe-link": "Unsubscribe link",
   };
 
@@ -137,6 +147,20 @@ const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
     return {
       indicator: "subscribed" as const,
       label: "Confirmed subscription",
+    };
+  }
+
+  if (event.action === "reconfirmed") {
+    return {
+      indicator: "subscribed" as const,
+      label: "Express consent re-confirmed",
+    };
+  }
+
+  if (event.action === "consent_expired") {
+    return {
+      indicator: "warning" as const,
+      label: "Implied consent expired",
     };
   }
 

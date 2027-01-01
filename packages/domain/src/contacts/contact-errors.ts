@@ -53,3 +53,25 @@ export class SubscriptionNotPending extends Schema.TaggedError<SubscriptionNotPe
   "SubscriptionNotPending",
   {}
 ) {}
+
+/** The Contact does not have a Subscription to this List. */
+export class SubscriptionNotFound extends Schema.TaggedError<SubscriptionNotFound>()(
+  "SubscriptionNotFound",
+  {}
+) {}
+
+/** A re-confirmation email can only be sent for an active implied-consent Subscription. */
+export class SubscriptionNotSubscribed extends Schema.TaggedError<SubscriptionNotSubscribed>()(
+  "SubscriptionNotSubscribed",
+  {
+    detail: Schema.String,
+  }
+) {}
+
+/** Consent expiry cannot be set on express or legitimate_interest legal bases. */
+export class InvalidConsentExpiry extends Schema.TaggedError<InvalidConsentExpiry>()(
+  "InvalidConsentExpiry",
+  {
+    detail: Schema.String,
+  }
+) {}

@@ -7,8 +7,12 @@ import {
   LinkButton,
 } from "@cloudflare/kumo";
 import {
+  daysUntilConsentExpiry,
   hasRole,
   isRtlLocale,
+  isSubscriptionActive,
+  isSubscriptionConsentExpired,
+  legalBasisSupportsExpiry,
   RECIPIENT_LOCALE_INFO,
   ADDRESS_VERIFICATION_CACHE_DAYS,
   splitEmailAddress,
@@ -16,6 +20,7 @@ import {
 import type {
   AddressFlag,
   ConsentEvent,
+  ConsentLegalBasis,
   Contact,
   ContactEvent,
   ContactField,
@@ -76,8 +81,10 @@ import {
   useContactFields,
   useLists,
   useResendListConfirmation,
+  useSendReconfirmation,
   useTags,
   useUpdateContact,
+  useUpdateSubscriptionConsent,
 } from "../audience-api.ts";
 import { formatCount, formatDay, wrappableAddress } from "../format.ts";
 import { LabeledSelect } from "../labeled-select.tsx";
@@ -332,7 +339,7 @@ const SUPPRESSION_REMOVABLE_SENTENCE: Record<SuppressionReason, string> = {
 const suppressionRemovableSentence = (reason: SuppressionReason) =>
   SUPPRESSION_REMOVABLE_SENTENCE[reason];
 
-const headerStatusSentence = (contact: Contact) => {
+const headerStatusSentence = (contact: Contact, now: DateTime.Utc) => {
   const optedOut = contact.optedOutAt !== null;
   const suppressed = contact.suppression !== null;
 
@@ -352,14 +359,23 @@ const headerStatusSentence = (contact: Contact) => {
     return "Not on any lists yet.";
   }
 
-  if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
+  if (contact.subscriptions.some((sub) => isSubscriptionActive(sub, now))) {
     return "Can receive campaigns.";
+  }
+
+  if (
+    contact.subscriptions.some(
+      (sub) =>
+        sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
+    )
+  ) {
+    return "Implied consent expired. Excluded from marketing sends.";
   }
 
   return "Not currently subscribed to any list.";
 };
 
-const deliverabilityValue = (contact: Contact) => {
+const deliverabilityValue = (contact: Contact, now: DateTime.Utc) => {
   if (contact.suppression !== null) {
     return "Suppressed";
   }
@@ -372,8 +388,17 @@ const deliverabilityValue = (contact: Contact) => {
     return "No lists";
   }
 
-  if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
+  if (contact.subscriptions.some((sub) => isSubscriptionActive(sub, now))) {
     return "Reachable";
+  }
+
+  if (
+    contact.subscriptions.some(
+      (sub) =>
+        sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
+    )
+  ) {
+    return "Consent expired";
   }
 
   return "Not subscribed";
@@ -395,18 +420,35 @@ const deliverabilitySubline = (contact: Contact) => {
   return parts.length === 0 ? null : parts.join(", ");
 };
 
-const subscriptionsSummary = (subscriptions: readonly Subscription[]) => {
+const EXPIRING_SOON_DAYS = 30;
+
+const LEGAL_BASIS_LABELS: Readonly<Record<ConsentLegalBasis, string>> = {
+  express: "Express",
+  implied_inquiry: "Implied inquiry",
+  implied_purchase: "Implied purchase",
+  legitimate_interest: "Legitimate interest",
+};
+
+const subscriptionsSummary = (
+  subscriptions: readonly Subscription[],
+  now: DateTime.Utc
+) => {
   if (subscriptions.length === 0) {
     return "0 lists";
   }
 
   let subscribed = 0;
+  let expired = 0;
   let pending = 0;
   let unsubscribed = 0;
 
   for (const sub of subscriptions) {
     if (sub.status === "subscribed") {
-      subscribed += 1;
+      if (isSubscriptionConsentExpired(sub, now)) {
+        expired += 1;
+      } else {
+        subscribed += 1;
+      }
     } else if (sub.status === "pending") {
       pending += 1;
     } else {
@@ -418,6 +460,10 @@ const subscriptionsSummary = (subscriptions: readonly Subscription[]) => {
 
   if (subscribed > 0) {
     parts.push(`${formatCount(subscribed)} subscribed`);
+  }
+
+  if (expired > 0) {
+    parts.push(`${formatCount(expired)} expired`);
   }
 
   if (pending > 0) {
@@ -478,18 +524,64 @@ const issuesSummary = (contact: Contact) => {
   return parts.join(", ");
 };
 
-const subscriptionSubtitle = (subscription: Subscription) => {
+const subscriptionSubtitleInfo = (
+  subscription: Subscription,
+  now: DateTime.Utc
+) => {
   const day = formatDay(subscription.updatedAt);
 
-  if (subscription.status === "subscribed") {
-    return `Subscribed ${day}`;
-  }
-
   if (subscription.status === "pending") {
-    return `Confirmation sent ${day}`;
+    return {
+      text: `Confirmation sent ${day}`,
+      tone: "muted" as const,
+    };
   }
 
-  return `Unsubscribed ${day}. Only contact can re-subscribe.`;
+  if (subscription.status === "unsubscribed") {
+    return {
+      text: `Unsubscribed ${day}. Only contact can re-subscribe.`,
+      tone: "muted" as const,
+    };
+  }
+
+  const daysLeft = daysUntilConsentExpiry(subscription, now);
+
+  if (subscription.consentExpiresAt !== null && daysLeft !== null) {
+    const expiryDay = formatDay(subscription.consentExpiresAt);
+
+    if (daysLeft <= 0) {
+      return {
+        text: `Expired ${expiryDay}. Automatically excluded from marketing sends.`,
+        tone: "danger" as const,
+      };
+    }
+
+    if (daysLeft <= EXPIRING_SOON_DAYS) {
+      const dayLabel = daysLeft === 1 ? "day" : "days";
+
+      return {
+        text: `Consent expires in ${formatCount(daysLeft)} ${dayLabel} (${expiryDay})`,
+        tone: "warn" as const,
+      };
+    }
+
+    return {
+      text: `Subscribed ${day}. Expires ${expiryDay}.`,
+      tone: "muted" as const,
+    };
+  }
+
+  if (subscription.consentSource === "double-opt-in") {
+    return {
+      text: `Double opt-in confirmed ${subscription.consentedAt === null ? day : formatDay(subscription.consentedAt)}. No expiry.`,
+      tone: "muted" as const,
+    };
+  }
+
+  return {
+    text: `Subscribed ${day}. No expiry.`,
+    tone: "muted" as const,
+  };
 };
 
 const percentLabel = (count: number, total: number) =>
@@ -522,7 +614,7 @@ const saveFieldsFailureMessage = (error: Error) =>
     },
   });
 
-const deliverabilityTone = (contact: Contact) => {
+const deliverabilityTone = (contact: Contact, now: DateTime.Utc) => {
   if (contact.suppression !== null) {
     return "danger" as const;
   }
@@ -531,8 +623,17 @@ const deliverabilityTone = (contact: Contact) => {
     return "warn" as const;
   }
 
-  if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
+  if (contact.subscriptions.some((sub) => isSubscriptionActive(sub, now))) {
     return "ok" as const;
+  }
+
+  if (
+    contact.subscriptions.some(
+      (sub) =>
+        sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
+    )
+  ) {
+    return "danger" as const;
   }
 
   return "grey" as const;
@@ -704,10 +805,46 @@ const resendConfirmationFailureMessage = (error: Error) =>
     },
   });
 
+const sendReconfirmationFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t send the re-confirmation email. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to manage list subscriptions in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      OrganizationSuspended:
+        "This organization is suspended and cannot send email.",
+      PlanVolumeLimitReached:
+        "Your plan’s monthly send limit has been reached.",
+      SendFailed:
+        "Your provider refused the re-confirmation email. Check Provider settings.",
+      SubscriptionNotFound: "This subscription no longer exists.",
+      SubscriptionNotSubscribed:
+        "This subscription is not eligible for a re-confirmation email.",
+    },
+  });
+
+const upgradeConsentFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t update consent. Check your connection, then try again.",
+    overrides: {
+      ContactNotFound:
+        "This contact no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to update contacts in this organization.",
+      ListNotFound: "This list no longer exists.",
+      OrganizationNotFound: "This organization is no longer available.",
+      SubscriptionNotFound: "This subscription no longer exists.",
+    },
+  });
+
 const SubscriptionsSection = ({
   contact,
   emptyAddButton,
   hasLists,
+  now,
   onAddToList,
   onUnsubscribe,
   organization,
@@ -715,6 +852,7 @@ const SubscriptionsSection = ({
   contact: Contact;
   emptyAddButton: React.RefObject<HTMLButtonElement | null>;
   hasLists: boolean;
+  now: DateTime.Utc;
   onAddToList: () => void;
   onUnsubscribe: (
     subscription: Subscription,
@@ -724,6 +862,8 @@ const SubscriptionsSection = ({
 }) => {
   const headingId = useId();
   const resend = useResendListConfirmation(organization.id);
+  const sendReconfirm = useSendReconfirmation(organization.id);
+  const updateConsent = useUpdateSubscriptionConsent(organization.id);
   const confirmToast = useConfirmationToast();
 
   const problemToast = useProblemToast(
@@ -732,6 +872,12 @@ const SubscriptionsSection = ({
   );
 
   const [resendingListId, setResendingListId] = useState<ListId | null>(null);
+
+  const [reconfirmingListId, setReconfirmingListId] = useState<ListId | null>(
+    null
+  );
+
+  const [upgradingListId, setUpgradingListId] = useState<ListId | null>(null);
 
   const handleResendConfirmation = (subscription: Subscription) => {
     if (resendingListId !== null) {
@@ -756,6 +902,69 @@ const SubscriptionsSection = ({
           confirmToast.add({
             description: `A new confirmation link is on its way to ${wrappableAddress(contact.email)}.`,
             title: "Confirmation email queued",
+          });
+        },
+      }
+    );
+  };
+
+  const handleSendReconfirmation = (subscription: Subscription) => {
+    if (reconfirmingListId !== null) {
+      return;
+    }
+
+    problemToast.clear();
+    setReconfirmingListId(subscription.listId);
+
+    sendReconfirm.mutate(
+      { contactId: contact.id, listId: subscription.listId },
+      {
+        onError: (error) => {
+          problemToast.show({ title: sendReconfirmationFailureMessage(error) });
+        },
+        onSettled: () => {
+          setReconfirmingListId((current) =>
+            current === subscription.listId ? null : current
+          );
+        },
+        onSuccess: () => {
+          confirmToast.add({
+            description: `A re-confirmation link was sent to ${wrappableAddress(contact.email)}.`,
+            title: "Re-confirmation email sent",
+          });
+        },
+      }
+    );
+  };
+
+  const handleUpgradeToExpress = (subscription: Subscription) => {
+    if (upgradingListId !== null) {
+      return;
+    }
+
+    problemToast.clear();
+    setUpgradingListId(subscription.listId);
+
+    updateConsent.mutate(
+      {
+        consentExpiresAt: null,
+        contactId: contact.id,
+        legalBasis: "express",
+        listId: subscription.listId,
+      },
+      {
+        onError: (error) => {
+          problemToast.show({ title: upgradeConsentFailureMessage(error) });
+        },
+        onSettled: () => {
+          setUpgradingListId((current) =>
+            current === subscription.listId ? null : current
+          );
+        },
+        onSuccess: () => {
+          confirmToast.add({
+            description: `${subscription.listName} now has express consent with no expiry.`,
+            title: "Upgraded to express consent",
           });
         },
       }
@@ -806,66 +1015,139 @@ const SubscriptionsSection = ({
         </div>
       ) : (
         <ul className="border-t border-kumo-hairline">
-          {contact.subscriptions.map((subscription) => (
-            <li
-              className="flex flex-col gap-2.5 border-b border-kumo-hairline py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4"
-              key={subscription.listId}
-            >
-              <div className="min-w-0 flex-1">
-                <Link
-                  className="rounded-xs text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                  params={{ listId: subscription.listId }}
-                  to="/lists/$listId"
-                >
-                  {subscription.listName}
-                </Link>
-                <p className="text-sm text-kumo-subtle">
-                  {subscriptionSubtitle(subscription)}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end sm:gap-3">
-                <SubscriptionStatusLabel status={subscription.status} />
-                {subscription.status === "pending" &&
-                contact.optedOutAt === null &&
-                contact.suppression === null ? (
-                  <BusyButton
-                    busy={resendingListId === subscription.listId}
-                    busyLabel="Sending…"
-                    disabled={
-                      resendingListId !== null &&
-                      resendingListId !== subscription.listId
-                    }
-                    onClick={() => handleResendConfirmation(subscription)}
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    Resend confirmation
-                    <span className="sr-only">
-                      {" "}
-                      for {subscription.listName}
-                    </span>
-                  </BusyButton>
-                ) : null}
-                {subscription.status === "subscribed" ||
-                subscription.status === "pending" ? (
-                  <Button
-                    onClick={(event) =>
-                      onUnsubscribe(subscription, event.currentTarget)
-                    }
-                    size="sm"
-                    variant="secondary"
-                  >
-                    Unsubscribe
-                    <span className="sr-only">
-                      {" "}
-                      from {subscription.listName}
-                    </span>
-                  </Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
+          {contact.subscriptions.map((subscription) => {
+            const subtitle = subscriptionSubtitleInfo(subscription, now);
+
+            const expired =
+              subscription.status === "subscribed" &&
+              isSubscriptionConsentExpired(subscription, now);
+
+            const isImpliedActive =
+              subscription.status === "subscribed" &&
+              !expired &&
+              legalBasisSupportsExpiry(subscription.legalBasis) &&
+              contact.optedOutAt === null &&
+              contact.suppression === null;
+
+            const canUpgradeExpired = expired && contact.optedOutAt === null;
+
+            const toneClasses = {
+              danger: "text-sm text-kumo-danger",
+              muted: "text-sm text-kumo-subtle",
+              warn: "text-sm text-(--mq-warning-text)",
+            } as const;
+
+            const subtitleClass = toneClasses[subtitle.tone];
+
+            return (
+              <li
+                className="flex flex-col gap-2.5 border-b border-kumo-hairline py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4"
+                key={subscription.listId}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      className="rounded-xs text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                      params={{ listId: subscription.listId }}
+                      to="/lists/$listId"
+                    >
+                      {subscription.listName}
+                    </Link>
+                    <SquareChip>
+                      {LEGAL_BASIS_LABELS[subscription.legalBasis]}
+                    </SquareChip>
+                    {expired ? (
+                      <SquareChip tone="danger">Expired</SquareChip>
+                    ) : null}
+                  </div>
+                  <p className={subtitleClass}>{subtitle.text}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end sm:gap-3">
+                  {expired ? null : (
+                    <SubscriptionStatusLabel status={subscription.status} />
+                  )}
+                  {canUpgradeExpired ? (
+                    <BusyButton
+                      busy={upgradingListId === subscription.listId}
+                      busyLabel="Upgrading…"
+                      disabled={
+                        upgradingListId !== null &&
+                        upgradingListId !== subscription.listId
+                      }
+                      onClick={() => handleUpgradeToExpress(subscription)}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Upgrade to express
+                      <span className="sr-only">
+                        {" "}
+                        for {subscription.listName}
+                      </span>
+                    </BusyButton>
+                  ) : null}
+                  {isImpliedActive ? (
+                    <BusyButton
+                      busy={reconfirmingListId === subscription.listId}
+                      busyLabel="Sending…"
+                      disabled={
+                        reconfirmingListId !== null &&
+                        reconfirmingListId !== subscription.listId
+                      }
+                      onClick={() => handleSendReconfirmation(subscription)}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Send re-confirmation
+                      <span className="sr-only">
+                        {" "}
+                        for {subscription.listName}
+                      </span>
+                    </BusyButton>
+                  ) : null}
+                  {subscription.status === "pending" &&
+                  contact.optedOutAt === null &&
+                  contact.suppression === null ? (
+                    <BusyButton
+                      busy={resendingListId === subscription.listId}
+                      busyLabel="Sending…"
+                      disabled={
+                        resendingListId !== null &&
+                        resendingListId !== subscription.listId
+                      }
+                      onClick={() => handleResendConfirmation(subscription)}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Resend confirmation
+                      <span className="sr-only">
+                        {" "}
+                        for {subscription.listName}
+                      </span>
+                    </BusyButton>
+                  ) : null}
+                  {subscription.status === "subscribed" ||
+                  subscription.status === "pending" ? (
+                    <Button
+                      onClick={(event) =>
+                        onUnsubscribe(subscription, event.currentTarget)
+                      }
+                      size="sm"
+                      variant="secondary"
+                    >
+                      Unsubscribe
+                      <span className="sr-only">
+                        {" "}
+                        from {subscription.listName}
+                      </span>
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -1636,6 +1918,7 @@ const ContactDetailContent = ({
     },
   ];
 
+  const now = DateTime.nowUnsafe();
   let tabPanel: React.ReactNode;
 
   if (activeTab === "overview") {
@@ -1648,6 +1931,7 @@ const ContactDetailContent = ({
           contact={contact}
           emptyAddButton={emptyAddToListButton}
           hasLists={hasLists}
+          now={now}
           onAddToList={() => openAddToList(emptyAddToListButton.current)}
           onUnsubscribe={openUnsubscribe}
           organization={organization}
@@ -1721,7 +2005,7 @@ const ContactDetailContent = ({
             </h1>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <p className="text-base text-pretty text-(--mq-body)">
-                {headerStatusSentence(contact)} Added{" "}
+                {headerStatusSentence(contact, now)} Added{" "}
                 {formatDay(contact.createdAt)}.
                 {contact.addressVerifiedAt === null
                   ? ""
@@ -1831,9 +2115,9 @@ const ContactDetailContent = ({
             <dt className="text-sm text-kumo-subtle">Deliverability</dt>
             <dd className="flex items-start gap-2 text-base font-semibold text-kumo-strong tabular-nums">
               <span className="flex h-lh shrink-0 items-center">
-                <QuiltStatusBlock tone={deliverabilityTone(contact)} />
+                <QuiltStatusBlock tone={deliverabilityTone(contact, now)} />
               </span>
-              <span>{deliverabilityValue(contact)}</span>
+              <span>{deliverabilityValue(contact, now)}</span>
             </dd>
             {deliverabilityNote === null ? null : (
               <dd className="text-sm text-kumo-subtle tabular-nums">
@@ -1844,7 +2128,7 @@ const ContactDetailContent = ({
           <div className="mq-meta-item">
             <dt className="text-sm text-kumo-subtle">Subscriptions</dt>
             <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-              {subscriptionsSummary(contact.subscriptions)}
+              {subscriptionsSummary(contact.subscriptions, now)}
             </dd>
           </div>
           <div className="mq-meta-item">

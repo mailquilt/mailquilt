@@ -265,6 +265,7 @@ const ALL_PURPOSE_MAP = {
   "organization-transfer": true,
   "postmark-notifications": true,
   preferences: true,
+  reconfirmation: true,
   "sendgrid-notifications": true,
   "ses-notifications": true,
   "smtp-bounce": true,

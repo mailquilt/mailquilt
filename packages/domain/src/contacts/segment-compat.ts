@@ -1,6 +1,10 @@
 import { Option, Predicate, Schema } from "effect";
 
 import { ContactIdSchema, ListIdSchema } from "../ids.ts";
+import {
+  ConsentLegalBasisSchema,
+  legalBasisSupportsExpiry,
+} from "../lists/subscription.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import { ConsentExternalRef, ConsentManagerId } from "./consent-event.ts";
 import {
@@ -288,9 +292,11 @@ export const sanitizeSegmentTrackProperties = (
 
 /** Segment-compatible `/identify` HTTP API payload. */
 export const SegmentIdentifyPayload = Schema.Struct({
+  consentExpiresAt: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
   consentManagerId: Schema.optionalKey(ConsentManagerId),
   email: Schema.optionalKey(ContactEmail),
   externalRef: Schema.optionalKey(ConsentExternalRef),
+  legalBasis: Schema.optionalKey(ConsentLegalBasisSchema),
   listIds: Schema.optionalKey(
     Schema.Array(ListIdSchema).check(Schema.isMaxLength(MAX_SEGMENT_LIST_IDS))
   ),
@@ -309,6 +315,24 @@ export const SegmentIdentifyPayload = Schema.Struct({
         (input.externalRef === undefined),
       {
         message: "Provide both consentManagerId and externalRef together.",
+      }
+    ),
+    Schema.makeFilter(
+      (input) => {
+        if (
+          input.consentExpiresAt === undefined ||
+          input.consentExpiresAt === null
+        ) {
+          return true;
+        }
+
+        const basis = input.legalBasis ?? "express";
+
+        return legalBasisSupportsExpiry(basis);
+      },
+      {
+        message:
+          "Consent expiry can only be set for implied_purchase or implied_inquiry legal bases.",
       }
     )
   )

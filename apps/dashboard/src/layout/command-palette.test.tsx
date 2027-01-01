@@ -87,7 +87,9 @@ const makeContact = (id: string, email: string, listName?: string) =>
         ? []
         : [
             {
+              consentExpiresAt: null,
               consentSource: "member",
+              legalBasis: "express",
               consentedAt: "2026-12-01T10:00:00.000Z",
               createdAt: "2026-12-01T10:00:00.000Z",
               listId: "lst_01h455vb4pex5vsknk084sn02q",

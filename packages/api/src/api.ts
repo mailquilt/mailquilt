@@ -51,6 +51,7 @@ import {
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProofingPublicRoutes } from "./proofing/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
+import { ReconfirmRoutes } from "./reconfirm/routes.ts";
 import { extractRequestHostname, hostnameFromOrigin } from "./request-host.ts";
 import { SecurityEventsHandlers } from "./security-events.ts";
 import {
@@ -253,6 +254,7 @@ const PUBLIC_PAGES_ONLY_PREFIXES = [
   "/onboarding-unsubscribe",
   "/preferences",
   "/confirm",
+  "/reconfirm",
   "/subscribe",
   "/proof",
   "/report",
@@ -549,6 +551,7 @@ export const ApiLive = Layer.mergeAll(
     AuthRoutes,
     ArchiveRoutes,
     ConfirmRoutes,
+    ReconfirmRoutes,
     ImageServeRoutes,
     LegalRoutes,
     McpRoutes,
