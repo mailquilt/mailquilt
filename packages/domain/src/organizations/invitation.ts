@@ -18,6 +18,12 @@ export const INVITATION_LIFETIME_DAYS = 7;
 export const INVITATION_SEND_LIMIT = { max: 10, minutes: 10 } as const;
 
 /**
+ * How many public invitation token previews one client IP may request in a
+ * fixed window (matches sibling public token routes).
+ */
+export const INVITATION_PREVIEW_LIMIT = { max: 30, minutes: 1 } as const;
+
+/**
  * How many new-account invitation acceptances one client IP may attempt in a
  * fixed window (matches email/password sign-in).
  */

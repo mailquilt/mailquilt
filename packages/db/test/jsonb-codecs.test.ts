@@ -1051,6 +1051,34 @@ const JSONB_COLUMN_REGISTRY = {
       )
     ),
   },
+  "subscriptions.pending_signup_state": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(
+        Schema.NullOr(
+          Schema.Struct({
+            customFields: Schema.optional(
+              Schema.Record(
+                Schema.String,
+                Schema.Union([
+                  Schema.String,
+                  Schema.Number,
+                  Schema.Boolean,
+                  Schema.Null,
+                ])
+              )
+            ),
+            locale: Schema.optional(Schema.NullOr(Schema.String)),
+            trackingOptIn: Schema.optional(Schema.Boolean),
+          })
+        ),
+        {
+          customFields: { company: "Acme", opted: true, seats: 5 },
+          locale: "fr-CA",
+          trackingOptIn: true,
+        }
+      )
+    ),
+  },
   "transactional_messages.custom_headers": {
     roundTrip: Effect.asVoid(
       roundTripSchema(TransactionalCustomHeaders, {

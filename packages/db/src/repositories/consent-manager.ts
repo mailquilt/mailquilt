@@ -27,6 +27,18 @@ const decodeSealedSecret = Schema.decodeUnknownOption(
   Schema.fromJsonString(SealedSecretJson)
 );
 
+const resolveSealedSecret = (ciphertext: string, keyVersion: number | null) => {
+  if (ciphertext.trimStart().startsWith("{")) {
+    return decodeSealedSecret(ciphertext);
+  }
+
+  if (keyVersion === null) {
+    return Option.none();
+  }
+
+  return Option.some({ keyVersion, value: ciphertext });
+};
+
 /**
  * Per-Organization Consent Manager webhook signing secret storage (sealed with
  * ADR 0009 row-bound AES-256-GCM) and idempotent withdrawal processing in
@@ -45,6 +57,7 @@ export const ConsentManagerLive = Layer.effect(
           const [row] = yield* db
             .select({
               ciphertext: organizations.consentManagerSecretCiphertext,
+              keyVersion: organizations.consentManagerSecretKeyVersion,
             })
             .from(organizations)
             .where(eq(organizations.id, organizationId))
@@ -55,7 +68,7 @@ export const ConsentManagerLive = Layer.effect(
             return Option.none<Redacted.Redacted<string>>();
           }
 
-          const sealed = decodeSealedSecret(row.ciphertext);
+          const sealed = resolveSealedSecret(row.ciphertext, row.keyVersion);
 
           if (Option.isNone(sealed)) {
             return Option.none<Redacted.Redacted<string>>();
@@ -86,7 +99,8 @@ export const ConsentManagerLive = Layer.effect(
         yield* db
           .update(organizations)
           .set({
-            consentManagerSecretCiphertext: JSON.stringify(sealed),
+            consentManagerSecretCiphertext: sealed.value,
+            consentManagerSecretKeyVersion: sealed.keyVersion,
             consentManagerSecretPrefix: generated.prefix,
             updatedAt: sql`now()`,
           })

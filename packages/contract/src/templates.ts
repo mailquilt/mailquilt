@@ -396,7 +396,6 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           OrganizationNotFoundError,
           OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
-          BillingAccountReadOnlyError,
           RateLimitedError,
           TemplateNotFoundError,
           PublicShareLinkNotFoundError,

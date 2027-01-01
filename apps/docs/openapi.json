@@ -8069,6 +8069,46 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "summary": "Preview an invitation",
@@ -20225,7 +20265,8 @@
                         "type": "object",
                         "properties": {
                           "enabled": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "enum": [false]
                           },
                           "includeUnsubscribes": {
                             "type": "boolean"
@@ -20808,7 +20849,8 @@
                         "type": "object",
                         "properties": {
                           "enabled": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "enum": [false]
                           },
                           "includeUnsubscribes": {
                             "type": "boolean"
@@ -21098,7 +21140,8 @@
                         "type": "object",
                         "properties": {
                           "enabled": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "enum": [false]
                           },
                           "includeUnsubscribes": {
                             "type": "boolean"
@@ -21640,7 +21683,8 @@
                         "type": "object",
                         "properties": {
                           "enabled": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "enum": [false]
                           },
                           "includeUnsubscribes": {
                             "type": "boolean"
@@ -39115,7 +39159,7 @@
             }
           },
           "403": {
-            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
@@ -39125,9 +39169,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -39401,7 +39442,7 @@
             }
           },
           "403": {
-            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
@@ -39411,9 +39452,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -47291,7 +47329,7 @@
             }
           },
           "403": {
-            "description": "OrganizationTwoFactorRequired | InsufficientScope | BillingAccountReadOnly",
+            "description": "OrganizationTwoFactorRequired | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
@@ -47301,9 +47339,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }

@@ -2047,8 +2047,11 @@ layer(
       "DELETE /api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/lettermint-webhooks/secret",
+      "DELETE /api/organizations/{organizationId}/campaigns/{campaignId}/proofing/link",
+      "DELETE /api/organizations/{organizationId}/campaigns/{campaignId}/report/link",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-bounce-mailbox",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-webhooks/signing-secret",
+      "DELETE /api/organizations/{organizationId}/templates/{templateId}/proofing/link",
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
       "POST /api/organizations/{organizationId}/billing/extend-trial",
@@ -2070,33 +2073,29 @@ layer(
     const missing: string[] = [];
 
     for (const [path, pathItem] of Object.entries(spec.paths)) {
-      const isOrgScoped =
-        path === "/api/organizations" ||
-        path === "/api/organizations/{organizationId}" ||
-        path.startsWith("/api/organizations/{organizationId}/");
-
-      if (!isOrgScoped) {
+      if (
+        path !== "/api/organizations" &&
+        path !== "/api/organizations/{organizationId}" &&
+        !path.startsWith("/api/organizations/{organizationId}/")
+      ) {
         continue;
       }
 
       for (const method of MUTATING_METHODS) {
         const operation = pathItem[method];
-
-        if (!operation) {
-          continue;
-        }
-
         const key = `${method.toUpperCase()} ${path}`;
 
-        if (EXEMPT_MUTATING_ENDPOINTS.has(key)) {
+        if (!operation || EXEMPT_MUTATING_ENDPOINTS.has(key)) {
           continue;
         }
 
         checked.push(key);
 
-        const forbidden = JSON.stringify(operation.responses["403"] ?? "");
-
-        if (!forbidden.includes("BillingAccountReadOnly")) {
+        if (
+          !JSON.stringify(operation.responses["403"] ?? "").includes(
+            "BillingAccountReadOnly"
+          )
+        ) {
           missing.push(key);
         }
       }

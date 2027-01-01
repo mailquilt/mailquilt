@@ -129,7 +129,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
   )
   .add(
     HttpApiEndpoint.get("preview", "/invitations/preview", {
-      error: InvitationNotFoundError,
+      error: [InvitationNotFoundError, RateLimitedError],
       query: Schema.Struct({ token: Schema.NonEmptyString }),
       success: InvitationPreview,
     })

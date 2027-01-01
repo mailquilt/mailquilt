@@ -2,7 +2,12 @@ import { assert, layer } from "@effect/vitest";
 import { SesOutbox } from "@repo/core/testing";
 import { Duration, Effect, Redacted } from "effect";
 
-import { ownOrganization } from "./accounts.ts";
+import {
+  ownOrganization,
+  send,
+  signUpAndSignIn,
+  uniqueEmail,
+} from "./accounts.ts";
 import {
   newList,
   post,
@@ -25,9 +30,16 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
       "defaults suppressionSync off, persists toggles on supported providers, rejects enabling on SMTP and Lettermint, and keeps cross-Organization isolation",
       () =>
         Effect.gen(function* testSuppressionSyncApi() {
-          const owner = yield* ownOrganization;
+          const ownerAccount = yield* signUpAndSignIn(uniqueEmail());
+          const { client, cookie } = ownerAccount;
+
+          const organization = yield* client.organizations.create({
+            payload: { name: "Acme" },
+          });
+
+          const params = { organizationId: organization.id };
+          const owner = { client, params };
           const other = yield* ownOrganization;
-          const { client, params } = owner;
 
           const ses = yield* client.providerConnections.create({
             params,
@@ -81,10 +93,11 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
             assert.isFalse(updated.suppressionSync.includeUnsubscribes);
           }
 
-          const smtpRejected = yield* Effect.exit(
-            client.providerConnections.create({
-              params,
-              payload: {
+          const smtpRejected = yield* send(
+            "POST",
+            `/api/organizations/${params.organizationId}/provider-connections`,
+            {
+              body: {
                 from: { email: "news@acme.example", name: "Acme" },
                 name: "Backup SMTP",
                 provider: "smtp",
@@ -97,16 +110,18 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                   enabled: true,
                 },
               },
-            })
+              headers: { cookie },
+            }
           );
 
-          assert.strictEqual(smtpRejected._tag, "Failure");
+          assert.strictEqual(smtpRejected.status, 400);
 
-          const lettermintRejected = yield* Effect.exit(
-            client.providerConnections.create({
-              params,
-              payload: {
-                credentials: { apiToken: Redacted.make("lm_test_token") },
+          const lettermintRejected = yield* send(
+            "POST",
+            `/api/organizations/${params.organizationId}/provider-connections`,
+            {
+              body: {
+                credentials: { apiToken: "lm_test_token" },
                 from: { email: "news@eu.acme.example", name: "Acme" },
                 lettermint: { transactionalRoute: "default" },
                 name: "Lettermint EU",
@@ -115,10 +130,11 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                   enabled: true,
                 },
               },
-            })
+              headers: { cookie },
+            }
           );
 
-          assert.strictEqual(lettermintRejected._tag, "Failure");
+          assert.strictEqual(lettermintRejected.status, 400);
 
           const foreignUpdate = yield* Effect.exit(
             other.client.providerConnections.update({

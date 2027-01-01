@@ -8,6 +8,7 @@ import {
   acceptInvitationWithNewAccount,
   acceptPendingInvitation,
   asMemberOf,
+  consumeRateLimit,
   inviteMember,
   listInvitations,
   listPendingInvitations,
@@ -16,9 +17,13 @@ import {
   revokeInvitation,
   verifyInvitationForSignUp,
 } from "@repo/core";
-import { INVITATION_SEND_LIMIT, INVITATION_SIGN_UP_LIMIT } from "@repo/domain";
+import {
+  INVITATION_PREVIEW_LIMIT,
+  INVITATION_SEND_LIMIT,
+  INVITATION_SIGN_UP_LIMIT,
+} from "@repo/domain";
 import { hashPassword } from "better-auth/crypto";
-import { Effect, Option, Redacted } from "effect";
+import { Duration, Effect, Option, Redacted } from "effect";
 import {
   Cookies,
   HttpEffect,
@@ -38,6 +43,11 @@ const NO_STORE_HEADERS = {
   "cache-control": "no-store",
   "referrer-policy": "no-referrer",
 } as const;
+
+const INVITATION_PREVIEW_RULE = {
+  max: INVITATION_PREVIEW_LIMIT.max,
+  window: Duration.minutes(INVITATION_PREVIEW_LIMIT.minutes),
+};
 
 const sessionHeadersForRequest = (
   request: HttpServerRequest.HttpServerRequest,
@@ -107,7 +117,29 @@ export const InvitationsHandlers = HttpApiBuilder.group(
           Effect.succeed(
             HttpServerResponse.setHeaders(response, NO_STORE_HEADERS)
           )
-        ).pipe(Effect.andThen(previewInvitation(query.token)))
+        ).pipe(
+          Effect.andThen(
+            Effect.gen(function* previewInvitationHandler() {
+              const request = yield* HttpServerRequest.HttpServerRequest;
+              const authConfig = yield* AuthConfig;
+
+              const clientIp = clientIpFromHeaderOrPeer(
+                request,
+                authConfig.clientIpHeader
+              );
+
+              const ipKey = Option.getOrNull(clientIp)?.trim() || "unknown";
+
+              yield* consumeRateLimit(
+                `invitation:preview:ip:${ipKey}`,
+                INVITATION_PREVIEW_RULE,
+                attachRateLimitHeaders
+              );
+
+              return yield* previewInvitation(query.token);
+            })
+          )
+        )
       )
       .handle("accept", ({ payload }) =>
         acceptInvitation(payload.token).pipe(signedIn)

@@ -125,6 +125,21 @@ layer(TestApp, { timeout: 60_000 })(
           assert.isTrue(rotated.secret.startsWith("cmsec_"));
           assert.isTrue(rotated.prefix.startsWith("cmsec_"));
 
+          const [storedSecret] = yield* pg<{
+            readonly ciphertext: string | null;
+            readonly key_version: number | null;
+          }>`
+            select
+              consent_manager_secret_ciphertext as ciphertext,
+              consent_manager_secret_key_version as key_version
+            from organizations
+            where id = ${org.id}
+          `;
+
+          assert.isNotNull(storedSecret?.ciphertext);
+          assert.isFalse(storedSecret?.ciphertext?.trimStart().startsWith("{"));
+          assert.strictEqual(storedSecret?.key_version, 1);
+
           const [rotationEvent] = yield* pg<{ readonly count: number }>`
             select count(*)::int as count
             from security_events

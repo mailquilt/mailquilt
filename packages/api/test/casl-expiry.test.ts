@@ -150,6 +150,25 @@ layer(TestApp, { timeout: 120_000 })(
 
           assert.strictEqual(expressRejected._tag, "InvalidConsentExpiry");
 
+          const identifyExpressRejected = yield* client.contacts
+            .identify({
+              params,
+              payload: {
+                consentExpiresAt: DateTime.makeUnsafe(
+                  "2028-01-01T00:00:00.000Z"
+                ),
+                email: "invalid-identify-express@example.ca",
+                legalBasis: "express",
+                listIds: [list.id],
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            identifyExpressRejected._tag,
+            "InvalidConsentExpiry"
+          );
+
           const purchaseContact = yield* client.contacts.create({
             params,
             payload: {
