@@ -529,7 +529,10 @@ export const ListsLive = Layer.effect(
                       .onConflictDoNothing({
                         target: [subscriptions.listId, subscriptions.contactId],
                       })
-                      .returning({ contactId: subscriptions.contactId })
+                      .returning({
+                        contactId: subscriptions.contactId,
+                        isActive: sql<boolean>`(${subscriptions.consentExpiresAt} is null or ${subscriptions.consentExpiresAt} > now())`,
+                      })
                       .pipe(Effect.orDie);
 
               if (added.length > 0) {
@@ -558,9 +561,13 @@ export const ListsLive = Layer.effect(
                 added.length > 0 &&
                 onSubscribed !== undefined
               ) {
-                yield* onSubscribed(
-                  added.map((row) => ContactIdSchema.make(row.contactId))
-                );
+                const activeAdded = added
+                  .filter((row) => row.isActive)
+                  .map((row) => ContactIdSchema.make(row.contactId));
+
+                if (activeAdded.length > 0) {
+                  yield* onSubscribed(activeAdded);
+                }
               }
 
               const withStatus = (status: string) =>

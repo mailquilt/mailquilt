@@ -159,6 +159,65 @@ describe("CASL implied-consent expiry helpers", () => {
     assert.isFalse(parseCsvConsentExpiresAtValue("not-a-date").ok);
   });
 
+  it("strictly validates ISO-8601 consent_expires_at strings, rejects rolling/non-ISO dates, and defaults naive datetimes to UTC", () => {
+    const naiveIso = parseCsvConsentExpiresAtValue("2028-04-15T12:00:00");
+
+    assert.isTrue(naiveIso.ok);
+
+    if (naiveIso.ok && naiveIso.value !== null) {
+      assert.strictEqual(
+        DateTime.toEpochMillis(naiveIso.value),
+        Date.UTC(2028, 3, 15, 12, 0, 0, 0)
+      );
+      assert.strictEqual(
+        DateTime.formatIso(naiveIso.value),
+        "2028-04-15T12:00:00.000Z"
+      );
+    }
+
+    const spaceWithOffset = parseCsvConsentExpiresAtValue(
+      "2028-04-15 12:30:45.123456+02:00"
+    );
+
+    assert.isTrue(spaceWithOffset.ok);
+
+    if (spaceWithOffset.ok && spaceWithOffset.value !== null) {
+      assert.strictEqual(
+        DateTime.formatIso(spaceWithOffset.value),
+        "2028-04-15T10:30:45.123Z"
+      );
+    }
+
+    const leapDay = parseCsvConsentExpiresAtValue("2028-02-29T00:00:00Z");
+    assert.isTrue(leapDay.ok);
+
+    const invalidInputs = [
+      "2028-02-31T00:00:00Z",
+      "2027-02-29T12:00:00Z",
+      "2028-04-31T00:00:00Z",
+      "2028-13-01T00:00:00Z",
+      "2028-04-15T24:00:00Z",
+      "2028-04-15T12:60:00Z",
+      "2028-04-15T12:00:60Z",
+      "2028-04-15T12:00:00+24:00",
+      "2028-04-15T12:00:00+02:60",
+      "0",
+      "1",
+      "2028",
+      "2028-04",
+      "+200000-01-01T00:00:00Z",
+      "-000100-01-01T00:00:00Z",
+      "April 15, 2028",
+    ];
+
+    for (const bad of invalidInputs) {
+      assert.isFalse(
+        parseCsvConsentExpiresAtValue(bad).ok,
+        `expected invalid CSV expiry to be rejected: ${bad}`
+      );
+    }
+  });
+
   it("renders localized re-confirmation emails with escaped HTML content", () => {
     const html = reconfirmEmailHtml({
       addressLine: "North Co, 123 Rue Saint-Paul",
@@ -239,5 +298,51 @@ describe("CASL implied-consent expiry helpers", () => {
     assert.isTrue(
       noticeLines.includes("Grievance officer: mailto:privacy@example.ca")
     );
+  });
+
+  it("derives reconfirmEmailHtml lang and dir from resolved copy locale rather than stamping dir=rtl on English fallback", () => {
+    for (const rtlLocale of ["ar", "he", "fa", "ur"] as const) {
+      const html = reconfirmEmailHtml({
+        addressLine: null,
+        expiresDateLabel: "Apr 15, 2027",
+        listName: "Newsletter",
+        locale: rtlLocale,
+        organizationName: "North Co",
+        reconfirmUrl: "https://public.example/reconfirm?token=abc",
+      });
+
+      assert.include(html, '<html lang="en" dir="ltr">');
+      assert.include(html, '<body dir="ltr"');
+      assert.notInclude(html, 'dir="rtl"');
+      assert.notInclude(html, "direction:rtl");
+    }
+
+    const arWithNotice = reconfirmEmailHtml({
+      addressLine: null,
+      expiresDateLabel: null,
+      grievanceOfficerContact: "privacy@example.com",
+      grievanceOfficerLabel: "مسؤول الخصوصية",
+      legalFooter: "إشعار قانوني",
+      listName: "Newsletter",
+      locale: "ar",
+      organizationName: "North Co",
+      reconfirmUrl: "https://public.example/reconfirm?token=abc",
+    });
+
+    assert.include(arWithNotice, '<html lang="en" dir="ltr">');
+    assert.include(arWithNotice, '<body dir="ltr"');
+    assert.include(arWithNotice, '<p lang="ar" dir="rtl"');
+
+    const frHtml = reconfirmEmailHtml({
+      addressLine: null,
+      expiresDateLabel: null,
+      listName: "Infolettre",
+      locale: "fr",
+      organizationName: "Nord",
+      reconfirmUrl: "https://public.example/reconfirm?token=abc",
+    });
+
+    assert.include(frHtml, '<html lang="fr" dir="ltr">');
+    assert.include(frHtml, "Confirmer mon consentement exprès");
   });
 });

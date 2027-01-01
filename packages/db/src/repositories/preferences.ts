@@ -10,7 +10,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
-import { contactConsentEvents, contacts } from "../schema.ts";
+import { contactConsentEvents, contacts, lists } from "../schema.ts";
 
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
@@ -90,14 +90,14 @@ export const PreferencesLive = Layer.effect(
             return Option.none();
           }
 
-          const lists: {
+          const subscribedLists: {
             readonly id: ListId;
             readonly name: string;
             readonly status: SubscriptionStatus;
           }[] = [];
 
           for (const list of row.lists) {
-            lists.push({
+            subscribedLists.push({
               id: ListIdSchema.make(list.id),
               name: list.name,
               status: yield* decodeStatus(list.status),
@@ -108,7 +108,7 @@ export const PreferencesLive = Layer.effect(
             clickProfilingAllowed: row.click_profiling_allowed,
             email: row.email,
             grievanceOfficerContact: row.grievance_officer_contact,
-            lists,
+            lists: subscribedLists,
             openPixelAllowed: row.open_pixel_allowed,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
@@ -130,7 +130,10 @@ export const PreferencesLive = Layer.effect(
           return yield* db.transaction(() =>
             Effect.gen(function* subscribeInsideTransaction() {
               const [contact] = yield* db
-                .select({ id: contacts.id })
+                .select({
+                  id: contacts.id,
+                  optedOutAt: contacts.optedOutAt,
+                })
                 .from(contacts)
                 .where(
                   and(
@@ -143,6 +146,11 @@ export const PreferencesLive = Layer.effect(
               if (contact === undefined) {
                 return false;
               }
+
+              // WARNING: lock every target List row FOR KEY SHARE in ascending ID order (including secondary Lists touched by an Opt-out lift) after Contacts and before updating Subscriptions to avoid AB-BA 40P01 deadlocks with ListsLive.remove.
+              yield* db.execute(
+                sql`select l.id from lists l where l.organization_id = ${organization} and (l.id = ${listId} or (${contact.optedOutAt !== null} and exists (select 1 from subscriptions s where s.organization_id = l.organization_id and s.contact_id = ${contactId} and s.list_id = l.id and s.status <> 'unsubscribed'))) order by l.id asc for key share of l`
+              );
 
               const { rows } = yield* db.execute<{
                 readonly did_lift: boolean;
@@ -294,6 +302,18 @@ export const PreferencesLive = Layer.effect(
               if (contact === undefined) {
                 return false;
               }
+
+              // WARNING: lock the target List row FOR KEY SHARE after Contacts and before updating Subscriptions to avoid AB-BA 40P01 deadlocks with ListsLive.remove.
+              yield* db
+                .select({ id: lists.id })
+                .from(lists)
+                .where(
+                  and(
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
+                  )
+                )
+                .for("key share");
 
               const { rows } = yield* db.execute<{ readonly list_id: string }>(
                 sql`

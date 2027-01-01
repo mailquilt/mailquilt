@@ -440,7 +440,8 @@ const applyIdentifyTraits = (
   organization: OrganizationId,
   contactId: string,
   traits: Readonly<Record<string, JsonValue>>,
-  userId: string | undefined
+  userId: string | undefined,
+  source: NonNullable<IdentifyContactInput["source"]>
 ) =>
   Effect.gen(function* upsertTraits() {
     const changedFields: {
@@ -544,7 +545,7 @@ const applyIdentifyTraits = (
                 previousOpenPixelAllowed: before.openPixelAllowed,
               },
               organizationId: organization,
-              source: "api",
+              source,
               userAgent: null,
             })
             .pipe(Effect.orDie);
@@ -674,6 +675,102 @@ const resolveSubscriptionConsentValues = (
   };
 };
 
+const isContactSuppressed = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  orgKey: Uint8Array,
+  email: string
+) =>
+  Effect.gen(function* checkSuppressed() {
+    const emailHash = computeSuppressionEmailHash(orgKey, email);
+
+    const [suppressed] = yield* db
+      .select({ id: suppressions.id })
+      .from(suppressions)
+      .where(
+        and(
+          eq(suppressions.organizationId, organization),
+          sql`(lower(${suppressions.email}) = lower(${email}) or ${suppressions.emailHash} = ${emailHash})`
+        )
+      )
+      .pipe(Effect.orDie);
+
+    return suppressed !== undefined;
+  });
+
+const insertIdentifiedSubscription = (params: {
+  readonly consent:
+    | {
+        readonly consentExpiresAt?: DateTime.Utc | null | undefined;
+        readonly legalBasis?: ConsentLegalBasis | undefined;
+      }
+    | undefined;
+  readonly consentManagerRef: IdentifyContactInput["consentManagerRef"];
+  readonly contactId: string;
+  readonly db: EffectPgDatabase;
+  readonly doubleOptIn: boolean;
+  readonly listId: ListId;
+  readonly organization: OrganizationId;
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly source: NonNullable<IdentifyContactInput["source"]>;
+}) =>
+  Effect.gen(function* insertOneIdentifiedSubscription() {
+    const consentValues = resolveSubscriptionConsentValues(
+      params.doubleOptIn,
+      params.consent
+    );
+
+    const subscriptionId = yield* Effect.provideService(
+      newSubscriptionId,
+      SecureRandom.SecureRandom,
+      params.random
+    );
+
+    // WARNING: ON CONFLICT DO NOTHING preserves any existing `unsubscribed`, `pending`, or `subscribed` Subscription so `/identify` never re-subscribes unsubscribed Contacts.
+    const [insertedSub] = yield* params.db
+      .insert(subscriptions)
+      .values({
+        consentExpiresAt: consentValues.consentExpiresAt,
+        consentSource: params.doubleOptIn ? null : params.source,
+        consentedAt: params.doubleOptIn ? null : sql`now()`,
+        contactId: params.contactId,
+        id: subscriptionId,
+        legalBasis: consentValues.legalBasis,
+        listId: params.listId,
+        organizationId: params.organization,
+        status: params.doubleOptIn ? "pending" : "subscribed",
+      })
+      .onConflictDoNothing({
+        target: [subscriptions.listId, subscriptions.contactId],
+      })
+      .returning({
+        isActive: sql<boolean>`(${subscriptions.consentExpiresAt} is null or ${subscriptions.consentExpiresAt} > now())`,
+        listId: subscriptions.listId,
+      })
+      .pipe(Effect.orDie);
+
+    if (insertedSub === undefined) {
+      return null;
+    }
+
+    yield* params.db
+      .insert(contactConsentEvents)
+      .values({
+        action: "subscribed",
+        consentManagerId: params.consentManagerRef?.consentManagerId ?? null,
+        contactId: params.contactId,
+        externalRef: params.consentManagerRef?.externalRef ?? null,
+        ipAddress: null,
+        listId: params.listId,
+        organizationId: params.organization,
+        source: params.source,
+        userAgent: null,
+      })
+      .pipe(Effect.orDie);
+
+    return insertedSub;
+  });
+
 const subscribeIdentifiedContact = (
   db: EffectPgDatabase,
   random: SecureRandom.SecureRandom["Service"],
@@ -715,24 +812,10 @@ const subscribeIdentifiedContact = (
             })
             .pipe(Effect.orDie);
 
-    if (contact.optedOutAt !== null) {
-      return joinedListIds;
-    }
-
-    const emailHash = computeSuppressionEmailHash(orgKey, contact.email);
-
-    const [suppressed] = yield* db
-      .select({ id: suppressions.id })
-      .from(suppressions)
-      .where(
-        and(
-          eq(suppressions.organizationId, organization),
-          sql`(lower(${suppressions.email}) = lower(${contact.email}) or ${suppressions.emailHash} = ${emailHash})`
-        )
-      )
-      .pipe(Effect.orDie);
-
-    if (suppressed !== undefined) {
+    if (
+      contact.optedOutAt !== null ||
+      (yield* isContactSuppressed(db, organization, orgKey, contact.email))
+    ) {
       return joinedListIds;
     }
 
@@ -748,55 +831,21 @@ const subscribeIdentifiedContact = (
     for (const listId of uniqueListIds) {
       const doubleOptIn = listById.get(listId)?.doubleOptIn ?? false;
 
-      const consentValues = resolveSubscriptionConsentValues(
+      const insertedSub = yield* insertIdentifiedSubscription({
+        consent,
+        consentManagerRef,
+        contactId: contact.id,
+        db,
         doubleOptIn,
-        consent
-      );
+        listId,
+        organization,
+        random,
+        source,
+      });
 
-      const subscriptionId = yield* Effect.provideService(
-        newSubscriptionId,
-        SecureRandom.SecureRandom,
-        random
-      );
-
-      // WARNING: ON CONFLICT DO NOTHING preserves any existing `unsubscribed`, `pending`, or `subscribed` Subscription so `/identify` never re-subscribes unsubscribed Contacts.
-      const [insertedSub] = yield* db
-        .insert(subscriptions)
-        .values({
-          consentExpiresAt: consentValues.consentExpiresAt,
-          consentSource: doubleOptIn ? null : source,
-          consentedAt: doubleOptIn ? null : sql`now()`,
-          contactId: contact.id,
-          id: subscriptionId,
-          legalBasis: consentValues.legalBasis,
-          listId,
-          organizationId: organization,
-          status: doubleOptIn ? "pending" : "subscribed",
-        })
-        .onConflictDoNothing({
-          target: [subscriptions.listId, subscriptions.contactId],
-        })
-        .returning({ listId: subscriptions.listId })
-        .pipe(Effect.orDie);
-
-      if (insertedSub === undefined) {
+      if (insertedSub === null) {
         continue;
       }
-
-      yield* db
-        .insert(contactConsentEvents)
-        .values({
-          action: "subscribed",
-          consentManagerId: consentManagerRef?.consentManagerId ?? null,
-          contactId: contact.id,
-          externalRef: consentManagerRef?.externalRef ?? null,
-          ipAddress: null,
-          listId,
-          organizationId: organization,
-          source,
-          userAgent: null,
-        })
-        .pipe(Effect.orDie);
 
       if (consentManagerRef !== null) {
         recordedConsentManagerRef = true;
@@ -807,7 +856,7 @@ const subscribeIdentifiedContact = (
           contactId: ContactIdSchema.make(contact.id),
           listId,
         });
-      } else {
+      } else if (insertedSub.isActive) {
         joinedListIds.push(listId);
       }
     }
@@ -889,7 +938,8 @@ export const executeIdentifyContact = (
           organization,
           resolvedContact.id,
           input.traits,
-          input.userId
+          input.userId,
+          source
         );
 
         const listById = new Map(chosenLists.map((list) => [list.id, list]));

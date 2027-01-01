@@ -319,6 +319,18 @@ export const makeRunLifecycleMethods = (deps: {
                 return;
               }
 
+              if (signal.kind === "list_joined") {
+                const { rows: eligibleSubs } = yield* db
+                  .execute<{ readonly eligible: boolean }>(
+                    sql`select exists (select 1 from subscriptions where organization_id = ${organization} and list_id = ${signal.listId} and contact_id = ${signal.contactId} and status = 'subscribed' and (consent_expires_at is null or consent_expires_at > now())) as eligible`
+                  )
+                  .pipe(Effect.orDie);
+
+                if (eligibleSubs[0]?.eligible !== true) {
+                  return;
+                }
+              }
+
               const { rows: activeRows } = yield* db
                 .execute<ActiveAutomationRow>(sql`
                     select

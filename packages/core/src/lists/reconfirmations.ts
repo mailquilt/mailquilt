@@ -9,11 +9,14 @@ import {
   OrganizationIdSchema,
   postalAddressLine,
   privacyNoticeLabelsFor,
+  ProviderConnectionNotFound,
+  RateLimited,
   reconfirmEmailCopy,
   reconfirmEmailHtml,
   reconfirmEmailText,
   SubscriptionNotFound,
   SubscriptionNotSubscribed,
+  TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import type {
   ConsentLegalBasis,
@@ -28,6 +31,7 @@ import type {
 import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 import type { Types } from "effect";
 
+import { CurrentUser } from "../account/current-user.ts";
 import {
   isOrganizationBillingReadOnly,
   isOrganizationIdBillingReadOnly,
@@ -42,6 +46,7 @@ import {
 } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { requireOrganizationNotSuspended } from "../organizations/organizations.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
 import {
@@ -54,23 +59,43 @@ import {
   SMTP_FEEDBACK_HEADER,
 } from "../providers/smtp/smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
+import { consumeRateLimit } from "../security/rate-limiter.ts";
+import type { RateLimitInfo } from "../security/rate-limiter.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
+import { Confirmations } from "./confirmations.ts";
 import { preferencesPath } from "./preferences-link.ts";
 
 const RECONFIRMATION_TOKEN_LIFETIME_DAYS = 30;
 
 const MINUTE_MILLIS = 60_000;
 
+const ISSUED_AT_MILLIS = /^\d+$/u;
+
+const RECONFIRM_ACTOR_LIMIT = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+} as const;
+
+const RECONFIRM_SUBSCRIPTION_LIMIT = {
+  max: 3,
+  window: Duration.minutes(10),
+} as const;
+
+const MAX_RECONFIRM_SYNC_SLOT_WAIT = Duration.seconds(10);
+
 /** Target Subscription named inside a signed re-confirmation token. */
 export interface ReconfirmationTarget {
   readonly contactId: ContactId;
+  readonly issuedAt?: DateTime.Utc | undefined;
   readonly listId: ListId;
   readonly organizationId: OrganizationId;
 }
 
 /** Public-page state rendered by `GET /reconfirm` and `POST /reconfirm`. */
 export interface SubscriptionReconfirmation {
+  readonly alreadyReconfirmed?: boolean | undefined;
   readonly consentExpiresAt: DateTime.Utc | null;
   readonly email: string;
   readonly grievanceOfficerContact?: string | null | undefined;
@@ -81,6 +106,7 @@ export interface SubscriptionReconfirmation {
   readonly privacyNoticeUrl?: string | null | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly status: SubscriptionStatus;
+  readonly suppressed?: boolean | undefined;
 }
 
 /** Public-page state including a signed preferences-center return path. */
@@ -102,6 +128,7 @@ export interface ReconfirmationEmailData {
   readonly privacyNoticeUrl?: string | null | undefined;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly recipientLocale: RecipientLocale;
+  readonly serverNow?: DateTime.Utc | undefined;
   readonly status: SubscriptionStatus;
   readonly suppressed?: boolean | undefined;
 }
@@ -123,7 +150,8 @@ export class Reconfirmations extends Context.Service<
   {
     readonly reconfirmationOf: (
       listId: ListId,
-      contactId: ContactId
+      contactId: ContactId,
+      tokenIssuedAt?: DateTime.Utc
     ) => Effect.Effect<
       Option.Option<SubscriptionReconfirmation>,
       never,
@@ -140,7 +168,8 @@ export class Reconfirmations extends Context.Service<
     readonly reconfirm: (
       listId: ListId,
       contactId: ContactId,
-      proof?: ConsentProof
+      proof?: ConsentProof,
+      tokenIssuedAt?: DateTime.Utc
     ) => Effect.Effect<
       ReconfirmSubscriptionOutcome,
       never,
@@ -162,10 +191,17 @@ const reconfirmationUrl = (target: ReconfirmationTarget) =>
     const tokens = yield* SignedTokens;
     const { origin } = yield* PublicPagesUrl;
     const now = yield* DateTime.now;
+    const issuedAt = target.issuedAt ?? now;
+    const issuedAtMs = DateTime.toEpochMillis(issuedAt);
 
     const token = yield* tokens.sign(
       "reconfirmation",
-      [target.organizationId, target.listId, target.contactId].join("."),
+      [
+        target.organizationId,
+        target.listId,
+        target.contactId,
+        String(issuedAtMs),
+      ].join("."),
       {
         expiresAt: DateTime.add(now, {
           days: RECONFIRMATION_TOKEN_LIFETIME_DAYS,
@@ -180,13 +216,35 @@ const targetOf = (token: string) =>
   Effect.gen(function* parseReconfirmToken() {
     const tokens = yield* SignedTokens;
     const payload = yield* tokens.verify("reconfirmation", token);
+    const parts = payload.split(".");
+
+    if (parts.length !== 3 && parts.length !== 4) {
+      return yield* new InvalidToken();
+    }
 
     const [organizationId, listId, contactId] = yield* decodeTarget(
-      payload.split(".")
+      parts.slice(0, 3)
     ).pipe(Effect.mapError(() => new InvalidToken()));
+
+    let issuedAt: DateTime.Utc | undefined;
+
+    if (parts.length === 4) {
+      const rawIssuedAt = parts[3] ?? "";
+      const parsedMs = Number(rawIssuedAt);
+
+      if (
+        !ISSUED_AT_MILLIS.test(rawIssuedAt) ||
+        !Number.isSafeInteger(parsedMs)
+      ) {
+        return yield* new InvalidToken();
+      }
+
+      issuedAt = DateTime.makeUnsafe(parsedMs);
+    }
 
     return {
       contactId,
+      issuedAt,
       listId,
       organizationId,
     } satisfies ReconfirmationTarget;
@@ -225,7 +283,7 @@ export const reconfirmationPage = (token: string) =>
     const reconfirmations = yield* Reconfirmations;
 
     const found = yield* reconfirmations
-      .reconfirmationOf(target.listId, target.contactId)
+      .reconfirmationOf(target.listId, target.contactId, target.issuedAt)
       .pipe(inOrganizationOf(target));
 
     if (Option.isNone(found)) {
@@ -237,7 +295,9 @@ export const reconfirmationPage = (token: string) =>
     if (
       value.status !== "subscribed" ||
       value.legalBasis === "express" ||
-      value.optedOut
+      value.optedOut ||
+      value.suppressed === true ||
+      value.alreadyReconfirmed === true
     ) {
       return yield* new InvalidToken();
     }
@@ -263,7 +323,7 @@ export const reconfirmSubscription = (
     const reconfirmations = yield* Reconfirmations;
 
     const outcome = yield* reconfirmations
-      .reconfirm(target.listId, target.contactId, proof)
+      .reconfirm(target.listId, target.contactId, proof, target.issuedAt)
       .pipe(inOrganizationOf(target));
 
     if (outcome !== "reconfirmed") {
@@ -284,11 +344,78 @@ export const reconfirmSubscription = (
     } satisfies ReconfirmationPage;
   });
 
+const validateReconfirmationTarget = (
+  target: ReconfirmationEmailData,
+  now: DateTime.Utc
+) => {
+  if (target.optedOut === true) {
+    return Effect.fail(
+      new SubscriptionNotSubscribed({
+        detail: "This contact has opted out of marketing emails.",
+      })
+    );
+  }
+
+  if (target.suppressed === true) {
+    return Effect.fail(
+      new SubscriptionNotSubscribed({
+        detail: "This contact's address is suppressed.",
+      })
+    );
+  }
+
+  if (target.status !== "subscribed") {
+    return Effect.fail(
+      new SubscriptionNotSubscribed({
+        detail:
+          "Only an actively subscribed implied-consent contact can receive a re-confirmation email.",
+      })
+    );
+  }
+
+  if (!legalBasisSupportsExpiry(target.legalBasis)) {
+    return Effect.fail(
+      new SubscriptionNotSubscribed({
+        detail:
+          "Only an implied-consent subscription can receive a re-confirmation email.",
+      })
+    );
+  }
+
+  if (isSubscriptionConsentExpired(target, now)) {
+    return Effect.fail(
+      new SubscriptionNotSubscribed({
+        detail:
+          "Implied consent has already expired; send a new opt-in invitation or record express consent instead.",
+      })
+    );
+  }
+
+  if (target.providerConnectionId === null) {
+    return Effect.fail(
+      new SubscriptionNotSubscribed({
+        detail:
+          "Connect a sending provider before sending a re-confirmation email.",
+      })
+    );
+  }
+
+  return Effect.succeed(target.providerConnectionId);
+};
+
 /**
  * Member-triggered action to send a cookieless HMAC-signed CASL
  * re-confirmation email for one implied-consent Subscription.
  */
-export const sendReconfirmationEmail = (contactId: ContactId, listId: ListId) =>
+export const sendReconfirmationEmail = <R = never>(
+  contactId: ContactId,
+  listId: ListId,
+  options?: {
+    readonly onRateLimit?:
+      | ((info: RateLimitInfo) => Effect.Effect<void, never, R>)
+      | undefined;
+  }
+) =>
   Effect.gen(function* sendReconfirmEmail() {
     yield* requireOrganizationNotSuspended;
 
@@ -299,6 +426,24 @@ export const sendReconfirmationEmail = (contactId: ContactId, listId: ListId) =>
     yield* requireSoftBufferVolumeAvailable;
 
     const organizationId = yield* currentOrganizationId;
+    const userOption = yield* Effect.serviceOption(CurrentUser);
+
+    const actorRateKey = Option.isSome(userOption)
+      ? `reconfirm-send:user:${userOption.value.id}`
+      : `reconfirm-send:org:${organizationId}`;
+
+    let actorRateLimit: RateLimitInfo | undefined;
+
+    yield* consumeRateLimit(actorRateKey, RECONFIRM_ACTOR_LIMIT, (info) =>
+      Effect.gen(function* recordActorRateLimit() {
+        actorRateLimit = info;
+
+        if (options?.onRateLimit !== undefined) {
+          yield* options.onRateLimit(info);
+        }
+      })
+    );
+
     const reconfirmations = yield* Reconfirmations;
     const found = yield* reconfirmations.targetForSend(listId, contactId);
 
@@ -307,117 +452,168 @@ export const sendReconfirmationEmail = (contactId: ContactId, listId: ListId) =>
     }
 
     const target = found.value;
-
-    if (target.optedOut === true) {
-      return yield* new SubscriptionNotSubscribed({
-        detail: "This contact has opted out of marketing emails.",
-      });
-    }
-
-    if (target.suppressed === true) {
-      return yield* new SubscriptionNotSubscribed({
-        detail: "This contact's address is suppressed.",
-      });
-    }
-
-    if (target.status !== "subscribed") {
-      return yield* new SubscriptionNotSubscribed({
-        detail:
-          "Only an actively subscribed implied-consent contact can receive a re-confirmation email.",
-      });
-    }
-
-    if (!legalBasisSupportsExpiry(target.legalBasis)) {
-      return yield* new SubscriptionNotSubscribed({
-        detail:
-          "Only an implied-consent subscription can receive a re-confirmation email.",
-      });
-    }
-
     const now = yield* DateTime.now;
 
-    if (isSubscriptionConsentExpired(target, now)) {
-      return yield* new SubscriptionNotSubscribed({
-        detail:
-          "Implied consent has already expired; send a new opt-in invitation or record express consent instead.",
-      });
-    }
-
-    if (target.providerConnectionId === null) {
-      return yield* new SubscriptionNotSubscribed({
-        detail:
-          "Connect a sending provider before sending a re-confirmation email.",
-      });
-    }
-
-    const connections = yield* ProviderConnections;
-
-    let active = yield* connections.withCredentials(
-      target.providerConnectionId
+    const providerConnectionId = yield* validateReconfirmationTarget(
+      target,
+      now
     );
 
-    const rate = yield* sendingRateOf(active);
+    yield* consumeRateLimit(
+      `reconfirm-send:sub:${organizationId}:${contactId}:${listId}`,
+      RECONFIRM_SUBSCRIPTION_LIMIT,
+      (info) => {
+        if (options?.onRateLimit === undefined) {
+          return Effect.void;
+        }
+
+        if (
+          info.retryAfterSeconds !== undefined ||
+          actorRateLimit === undefined ||
+          info.remaining < actorRateLimit.remaining
+        ) {
+          return options.onRateLimit(info);
+        }
+
+        return Effect.void;
+      }
+    );
+
+    const connections = yield* ProviderConnections;
+    const opened = yield* connections.withCredentials(providerConnectionId);
+
+    const queriedRemoteRate =
+      opened.provider === "ses" && opened.connection.emailsPerMinute === null;
+
+    const rate = yield* sendingRateOf(opened);
+
+    let waited = false;
+    let shouldReloadCredentials = false;
 
     if (Option.isSome(rate)) {
       const interval = Duration.millis(MINUTE_MILLIS / rate.value);
       const slotNow = yield* DateTime.now;
 
       const slot = yield* connections.takeSendSlot(
-        active.connection.id,
+        opened.connection.id,
         interval,
         slotNow
       );
 
-      if (Option.isSome(slot)) {
-        const reserved = yield* DateTime.now;
+      if (Option.isNone(slot)) {
+        return yield* new ProviderConnectionNotFound();
+      }
 
-        if (DateTime.isGreaterThan(slot.value, reserved)) {
-          const waitDuration = DateTime.distance(reserved, slot.value);
+      const reserved = yield* DateTime.now;
 
-          if (Duration.toMillis(waitDuration) > 0) {
-            yield* Effect.sleep(waitDuration);
+      if (DateTime.isGreaterThan(slot.value, reserved)) {
+        const waitDuration = DateTime.distance(reserved, slot.value);
 
-            if (
-              Duration.isGreaterThanOrEqualTo(
-                waitDuration,
-                CREDENTIAL_RELOAD_WAIT_THRESHOLD
-              )
-            ) {
-              active = yield* connections.withCredentials(
-                target.providerConnectionId
-              );
+        if (Duration.toMillis(waitDuration) > 0) {
+          if (
+            Duration.isGreaterThan(waitDuration, MAX_RECONFIRM_SYNC_SLOT_WAIT)
+          ) {
+            const retryAfterSeconds = Math.max(
+              1,
+              Math.ceil(Duration.toSeconds(waitDuration))
+            );
+
+            if (options?.onRateLimit !== undefined) {
+              yield* options.onRateLimit({
+                limit: 1,
+                remaining: 0,
+                resetSeconds: retryAfterSeconds,
+                retryAfterSeconds,
+              });
             }
+
+            return yield* new RateLimited({ retryAfterSeconds });
           }
+
+          yield* Effect.sleep(waitDuration);
+          waited = true;
+          shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
+            waitDuration,
+            CREDENTIAL_RELOAD_WAIT_THRESHOLD
+          );
         }
       }
     }
 
+    const recheckTarget = Effect.gen(function* recheckReconfirmationTarget() {
+      yield* requireOrganizationNotSuspended;
+
+      if (yield* isOrganizationIdBillingReadOnly(organizationId)) {
+        return yield* new BillingAccountReadOnly();
+      }
+
+      yield* requireSoftBufferVolumeAvailable;
+
+      const rechecked = yield* reconfirmations.targetForSend(listId, contactId);
+
+      if (Option.isNone(rechecked)) {
+        return yield* new SubscriptionNotFound();
+      }
+
+      const recheckedNow = yield* DateTime.now;
+
+      const recheckedConnectionId = yield* validateReconfirmationTarget(
+        rechecked.value,
+        recheckedNow
+      );
+
+      if (
+        !shouldReloadCredentials &&
+        recheckedConnectionId === opened.connection.id
+      ) {
+        return {
+          active: opened,
+          current: rechecked.value,
+        };
+      }
+
+      const reloaded = yield* connections.withCredentials(
+        recheckedConnectionId
+      );
+
+      return {
+        active: reloaded,
+        current: rechecked.value,
+      };
+    });
+
+    const { active, current } =
+      waited || queriedRemoteRate
+        ? yield* recheckTarget
+        : { active: opened, current: target };
+
     const reconfirmUrl = yield* reconfirmationUrl({
       contactId,
+      issuedAt: current.serverNow,
       listId,
       organizationId,
     });
 
     const addressLine =
-      target.postalAddress === null
+      current.postalAddress === null
         ? null
-        : postalAddressLine(target.organizationName, target.postalAddress);
+        : postalAddressLine(current.organizationName, current.postalAddress);
 
-    const locale = target.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
+    const locale = current.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
     const copy = reconfirmEmailCopy(locale);
     const noticeLabels = privacyNoticeLabelsFor(locale);
 
     const content = {
       addressLine,
-      expiresDateLabel: formatExpiryDateLabel(target.consentExpiresAt, locale),
-      grievanceOfficerContact: target.grievanceOfficerContact,
+      expiresDateLabel: formatExpiryDateLabel(current.consentExpiresAt, locale),
+      grievanceOfficerContact: current.grievanceOfficerContact,
       grievanceOfficerLabel: noticeLabels.grievanceOfficer,
-      legalFooter: target.legalFooter,
-      listName: target.listName,
+      legalFooter: current.legalFooter,
+      listName: current.listName,
       locale,
-      organizationName: target.organizationName,
+      organizationName: current.organizationName,
       privacyNoticeLabel: noticeLabels.privacyNotice,
-      privacyNoticeUrl: target.privacyNoticeUrl,
+      privacyNoticeUrl: current.privacyNoticeUrl,
       reconfirmUrl,
     };
 
@@ -425,9 +621,9 @@ export const sendReconfirmationEmail = (contactId: ContactId, listId: ListId) =>
       from: active.connection.from,
       html: reconfirmEmailHtml(content),
       stream: "transactional",
-      subject: copy.subject(target.listName),
+      subject: copy.subject(current.listName),
       text: reconfirmEmailText(content),
-      to: target.email,
+      to: current.email,
     };
 
     if (active.provider === "smtp") {
@@ -454,7 +650,51 @@ export const sendReconfirmationEmail = (contactId: ContactId, listId: ListId) =>
       }
     }
 
-    yield* sendThrough(active, email);
+    const confirmations = yield* Confirmations;
+
+    const sent = yield* sendThrough(active, email).pipe(
+      Effect.tapErrorTag("SendBounced", (bounced) =>
+        confirmations
+          .recordSyncBounce({
+            contactId,
+            email: current.email,
+            kind: bounced.kind,
+          })
+          .pipe(
+            Effect.andThen(
+              enqueueOutboundWebhookEvent("email.bounced", {
+                kind: bounced.kind,
+                providerMessageId: null,
+                recipient: current.email,
+                source: "confirmation",
+              })
+            ),
+            Effect.andThen(
+              bounced.kind === "hard-bounce"
+                ? enqueueProviderSuppressionSync(
+                    organizationId,
+                    "hard-bounce",
+                    [current.email]
+                  )
+                : Effect.void
+            ),
+            Effect.andThen(
+              // WARNING: never log the recipient's email address or message content (docs/security.md).
+              Effect.logWarning(
+                `Re-confirmation email bounced synchronously (${bounced.kind})`
+              )
+            )
+          )
+      )
+    );
+
+    if (sent.messageId.length > 0) {
+      yield* confirmations.recordDelivery({
+        contactId,
+        email: current.email,
+        providerMessageId: sent.messageId,
+      });
+    }
 
     yield* recordHostedAcceptedSend.pipe(
       catchNonInterruptCause((cause) =>

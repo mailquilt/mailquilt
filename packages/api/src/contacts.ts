@@ -30,6 +30,7 @@ import {
   requireListScopes,
   requireTagScopes,
 } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 const CONTACT_TAG_WRITE_SCOPE = {
@@ -211,7 +212,9 @@ export const ContactsHandlers = HttpApiBuilder.group(
         )
       )
       .handle("sendReconfirmation", ({ params }) =>
-        sendReconfirmationEmail(params.contactId, params.listId).pipe(
+        sendReconfirmationEmail(params.contactId, params.listId, {
+          onRateLimit: attachRateLimitHeaders,
+        }).pipe(
           Effect.catchTags({
             CredentialsUnreadable: () =>
               Effect.fail(

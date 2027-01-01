@@ -242,12 +242,69 @@ export const parseCsvLegalBasisValue = (raw: string) => {
   return { ok: true as const, value: matched };
 };
 
-const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
+const ISO_CONSENT_EXPIRES_AT =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(?:[T ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2})(?:\.(?<fraction>\d{1,9}))?)?(?<tz>[Zz]|[+-](?<tzHour>\d{2}):(?<tzMinute>\d{2}))?)?$/u;
+
+const INVALID_EXPIRY_FORMAT_DETAIL =
+  "Expected an ISO date or timestamp (for example 2028-04-15 or 2028-04-15T00:00:00Z).";
+
+const isValidCalendarDate = (year: number, month: number, day: number) => {
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+
+  const check = new Date(0);
+  check.setUTCFullYear(year, month - 1, day);
+
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() + 1 === month &&
+    check.getUTCDate() === day
+  );
+};
+
+const buildNormalizedIsoTimestamp = (
+  groups: Readonly<Record<string, string | undefined>>
+) => {
+  const datePart = `${groups.year}-${groups.month}-${groups.day}`;
+
+  if (groups.hour === undefined || groups.minute === undefined) {
+    return `${datePart}T00:00:00.000Z`;
+  }
+
+  const hour = Number(groups.hour);
+  const minute = Number(groups.minute);
+  const second = groups.second === undefined ? 0 : Number(groups.second);
+
+  if (hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+
+  if (
+    groups.tzHour !== undefined &&
+    groups.tzMinute !== undefined &&
+    (Number(groups.tzHour) > 23 || Number(groups.tzMinute) > 59)
+  ) {
+    return null;
+  }
+
+  const normalizedSecond = groups.second ?? "00";
+  const normalizedMs = (groups.fraction ?? "").padEnd(3, "0").slice(0, 3);
+
+  const normalizedTz =
+    groups.tz === undefined || groups.tz === "z" || groups.tz === "Z"
+      ? "Z"
+      : groups.tz;
+
+  return `${datePart}T${groups.hour}:${groups.minute}:${normalizedSecond}.${normalizedMs}${normalizedTz}`;
+};
 
 /**
- * Parses a CSV cell into a UTC `consentExpiresAt` timestamp, accepting ISO 8601
- * datetimes or `YYYY-MM-DD` dates (interpreted as `00:00:00Z`). Returns `null`
- * for blank cells (meaning "leave existing untouched").
+ * Parses a CSV cell into a UTC `consentExpiresAt` timestamp, accepting strict
+ * ISO 8601 datetimes (`YYYY-MM-DD[T ]HH:MM[:SS[.fraction]][Z|±HH:MM]`,
+ * defaulting to UTC when no timezone offset is present) or `YYYY-MM-DD` dates
+ * (interpreted as `00:00:00Z`). Returns `null` for blank cells (meaning "leave
+ * existing untouched").
  */
 export const parseCsvConsentExpiresAtValue = (raw: string) => {
   const trimmed = raw.trim();
@@ -256,29 +313,45 @@ export const parseCsvConsentExpiresAtValue = (raw: string) => {
     return { ok: true as const, value: null };
   }
 
-  const isoCandidate = ISO_DATE_ONLY.test(trimmed)
-    ? `${trimmed}T00:00:00.000Z`
-    : trimmed;
+  const match = ISO_CONSENT_EXPIRES_AT.exec(trimmed);
+  const groups = match?.groups;
+
+  if (groups === undefined) {
+    return {
+      detail: INVALID_EXPIRY_FORMAT_DETAIL,
+      ok: false as const,
+    };
+  }
+
+  if (
+    !isValidCalendarDate(
+      Number(groups.year),
+      Number(groups.month),
+      Number(groups.day)
+    )
+  ) {
+    return {
+      detail: "Expected a valid calendar date in YYYY-MM-DD format.",
+      ok: false as const,
+    };
+  }
+
+  const isoCandidate = buildNormalizedIsoTimestamp(groups);
+
+  if (isoCandidate === null) {
+    return {
+      detail: INVALID_EXPIRY_FORMAT_DETAIL,
+      ok: false as const,
+    };
+  }
 
   const parsedMs = Date.parse(isoCandidate);
 
   if (Number.isNaN(parsedMs)) {
     return {
-      detail:
-        "Expected an ISO date or timestamp (for example 2028-04-15 or 2028-04-15T00:00:00Z).",
+      detail: INVALID_EXPIRY_FORMAT_DETAIL,
       ok: false as const,
     };
-  }
-
-  if (ISO_DATE_ONLY.test(trimmed)) {
-    const checkDate = new Date(parsedMs).toISOString().slice(0, 10);
-
-    if (checkDate !== trimmed) {
-      return {
-        detail: "Expected a valid calendar date in YYYY-MM-DD format.",
-        ok: false as const,
-      };
-    }
   }
 
   return {

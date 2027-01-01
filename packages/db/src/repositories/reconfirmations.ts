@@ -24,6 +24,7 @@ const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 const decodeLegalBasis = Schema.decodeUnknownEffect(ConsentLegalBasisSchema);
 
 interface ReconfirmRow {
+  readonly already_reconfirmed: boolean;
   readonly consent_expires_at: Date | null;
   readonly email: string;
   readonly grievance_officer_contact: string | null;
@@ -34,6 +35,7 @@ interface ReconfirmRow {
   readonly privacy_notice_url: string | null;
   readonly recipient_locale: string;
   readonly status: string;
+  readonly suppressed: boolean;
 }
 
 interface ReconfirmSendRow {
@@ -49,9 +51,19 @@ interface ReconfirmSendRow {
   readonly privacy_notice_url: string | null;
   readonly provider_connection_id: string | null;
   readonly recipient_locale: string;
+  readonly server_now: Date;
   readonly status: string;
   readonly suppressed: boolean;
 }
+
+const isSuppressedForContact = (
+  organization: string,
+  email: string,
+  emailHash: string | null
+) =>
+  sql`exists (select 1 from suppressions x where x.organization_id = ${organization} and (lower(x.email) = lower(${email}) or (x.email_hash is not null and ${emailHash}::text is not null and x.email_hash = ${emailHash})))`;
+
+const SUPPRESSED_JOIN_SQL = sql`exists (select 1 from suppressions x where x.organization_id = c.organization_id and (lower(x.email) = lower(c.email) or (x.email_hash is not null and c.email_hash is not null and x.email_hash = c.email_hash)))`;
 
 const toNullableUtc = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
@@ -69,7 +81,7 @@ export const ReconfirmationsLive = Layer.effect(
     const random = yield* SecureRandom.SecureRandom;
 
     return {
-      reconfirm: (listId, contactId, rawProof) =>
+      reconfirm: (listId, contactId, rawProof, tokenIssuedAt) =>
         db
           .transaction(() =>
             Effect.gen(function* reconfirmSubscriptionTx() {
@@ -90,6 +102,8 @@ export const ReconfirmationsLive = Layer.effect(
 
               const [contact] = yield* db
                 .select({
+                  email: contacts.email,
+                  emailHash: contacts.emailHash,
                   id: contacts.id,
                   optedOutAt: contacts.optedOutAt,
                 })
@@ -108,6 +122,46 @@ export const ReconfirmationsLive = Layer.effect(
 
               if (contact.optedOutAt !== null) {
                 return "notEligible" as const;
+              }
+
+              // WARNING: lock the target List row FOR KEY SHARE after Contacts and before updating Subscriptions to match ContactsLive and avoid AB-BA 40P01 deadlocks with ListsLive.remove.
+              const [targetList] = yield* db
+                .select({ id: lists.id })
+                .from(lists)
+                .where(
+                  and(
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
+                  )
+                )
+                .for("key share");
+
+              if (targetList === undefined) {
+                return "notFound" as const;
+              }
+
+              const { rows: suppressionRows } = yield* db.execute<{
+                readonly suppressed: boolean;
+              }>(
+                sql`select ${isSuppressedForContact(organization, contact.email, contact.emailHash)} as suppressed`
+              );
+
+              if (suppressionRows[0]?.suppressed === true) {
+                return "notEligible" as const;
+              }
+
+              if (tokenIssuedAt !== undefined) {
+                const issuedAtDate = DateTime.toDateUtc(tokenIssuedAt);
+
+                const { rows: priorEventRows } = yield* db.execute<{
+                  readonly already_used: boolean;
+                }>(
+                  sql`select exists (select 1 from contact_consent_events e where e.organization_id = ${organization} and e.contact_id = ${contactId} and e.list_id = ${listId} and e.action in ('reconfirmed', 'unsubscribed') and e.occurred_at >= ${issuedAtDate}) as already_used`
+                );
+
+                if (priorEventRows[0]?.already_used === true) {
+                  return "notEligible" as const;
+                }
               }
 
               const { rows } = yield* db.execute<{
@@ -237,31 +291,30 @@ export const ReconfirmationsLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
-      reconfirmationOf: (listId, contactId) =>
+      reconfirmationOf: (listId, contactId, tokenIssuedAt) =>
         Effect.gen(function* findReconfirmation() {
           const organization = yield* currentOrganizationId;
 
+          const issuedAtDate =
+            tokenIssuedAt === undefined
+              ? null
+              : DateTime.toDateUtc(tokenIssuedAt);
+
           const { rows } = yield* db.execute<ReconfirmRow>(sql`
-            select
-              o.name as organization_name,
-              o.recipient_locale,
-              o.privacy_notice_url,
-              o.grievance_officer_contact,
-              l.name as list_name,
-              c.email,
-              s.status,
-              s.legal_basis,
-              s.consent_expires_at,
-              c.opted_out_at is not null as opted_out
-            from subscriptions s
-            join organizations o on o.id = s.organization_id
-            join lists l on l.organization_id = s.organization_id and l.id = s.list_id
-            join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
-            where s.organization_id = ${organization}
-              and s.list_id = ${listId}
-              and s.contact_id = ${contactId}
-              and o.suspended_at is null
-          `);
+select o.name as organization_name, o.recipient_locale, o.privacy_notice_url, o.grievance_officer_contact,
+l.name as list_name, c.email, s.status, s.legal_basis, s.consent_expires_at,
+c.opted_out_at is not null as opted_out,
+${SUPPRESSED_JOIN_SQL} as suppressed,
+case when ${issuedAtDate}::timestamptz is null then false else exists (
+select 1 from contact_consent_events e
+where e.organization_id = s.organization_id and e.contact_id = s.contact_id
+and e.list_id = s.list_id and e.action in ('reconfirmed', 'unsubscribed')
+and e.occurred_at >= ${issuedAtDate}::timestamptz) end as already_reconfirmed
+from subscriptions s
+join organizations o on o.id = s.organization_id
+join lists l on l.organization_id = s.organization_id and l.id = s.list_id
+join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
+where s.organization_id = ${organization} and s.list_id = ${listId} and s.contact_id = ${contactId} and o.suspended_at is null`);
 
           const [row] = rows;
 
@@ -270,6 +323,7 @@ export const ReconfirmationsLive = Layer.effect(
           }
 
           return Option.some({
+            alreadyReconfirmed: row.already_reconfirmed,
             consentExpiresAt: toNullableUtc(row.consent_expires_at),
             email: row.email,
             grievanceOfficerContact: row.grievance_officer_contact,
@@ -280,6 +334,7 @@ export const ReconfirmationsLive = Layer.effect(
             privacyNoticeUrl: row.privacy_notice_url,
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             status: yield* decodeStatus(row.status),
+            suppressed: row.suppressed,
           });
         }).pipe(Effect.orDie),
 
@@ -288,49 +343,19 @@ export const ReconfirmationsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
 
           const { rows } = yield* db.execute<ReconfirmSendRow>(sql`
-            select
-              c.email,
-              o.name as organization_name,
-              o.postal_address,
-              o.legal_footer,
-              o.recipient_locale,
-              o.privacy_notice_url,
-              o.grievance_officer_contact,
-              l.name as list_name,
-              s.status,
-              s.legal_basis,
-              s.consent_expires_at,
-              c.opted_out_at is not null as opted_out,
-              exists (
-                select 1 from suppressions x
-                where x.organization_id = c.organization_id
-                  and (
-                    lower(x.email) = lower(c.email)
-                    or (
-                      x.email_hash is not null
-                      and c.email_hash is not null
-                      and x.email_hash = c.email_hash
-                    )
-                  )
-              ) as suppressed,
-              coalesce(
-                l.confirmation_provider_connection_id,
-                (
-                  select pc.id from provider_connections pc
-                  where pc.organization_id = l.organization_id
-                  order by pc.default_for_campaigns desc, pc.created_at asc, pc.id asc
-                  limit 1
-                )
-              ) as provider_connection_id
-            from subscriptions s
-            join organizations o on o.id = s.organization_id
-            join lists l on l.organization_id = s.organization_id and l.id = s.list_id
-            join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
-            where s.organization_id = ${organization}
-              and s.list_id = ${listId}
-              and s.contact_id = ${contactId}
-              and o.suspended_at is null
-          `);
+select now() as server_now, c.email, o.name as organization_name, o.postal_address,
+o.legal_footer, o.recipient_locale, o.privacy_notice_url, o.grievance_officer_contact,
+l.name as list_name, s.status, s.legal_basis, s.consent_expires_at,
+c.opted_out_at is not null as opted_out,
+${SUPPRESSED_JOIN_SQL} as suppressed,
+coalesce(l.confirmation_provider_connection_id, (
+select pc.id from provider_connections pc where pc.organization_id = l.organization_id
+order by pc.default_for_campaigns desc, pc.created_at asc, pc.id asc limit 1)) as provider_connection_id
+from subscriptions s
+join organizations o on o.id = s.organization_id
+join lists l on l.organization_id = s.organization_id and l.id = s.list_id
+join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
+where s.organization_id = ${organization} and s.list_id = ${listId} and s.contact_id = ${contactId} and o.suspended_at is null`);
 
           const [row] = rows;
 
@@ -354,6 +379,7 @@ export const ReconfirmationsLive = Layer.effect(
                 ? null
                 : ProviderConnectionIdSchema.make(row.provider_connection_id),
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
+            serverNow: DateTime.fromDateUnsafe(row.server_now),
             status: yield* decodeStatus(row.status),
             suppressed: row.suppressed,
           });

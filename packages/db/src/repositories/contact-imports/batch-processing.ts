@@ -143,6 +143,17 @@ const applyContactLocaleUpdates = (
       .pipe(Effect.orDie);
   });
 
+const resolveImportedTrackingConsent = (
+  existing: boolean | null,
+  incoming: boolean | null | undefined
+) => {
+  if (existing === false) {
+    return false;
+  }
+
+  return incoming === undefined ? existing : incoming;
+};
+
 const collectTrackingConsentUpdates = (
   existingContacts: readonly {
     readonly clickProfilingAllowed: boolean | null;
@@ -167,15 +178,15 @@ const collectTrackingConsentUpdates = (
       continue;
     }
 
-    const nextOpen =
-      entry.openPixelAllowed === undefined
-        ? row.openPixelAllowed
-        : entry.openPixelAllowed;
+    const nextOpen = resolveImportedTrackingConsent(
+      row.openPixelAllowed,
+      entry.openPixelAllowed
+    );
 
-    const nextClick =
-      entry.clickProfilingAllowed === undefined
-        ? row.clickProfilingAllowed
-        : entry.clickProfilingAllowed;
+    const nextClick = resolveImportedTrackingConsent(
+      row.clickProfilingAllowed,
+      entry.clickProfilingAllowed
+    );
 
     if (
       nextOpen !== row.openPixelAllowed ||
@@ -369,6 +380,7 @@ const buildConsentByContactId = (
     {
       readonly consentExpiresAt: string | null;
       readonly hasExplicitBasis: boolean;
+      readonly hasExplicitExpiry: boolean;
       readonly legalBasis: string;
     }
   >();
@@ -390,6 +402,9 @@ const buildConsentByContactId = (
     const hasExplicitBasis =
       entry.legalBasis !== undefined && entry.legalBasis !== null;
 
+    const hasExplicitExpiry =
+      entry.consentExpiresAt !== undefined && entry.consentExpiresAt !== null;
+
     const resolvedConsent = resolveConsentExpiryInput(
       entry.legalBasis ?? "express",
       entry.consentExpiresAt,
@@ -406,6 +421,7 @@ const buildConsentByContactId = (
           ? null
           : DateTime.formatIso(resolvedConsent.consentExpiresAt),
       hasExplicitBasis,
+      hasExplicitExpiry,
       legalBasis: resolvedConsent.legalBasis,
     });
   }
@@ -1713,6 +1729,11 @@ export const makeBatchProcessingMethods = ({
               consentByContactId.get(pair.contactId)?.consentExpiresAt ?? null
           );
 
+          const upHasExplicitExpiries = upgradePairs.map(
+            (pair) =>
+              consentByContactId.get(pair.contactId)?.hasExplicitExpiry ?? false
+          );
+
           const { rows: updatedRows } = yield* db
             .execute<{
               readonly contactId: string;
@@ -1742,12 +1763,14 @@ export const makeBatchProcessingMethods = ({
                   ${sql.param(upListIds)}::text[],
                   ${sql.param(upContactIds)}::text[],
                   ${sql.param(upLegalBases)}::text[],
-                  ${sql.param(upConsentExpiries)}::timestamptz[]
+                  ${sql.param(upConsentExpiries)}::timestamptz[],
+                  ${sql.param(upHasExplicitExpiries)}::boolean[]
                 ) as u(
                   list_id,
                   contact_id,
                   legal_basis,
-                  consent_expires_at
+                  consent_expires_at,
+                  has_explicit_expiry
                 )
                 where s.organization_id = ${organization}
                   and s.list_id = u.list_id
@@ -1772,6 +1795,7 @@ export const makeBatchProcessingMethods = ({
                     or (
                       u.legal_basis = s.legal_basis
                       and u.legal_basis in ('implied_purchase', 'implied_inquiry')
+                      and u.has_explicit_expiry = true
                       and u.consent_expires_at is not null
                       and (
                         s.consent_expires_at is null
@@ -2248,70 +2272,61 @@ export const makeBatchProcessingMethods = ({
             )
             .pipe(Effect.orDie);
 
-          let peekedProcessedRows: number | null = null;
+          if (
+            peekImport === undefined ||
+            (peekImport.status !== "queued" &&
+              peekImport.status !== "processing") ||
+            peekImport.mapping === null
+          ) {
+            outcome = emptyBatchOutcome(peekImport?.status === "completed");
+            break;
+          }
 
-          let peekedStagedRows:
-            | readonly {
-                readonly disposition: string;
-                readonly rowNumber: number;
-                readonly values: unknown;
-              }[]
-            | null = null;
+          const peekedProcessedRows = peekImport.processedRows;
+
+          const peekMapping = decodeMapping(normalizeStoredMapping(peekImport));
+
+          const settings = decodeAddressCheckSettings(
+            peekImport.addressCheckSettings
+          );
+
+          const peekRows = yield* db
+            .select({
+              disposition: contactImportRows.disposition,
+              rowNumber: contactImportRows.rowNumber,
+              values: contactImportRows.values,
+            })
+            .from(contactImportRows)
+            .where(
+              and(
+                eq(contactImportRows.organizationId, organization),
+                eq(contactImportRows.importId, id),
+                gt(contactImportRows.rowNumber, peekImport.processedRows)
+              )
+            )
+            .orderBy(asc(contactImportRows.rowNumber))
+            .limit(batchSize)
+            .pipe(Effect.orDie);
+
+          const peekedStagedRows = peekRows;
 
           let addressOutcomes: ReadonlyMap<
             string,
             ImportEmailEvaluationOutcome
           > = new Map();
 
-          if (
-            peekImport !== undefined &&
-            (peekImport.status === "queued" ||
-              peekImport.status === "processing") &&
-            peekImport.mapping !== null
-          ) {
-            peekedProcessedRows = peekImport.processedRows;
-
-            const peekMapping = decodeMapping(
-              normalizeStoredMapping(peekImport)
+          if (peekRows.length > 0) {
+            const candidateEmails = extractCandidateEmails(
+              peekRows,
+              peekMapping
             );
 
-            const settings = decodeAddressCheckSettings(
-              peekImport.addressCheckSettings
-            );
-
-            const peekRows = yield* db
-              .select({
-                disposition: contactImportRows.disposition,
-                rowNumber: contactImportRows.rowNumber,
-                values: contactImportRows.values,
-              })
-              .from(contactImportRows)
-              .where(
-                and(
-                  eq(contactImportRows.organizationId, organization),
-                  eq(contactImportRows.importId, id),
-                  gt(contactImportRows.rowNumber, peekImport.processedRows)
-                )
-              )
-              .orderBy(asc(contactImportRows.rowNumber))
-              .limit(batchSize)
-              .pipe(Effect.orDie);
-
-            peekedStagedRows = peekRows;
-
-            if (peekRows.length > 0) {
-              const candidateEmails = extractCandidateEmails(
-                peekRows,
-                peekMapping
+            if (candidateEmails.length > 0) {
+              addressOutcomes = yield* evaluateEmails(
+                candidateEmails,
+                settings,
+                peekImport.skipAddressVerification
               );
-
-              if (candidateEmails.length > 0) {
-                addressOutcomes = yield* evaluateEmails(
-                  candidateEmails,
-                  settings,
-                  peekImport.skipAddressVerification
-                );
-              }
             }
           }
 
@@ -2363,25 +2378,7 @@ export const makeBatchProcessingMethods = ({
                 );
 
                 // WARNING: `contact_import_rows` is immutable once `staged_at IS NOT NULL`, and `skippedBatchOutcome` already verified `importRow.processedRows === peekedProcessedRows` under `FOR NO KEY UPDATE`, so reusing `peekedStagedRows` avoids a duplicate JSONB scan.
-                const stagedRows =
-                  peekedStagedRows ??
-                  (yield* db
-                    .select({
-                      disposition: contactImportRows.disposition,
-                      rowNumber: contactImportRows.rowNumber,
-                      values: contactImportRows.values,
-                    })
-                    .from(contactImportRows)
-                    .where(
-                      and(
-                        eq(contactImportRows.organizationId, organization),
-                        eq(contactImportRows.importId, id),
-                        gt(contactImportRows.rowNumber, importRow.processedRows)
-                      )
-                    )
-                    .orderBy(asc(contactImportRows.rowNumber))
-                    .limit(batchSize)
-                    .pipe(Effect.orDie));
+                const stagedRows = peekedStagedRows;
 
                 if (stagedRows.length === 0) {
                   return yield* completeEmptyImportBatch({
