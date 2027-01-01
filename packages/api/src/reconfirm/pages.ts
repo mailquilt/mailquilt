@@ -57,6 +57,25 @@ const withOrgNotices = (
   };
 };
 
+const fallbackTitleProps = (copy: ReturnType<typeof reconfirmPageCopy>) =>
+  copy.isFallback ? { titleDir: copy.dir, titleLang: copy.resolvedLocale } : {};
+
+const wrapFallbackContent = (
+  copy: ReturnType<typeof reconfirmPageCopy>,
+  ...nodes: Parameters<typeof h>[2][]
+) =>
+  copy.isFallback
+    ? h(
+        "div",
+        {
+          className: "mq-public-copy-fallback",
+          dir: copy.dir,
+          lang: copy.resolvedLocale,
+        },
+        ...nodes
+      )
+    : h(Fragment, null, ...nodes);
+
 /**
  * Ask-first confirmation page shown on `GET /reconfirm?token=...`. Displays
  * the list name, contact email, and current implied-consent expiry date with a
@@ -69,7 +88,11 @@ export const reconfirmConsentPage = (
 ) => {
   const locale = reconfirmation.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
   const copy = reconfirmPageCopy(locale);
-  const expiryLabel = formatExpiryDate(reconfirmation.consentExpiresAt, locale);
+
+  const expiryLabel = formatExpiryDate(
+    reconfirmation.consentExpiresAt,
+    copy.resolvedLocale
+  );
 
   const isExpired =
     reconfirmation.consentExpiresAt !== null &&
@@ -77,12 +100,11 @@ export const reconfirmConsentPage = (
 
   return page({
     block: "empty",
-    body: h(
-      Fragment,
-      null,
+    body: wrapFallbackContent(
+      copy,
       h(
         "p",
-        null,
+        { key: "body" },
         ...interpolateNodes(copy.confirmBody, {
           email: h(Email, { address: reconfirmation.email, key: "email" }),
           list: reconfirmation.listName,
@@ -93,7 +115,7 @@ export const reconfirmConsentPage = (
         ? null
         : h(
             "p",
-            null,
+            { key: "expiry" },
             interpolateText(
               isExpired ? copy.confirmExpiredLine : copy.confirmExpiryLine,
               { date: expiryLabel }
@@ -101,6 +123,7 @@ export const reconfirmConsentPage = (
           ),
       h(PostButton, {
         action,
+        key: "confirm",
         label: copy.confirmButton,
         variant: "primary",
       })
@@ -109,6 +132,7 @@ export const reconfirmConsentPage = (
     locale,
     sender: reconfirmation.organizationName,
     title: copy.confirmTitle,
+    ...fallbackTitleProps(copy),
   });
 };
 
@@ -128,18 +152,21 @@ export const reconfirmedConsentPage = (
     body: h(
       Fragment,
       null,
-      h(
-        "div",
-        { className: "mq-notice", role: "status" },
-        h("p", null, copy.confirmedNotice)
-      ),
-      h(
-        "p",
-        null,
-        ...interpolateNodes(copy.confirmedBody, {
-          email: h(Email, { address: reconfirmation.email, key: "email" }),
-          list: reconfirmation.listName,
-        })
+      wrapFallbackContent(
+        copy,
+        h(
+          "div",
+          { className: "mq-notice", key: "notice", role: "status" },
+          h("p", null, copy.confirmedNotice)
+        ),
+        h(
+          "p",
+          { key: "body" },
+          ...interpolateNodes(copy.confirmedBody, {
+            email: h(Email, { address: reconfirmation.email, key: "email" }),
+            list: reconfirmation.listName,
+          })
+        )
       ),
       h(ManagePreferences, { href: reconfirmation.preferencesPath, locale })
     ),
@@ -147,6 +174,7 @@ export const reconfirmedConsentPage = (
     locale,
     sender: reconfirmation.organizationName,
     title: copy.confirmedTitle,
+    ...fallbackTitleProps(copy),
   });
 };
 
@@ -159,10 +187,15 @@ export const unavailableReconfirmLinkPage = (
 
   return page({
     block: "empty",
-    body: h("p", null, copy.unavailableBody),
+    body: h(
+      "p",
+      copy.isFallback ? { dir: copy.dir, lang: copy.resolvedLocale } : null,
+      copy.unavailableBody
+    ),
     footer,
     locale,
     title: copy.unavailableTitle,
+    ...fallbackTitleProps(copy),
   });
 };
 
@@ -175,10 +208,15 @@ export const rateLimitedReconfirmPage = (
 
   return page({
     block: "empty",
-    body: h("p", null, copy.rateLimitedBody),
+    body: h(
+      "p",
+      copy.isFallback ? { dir: copy.dir, lang: copy.resolvedLocale } : null,
+      copy.rateLimitedBody
+    ),
     footer,
     locale,
     title: copy.rateLimitedTitle,
+    ...fallbackTitleProps(copy),
   });
 };
 

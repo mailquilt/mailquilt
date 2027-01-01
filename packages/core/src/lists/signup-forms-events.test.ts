@@ -13,14 +13,19 @@ import { Captcha } from "../account/captcha.ts";
 import { Automations } from "../automations/automations-port.ts";
 import type { AutomationTriggerSignal } from "../automations/automations-port.ts";
 import { BillingAccounts } from "../billing/billing.ts";
-import { DeploymentMode } from "../instance/instance-config.ts";
+import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
+import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
-import { SignupForms, submitSignupForm } from "./signup-forms.ts";
-import type { PublicSignupForm } from "./signup-forms.ts";
+import {
+  SignupForms,
+  submitSignupForm,
+  updateSignupForm,
+} from "./signup-forms.ts";
+import type { PublicSignupForm, SavedSignupForm } from "./signup-forms.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
@@ -293,6 +298,126 @@ describe("submitSignupForm contact.created and field_changed events (S18-2)", ()
             value: "Acme Co",
           },
         ]);
+      })
+  );
+});
+
+const savedFormWith = (overrides: Partial<SavedSignupForm>) =>
+  ({
+    additionalListIds: [],
+    buttonLabel: "Subscribe",
+    captureUtm: true,
+    consentText: null,
+    description: null,
+    enabled: false,
+    fields: [],
+    heading: null,
+    listId: LIST_ID,
+    redirectUrl: null,
+    resolvedAdditionalLists: [],
+    resolvedFields: [],
+    showTrackingOptIn: false,
+    slug: "newsletter",
+    spamProtection: "hcaptcha",
+    successMessage: null,
+    ...overrides,
+  }) satisfies SavedSignupForm;
+
+describe("updateSignupForm effective spamProtection validation", () => {
+  it.effect(
+    "rejects enabling a previously disabled hcaptcha List when spamProtection is omitted and siteKeys.hcaptcha is null",
+    () =>
+      Effect.gen(function* rejectsUnavailableSavedHcaptcha() {
+        let updateCalled = false;
+
+        const saved = savedFormWith({
+          enabled: false,
+          spamProtection: "hcaptcha",
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.succeed(PublicPagesUrl, {
+            origin: "https://pages.example.com",
+            separateDomain: false,
+          }),
+          Layer.mock(Captcha, {
+            authProvider: "none",
+            challenge: { fieldName: "website", kind: "honeypot" },
+            siteKeys: { hcaptcha: null, turnstile: null },
+            verify: () => Effect.succeed(true),
+            verifyProvider: () => Effect.succeed(false),
+          }),
+          Layer.mock(SignupForms, {
+            get: () => Effect.succeed(saved),
+            update: () =>
+              Effect.sync(() => {
+                updateCalled = true;
+
+                return saved;
+              }),
+          })
+        );
+
+        const failure = yield* updateSignupForm(LIST_ID, {
+          enabled: true,
+          slug: "newsletter",
+        }).pipe(Effect.flip, Effect.provide(env));
+
+        assert.strictEqual(failure._tag, "SignupFormCaptchaUnavailable");
+
+        if (failure._tag === "SignupFormCaptchaUnavailable") {
+          assert.strictEqual(failure.provider, "hcaptcha");
+        }
+
+        assert.isFalse(updateCalled);
+      })
+  );
+
+  it.effect(
+    "rejects enabling a saved honeypot List in hosted mode when spamProtection is omitted",
+    () =>
+      Effect.gen(function* rejectsHostedSavedHoneypot() {
+        let updateCalled = false;
+
+        const saved = savedFormWith({
+          enabled: false,
+          spamProtection: "honeypot",
+        });
+
+        const env = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(PublicPagesUrl, {
+            origin: "https://pages.example.com",
+            separateDomain: true,
+          }),
+          Layer.mock(Captcha, {
+            authProvider: "turnstile",
+            challenge: { kind: "turnstile", siteKey: "ts-site-key" },
+            siteKeys: { hcaptcha: null, turnstile: "ts-site-key" },
+            verify: () => Effect.succeed(true),
+            verifyProvider: () => Effect.succeed(true),
+          }),
+          Layer.mock(SignupForms, {
+            get: () => Effect.succeed(saved),
+            update: () =>
+              Effect.sync(() => {
+                updateCalled = true;
+
+                return saved;
+              }),
+          })
+        );
+
+        const failure = yield* updateSignupForm(LIST_ID, {
+          enabled: true,
+          slug: "newsletter",
+        }).pipe(Effect.flip, Effect.provide(env));
+
+        assert.strictEqual(failure._tag, "SignupFormCaptchaRequired");
+        assert.isFalse(updateCalled);
       })
   );
 });

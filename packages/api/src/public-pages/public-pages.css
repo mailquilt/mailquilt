@@ -375,6 +375,22 @@ body {
 .mq-public-footer a:hover {
   color: var(--text-color-kumo-strong);
 }
+.mq-public-org-notice {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 6px;
+}
+.mq-public-copy-fallback {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
 .mq-legal {
   width: 100%;
   text-align: start;

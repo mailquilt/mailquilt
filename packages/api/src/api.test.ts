@@ -66,6 +66,7 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
             "/public-pages.0123456789ab.css",
             "/public-signup-typo.abcdef012345.js",
             "/public-signup-altcha.abcdef012345.js",
+            "/public-signup-hcaptcha.abcdef012345.js",
           ];
 
           for (const path of sharedStaticPaths) {
@@ -79,6 +80,7 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
             "/public-pages.zzzzzzzzzzzz.css",
             "/public-signup-typo.nothex123456.js",
             "/public-signup-altcha.nothex123456.js",
+            "/public-signup-hcaptcha.nothex123456.js",
             "/assets/app.js",
           ];
 

@@ -677,9 +677,11 @@ const makeAuth: Effect.Effect<
       : "";
 
     const token = headerToken.trim() || bodyToken.trim();
+    const expectedHostname = new URL(config.appUrl).hostname;
 
     const verified = await runPromise(
       captcha.verify({
+        expectedHostname,
         honeypot: "",
         remoteIp: clientIpFromHeaders(ctx.headers),
         token,

@@ -22,7 +22,6 @@ import {
   newContactId,
   newSubscriptionId,
   OrganizationIdSchema,
-  resolveConfirmationEmailCopy,
   resolveRecipientLocale,
   SignupFormAdditionalListIdsSchema,
   SignupFormFieldsSchema,
@@ -32,7 +31,7 @@ import {
   SignupFormSpamProtectionSchema,
 } from "@repo/domain";
 import type {
-  ConsentArtifactCollectedField,
+  AddressFlag,
   ConsentArtifactPayload,
   ConsentProof,
   ContactId,
@@ -50,8 +49,13 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
-import { recordConsentArtifact } from "../helpers/consent-artifacts.ts";
-import { toContactFieldValueRow } from "../helpers/contact-field-values.ts";
+import {
+  buildListConsentArtifactPayload,
+  recordConsentArtifact,
+} from "../helpers/consent-artifacts.ts";
+import { insertMissingContactFieldValues } from "../helpers/contact-field-values.ts";
+import { buildPendingSignupState } from "../helpers/pending-signup-state.ts";
+import type { StoredPendingSignupState } from "../helpers/pending-signup-state.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import {
   computeSuppressionEmailHash,
@@ -61,7 +65,6 @@ import {
   altchaConsumedChallenges,
   contactConsentEvents,
   contactFields,
-  contactFieldValues,
   contacts,
   integrations,
   lists,
@@ -123,14 +126,12 @@ const decodeSpamProtectionOption = Schema.decodeUnknownOption(
 const EMPTY_FIELDS: readonly SignupFormFieldConfig[] = [];
 const EMPTY_LIST_IDS: readonly ListId[] = [];
 
-const resolveConfiguredFieldsAndLists = (
+const resolveConfiguredFieldsOnly = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
-  primaryListId: ListId,
-  configuredFields: readonly SignupFormFieldConfig[],
-  configuredAdditionalListIds: readonly ListId[]
+  configuredFields: readonly SignupFormFieldConfig[]
 ) =>
-  Effect.gen(function* resolveFormReferences() {
+  Effect.gen(function* resolveFormFields() {
     const fieldKeys = configuredFields.map((field) => field.fieldKey);
 
     const fieldRows =
@@ -153,7 +154,6 @@ const resolveConfiguredFieldsAndLists = (
             .pipe(Effect.orDie);
 
     const fieldByKey = new Map(fieldRows.map((row) => [row.key, row]));
-
     const resolvedFields: PublicSignupFormField[] = [];
     const survivingFields: SignupFormFieldConfig[] = [];
 
@@ -172,6 +172,20 @@ const resolveConfiguredFieldsAndLists = (
         type: decodeFieldType(definition.type),
       });
     }
+
+    return { fieldByKey, resolvedFields, survivingFields };
+  });
+
+const resolveConfiguredFieldsAndLists = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  primaryListId: ListId,
+  configuredFields: readonly SignupFormFieldConfig[],
+  configuredAdditionalListIds: readonly ListId[]
+) =>
+  Effect.gen(function* resolveFormReferences() {
+    const { fieldByKey, resolvedFields, survivingFields } =
+      yield* resolveConfiguredFieldsOnly(db, organizationId, configuredFields);
 
     const candidateListIds = configuredAdditionalListIds.filter(
       (id) => id !== primaryListId
@@ -280,111 +294,31 @@ const insertMissingSubmittedContactFields = (
   contactId: string,
   submittedFields: Readonly<Record<string, TypedContactFieldValue>>,
   fieldByKey: ReadonlyMap<string, { readonly id: string }>
-) =>
-  Effect.gen(function* saveMissingSubmittedFields() {
-    const writtenFields: {
-      readonly key: string;
-      readonly value: TypedContactFieldValue;
-    }[] = [];
+) => {
+  const entries: {
+    readonly fieldId: string;
+    readonly key: string;
+    readonly value: TypedContactFieldValue;
+  }[] = [];
 
-    for (const [fieldKey, typedValue] of Object.entries(submittedFields)) {
-      const definition = fieldByKey.get(fieldKey);
+  for (const [fieldKey, typedValue] of Object.entries(submittedFields)) {
+    const definition = fieldByKey.get(fieldKey);
 
-      if (definition === undefined) {
-        continue;
-      }
-
-      const valueRow = toContactFieldValueRow(
-        organizationId,
-        contactId,
-        definition.id,
-        typedValue
-      );
-
-      const [inserted] = yield* db
-        .insert(contactFieldValues)
-        .values(valueRow)
-        .onConflictDoNothing({
-          target: [contactFieldValues.contactId, contactFieldValues.fieldId],
-        })
-        .returning({ fieldId: contactFieldValues.fieldId })
-        .pipe(Effect.orDie);
-
-      if (inserted !== undefined) {
-        writtenFields.push({ key: fieldKey, value: typedValue });
-      }
+    if (definition !== undefined) {
+      entries.push({
+        fieldId: definition.id,
+        key: fieldKey,
+        value: typedValue,
+      });
     }
-
-    return writtenFields;
-  });
-
-const buildSignupArtifactPayload = (params: {
-  readonly confirmationBody: string;
-  readonly confirmationButtonLabel: string;
-  readonly confirmationSubject: string;
-  readonly consentText: string | null;
-  readonly doubleOptIn: boolean;
-  readonly grievanceOfficerContact: string | null;
-  readonly legalFooter: string | null;
-  readonly listId: ListId;
-  readonly listName: string;
-  readonly privacyNoticeUrl: string | null;
-  readonly recipientLocale: string;
-  readonly resolvedAdditionalLists: readonly PublicSignupFormAdditionalList[];
-  readonly resolvedFields: readonly PublicSignupFormField[];
-  readonly trackingOptIn?: boolean | undefined;
-}) => {
-  const locale = resolveRecipientLocale(params.recipientLocale);
-
-  const collectedFields: ConsentArtifactCollectedField[] = [
-    {
-      key: "email",
-      label: "Email address",
-      required: true,
-      type: "email",
-    },
-    ...params.resolvedFields.map((field) => ({
-      key: field.fieldKey,
-      label: field.label,
-      required: field.required,
-      type: field.type,
-    })),
-  ];
-
-  const localizedConfirmation = params.doubleOptIn
-    ? resolveConfirmationEmailCopy(
-        {
-          body: params.confirmationBody,
-          buttonLabel: params.confirmationButtonLabel,
-          subject: params.confirmationSubject,
-        },
-        locale
-      )
-    : null;
-
-  const payload: ConsentArtifactPayload = {
-    additionalLists: params.resolvedAdditionalLists.map((item) => ({
-      id: item.id,
-      name: item.name,
-    })),
-    collectedFields,
-    confirmationEmail: localizedConfirmation,
-    consentText: params.consentText,
-    grievanceOfficerContact: params.grievanceOfficerContact,
-    kind: "signup_form",
-    legalFooter: params.legalFooter,
-    listId: params.listId,
-    listName: params.listName,
-    locale,
-    privacyNoticeUrl: params.privacyNoticeUrl,
-    version: 1,
-  };
-
-  if (params.trackingOptIn === true) {
-    return { ...payload, trackingOptIn: true } satisfies ConsentArtifactPayload;
   }
 
-  return payload;
+  return insertMissingContactFieldValues(
+    db,
+    organizationId,
+    contactId,
+    entries
+  );
 };
 
 const validateSignupFormChanges = (
@@ -531,32 +465,20 @@ const applySignupTrackingOptIn = (input: {
     readonly openPixelAllowed: boolean | null;
   };
   readonly db: EffectPgDatabase;
-  readonly insertedListIds: readonly ListId[];
+  readonly insertedSingleOptInListIds: readonly ListId[];
   readonly isNewContact: boolean;
   readonly listId: ListId;
   readonly optedInToTracking: boolean;
   readonly organizationId: OrganizationId;
   readonly resolvedProof: ConsentProof;
-  readonly targetLists: readonly {
-    readonly doubleOptIn: boolean;
-    readonly id: ListId;
-  }[];
 }) =>
   Effect.gen(function* recordSignupTrackingOptIn() {
-    if (!input.optedInToTracking) {
-      return;
-    }
-
-    const targetDoubleOptInById = new Map<string, boolean>(
-      input.targetLists.map((target) => [target.id, target.doubleOptIn])
-    );
-
-    const singleOptInInserted = input.insertedListIds.some(
-      (id) => targetDoubleOptInById.get(id) === false
-    );
-
-    // WARNING: never overwrite an existing explicit false opt-out from unauthenticated /subscribe/:slug, and only apply opt-in for newly created Contacts or confirmed single opt-in insertions so strangers cannot mutate existing subscribers' tracking preferences.
-    if (!input.isNewContact && !singleOptInInserted) {
+    // WARNING: never apply tracking opt-in on unauthenticated /subscribe/:slug for existing Contacts or double-opt-in-only signups; existing Contacts and double opt-in lists defer tracking opt-in via pending_signup_state until /confirm verifies mailbox ownership.
+    if (
+      !input.optedInToTracking ||
+      !input.isNewContact ||
+      input.insertedSingleOptInListIds.length === 0
+    ) {
       return;
     }
 
@@ -577,7 +499,10 @@ const applySignupTrackingOptIn = (input: {
       return;
     }
 
+    const trackingListId = input.insertedSingleOptInListIds[0] ?? input.listId;
+
     const primaryArtifactId =
+      input.artifactIdByListId.get(trackingListId) ??
       input.artifactIdByListId.get(input.listId) ??
       input.artifactIdByListId.values().next().value ??
       null;
@@ -604,7 +529,7 @@ const applySignupTrackingOptIn = (input: {
         consentArtifactId: primaryArtifactId,
         contactId: input.contact.id,
         ipAddress: input.resolvedProof.ipAddress,
-        listId: input.listId,
+        listId: trackingListId,
         metadata: {
           clickProfilingAllowed: nextClickProfilingAllowed,
           openPixelAllowed: nextOpenPixelAllowed,
@@ -630,6 +555,8 @@ const subscribeTargetsWithArtifact = (input: {
     | ((subscribed: PendingSignupSubscription) => Effect.Effect<void>)
     | undefined;
   readonly organizationId: OrganizationId;
+  readonly pendingStateForNewDoi: StoredPendingSignupState | null;
+  readonly pendingStateForUpgradeDoi: StoredPendingSignupState;
   readonly random: SecureRandom.SecureRandom["Service"];
   readonly resolvedProof: ConsentProof;
   readonly targetLists: readonly {
@@ -645,10 +572,16 @@ const subscribeTargetsWithArtifact = (input: {
 
     const artifactIdByListId = new Map<string, string>();
     const insertedListIds: ListId[] = [];
+    const insertedSingleOptInListIds: ListId[] = [];
     let insertedAny = false;
 
     for (const target of input.targetLists) {
       const subscriptionId = yield* withRandom(newSubscriptionId);
+
+      const pendingSignupStateValue =
+        target.doubleOptIn && input.pendingStateForNewDoi !== null
+          ? sql`${JSON.stringify(input.pendingStateForNewDoi)}::jsonb`
+          : null;
 
       const [inserted] = yield* input.db
         .insert(subscriptions)
@@ -659,6 +592,7 @@ const subscribeTargetsWithArtifact = (input: {
           id: subscriptionId,
           listId: target.id,
           organizationId: input.organizationId,
+          pendingSignupState: pendingSignupStateValue,
           status: target.doubleOptIn ? "pending" : "subscribed",
         })
         .onConflictDoNothing({
@@ -668,18 +602,14 @@ const subscribeTargetsWithArtifact = (input: {
         .pipe(Effect.orDie);
 
       if (inserted === undefined) {
-        if (target.doubleOptIn) {
+        if (!target.doubleOptIn) {
           continue;
         }
 
-        const { rows: upgraded } = yield* input.db
+        const { rows: upgradable } = yield* input.db
           .execute<{ readonly contactId: string }>(sql`
             update subscriptions
-            set legal_basis = 'express',
-                consent_expires_at = null,
-                consent_expired_recorded_at = null,
-                consent_source = 'signup-form',
-                consented_at = now(),
+            set pending_signup_state = ${JSON.stringify(input.pendingStateForUpgradeDoi)}::jsonb,
                 updated_at = now()
             where organization_id = ${input.organizationId}
               and list_id = ${target.id}
@@ -690,48 +620,25 @@ const subscribeTargetsWithArtifact = (input: {
           `)
           .pipe(Effect.orDie);
 
-        const [upgradedRow] = upgraded;
+        const [upgradableRow] = upgradable;
 
-        if (upgradedRow === undefined) {
-          continue;
-        }
-
-        insertedAny = true;
-        insertedListIds.push(target.id);
-
-        let upgradedArtifactId = artifactIdByListId.get(target.id);
-
-        if (upgradedArtifactId === undefined) {
-          upgradedArtifactId = yield* recordConsentArtifact(
-            input.db,
-            input.random,
-            input.organizationId,
-            input.artifactPayloadByListId.get(target.id) ??
-              input.defaultArtifactPayload
-          );
-          artifactIdByListId.set(target.id, upgradedArtifactId);
-        }
-
-        yield* input.db
-          .insert(contactConsentEvents)
-          .values({
-            action: "reconfirmed",
-            consentArtifactId: upgradedArtifactId,
-            contactId: upgradedRow.contactId,
-            ipAddress: input.resolvedProof.ipAddress,
+        if (upgradableRow !== undefined) {
+          yield* input.onPending({
+            contactId: ContactIdSchema.make(upgradableRow.contactId),
             listId: target.id,
             organizationId: input.organizationId,
-            source: "signup-form",
-            userAgent: input.resolvedProof.userAgent,
-            utm: input.resolvedProof.utm ?? null,
-          })
-          .pipe(Effect.orDie);
+          });
+        }
 
         continue;
       }
 
       insertedAny = true;
       insertedListIds.push(target.id);
+
+      if (!target.doubleOptIn) {
+        insertedSingleOptInListIds.push(target.id);
+      }
 
       let artifactId = artifactIdByListId.get(target.id);
 
@@ -776,7 +683,12 @@ const subscribeTargetsWithArtifact = (input: {
       }
     }
 
-    return { artifactIdByListId, insertedAny, insertedListIds };
+    return {
+      artifactIdByListId,
+      insertedAny,
+      insertedListIds,
+      insertedSingleOptInListIds,
+    };
   });
 
 const recordSignupFieldsAndNotify = (input: {
@@ -804,33 +716,33 @@ const recordSignupFieldsAndNotify = (input: {
       }
     | undefined;
   readonly fieldByKey: ReadonlyMap<string, { readonly id: string }>;
-  readonly insertedAny: boolean;
-  readonly insertedListIds: readonly ListId[];
+  readonly insertedSingleOptInListIds: readonly ListId[];
   readonly isNewContact: boolean;
   readonly organizationId: OrganizationId;
 }) =>
   Effect.gen(function* saveFieldsAndEmitActivity() {
+    // WARNING: only apply submitted custom fields and emit contact.created/field_changed immediately for brand-new Contacts with an immediate single-opt-in subscription; double-opt-in-only signups defer these mutations in pending_signup_state until /confirm, and existing Contacts are never mutated on unauthenticated single-opt-in POST.
+    if (!input.isNewContact || input.insertedSingleOptInListIds.length === 0) {
+      return;
+    }
+
     const writtenFields =
-      (input.isNewContact || input.insertedAny) &&
-      input.extras?.customFields !== undefined
-        ? yield* insertMissingSubmittedContactFields(
+      input.extras?.customFields === undefined
+        ? []
+        : yield* insertMissingSubmittedContactFields(
             input.db,
             input.organizationId,
             input.contactId,
             input.extras.customFields,
             input.fieldByKey
-          )
-        : [];
+          );
 
-    if (
-      (input.isNewContact || writtenFields.length > 0) &&
-      input.extras?.onContactActivity !== undefined
-    ) {
+    if (input.extras?.onContactActivity !== undefined) {
       yield* input.extras.onContactActivity({
         contactId: ContactIdSchema.make(input.contactId),
-        created: input.isNewContact,
+        created: true,
         email: input.email,
-        listIds: input.insertedListIds,
+        listIds: input.insertedSingleOptInListIds,
         organizationId: input.organizationId,
         writtenFields,
       });
@@ -865,37 +777,352 @@ const enqueueActiveAddressVerifier = (
     }
   });
 
-const syncSignupContactLocale = (
+const lockSignupTargetLists = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
-  contact: { readonly id: string; readonly locale: string | null },
-  isNewContact: boolean,
-  locale: string | null | undefined
+  slug: string,
+  selectedAdditionalListIds: readonly ListId[] | undefined
 ) =>
-  Effect.gen(function* updateSignupLocale() {
-    if (locale === undefined || locale === null) {
-      return;
-    }
-
-    if (!isNewContact && contact.locale !== null) {
-      return;
-    }
-
-    if (contact.locale === locale) {
-      return;
-    }
-
-    yield* db
-      .update(contacts)
-      .set({ locale, updatedAt: sql`now()` })
+  Effect.gen(function* lockPrimaryAndAdditionalLists() {
+    // WARNING: pin organization_id to orgTarget.organizationId so preloadedOrgKey always matches the transactional list's Organization even if another Organization concurrently claims the slug.
+    const [listRef] = yield* db
+      .select({
+        additionalListIds: lists.signupFormAdditionalListIds,
+        grievanceOfficerContact: organizations.grievanceOfficerContact,
+        id: lists.id,
+        legalFooter: organizations.legalFooter,
+        privacyNoticeUrl: organizations.privacyNoticeUrl,
+        recipientLocale: organizations.recipientLocale,
+      })
+      .from(lists)
+      .innerJoin(organizations, eq(organizations.id, lists.organizationId))
       .where(
         and(
-          eq(contacts.organizationId, organizationId),
-          eq(contacts.id, contact.id)
+          eq(lists.organizationId, organizationId),
+          eq(lists.signupFormEnabled, true),
+          isNull(organizations.suspendedAt),
+          sql`lower(${lists.signupFormSlug}) = lower(${slug})`
         )
       )
       .pipe(Effect.orDie);
+
+    if (listRef === undefined) {
+      return null;
+    }
+
+    const listId = ListIdSchema.make(listRef.id);
+
+    const preLockedAdditionalIds = Option.getOrElse(
+      decodeAdditionalListsOption(listRef.additionalListIds),
+      () => EMPTY_LIST_IDS
+    ).filter((id) => id !== listId);
+
+    const sortedCandidateListIds = [
+      ...new Set<string>([listId, ...preLockedAdditionalIds]),
+    ].toSorted();
+
+    // WARNING: lock the primary List and all candidate additional Lists FOR KEY SHARE in ascending lists.id order before touching contacts or subscriptions to prevent AB-BA deadlocks with ListsLive.remove.
+    const lockedListRows = yield* db
+      .select({
+        additionalListIds: lists.signupFormAdditionalListIds,
+        confirmationBody: lists.confirmationBody,
+        confirmationButtonLabel: lists.confirmationButtonLabel,
+        confirmationSubject: lists.confirmationSubject,
+        consentText: lists.signupFormConsentText,
+        doubleOptIn: lists.doubleOptIn,
+        fields: lists.signupFormFields,
+        id: lists.id,
+        name: lists.name,
+        redirectUrl: lists.signupFormRedirectUrl,
+        showTrackingOptIn: lists.signupFormShowTrackingOptIn,
+        signupFormEnabled: lists.signupFormEnabled,
+        slug: lists.signupFormSlug,
+      })
+      .from(lists)
+      .where(
+        and(
+          eq(lists.organizationId, organizationId),
+          inArray(lists.id, sortedCandidateListIds)
+        )
+      )
+      .orderBy(asc(lists.id))
+      .for("key share")
+      .pipe(Effect.orDie);
+
+    const lockedListById = new Map(lockedListRows.map((row) => [row.id, row]));
+    const list = lockedListById.get(listId);
+
+    if (
+      list === undefined ||
+      !list.signupFormEnabled ||
+      list.slug === null ||
+      list.slug.toLowerCase() !== slug.toLowerCase()
+    ) {
+      return null;
+    }
+
+    const configuredAdditionalListIds = Option.getOrElse(
+      decodeAdditionalListsOption(list.additionalListIds),
+      () => EMPTY_LIST_IDS
+    ).filter((id) => id !== listId);
+
+    const resolvedAdditionalLists: PublicSignupFormAdditionalList[] = [];
+
+    for (const candidateId of configuredAdditionalListIds) {
+      const target = lockedListById.get(candidateId);
+
+      if (target === undefined) {
+        continue;
+      }
+
+      resolvedAdditionalLists.push({
+        doubleOptIn: target.doubleOptIn,
+        id: ListIdSchema.make(target.id),
+        name: target.name,
+      });
+    }
+
+    const selectedAdditionalSet = new Set(selectedAdditionalListIds);
+
+    const selectedAdditionalLists = resolvedAdditionalLists.filter((item) =>
+      selectedAdditionalSet.has(item.id)
+    );
+
+    const targetLists = [
+      { doubleOptIn: list.doubleOptIn, id: listId },
+      ...selectedAdditionalLists.map((item) => ({
+        doubleOptIn: item.doubleOptIn,
+        id: item.id,
+      })),
+    ];
+
+    return {
+      list,
+      listId,
+      listRef,
+      lockedListById,
+      resolvedAdditionalLists,
+      selectedAdditionalLists,
+      slug: list.slug,
+      targetLists,
+    };
   });
+
+const buildSignupArtifactPayloadsByList = (input: {
+  readonly list: {
+    readonly confirmationBody: string;
+    readonly confirmationButtonLabel: string;
+    readonly confirmationSubject: string;
+    readonly consentText: string | null;
+    readonly doubleOptIn: boolean;
+    readonly name: string;
+  };
+  readonly listId: ListId;
+  readonly listRef: {
+    readonly grievanceOfficerContact: string | null;
+    readonly legalFooter: string | null;
+    readonly privacyNoticeUrl: string | null;
+    readonly recipientLocale: string;
+  };
+  readonly lockedListById: ReadonlyMap<
+    string,
+    {
+      readonly confirmationBody: string;
+      readonly confirmationButtonLabel: string;
+      readonly confirmationSubject: string;
+      readonly doubleOptIn: boolean;
+      readonly name: string;
+    }
+  >;
+  readonly resolvedAdditionalLists: readonly PublicSignupFormAdditionalList[];
+  readonly resolvedFields: readonly PublicSignupFormField[];
+  readonly selectedAdditionalLists: readonly PublicSignupFormAdditionalList[];
+  readonly trackingOptInForTarget: (targetDoubleOptIn: boolean) => boolean;
+}) => {
+  const additionalLists = input.resolvedAdditionalLists.map((item) => ({
+    id: item.id,
+    name: item.name,
+  }));
+
+  const extraFields = input.resolvedFields.map((field) => ({
+    key: field.fieldKey,
+    label: field.label,
+    required: field.required,
+    type: field.type,
+  }));
+
+  const makeFor = (
+    targetId: ListId,
+    target: {
+      readonly confirmationBody: string;
+      readonly confirmationButtonLabel: string;
+      readonly confirmationSubject: string;
+      readonly doubleOptIn: boolean;
+      readonly name: string;
+    }
+  ) =>
+    buildListConsentArtifactPayload({
+      additionalLists,
+      confirmationBody: target.confirmationBody,
+      confirmationButtonLabel: target.confirmationButtonLabel,
+      confirmationSubject: target.confirmationSubject,
+      consentText: input.list.consentText,
+      extraFields,
+      grievanceOfficerContact: input.listRef.grievanceOfficerContact,
+      includeConfirmationEmail: target.doubleOptIn,
+      kind: "signup_form",
+      legalFooter: input.listRef.legalFooter,
+      listId: targetId,
+      listName: target.name,
+      privacyNoticeUrl: input.listRef.privacyNoticeUrl,
+      recipientLocale: input.listRef.recipientLocale,
+      trackingOptIn: input.trackingOptInForTarget(target.doubleOptIn),
+    });
+
+  const artifactPayload = makeFor(input.listId, input.list);
+
+  const artifactPayloadByListId = new Map<string, ConsentArtifactPayload>([
+    [input.listId, artifactPayload],
+  ]);
+
+  for (const item of input.selectedAdditionalLists) {
+    const additionalRow = input.lockedListById.get(item.id);
+
+    if (additionalRow !== undefined) {
+      artifactPayloadByListId.set(item.id, makeFor(item.id, additionalRow));
+    }
+  }
+
+  return { artifactPayload, artifactPayloadByListId };
+};
+
+const upsertAndLockSignupContact = (input: {
+  readonly addressFlags: readonly AddressFlag[];
+  readonly db: EffectPgDatabase;
+  readonly email: string;
+  readonly emailHash: string;
+  readonly initialLocale: string | null;
+  readonly organizationId: OrganizationId;
+  readonly random: SecureRandom.SecureRandom["Service"];
+}) =>
+  Effect.gen(function* loadOrCreateContact() {
+    const [suppressed] = yield* input.db
+      .select({ id: suppressions.id })
+      .from(suppressions)
+      .where(
+        and(
+          eq(suppressions.organizationId, input.organizationId),
+          sql`(lower(${suppressions.email}) = lower(${input.email}) or ${suppressions.emailHash} = ${input.emailHash})`
+        )
+      )
+      .pipe(Effect.orDie);
+
+    if (suppressed !== undefined) {
+      return null;
+    }
+
+    const candidateContactId = yield* Effect.provideService(
+      newContactId,
+      SecureRandom.SecureRandom,
+      input.random
+    );
+
+    const [insertedContact] = yield* input.db
+      .insert(contacts)
+      .values({
+        addressFlags: [...input.addressFlags],
+        email: input.email,
+        emailHash: input.emailHash,
+        id: candidateContactId,
+        locale: input.initialLocale,
+        organizationId: input.organizationId,
+      })
+      .onConflictDoNothing()
+      .returning({ id: contacts.id })
+      .pipe(Effect.orDie);
+
+    const [contact] = yield* input.db
+      .select({
+        clickProfilingAllowed: contacts.clickProfilingAllowed,
+        email: contacts.email,
+        id: contacts.id,
+        locale: contacts.locale,
+        openPixelAllowed: contacts.openPixelAllowed,
+        optedOutAt: contacts.optedOutAt,
+      })
+      .from(contacts)
+      .where(
+        and(
+          eq(contacts.organizationId, input.organizationId),
+          sql`lower(${contacts.email}) = lower(${input.email})`
+        )
+      )
+      .for("no key update")
+      .pipe(Effect.orDie);
+
+    if (contact === undefined || contact.optedOutAt !== null) {
+      return null;
+    }
+
+    return { contact, isNewContact: insertedContact !== undefined };
+  });
+
+const resolveSignupPrivacyAndPendingStates = (input: {
+  readonly contact: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly openPixelAllowed: boolean | null;
+  };
+  readonly extras:
+    | {
+        readonly customFields?:
+          | Readonly<Record<string, TypedContactFieldValue>>
+          | undefined;
+        readonly locale?: string | null | undefined;
+        readonly trackingOptIn?: boolean | undefined;
+      }
+    | undefined;
+  readonly hasSingleOptInTarget: boolean;
+  readonly isNewContact: boolean;
+  readonly showTrackingOptIn: boolean;
+}) => {
+  const optedInToTracking =
+    input.showTrackingOptIn && input.extras?.trackingOptIn === true;
+
+  const canHonorTrackingOptIn =
+    input.contact.openPixelAllowed !== false ||
+    input.contact.clickProfilingAllowed !== false;
+
+  const effectiveTrackingOptIn = optedInToTracking && canHonorTrackingOptIn;
+
+  const applyImmediateSingleOptIn =
+    input.isNewContact && input.hasSingleOptInTarget;
+
+  const pendingStateForNewDoi = applyImmediateSingleOptIn
+    ? null
+    : buildPendingSignupState({
+        contactCreated: input.isNewContact,
+        customFields: input.extras?.customFields,
+        locale: input.extras?.locale,
+        trackingOptIn: effectiveTrackingOptIn,
+      });
+
+  const pendingStateForUpgradeDoi = buildPendingSignupState({
+    customFields: input.extras?.customFields,
+    locale: input.extras?.locale,
+    trackingOptIn: effectiveTrackingOptIn,
+    upgradeToExpress: true,
+  }) ?? { upgradeToExpress: true };
+
+  return {
+    effectiveTrackingOptIn,
+    pendingStateForNewDoi,
+    pendingStateForUpgradeDoi,
+    trackingOptInForTarget: (targetDoubleOptIn: boolean) =>
+      targetDoubleOptIn
+        ? effectiveTrackingOptIn
+        : effectiveTrackingOptIn && input.isNewContact,
+  };
+};
 
 /**
  * Signup form settings and public signup submissions in Postgres. Management
@@ -909,8 +1136,6 @@ export const SignupFormsLive = Layer.effect(
     const db = yield* Database;
     const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
-
-    const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
     return {
       consumeAltchaChallenge: (challengeHash, expiresAt) =>
@@ -1097,241 +1322,127 @@ export const SignupFormsLive = Layer.effect(
               Effect.gen(function* recordPublicSignup() {
                 const resolvedProof = proof ?? EMPTY_CONSENT_PROOF;
 
-                const [list] = yield* db
-                  .select({
-                    additionalListIds: lists.signupFormAdditionalListIds,
-                    confirmationBody: lists.confirmationBody,
-                    confirmationButtonLabel: lists.confirmationButtonLabel,
-                    confirmationSubject: lists.confirmationSubject,
-                    consentText: lists.signupFormConsentText,
-                    doubleOptIn: lists.doubleOptIn,
-                    fields: lists.signupFormFields,
-                    grievanceOfficerContact:
-                      organizations.grievanceOfficerContact,
-                    id: lists.id,
-                    legalFooter: organizations.legalFooter,
-                    name: lists.name,
-                    organizationId: lists.organizationId,
-                    privacyNoticeUrl: organizations.privacyNoticeUrl,
-                    recipientLocale: organizations.recipientLocale,
-                    redirectUrl: lists.signupFormRedirectUrl,
-                    showTrackingOptIn: lists.signupFormShowTrackingOptIn,
-                    slug: lists.signupFormSlug,
-                  })
-                  .from(lists)
-                  .innerJoin(
-                    organizations,
-                    eq(organizations.id, lists.organizationId)
-                  )
-                  .where(
-                    and(
-                      eq(lists.signupFormEnabled, true),
-                      isNull(organizations.suspendedAt),
-                      sql`lower(${lists.signupFormSlug}) = lower(${slug})`
-                    )
-                  )
-                  .for("key share")
-                  .pipe(Effect.orDie);
+                const organizationId = OrganizationIdSchema.make(
+                  orgTarget.organizationId
+                );
 
-                if (list === undefined || list.slug === null) {
+                const locked = yield* lockSignupTargetLists(
+                  db,
+                  organizationId,
+                  slug,
+                  extras?.selectedAdditionalListIds
+                );
+
+                if (locked === null) {
                   return Option.none();
                 }
 
-                const organizationId = OrganizationIdSchema.make(
-                  list.organizationId
-                );
+                const {
+                  list,
+                  listId,
+                  listRef,
+                  lockedListById,
+                  resolvedAdditionalLists,
+                  selectedAdditionalLists,
+                  slug: lockedSlug,
+                  targetLists,
+                } = locked;
 
-                const listId = ListIdSchema.make(list.id);
+                const hasSingleOptInTarget = targetLists.some(
+                  (target) => !target.doubleOptIn
+                );
 
                 const emailHash = computeSuppressionEmailHash(
                   preloadedOrgKey,
                   email
                 );
 
-                const [suppressed] = yield* db
-                  .select({ id: suppressions.id })
-                  .from(suppressions)
-                  .where(
-                    and(
-                      eq(suppressions.organizationId, organizationId),
-                      sql`(lower(${suppressions.email}) = lower(${email}) or ${suppressions.emailHash} = ${emailHash})`
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                if (suppressed !== undefined) {
-                  return Option.some({
-                    doubleOptIn: list.doubleOptIn,
-                    redirectUrl: list.redirectUrl,
-                    slug: list.slug,
-                  });
-                }
-
-                const candidateContactId = yield* withRandom(newContactId);
-
-                const [insertedContact] = yield* db
-                  .insert(contacts)
-                  .values({
-                    addressFlags: [...addressFlags],
-                    email,
-                    emailHash,
-                    id: candidateContactId,
-                    locale: extras?.locale ?? null,
-                    organizationId,
-                  })
-                  .onConflictDoNothing()
-                  .returning({ id: contacts.id })
-                  .pipe(Effect.orDie);
-
-                const isNewContact = insertedContact !== undefined;
-
-                const [contact] = yield* db
-                  .select({
-                    clickProfilingAllowed: contacts.clickProfilingAllowed,
-                    email: contacts.email,
-                    id: contacts.id,
-                    locale: contacts.locale,
-                    openPixelAllowed: contacts.openPixelAllowed,
-                    optedOutAt: contacts.optedOutAt,
-                  })
-                  .from(contacts)
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organizationId),
-                      sql`lower(${contacts.email}) = lower(${email})`
-                    )
-                  )
-                  .for("no key update")
-                  .pipe(Effect.orDie);
-
-                if (contact === undefined || contact.optedOutAt !== null) {
-                  return Option.some({
-                    doubleOptIn: list.doubleOptIn,
-                    redirectUrl: list.redirectUrl,
-                    slug: list.slug,
-                  });
-                }
-
-                yield* syncSignupContactLocale(
+                const resolvedContact = yield* upsertAndLockSignupContact({
+                  addressFlags,
                   db,
+                  email,
+                  emailHash,
+                  initialLocale: hasSingleOptInTarget
+                    ? (extras?.locale ?? null)
+                    : null,
                   organizationId,
-                  contact,
-                  isNewContact,
-                  extras?.locale
-                );
-
-                const optedInToTracking =
-                  list.showTrackingOptIn && extras?.trackingOptIn === true;
-
-                const resolved = yield* resolveConfiguredFieldsAndLists(
-                  db,
-                  organizationId,
-                  listId,
-                  Option.getOrElse(
-                    decodeFieldsOption(list.fields),
-                    () => EMPTY_FIELDS
-                  ),
-                  Option.getOrElse(
-                    decodeAdditionalListsOption(list.additionalListIds),
-                    () => EMPTY_LIST_IDS
-                  )
-                );
-
-                const artifactPayload = buildSignupArtifactPayload({
-                  confirmationBody: list.confirmationBody,
-                  confirmationButtonLabel: list.confirmationButtonLabel,
-                  confirmationSubject: list.confirmationSubject,
-                  consentText: list.consentText,
-                  doubleOptIn: list.doubleOptIn,
-                  grievanceOfficerContact: list.grievanceOfficerContact,
-                  legalFooter: list.legalFooter,
-                  listId,
-                  listName: list.name,
-                  privacyNoticeUrl: list.privacyNoticeUrl,
-                  recipientLocale: list.recipientLocale,
-                  resolvedAdditionalLists: resolved.resolvedAdditionalLists,
-                  resolvedFields: resolved.resolvedFields,
-                  trackingOptIn: optedInToTracking,
+                  random,
                 });
 
-                const selectedAdditionalSet = new Set(
-                  extras?.selectedAdditionalListIds
-                );
-
-                const artifactPayloadByListId = new Map<
-                  string,
-                  ConsentArtifactPayload
-                >([[listId, artifactPayload]]);
-
-                const selectedAdditionalLists =
-                  resolved.resolvedAdditionalLists.filter((item) =>
-                    selectedAdditionalSet.has(item.id)
-                  );
-
-                for (const item of selectedAdditionalLists) {
-                  const additionalRow = resolved.additionalListById.get(
-                    item.id
-                  );
-
-                  if (additionalRow === undefined) {
-                    continue;
-                  }
-
-                  artifactPayloadByListId.set(
-                    item.id,
-                    buildSignupArtifactPayload({
-                      confirmationBody: additionalRow.confirmationBody,
-                      confirmationButtonLabel:
-                        additionalRow.confirmationButtonLabel,
-                      confirmationSubject: additionalRow.confirmationSubject,
-                      consentText: list.consentText,
-                      doubleOptIn: additionalRow.doubleOptIn,
-                      grievanceOfficerContact: list.grievanceOfficerContact,
-                      legalFooter: list.legalFooter,
-                      listId: item.id,
-                      listName: additionalRow.name,
-                      privacyNoticeUrl: list.privacyNoticeUrl,
-                      recipientLocale: list.recipientLocale,
-                      resolvedAdditionalLists: resolved.resolvedAdditionalLists,
-                      resolvedFields: resolved.resolvedFields,
-                      trackingOptIn: optedInToTracking,
-                    })
-                  );
+                if (resolvedContact === null) {
+                  return Option.some({
+                    doubleOptIn: list.doubleOptIn,
+                    redirectUrl: list.redirectUrl,
+                    slug: lockedSlug,
+                  });
                 }
 
-                const targetLists = [
-                  { doubleOptIn: list.doubleOptIn, id: listId },
-                  ...selectedAdditionalLists.map((item) => ({
-                    doubleOptIn: item.doubleOptIn,
-                    id: item.id,
-                  })),
-                ];
+                const { contact, isNewContact } = resolvedContact;
 
-                const { artifactIdByListId, insertedAny, insertedListIds } =
-                  yield* subscribeTargetsWithArtifact({
-                    artifactPayloadByListId,
-                    contactId: contact.id,
+                const {
+                  effectiveTrackingOptIn,
+                  pendingStateForNewDoi,
+                  pendingStateForUpgradeDoi,
+                  trackingOptInForTarget,
+                } = resolveSignupPrivacyAndPendingStates({
+                  contact,
+                  extras,
+                  hasSingleOptInTarget,
+                  isNewContact,
+                  showTrackingOptIn: list.showTrackingOptIn,
+                });
+
+                const { fieldByKey, resolvedFields } =
+                  yield* resolveConfiguredFieldsOnly(
                     db,
-                    defaultArtifactPayload: artifactPayload,
-                    onPending,
-                    onSubscribed,
                     organizationId,
-                    random,
-                    resolvedProof,
-                    targetLists,
+                    Option.getOrElse(
+                      decodeFieldsOption(list.fields),
+                      () => EMPTY_FIELDS
+                    )
+                  );
+
+                const { artifactPayload, artifactPayloadByListId } =
+                  buildSignupArtifactPayloadsByList({
+                    list,
+                    listId,
+                    listRef,
+                    lockedListById,
+                    resolvedAdditionalLists,
+                    resolvedFields,
+                    selectedAdditionalLists,
+                    trackingOptInForTarget,
                   });
+
+                const {
+                  artifactIdByListId,
+                  insertedAny,
+                  insertedSingleOptInListIds,
+                } = yield* subscribeTargetsWithArtifact({
+                  artifactPayloadByListId,
+                  contactId: contact.id,
+                  db,
+                  defaultArtifactPayload: artifactPayload,
+                  onPending,
+                  onSubscribed,
+                  organizationId,
+                  pendingStateForNewDoi,
+                  pendingStateForUpgradeDoi,
+                  random,
+                  resolvedProof,
+                  targetLists,
+                });
 
                 yield* applySignupTrackingOptIn({
                   artifactIdByListId,
                   contact,
                   db,
-                  insertedListIds,
+                  insertedSingleOptInListIds,
                   isNewContact,
                   listId,
-                  optedInToTracking,
+                  optedInToTracking: effectiveTrackingOptIn,
                   organizationId,
                   resolvedProof,
-                  targetLists,
                 });
 
                 yield* recordSignupFieldsAndNotify({
@@ -1339,9 +1450,8 @@ export const SignupFormsLive = Layer.effect(
                   db,
                   email: contact.email,
                   extras,
-                  fieldByKey: resolved.fieldByKey,
-                  insertedAny,
-                  insertedListIds,
+                  fieldByKey,
+                  insertedSingleOptInListIds,
                   isNewContact,
                   organizationId,
                 });
@@ -1358,7 +1468,7 @@ export const SignupFormsLive = Layer.effect(
                 return Option.some({
                   doubleOptIn: list.doubleOptIn,
                   redirectUrl: list.redirectUrl,
-                  slug: list.slug,
+                  slug: lockedSlug,
                 });
               })
             )

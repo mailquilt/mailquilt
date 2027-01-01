@@ -2,18 +2,26 @@ import type { RecipientLocale } from "@repo/domain";
 
 interface TrackingPrivacyCopy {
   readonly allowButton: string;
+  readonly dir: "ltr" | "rtl";
   readonly heading: string;
+  readonly isFallback: boolean;
   readonly noticeAllowed: string;
   readonly noticeTurnedOff: string;
   readonly offDescription: string;
   readonly offStatus: string;
   readonly onDescription: string;
   readonly onStatus: string;
+  readonly resolvedLocale: RecipientLocale;
   readonly signupCheckboxLabel: string;
   readonly turnOffButton: string;
 }
 
-const ENGLISH_COPY: TrackingPrivacyCopy = {
+type TrackingPrivacyStrings = Omit<
+  TrackingPrivacyCopy,
+  "dir" | "isFallback" | "resolvedLocale"
+>;
+
+const ENGLISH_COPY: TrackingPrivacyStrings = {
   allowButton: "Allow open and click measurement",
   heading: "Email tracking privacy",
   noticeAllowed: "Open and click measurement is now on for your emails.",
@@ -29,7 +37,7 @@ const ENGLISH_COPY: TrackingPrivacyCopy = {
   turnOffButton: "Turn off open and click measurement",
 };
 
-const FRENCH_COPY: TrackingPrivacyCopy = {
+const FRENCH_COPY: TrackingPrivacyStrings = {
   allowButton: "Autoriser la mesure des ouvertures et des clics",
   heading: "Confidentialité du suivi des courriels",
   noticeAllowed:
@@ -47,7 +55,7 @@ const FRENCH_COPY: TrackingPrivacyCopy = {
   turnOffButton: "Désactiver la mesure des ouvertures et des clics",
 };
 
-const FRENCH_CA_COPY: TrackingPrivacyCopy = {
+const FRENCH_CA_COPY: TrackingPrivacyStrings = {
   ...FRENCH_COPY,
   allowButton: "Autoriser la mesure des ouvertures et des clics",
   heading: "Confidentialité du suivi des courriels",
@@ -65,13 +73,30 @@ const FRENCH_CA_COPY: TrackingPrivacyCopy = {
 };
 
 const BY_LOCALE: Readonly<
-  Partial<Record<RecipientLocale, TrackingPrivacyCopy>>
+  Partial<Record<RecipientLocale, TrackingPrivacyStrings>>
 > = {
   en: ENGLISH_COPY,
   fr: FRENCH_COPY,
   "fr-CA": FRENCH_CA_COPY,
 };
 
-/** Returns tracking privacy copy for `locale`, defaulting to English. */
-export const trackingPrivacyCopy = (locale: RecipientLocale) =>
-  BY_LOCALE[locale] ?? ENGLISH_COPY;
+/** Returns tracking privacy copy for `locale`, defaulting to English with explicit locale metadata. */
+export const trackingPrivacyCopy = (locale: RecipientLocale) => {
+  const localized = BY_LOCALE[locale];
+
+  if (localized !== undefined) {
+    return {
+      ...localized,
+      dir: "ltr" as const,
+      isFallback: false,
+      resolvedLocale: locale,
+    } satisfies TrackingPrivacyCopy;
+  }
+
+  return {
+    ...ENGLISH_COPY,
+    dir: "ltr" as const,
+    isFallback: true,
+    resolvedLocale: "en" as const,
+  } satisfies TrackingPrivacyCopy;
+};

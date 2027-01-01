@@ -86,7 +86,10 @@ const showPage = Effect.gen(function* showConfirmationPage() {
   ).pipe(
     Effect.andThen(confirmationPage(token)),
     Effect.map((confirmation) => {
-      if (confirmation.status === "subscribed") {
+      if (
+        confirmation.status === "subscribed" &&
+        confirmation.pendingUpgrade !== true
+      ) {
         return htmlPage(confirmedPage(confirmation, footer));
       }
 

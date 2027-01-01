@@ -109,6 +109,35 @@ describe("public pages", () => {
     assert.include(hostedWithAbuse, 'href="/legal/subprocessors"');
   });
 
+  it("renders Organization privacy and grievance links inside the footer landmark without duplicate mq-public-footer classes", () => {
+    const html = page({
+      body: "Body",
+      footer: {
+        grievanceOfficerContact: "mailto:privacy@example.test",
+        hosted: false,
+        privacyNoticeUrl: "https://example.test/privacy",
+        showAbuseLink: false,
+      },
+      locale: "fr",
+      title: "Title",
+    });
+
+    const footerStart = html.indexOf("<footer");
+    const footerEnd = html.indexOf("</footer>");
+    const orgNoticeIndex = html.indexOf("mq-public-org-notice");
+
+    assert.isAbove(footerStart, -1);
+    assert.isAbove(footerEnd, footerStart);
+    assert.isAbove(orgNoticeIndex, footerStart);
+    assert.isBelow(orgNoticeIndex, footerEnd);
+    assert.notInclude(html, 'class="mq-public-footer mq-public-org-notice"');
+    assert.strictEqual(
+      html.match(/class="mq-public-footer"/gu)?.length,
+      1,
+      "only the footer landmark should carry mq-public-footer"
+    );
+  });
+
   it("memoizes static legal and abuse pages keyed by abuseEmail, hosted mode, and stylesheet", async () => {
     const appA = makeLegalApp({
       abuseEmail: "abuse-a@example.test",

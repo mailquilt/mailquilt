@@ -213,4 +213,54 @@ describe("preferences page", () => {
 
     assert.notInclude(staleOffNotice, 'role="status"');
   });
+
+  it("stamps lang='en' dir='ltr' on English fallback tracking privacy controls and notices for RTL locales", () => {
+    for (const locale of ["ar", "he", "fa", "ur"] as const) {
+      const html = preferencesPage(
+        {
+          clickProfilingAllowed: true,
+          email: "reader@example.org",
+          lists: [{ id: LIST_ID, name: "Updates", status: "subscribed" }],
+          openPixelAllowed: true,
+          optedOut: false,
+          organizationName: "Acme",
+          recipientLocale: locale,
+          trackingPrivacyProfile: "strict_default_off",
+        },
+        { ...ACTIONS, tracking: "/preferences/tracking?token=t" },
+        { change: "tracking_on" }
+      );
+
+      assert.include(html, `<html lang="${locale}" dir="rtl"`);
+      assert.include(
+        html,
+        '<section aria-labelledby="mq-tracking-privacy-heading" class="mq-tracking-privacy" dir="ltr" lang="en">'
+      );
+      assert.include(
+        html,
+        '<div class="mq-notice" dir="ltr" lang="en" role="status">'
+      );
+    }
+
+    const frHtml = preferencesPage(
+      {
+        clickProfilingAllowed: true,
+        email: "camille@example.fr",
+        lists: [{ id: LIST_ID, name: "Infolettre", status: "subscribed" }],
+        openPixelAllowed: true,
+        optedOut: false,
+        organizationName: "Studio Nord",
+        recipientLocale: "fr",
+        trackingPrivacyProfile: "strict_default_off",
+      },
+      { ...ACTIONS, tracking: "/preferences/tracking?token=t" },
+      { change: "tracking_on" }
+    );
+
+    assert.include(
+      frHtml,
+      '<section aria-labelledby="mq-tracking-privacy-heading" class="mq-tracking-privacy">'
+    );
+    assert.include(frHtml, '<div class="mq-notice" role="status">');
+  });
 });

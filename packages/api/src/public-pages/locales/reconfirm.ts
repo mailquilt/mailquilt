@@ -9,13 +9,21 @@ interface ReconfirmPageCopy {
   readonly confirmedBody: string;
   readonly confirmedNotice: string;
   readonly confirmedTitle: string;
+  readonly dir: "ltr" | "rtl";
+  readonly isFallback: boolean;
   readonly rateLimitedBody: string;
   readonly rateLimitedTitle: string;
+  readonly resolvedLocale: RecipientLocale;
   readonly unavailableBody: string;
   readonly unavailableTitle: string;
 }
 
-const ENGLISH_COPY: ReconfirmPageCopy = {
+type ReconfirmPageStrings = Omit<
+  ReconfirmPageCopy,
+  "dir" | "isFallback" | "resolvedLocale"
+>;
+
+const ENGLISH_COPY: ReconfirmPageStrings = {
   confirmBody:
     "You asked to receive emails from {list} sent by {organization}. Confirm below to keep receiving them with express consent for {email}.",
   confirmButton: "Confirm express consent",
@@ -34,7 +42,7 @@ const ENGLISH_COPY: ReconfirmPageCopy = {
   unavailableTitle: "Link unavailable",
 };
 
-const FRENCH_COPY: ReconfirmPageCopy = {
+const FRENCH_COPY: ReconfirmPageStrings = {
   confirmBody:
     "Vous recevez des messages de {list} envoyés par {organization}. Confirmez ci-dessous pour continuer à les recevoir avec un consentement exprès pour {email}.",
   confirmButton: "Confirmer mon consentement exprès",
@@ -53,20 +61,38 @@ const FRENCH_COPY: ReconfirmPageCopy = {
   unavailableTitle: "Lien indisponible",
 };
 
-const FRENCH_CA_COPY: ReconfirmPageCopy = {
+const FRENCH_CA_COPY: ReconfirmPageStrings = {
   ...FRENCH_COPY,
   confirmBody:
     "Vous recevez des courriels de {list} envoyés par {organization}. Confirmez ci-dessous pour continuer à les recevoir avec un consentement exprès pour {email}.",
   confirmTitle: "Confirmez que vous souhaitez toujours recevoir nos courriels",
 };
 
-const BY_LOCALE: Readonly<Partial<Record<RecipientLocale, ReconfirmPageCopy>>> =
-  {
-    en: ENGLISH_COPY,
-    fr: FRENCH_COPY,
-    "fr-CA": FRENCH_CA_COPY,
-  };
+const BY_LOCALE: Readonly<
+  Partial<Record<RecipientLocale, ReconfirmPageStrings>>
+> = {
+  en: ENGLISH_COPY,
+  fr: FRENCH_COPY,
+  "fr-CA": FRENCH_CA_COPY,
+};
 
-/** Returns localized copy for `/reconfirm`, falling back to English. */
-export const reconfirmPageCopy = (locale: RecipientLocale) =>
-  BY_LOCALE[locale] ?? ENGLISH_COPY;
+/** Returns localized copy for `/reconfirm`, falling back to English with explicit locale metadata. */
+export const reconfirmPageCopy = (locale: RecipientLocale) => {
+  const localized = BY_LOCALE[locale];
+
+  if (localized !== undefined) {
+    return {
+      ...localized,
+      dir: "ltr" as const,
+      isFallback: false,
+      resolvedLocale: locale,
+    } satisfies ReconfirmPageCopy;
+  }
+
+  return {
+    ...ENGLISH_COPY,
+    dir: "ltr" as const,
+    isFallback: true,
+    resolvedLocale: "en" as const,
+  } satisfies ReconfirmPageCopy;
+};

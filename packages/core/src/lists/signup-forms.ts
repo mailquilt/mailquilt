@@ -474,23 +474,30 @@ const validateCaptchaSelection = (
   hosted: boolean
 ) =>
   Effect.gen(function* checkCaptchaSelection() {
-    if (hosted && changes.spamProtection === "honeypot") {
+    const shouldLoadExisting =
+      changes.spamProtection === undefined || !changes.enabled;
+
+    const existing = shouldLoadExisting
+      ? yield* signupForms.get(listId).pipe(Effect.option)
+      : Option.none<SavedSignupForm>();
+
+    const effectiveSpamProtection =
+      changes.spamProtection ??
+      (Option.isSome(existing) ? existing.value.spamProtection : "none");
+
+    if (hosted && effectiveSpamProtection === "honeypot") {
       return yield* new SignupFormCaptchaRequired();
     }
 
     const provider =
-      changes.spamProtection === "hcaptcha" ||
-      changes.spamProtection === "turnstile"
-        ? changes.spamProtection
+      effectiveSpamProtection === "hcaptcha" ||
+      effectiveSpamProtection === "turnstile"
+        ? effectiveSpamProtection
         : null;
 
     if (provider === null) {
-      return Option.none<SavedSignupForm>();
+      return existing;
     }
-
-    const existing = changes.enabled
-      ? Option.none<SavedSignupForm>()
-      : yield* signupForms.get(listId).pipe(Effect.option);
 
     const keepingExistingDisabled =
       !changes.enabled &&

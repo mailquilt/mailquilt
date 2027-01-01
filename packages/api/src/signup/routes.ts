@@ -424,6 +424,7 @@ interface SubmittedFormState {
   readonly customFieldValues: Readonly<Record<string, string>>;
   readonly email: string;
   readonly selectedAdditionalListIds: readonly string[];
+  readonly trackingOptIn: boolean;
   readonly utm: ConsentUtm | null;
 }
 
@@ -455,6 +456,7 @@ const renderFormError = (
         form,
         formError: options.formError,
         selectedAdditionalListIds: state.selectedAdditionalListIds,
+        trackingOptIn: state.trackingOptIn,
         utm: state.utm,
       }),
       { captchaMode: challengeCspMode(challenge), status: 400 }
@@ -491,6 +493,7 @@ const renderTypoSuggestion = (
         footer,
         form,
         selectedAdditionalListIds: state.selectedAdditionalListIds,
+        trackingOptIn: state.trackingOptIn,
         typoSuggestion,
         utm: state.utm,
       }),
@@ -566,6 +569,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     customFieldValues,
     email,
     selectedAdditionalListIds,
+    trackingOptIn,
     utm: normalizedUtm,
   };
 

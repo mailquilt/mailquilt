@@ -172,6 +172,76 @@ describe(scrubLogText, () => {
     );
   });
 
+  it("redacts Consent Manager secrets and proof/report path tokens across variants", () => {
+    const cmInput = "header x-cm-secret=cmsec_demo_secret_001 failed";
+    const cmScrubbed = scrubLogText(cmInput);
+
+    assert.strictEqual(cmScrubbed, "header x-cm-secret=[redacted] failed");
+    assert.isFalse(cmScrubbed.includes("cmsec_demo_secret_001"));
+
+    const pathCases = [
+      {
+        expected: "GET /proof/[redacted]",
+        input: "GET /proof/proof_tok_123",
+        secret: "proof_tok_123",
+      },
+      {
+        expected: "GET /PROOF/[redacted]/comments",
+        input: "GET /PROOF/Proof_Tok_456/comments",
+        secret: "Proof_Tok_456",
+      },
+      {
+        expected: "GET //proof//[redacted];extra=1",
+        input: "GET //proof//proof_tok_789;extra=1",
+        secret: "proof_tok_789",
+      },
+      {
+        expected: "https://pages.example.com/proof/[redacted]?preview=1",
+        input: "https://pages.example.com/proof/proof_tok_999?preview=1",
+        secret: "proof_tok_999",
+      },
+      {
+        expected: "GET /report/[redacted]",
+        input: "GET /report/report_tok_123",
+        secret: "report_tok_123",
+      },
+      {
+        expected: "ResponseError (500 GET /Report/[redacted])",
+        input: "ResponseError (500 GET /Report/Report_Tok_456)",
+        secret: "Report_Tok_456",
+      },
+      {
+        expected: "https://pages.example.com/report/[redacted]#metrics",
+        input: "https://pages.example.com/report/report_tok_789#metrics",
+        secret: "report_tok_789",
+      },
+    ];
+
+    for (const { expected, input, secret } of pathCases) {
+      const scrubbed = scrubLogText(input);
+
+      assert.strictEqual(scrubbed, expected);
+      assert.isFalse(scrubbed.includes(secret), `should redact ${secret}`);
+    }
+
+    assert.strictEqual(
+      scrubUrl(
+        "https://pages.example.com/proof/proof_tok_url_1?bob@example.com#top"
+      ),
+      "https://pages.example.com/proof/[redacted]"
+    );
+    assert.strictEqual(
+      scrubUrl(
+        "https://pages.example.com/report/report_tok_url_2;foo=1?bob@example.com"
+      ),
+      "https://pages.example.com/report/[redacted]"
+    );
+    assert.strictEqual(scrubLogText("GET /proof"), "GET /proof");
+    assert.strictEqual(scrubLogText("GET /proof/"), "GET /proof/");
+    assert.strictEqual(scrubLogText("GET /report"), "GET /report");
+    assert.strictEqual(scrubLogText("GET /report/"), "GET /report/");
+  });
+
   it("redacts semicolon-delimited token query parameters", () => {
     const cases = [
       {

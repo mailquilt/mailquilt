@@ -323,5 +323,32 @@ describe("public signup pages", () => {
       frCaHtml,
       "Autoriser la mesure des ouvertures et des clics afin que nous puissions améliorer les prochaines éditions (facultatif)."
     );
+
+    const checkedHtml = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      form: sampleForm({ recipientLocale: "en", showTrackingOptIn: true }),
+      trackingOptIn: true,
+    });
+
+    assert.include(checkedHtml, 'id="signup-tracking-opt-in"');
+    assert.match(
+      checkedHtml,
+      /<input[^>]*id="signup-tracking-opt-in"[^>]*checked=""/u
+    );
+
+    for (const locale of ["ar", "he", "fa", "ur"] as const) {
+      const rtlHtml = signupFormPage({
+        action: "/subscribe/acme-dispatch",
+        challenge: { fieldName: "website", kind: "honeypot" },
+        form: sampleForm({ recipientLocale: locale, showTrackingOptIn: true }),
+      });
+
+      assert.include(rtlHtml, `<html lang="${locale}" dir="rtl"`);
+      assert.include(
+        rtlHtml,
+        '<div class="mq-signup-field" dir="ltr" lang="en">'
+      );
+    }
   });
 });

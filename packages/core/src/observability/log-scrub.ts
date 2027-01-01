@@ -7,6 +7,8 @@ const API_KEY_PATTERN = /\bmq[atr]?_[A-Za-z0-9_-]+/gu;
 
 const WEBHOOK_SECRET_PATTERN = /\bwhsec_[A-Za-z0-9_-]+/gu;
 
+const CONSENT_MANAGER_SECRET_PATTERN = /\bcmsec_[A-Za-z0-9_-]+/gu;
+
 const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
 
 const TOKEN_QUERY_PATTERN = /(?<param>[?&;]token=)[^&#;\s"')]+/giu;
@@ -16,6 +18,12 @@ const RESET_PASSWORD_PATH_TOKEN_PATTERN =
 
 const INCOMING_WEBHOOK_PATH_TOKEN_PATTERN =
   /(?<prefix>(?<!\/)\/+api\/+webhooks\/+incoming\/+)[^/?#;\s"')]+/giu;
+
+const PROOF_PATH_TOKEN_PATTERN =
+  /(?<prefix>(?<![/:])\/+proof\/+)[^/?#;\s"')]+/giu;
+
+const REPORT_PATH_TOKEN_PATTERN =
+  /(?<prefix>(?<![/:])\/+report\/+)[^/?#;\s"')]+/giu;
 
 const EMAIL_ADDRESS_PATTERN =
   /(?<![A-Z0-9._-])[A-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,63}\b/giu;
@@ -76,13 +84,48 @@ const hasMailquiltTokenPrefix = (text: string) =>
   text.includes("mqt_") ||
   text.includes("mqr_");
 
+const scrubPathTokens = (text: string) => {
+  if (!text.includes("/")) {
+    return text;
+  }
+
+  let output = text;
+
+  if (containsAsciiIgnoreCase(output, "reset-password/")) {
+    output = output.replaceAll(
+      RESET_PASSWORD_PATH_TOKEN_PATTERN,
+      "$<prefix>[redacted]"
+    );
+  }
+
+  if (containsAsciiIgnoreCase(output, "incoming/")) {
+    output = output.replaceAll(
+      INCOMING_WEBHOOK_PATH_TOKEN_PATTERN,
+      "$<prefix>[redacted]"
+    );
+  }
+
+  if (containsAsciiIgnoreCase(output, "proof/")) {
+    output = output.replaceAll(PROOF_PATH_TOKEN_PATTERN, "$<prefix>[redacted]");
+  }
+
+  if (containsAsciiIgnoreCase(output, "report/")) {
+    output = output.replaceAll(
+      REPORT_PATH_TOKEN_PATTERN,
+      "$<prefix>[redacted]"
+    );
+  }
+
+  return output;
+};
+
 /**
  * Redacts credentials, bearer tokens, Mailquilt API keys, MCP OAuth tokens,
- * webhook signing secrets, AWS credential scopes, signed token query
- * parameters, password-reset and incoming-webhook path tokens, and email
- * addresses from text before writing it to logs or trace spans. Cheap literal
- * prechecks skip regex evaluation on clean strings while preserving exact
- * scrubbing semantics.
+ * webhook signing secrets, Consent Manager secrets, AWS credential scopes,
+ * signed token query parameters, password-reset, incoming-webhook, proof, and
+ * report path tokens, and email addresses from text before writing it to logs
+ * or trace spans. Cheap literal prechecks skip regex evaluation on clean
+ * strings while preserving exact scrubbing semantics.
  */
 export const scrubLogText = (text: string) => {
   if (text.length === 0) {
@@ -111,6 +154,10 @@ export const scrubLogText = (text: string) => {
     output = output.replaceAll(WEBHOOK_SECRET_PATTERN, "[redacted]");
   }
 
+  if (output.includes("cmsec_")) {
+    output = output.replaceAll(CONSENT_MANAGER_SECRET_PATTERN, "[redacted]");
+  }
+
   const hasEquals = output.includes("=");
 
   if (hasEquals && containsAsciiIgnoreCase(output, "credential=")) {
@@ -121,21 +168,7 @@ export const scrubLogText = (text: string) => {
     output = output.replaceAll(TOKEN_QUERY_PATTERN, "$<param>[redacted]");
   }
 
-  const hasSlash = output.includes("/");
-
-  if (hasSlash && containsAsciiIgnoreCase(output, "reset-password/")) {
-    output = output.replaceAll(
-      RESET_PASSWORD_PATH_TOKEN_PATTERN,
-      "$<prefix>[redacted]"
-    );
-  }
-
-  if (hasSlash && containsAsciiIgnoreCase(output, "incoming/")) {
-    output = output.replaceAll(
-      INCOMING_WEBHOOK_PATH_TOKEN_PATTERN,
-      "$<prefix>[redacted]"
-    );
-  }
+  output = scrubPathTokens(output);
 
   if (hasAt && output.includes(".")) {
     output = output.replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
