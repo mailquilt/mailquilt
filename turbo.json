@@ -149,6 +149,7 @@
         "$TURBO_ROOT$/README.md",
         "$TURBO_ROOT$/ROADMAP.md",
         "$TURBO_ROOT$/turbo.json",
+        "$TURBO_ROOT$/wrangler.json",
         "$TURBO_ROOT$/docs/telemetry.md",
         "$TURBO_ROOT$/skills/**",
         "$TURBO_ROOT$/packages/api/src/legal/pages.ts",

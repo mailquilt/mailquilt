@@ -26,6 +26,7 @@ const DIST_LLMS_FULL_TXT_PATH = nodePath.resolve(DIST_DIR, "llms-full.txt");
 const PRICING_MD_PATH = nodePath.resolve(PUBLIC_DIR, "pricing.md");
 const ROADMAP_MD_PATH = nodePath.resolve(PUBLIC_DIR, "roadmap.md");
 const ROOT_ROADMAP_PATH = nodePath.resolve(REPO_ROOT, "ROADMAP.md");
+const WRANGLER_CONFIG_PATH = nodePath.resolve(REPO_ROOT, "wrangler.json");
 
 const MARKDOWN_LINK_RE = /\[[^\]]+\]\((?<href>[^)\s]+)\)/gu;
 const HTML_HREF_RE = /\bhref=(?:"(?<dq>[^"]+)"|'(?<sq>[^']+)')/gu;
@@ -917,6 +918,23 @@ describe("GEO and machine-readable markdown parity", () => {
       missingHeaderTokens: [],
       missingRssLinks: [],
       missingSitemapUrls: [],
+    });
+  });
+
+  it("configures root wrangler.json with drop-trailing-slash so static hosting matches no-slash canonicals", () => {
+    const config: unknown = JSON.parse(
+      readFileSync(WRANGLER_CONFIG_PATH, "utf-8")
+    );
+
+    expect(config).toMatchObject({
+      assets: {
+        directory: "./apps/docs/dist",
+        html_handling: "drop-trailing-slash",
+        not_found_handling: "404-page",
+      },
+      name: "mailquilt",
+      preview_urls: false,
+      workers_dev: false,
     });
   });
 });
