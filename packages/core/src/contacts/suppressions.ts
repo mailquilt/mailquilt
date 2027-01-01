@@ -28,6 +28,7 @@ import {
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import type { SesSettings } from "../providers/ses/ses-provider.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { Queue } from "../queue/queue.ts";
 import { SyncSesTenantSuppressions } from "./sync-ses-tenant-suppressions-job.ts";
 
@@ -84,6 +85,13 @@ export class Suppressions extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /**
+     * Looks up the active Suppression reason for `email` (including
+     * GDPR-erased keyed-hash rows whose plaintext `email` is `null`).
+     */
+    readonly reasonByEmail?: (
+      email: string
+    ) => Effect.Effect<SuppressionReason | null, never, CurrentOrganization>;
     /** Removes a Suppression added by hand. One from a bounce or complaint stays. */
     readonly remove: (
       id: SuppressionId
@@ -112,6 +120,10 @@ const findCurrentSuppressionReason = (
   emailAddress: string
 ) =>
   Effect.gen(function* lookupSuppressionReason() {
+    if (suppressions.reasonByEmail !== undefined) {
+      return yield* suppressions.reasonByEmail(emailAddress);
+    }
+
     const targetLower = emailAddress.toLowerCase();
     let after: SuppressionId | undefined;
 
@@ -134,6 +146,26 @@ const findCurrentSuppressionReason = (
 
       after = batch.nextCursor;
     }
+  });
+
+/**
+ * Returns `true` when `emailAddress` currently has an active row in the
+ * Organization's `Suppressions` table.
+ */
+export const isEmailCurrentlySuppressed = (emailAddress: string) =>
+  Effect.gen(function* checkEmailStillSuppressed() {
+    const suppressionsOpt = yield* Effect.serviceOption(Suppressions);
+
+    if (Option.isNone(suppressionsOpt)) {
+      return true;
+    }
+
+    const reason = yield* findCurrentSuppressionReason(
+      suppressionsOpt.value,
+      emailAddress
+    );
+
+    return reason !== null;
   });
 
 const syncManualSuppressionsToSesTenants = (
@@ -173,7 +205,9 @@ const syncManualSuppressionsToSesTenants = (
 
     const tenantSesConnections = allConnections.filter(
       (connection) =>
-        connection.provider === "ses" && connection.ses.tenantName !== null
+        connection.provider === "ses" &&
+        connection.ses.tenantName !== null &&
+        connection.suppressionSync.enabled
     );
 
     if (tenantSesConnections.length === 0) {
@@ -374,7 +408,9 @@ const enqueueSesTenantSuppressionSync = (
 
     const hasTenantSes = allConnections.some(
       (connection) =>
-        connection.provider === "ses" && connection.ses.tenantName !== null
+        connection.provider === "ses" &&
+        connection.ses.tenantName !== null &&
+        connection.suppressionSync.enabled
     );
 
     if (!hasTenantSes) {
@@ -417,9 +453,9 @@ export const addSuppressions = (emails: readonly string[]) =>
     const { addedEmails, result } = yield* suppressions.add(emails);
 
     if (addedEmails.length > 0) {
-      yield* enqueueSesTenantSuppressionSync(
+      yield* enqueueProviderSuppressionSync(
         organizationId,
-        "add",
+        "manual",
         addedEmails
       );
     }

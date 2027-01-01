@@ -14,6 +14,10 @@ import type {
   ProviderUnsubscribe,
 } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
+import type {
+  ProviderSuppressionSyncError,
+  PushProviderSuppressionInput,
+} from "../suppression-sync.ts";
 
 /**
  * A request that isn't a valid Postmark webhook authenticated with this
@@ -259,6 +263,10 @@ export class PostmarkProvider extends Context.Service<
     readonly configureWebhooks: (
       input: PostmarkConfigureWebhooksInput
     ) => Effect.Effect<PostmarkConfiguredWebhooks, SendFailed>;
+    readonly pushSuppression?: (
+      settings: PostmarkSettings,
+      input: PushProviderSuppressionInput
+    ) => Effect.Effect<void, ProviderSuppressionSyncError>;
     readonly verifyWebhook: (
       input: PostmarkVerifyWebhookInput
     ) => Effect.Effect<VerifiedPostmarkWebhook, InvalidPostmarkWebhook>;

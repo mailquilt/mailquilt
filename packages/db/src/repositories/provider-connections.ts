@@ -487,6 +487,11 @@ export interface ConnectionRow {
   readonly signsIn: boolean;
   readonly webhookConfigured: boolean;
   readonly emailsPerMinute: number | null;
+  readonly suppressionSyncEnabled: boolean;
+  readonly suppressionSyncIncludeUnsubscribes: boolean;
+  readonly suppressionSyncLastError: string | null;
+  readonly suppressionSyncLastErrorAt: Date | null;
+  readonly suppressionSyncRetryingCount: number;
   readonly defaultForCampaigns: boolean;
   readonly defaultForTransactional: boolean;
   readonly createdAt: Date;
@@ -531,6 +536,13 @@ const connectionColumns = {
   sesTenantStatusUpdatedAt: providerConnections.sesTenantStatusUpdatedAt,
   settings: providerConnections.settings,
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
+  suppressionSyncEnabled: providerConnections.suppressionSyncEnabled,
+  suppressionSyncIncludeUnsubscribes:
+    providerConnections.suppressionSyncIncludeUnsubscribes,
+  suppressionSyncLastError: providerConnections.suppressionSyncLastError,
+  suppressionSyncLastErrorAt: providerConnections.suppressionSyncLastErrorAt,
+  suppressionSyncRetryingCount:
+    providerConnections.suppressionSyncRetryingCount,
   webhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
 };
 
@@ -628,6 +640,17 @@ export const toConnection = (
       provider: row.provider,
     };
 
+    const suppressionSync = {
+      enabled: row.suppressionSyncEnabled,
+      includeUnsubscribes: row.suppressionSyncIncludeUnsubscribes,
+      lastError: row.suppressionSyncLastError,
+      lastErrorAt:
+        row.suppressionSyncLastErrorAt === null
+          ? null
+          : DateTime.fromDateUnsafe(row.suppressionSyncLastErrorAt),
+      retryingCount: row.suppressionSyncRetryingCount,
+    };
+
     if (row.provider === "ses") {
       const sesSettings = yield* decodeStoredSesAccountJson(row.settings);
 
@@ -666,6 +689,7 @@ export const toConnection = (
               ? null
               : DateTime.fromDateUnsafe(row.sesTenantStatusUpdatedAt),
         },
+        suppressionSync,
       });
     }
 
@@ -673,6 +697,7 @@ export const toConnection = (
       return yield* decodeConnection({
         ...basics,
         mailgun: yield* decodeStoredMailgunAccountJson(row.settings),
+        suppressionSync,
       });
     }
 
@@ -680,6 +705,7 @@ export const toConnection = (
       return yield* decodeConnection({
         ...basics,
         postmark: yield* decodeStoredPostmarkAccountJson(row.settings),
+        suppressionSync,
       });
     }
 
@@ -687,6 +713,7 @@ export const toConnection = (
       return yield* decodeConnection({
         ...basics,
         sendgrid: yield* decodeStoredSendGridAccountJson(row.settings),
+        suppressionSync,
       });
     }
 
@@ -1507,6 +1534,21 @@ export const ProviderConnectionsLive = Layer.effect(
                   connection
                 );
 
+                const supportsSuppressionSync =
+                  connection.provider === "ses" ||
+                  connection.provider === "mailgun" ||
+                  connection.provider === "postmark" ||
+                  connection.provider === "sendgrid";
+
+                const suppressionSyncEnabled = supportsSuppressionSync
+                  ? (connection.suppressionSync?.enabled ?? false)
+                  : false;
+
+                const suppressionSyncIncludeUnsubscribes =
+                  supportsSuppressionSync
+                    ? (connection.suppressionSync?.includeUnsubscribes ?? false)
+                    : false;
+
                 const [inserted] = yield* db
                   .insert(providerConnections)
                   .values({
@@ -1530,6 +1572,8 @@ export const ProviderConnectionsLive = Layer.effect(
                   and ${providerConnections.defaultForTransactional}
               )`,
                     provider: connection.provider,
+                    suppressionSyncEnabled,
+                    suppressionSyncIncludeUnsubscribes,
                     ...initialSesColumnsForCreate(connection),
                     settings: yield* settingsOf(connection),
                   })
@@ -2027,6 +2071,68 @@ export const ProviderConnectionsLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
+      recordSuppressionSyncFailure: (id, input) =>
+        Effect.gen(function* recordSyncFailure() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .update(providerConnections)
+            .set({
+              suppressionSyncLastError: input.error,
+              suppressionSyncLastErrorAt: DateTime.toDateUtc(input.at),
+              suppressionSyncRetryingCount: sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${input.retryingDelta})`,
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                sql`${providerConnections.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid')`
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
+
+      recordSuppressionSyncSuccess: (id, input) =>
+        Effect.gen(function* recordSyncSuccess() {
+          const organization = yield* currentOrganizationId;
+          const delta = input.wasRetry ? -1 : 0;
+
+          yield* db
+            .update(providerConnections)
+            .set({
+              suppressionSyncLastError: null,
+              suppressionSyncLastErrorAt: null,
+              suppressionSyncRetryingCount: sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${delta})`,
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                sql`${providerConnections.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid')`
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
+
+      releaseSuppressionSyncRetry: (id) =>
+        Effect.gen(function* releaseSyncRetrySlot() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .update(providerConnections)
+            .set({
+              suppressionSyncRetryingCount: sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} - 1)`,
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                sql`${providerConnections.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid')`
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
+
       touchSesHealthCheckedAt: (id, checkedAt) =>
         Effect.gen(function* touchHealthCheckedAt() {
           const organization = yield* currentOrganizationId;
@@ -2420,6 +2526,50 @@ export const ProviderConnectionsLive = Layer.effect(
                         smtpWebhookSecretKeyVersion: null,
                       };
 
+                const supportsSuppressionSync =
+                  changes.provider === "ses" ||
+                  changes.provider === "mailgun" ||
+                  changes.provider === "postmark" ||
+                  changes.provider === "sendgrid";
+
+                const suppressionSyncColumns = () => {
+                  if (!supportsSuppressionSync) {
+                    return {
+                      suppressionSyncEnabled: false,
+                      suppressionSyncIncludeUnsubscribes: false,
+                      suppressionSyncLastError: null,
+                      suppressionSyncLastErrorAt: null,
+                      suppressionSyncRetryingCount: 0,
+                    };
+                  }
+
+                  if (changes.suppressionSync === undefined) {
+                    return {};
+                  }
+
+                  const base =
+                    changes.suppressionSync.includeUnsubscribes === undefined
+                      ? {
+                          suppressionSyncEnabled:
+                            changes.suppressionSync.enabled,
+                        }
+                      : {
+                          suppressionSyncEnabled:
+                            changes.suppressionSync.enabled,
+                          suppressionSyncIncludeUnsubscribes:
+                            changes.suppressionSync.includeUnsubscribes,
+                        };
+
+                  return changes.suppressionSync.enabled
+                    ? base
+                    : {
+                        ...base,
+                        suppressionSyncLastError: null,
+                        suppressionSyncLastErrorAt: null,
+                        suppressionSyncRetryingCount: 0,
+                      };
+                };
+
                 const [updated] = yield* db
                   .update(providerConnections)
                   .set({
@@ -2427,6 +2577,7 @@ export const ProviderConnectionsLive = Layer.effect(
                     ...credentials,
                     ...emailsPerMinute,
                     ...sesColumns,
+                    ...suppressionSyncColumns(),
                     fromEmail: changes.from.email,
                     fromName: normalizeSenderName(changes.from.name),
                     name: changes.name,

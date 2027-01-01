@@ -20,6 +20,7 @@ import {
   CONNECTIONS_API,
   makeSesConnection,
   ORGANIZATION_API,
+  DEFAULT_SUPPRESSION_SYNC,
 } from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -1278,6 +1279,7 @@ describe("provider and domain onboarding assistants", () => {
             },
             name: "Mailgun",
             provider: "mailgun",
+            suppressionSync: DEFAULT_SUPPRESSION_SYNC,
           },
           { status: 201 }
         )
@@ -1547,6 +1549,7 @@ describe("provider and domain onboarding assistants", () => {
             id: "pcn_01h455vb4pex5vsknk084sn02y",
             name: "SendGrid",
             provider: "sendgrid",
+            suppressionSync: DEFAULT_SUPPRESSION_SYNC,
             sendgrid: {
               webhookConfigured: true,
               webhookId: "wh_sg_1",
@@ -1917,6 +1920,7 @@ describe("provider and domain onboarding assistants", () => {
             },
             name: "Mailgun",
             provider: "mailgun",
+            suppressionSync: DEFAULT_SUPPRESSION_SYNC,
           },
           { status: 201 }
         );
@@ -2062,6 +2066,7 @@ describe("provider and domain onboarding assistants", () => {
             },
             name: "Mailgun",
             provider: "mailgun",
+            suppressionSync: DEFAULT_SUPPRESSION_SYNC,
           },
           { status: 201 }
         );

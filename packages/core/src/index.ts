@@ -1031,6 +1031,11 @@ export {
 export { OutboundWebhookDeliveryDeferred } from "./outbound-webhooks/deliver-outbound-webhook.ts";
 
 export {
+  ProviderSuppressionSyncDeferred,
+  ProviderSuppressionSyncError,
+} from "./providers/suppression-sync.ts";
+
+export {
   createOutboundWebhook,
   deleteOutboundWebhook,
   getOutboundWebhook,

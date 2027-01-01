@@ -8,6 +8,10 @@ import type { DateTime, Redacted } from "effect";
 
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
+import type {
+  ProviderSuppressionSyncError,
+  PushProviderSuppressionInput,
+} from "../suppression-sync.ts";
 
 /**
  * A request that isn't a valid SendGrid Event Webhook signed with this
@@ -190,6 +194,10 @@ export class SendGridProvider extends Context.Service<
     readonly configureWebhooks: (
       input: SendGridConfigureWebhooksInput
     ) => Effect.Effect<SendGridConfiguredWebhooks, SendFailed>;
+    readonly pushSuppression?: (
+      settings: SendGridSettings,
+      input: PushProviderSuppressionInput
+    ) => Effect.Effect<void, ProviderSuppressionSyncError>;
     readonly verifyWebhook: (
       input: SendGridVerifyWebhookInput
     ) => Effect.Effect<VerifiedSendGridWebhook, InvalidSendGridWebhook>;

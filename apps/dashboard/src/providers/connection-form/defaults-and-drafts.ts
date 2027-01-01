@@ -19,6 +19,7 @@ import {
   isServer,
   isSes,
   ProviderSchema,
+  readSuppressionSync,
   USUAL_PORT,
 } from "./types-and-validation.ts";
 import type {
@@ -258,6 +259,22 @@ const isExistingApiWebhookProvider = (connection?: SavedConnection) =>
   isSendGrid(connection) ||
   isLettermint(connection);
 
+const suppressionSyncDefaultsFor = (connection?: SavedConnection) => {
+  const sync = readSuppressionSync(connection);
+
+  if (sync !== null) {
+    return {
+      suppressionSyncEnabled: sync.enabled,
+      suppressionSyncIncludeUnsubscribes: sync.includeUnsubscribes,
+    };
+  }
+
+  return {
+    suppressionSyncEnabled: false,
+    suppressionSyncIncludeUnsubscribes: false,
+  };
+};
+
 const defaultsFor = (
   connection?: SavedConnection,
   defaultProvider: Provider = "smtp",
@@ -270,6 +287,7 @@ const defaultsFor = (
   const postmarkDefaults = postmarkDefaultsFor(connection, named);
   const sendGridDefaults = sendGridDefaultsFor(connection);
   const lettermintDefaults = lettermintDefaultsFor(connection, named);
+  const suppressionSyncDefaults = suppressionSyncDefaultsFor(connection);
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
@@ -307,6 +325,9 @@ const defaultsFor = (
     sendGridApiKey: "",
     sendGridApiKeyChoice: sendGridDefaults.sendGridApiKeyChoice,
     signIn: signInFor(server),
+    suppressionSyncEnabled: suppressionSyncDefaults.suppressionSyncEnabled,
+    suppressionSyncIncludeUnsubscribes:
+      suppressionSyncDefaults.suppressionSyncIncludeUnsubscribes,
     tenantName: sesDefaults.tenantName,
     username: "",
   };
@@ -340,6 +361,10 @@ interface SesAccessKeyResult {
   readonly provider: "ses";
   readonly ses: SesAccessKeyAccount;
   setupSessionId?: SesSetupSession["id"];
+  suppressionSync?: {
+    readonly enabled: boolean;
+    readonly includeUnsubscribes: boolean;
+  };
 }
 
 interface SesRoleResult {
@@ -349,7 +374,53 @@ interface SesRoleResult {
   readonly provider: "ses";
   readonly ses: SesRoleAccount;
   setupSessionId?: SesSetupSession["id"];
+  suppressionSync?: {
+    readonly enabled: boolean;
+    readonly includeUnsubscribes: boolean;
+  };
 }
+
+const withOptionalSuppressionSync = <T extends object>(
+  payload: T,
+  suppressionSync:
+    | {
+        readonly enabled: boolean;
+        readonly includeUnsubscribes: boolean;
+      }
+    | undefined
+) =>
+  suppressionSync === undefined ? payload : { ...payload, suppressionSync };
+
+const suppressionSyncPayloadFor = (
+  value: typeof ConnectionFormValues.Type,
+  previous?: {
+    readonly enabled: boolean;
+    readonly includeUnsubscribes: boolean;
+  }
+) => {
+  if (
+    previous === undefined &&
+    !value.suppressionSyncEnabled &&
+    !value.suppressionSyncIncludeUnsubscribes
+  ) {
+    return;
+  }
+
+  if (
+    previous !== undefined &&
+    previous.enabled === value.suppressionSyncEnabled &&
+    previous.includeUnsubscribes === value.suppressionSyncIncludeUnsubscribes &&
+    !value.suppressionSyncEnabled &&
+    !value.suppressionSyncIncludeUnsubscribes
+  ) {
+    return;
+  }
+
+  return {
+    enabled: value.suppressionSyncEnabled,
+    includeUnsubscribes: value.suppressionSyncIncludeUnsubscribes,
+  };
+};
 
 const sesResultFrom = (
   basics: {
@@ -359,11 +430,20 @@ const sesResultFrom = (
   },
   value: typeof ConnectionFormValues.Type,
   setupSession?: SesSetupSession,
-  existingRoleMode = false
+  existingRoleMode = false,
+  previousSuppressionSync?: {
+    readonly enabled: boolean;
+    readonly includeUnsubscribes: boolean;
+  }
 ) => {
   const configSet = value.configurationSetName.trim();
   const roleArn = value.roleArn.trim();
   const tenantName = value.tenantName.trim();
+
+  const suppressionSync = suppressionSyncPayloadFor(
+    value,
+    previousSuppressionSync
+  );
 
   if (
     (setupSession?.authMode === "iam-role" || existingRoleMode) &&
@@ -388,6 +468,10 @@ const sesResultFrom = (
       provider: "ses",
       ses,
     };
+
+    if (suppressionSync !== undefined) {
+      result.suppressionSync = suppressionSync;
+    }
 
     if (setupSession !== undefined) {
       result.setupSessionId = setupSession.id;
@@ -414,6 +498,10 @@ const sesResultFrom = (
     provider: "ses",
     ses,
   };
+
+  if (suppressionSync !== undefined) {
+    account.suppressionSync = suppressionSync;
+  }
 
   if (setupSession !== undefined) {
     account.setupSessionId = setupSession.id;
@@ -484,7 +572,11 @@ export const resultFrom = (
   value: typeof ConnectionFormValues.Type,
   setupSession?: SesSetupSession,
   existingRoleMode = false,
-  named = true
+  named = true,
+  previousSuppressionSync?: {
+    readonly enabled: boolean;
+    readonly includeUnsubscribes: boolean;
+  }
 ) => {
   const from = { email: value.fromEmail, name: value.fromName };
 
@@ -495,8 +587,19 @@ export const resultFrom = (
 
   const basics = { emailsPerMinute, from, name: value.name };
 
+  const suppressionSync = suppressionSyncPayloadFor(
+    value,
+    previousSuppressionSync
+  );
+
   if (value.provider === "ses") {
-    return sesResultFrom(basics, value, setupSession, existingRoleMode);
+    return sesResultFrom(
+      basics,
+      value,
+      setupSession,
+      existingRoleMode,
+      previousSuppressionSync
+    );
   }
 
   if (value.provider === "mailgun") {
@@ -505,11 +608,14 @@ export const resultFrom = (
       region: value.mailgunRegion,
     };
 
-    const base = {
-      ...basics,
-      mailgun,
-      provider: "mailgun" as const,
-    };
+    const base = withOptionalSuppressionSync(
+      {
+        ...basics,
+        mailgun,
+        provider: "mailgun" as const,
+      },
+      suppressionSync
+    );
 
     if (value.mailgunApiKeyChoice === "keep") {
       return base satisfies ConnectionFormResult;
@@ -530,11 +636,14 @@ export const resultFrom = (
       streamType: named ? value.postmarkStreamType : ("transactional" as const),
     };
 
-    const base = {
-      ...basics,
-      postmark,
-      provider: "postmark" as const,
-    };
+    const base = withOptionalSuppressionSync(
+      {
+        ...basics,
+        postmark,
+        provider: "postmark" as const,
+      },
+      suppressionSync
+    );
 
     if (value.postmarkTokenChoice === "keep") {
       return base satisfies ConnectionFormResult;
@@ -550,10 +659,13 @@ export const resultFrom = (
   }
 
   if (value.provider === "sendgrid") {
-    const base = {
-      ...basics,
-      provider: "sendgrid" as const,
-    };
+    const base = withOptionalSuppressionSync(
+      {
+        ...basics,
+        provider: "sendgrid" as const,
+      },
+      suppressionSync
+    );
 
     if (value.sendGridApiKeyChoice === "keep") {
       return base satisfies ConnectionFormResult;

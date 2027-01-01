@@ -303,6 +303,13 @@ export const createDefaultCaptureFixtures = ({
         tenantStatusOrigin: "AWS_SES",
         tenantStatusUpdatedAt: nowIso,
       },
+      suppressionSync: {
+        enabled: true,
+        includeUnsubscribes: false,
+        lastError: "SES rate limited suppression sync (HTTP 429).",
+        lastErrorAt: nowIso,
+        retryingCount: 2,
+      },
     },
     {
       bounceMailbox: null,

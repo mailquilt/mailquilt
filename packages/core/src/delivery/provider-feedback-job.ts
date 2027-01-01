@@ -2,6 +2,7 @@ import type { OutboundWebhookEvent } from "@repo/domain";
 import { Cause, Effect, Option } from "effect";
 
 import { scrubLogText } from "../observability/log-scrub.ts";
+import { currentOrganizationId } from "../organizations/current-organization.ts";
 import {
   enqueueOutboundWebhookEvent,
   markIncomingProviderWebhookFailed,
@@ -11,8 +12,10 @@ import {
 import type { OutboundWebhookPayload } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { notifyOwnersSesTenantDisabled } from "../providers/ses/ses-health.ts";
-import { SesProvider } from "../providers/ses/ses-provider.ts";
-import type { SesSuppressionReason } from "../providers/ses/ses-provider.ts";
+import {
+  enqueueProviderSuppressionSync,
+  enqueueProviderSuppressionSyncEntries,
+} from "../providers/suppression-sync-service.ts";
 import { QUEUE_RETRIES } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import {
@@ -219,20 +222,15 @@ const recordBatchItems = (
   );
 };
 
-const SES_SUPPRESSION_SYNC_CONCURRENCY = 5;
-
-const syncSesTenantSuppressionsForOutcomes = (
-  outcomes: readonly AppliedDeliveryFeedbackOutcome[]
+const enqueueSuppressionsForFeedback = (
+  outcomes: readonly AppliedDeliveryFeedbackOutcome[],
+  unsubscribeOutcome: AppliedUnsubscribeOutcome | undefined
 ) =>
-  Effect.gen(function* syncTenantSuppressions() {
-    if (outcomes.length === 0) {
-      return;
-    }
-
-    const toSync = new Map<
-      string,
-      { readonly emailAddress: string; readonly reason: SesSuppressionReason }
-    >();
+  Effect.gen(function* queueProviderSuppressions() {
+    const entries: {
+      readonly email: string;
+      readonly reason: "hard-bounce" | "complaint";
+    }[] = [];
 
     for (const outcome of outcomes) {
       if (
@@ -244,98 +242,31 @@ const syncSesTenantSuppressionsForOutcomes = (
 
       const trimmed = outcome.recipientEmail.trim();
 
-      if (trimmed === "") {
-        continue;
-      }
-
-      const key = trimmed.toLowerCase();
-
-      const reason: SesSuppressionReason =
-        outcome.kind === "complaint" ? "COMPLAINT" : "BOUNCE";
-
-      const existing = toSync.get(key);
-
-      if (existing === undefined || reason === "COMPLAINT") {
-        toSync.set(key, { emailAddress: trimmed, reason });
+      if (trimmed !== "") {
+        entries.push({ email: trimmed, reason: outcome.kind });
       }
     }
 
-    if (toSync.size === 0) {
+    const hasOptOut =
+      unsubscribeOutcome?.optedOut === true &&
+      unsubscribeOutcome.recipientEmail.trim() !== "";
+
+    if (entries.length === 0 && !hasOptOut) {
       return;
     }
 
-    const connectionsOpt = yield* Effect.serviceOption(ProviderConnections);
-    const sesOpt = yield* Effect.serviceOption(SesProvider);
+    const organizationId = yield* currentOrganizationId;
 
-    if (
-      Option.isNone(connectionsOpt) ||
-      Option.isNone(sesOpt) ||
-      sesOpt.value.putSuppressedDestination === undefined
-    ) {
-      return;
+    if (entries.length > 0) {
+      yield* enqueueProviderSuppressionSyncEntries(organizationId, entries);
     }
 
-    const { putSuppressedDestination } = sesOpt.value;
-    const allConnections = yield* connectionsOpt.value.all;
-
-    const tenantSesConnections = allConnections.filter(
-      (connection) =>
-        connection.provider === "ses" && connection.ses.tenantName !== null
-    );
-
-    if (tenantSesConnections.length === 0) {
-      return;
+    if (hasOptOut) {
+      yield* enqueueProviderSuppressionSync(organizationId, "unsubscribe", [
+        unsubscribeOutcome.recipientEmail.trim(),
+      ]);
     }
-
-    const entries = [...toSync.values()];
-
-    for (const connection of tenantSesConnections) {
-      const opened = yield* connectionsOpt.value
-        .withCredentials(connection.id)
-        .pipe(Effect.option);
-
-      if (
-        Option.isNone(opened) ||
-        opened.value.provider !== "ses" ||
-        opened.value.connection.ses.tenantName === null
-      ) {
-        continue;
-      }
-
-      const settings = {
-        account: opened.value.connection.ses,
-        credentials: opened.value.credentials,
-      };
-
-      yield* Effect.forEach(
-        entries,
-        (entry) =>
-          putSuppressedDestination(settings, entry).pipe(
-            Effect.catchTag("SendFailed", (error) =>
-              Effect.logWarning(
-                "Best-effort SES tenant suppression sync skipped",
-                {
-                  detail: scrubLogText(error.detail),
-                  providerConnectionId: connection.id,
-                  reason: entry.reason,
-                }
-              )
-            )
-          ),
-        { concurrency: SES_SUPPRESSION_SYNC_CONCURRENCY, discard: true }
-      );
-    }
-  }).pipe(
-    catchNonInterruptCause((cause) =>
-      Effect.logWarning(
-        "Best-effort SES tenant suppression sync failed; primary operation unaffected"
-      ).pipe(
-        Effect.annotateLogs({
-          reason: scrubLogText(Cause.pretty(cause)),
-        })
-      )
-    )
-  );
+  });
 
 const processSesTenantStatus = (
   entry: NonNullable<ProcessProviderFeedback["sesTenantStatus"]>
@@ -440,6 +371,7 @@ export const processProviderFeedback = (
         );
       }
 
+      yield* enqueueSuppressionsForFeedback([], unsubscribeOutcome);
       yield* emitFeedbackOutboundEvents([], unsubscribeOutcome);
 
       return;
@@ -462,7 +394,7 @@ export const processProviderFeedback = (
         yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
       }
 
-      yield* syncSesTenantSuppressionsForOutcomes(outcomes);
+      yield* enqueueSuppressionsForFeedback(outcomes, unsubscribeOutcome);
 
       if (message.providerWebhookDeliveryId !== undefined) {
         yield* markIncomingProviderWebhookProcessed(
@@ -483,7 +415,7 @@ export const processProviderFeedback = (
       yield* notifyOwnersCampaignAutoPaused(paused);
     }
 
-    yield* syncSesTenantSuppressionsForOutcomes(outcomes);
+    yield* enqueueSuppressionsForFeedback(outcomes, unsubscribeOutcome);
 
     if (message.providerWebhookDeliveryId !== undefined) {
       const count = message.items.length;

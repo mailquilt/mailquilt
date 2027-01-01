@@ -2,6 +2,7 @@ import { ProviderConnectionSchema, SendingDomain } from "@repo/domain";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_SUPPRESSION_SYNC } from "../providers/test-providers.ts";
 import { recordsOf } from "./dns-records.ts";
 import {
   buildBindZoneFile,
@@ -28,6 +29,7 @@ const SES_CONNECTION = decodeConnection({
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "SES (Ireland)",
   provider: "ses",
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
   ses: {
     authMode: "access-key",
     bouncePreflight: null,

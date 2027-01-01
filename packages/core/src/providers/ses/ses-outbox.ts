@@ -7,6 +7,7 @@ import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 
 import type { OutgoingEmail } from "../provider-port.ts";
 import type { SendDeferred } from "../send-errors.ts";
+import { ProviderSuppressionSyncError } from "../suppression-sync.ts";
 import { SesProvider } from "./ses-provider.ts";
 import type {
   SesAccountHealthSnapshot,
@@ -175,6 +176,31 @@ export const RecordingSesProviderLive = Layer.effectContext(
         Ref.get(inspection).pipe(
           Effect.map((value) => Option.some(value.productionAccessEnabled))
         ),
+      pushSuppression: (settings, input) =>
+        Effect.gen(function* recordPushSuppression() {
+          const failure = yield* Ref.getAndSet(
+            nextSuppressionFailure,
+            Option.none()
+          );
+
+          if (Option.isSome(failure)) {
+            return yield* new ProviderSuppressionSyncError({
+              detail: failure.value.detail,
+              retryAfterSeconds: null,
+              retryable:
+                failure.value.reason === "unreachable" ||
+                failure.value.reason === "unavailable",
+              statusCode: null,
+            });
+          }
+
+          suppressionOps.push({
+            emailAddress: input.emailAddress,
+            op: "put",
+            reason: input.reason === "complaint" ? "COMPLAINT" : "BOUNCE",
+            tenantName: settings.account.tenantName ?? null,
+          });
+        }),
       putSuppressedDestination: (settings, input) =>
         Effect.gen(function* recordPutSuppression() {
           const failure = yield* Ref.getAndSet(

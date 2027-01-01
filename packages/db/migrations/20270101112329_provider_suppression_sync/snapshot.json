@@ -1,0 +1,247 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7ef126d6-a7c3-4a7a-803f-42603eddb635",
+  "prevIds": ["e455b2e5-a54a-464e-afcf-5ac145c495d8"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "suppression_sync_enabled"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.suppression_sync_enabled",
+        "n|col|public.provider_connections.suppression_sync_enabled",
+        "e|col|public.provider_connections.suppression_sync_enabled"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "suppression_sync_include_unsubscribes"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.suppression_sync_include_unsubscribes",
+        "n|col|public.provider_connections.suppression_sync_include_unsubscribes",
+        "e|col|public.provider_connections.suppression_sync_include_unsubscribes"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "suppression_sync_last_error"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.suppression_sync_last_error",
+        "n|col|public.provider_connections.suppression_sync_last_error",
+        "e|col|public.provider_connections.suppression_sync_last_error"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "suppression_sync_last_error_at"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.suppression_sync_last_error_at",
+        "n|col|public.provider_connections.suppression_sync_last_error_at",
+        "e|col|public.provider_connections.suppression_sync_last_error_at"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "suppression_sync_retrying_count"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.suppression_sync_retrying_count",
+        "n|col|public.provider_connections.suppression_sync_retrying_count",
+        "e|col|public.provider_connections.suppression_sync_retrying_count"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_suppression_sync_provider_check",
+        "n|ck|public.provider_connections.provider_connections_suppression_sync_provider_check",
+        "e|ck|public.provider_connections.provider_connections_suppression_sync_provider_check",
+        "n|con|public.provider_connections.provider_connections_suppression_sync_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "n|col|public.provider_connections.suppression_sync_enabled",
+        "n|col|public.provider_connections.suppression_sync_include_unsubscribes",
+        "n|col|public.provider_connections.suppression_sync_last_error",
+        "n|col|public.provider_connections.suppression_sync_last_error_at",
+        "n|col|public.provider_connections.suppression_sync_retrying_count"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_suppression_sync_error_pair_check",
+        "n|ck|public.provider_connections.provider_connections_suppression_sync_error_pair_check",
+        "e|ck|public.provider_connections.provider_connections_suppression_sync_error_pair_check",
+        "n|con|public.provider_connections.provider_connections_suppression_sync_error_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.suppression_sync_last_error",
+        "n|col|public.provider_connections.suppression_sync_last_error_at"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_suppression_sync_retrying_count_check",
+        "n|ck|public.provider_connections.provider_connections_suppression_sync_retrying_count_check",
+        "e|ck|public.provider_connections.provider_connections_suppression_sync_retrying_count_check",
+        "n|con|public.provider_connections.provider_connections_suppression_sync_retrying_count_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.suppression_sync_retrying_count"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "suppression_sync_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "suppression_sync_include_unsubscribes",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "suppression_sync_last_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "suppression_sync_last_error_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "suppression_sync_retrying_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_suppression_sync_provider_check",
+        "value": "\"provider\" in ('ses', 'mailgun', 'postmark', 'sendgrid') or (not \"suppression_sync_enabled\" and not \"suppression_sync_include_unsubscribes\" and \"suppression_sync_last_error\" is null and \"suppression_sync_last_error_at\" is null and \"suppression_sync_retrying_count\" = 0)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_suppression_sync_error_pair_check",
+        "value": "(\"suppression_sync_last_error\" is null) = (\"suppression_sync_last_error_at\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_suppression_sync_retrying_count_check",
+        "value": "\"suppression_sync_retrying_count\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

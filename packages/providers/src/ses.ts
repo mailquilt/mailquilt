@@ -1,6 +1,11 @@
 import { createHash, createHmac } from "node:crypto";
 
-import { SendDeferred, SesProvider, SesSetupConfig } from "@repo/core";
+import {
+  ProviderSuppressionSyncError,
+  SendDeferred,
+  SesProvider,
+  SesSetupConfig,
+} from "@repo/core";
 import type {
   HostedAwsCredentials,
   OutgoingEmail,
@@ -49,9 +54,11 @@ import {
 import { formatFailureDetail } from "./failure-detail.ts";
 import {
   boundedBodyText,
+  classifySuppressionSyncStatus,
   drainResponse,
   makeCachedHostCheck,
   singleFlight,
+  toSuppressionSyncHostError,
 } from "./provider-http.ts";
 import { unanswered } from "./unanswered.ts";
 
@@ -1885,6 +1892,94 @@ export const sesProviderLayer = Layer.effect(
           ),
           Effect.timeout(REQUEST_TIMEOUT),
           Effect.orElseSucceed(() => Option.none<boolean>())
+        ),
+
+      pushSuppression: (settings, input) =>
+        Effect.gen(function* pushSesSuppression() {
+          const validTenant = validTenantNameOf(settings.account.tenantName);
+
+          const sesReason: SesSuppressionReason =
+            input.reason === "complaint" ? "COMPLAINT" : "BOUNCE";
+
+          const body =
+            validTenant === null
+              ? {
+                  EmailAddress: input.emailAddress,
+                  Reason: sesReason,
+                }
+              : {
+                  EmailAddress: input.emailAddress,
+                  Reason: sesReason,
+                  TenantName: validTenant,
+                };
+
+          const response = yield* request(
+            settings,
+            "PUT",
+            SUPPRESSION_ADDRESSES_PATH,
+            JSON.stringify(body)
+          ).pipe(
+            Effect.mapError((error) => {
+              if (
+                error._tag === "SendDeferred" ||
+                error._tag === "SendFailed"
+              ) {
+                const failed =
+                  error._tag === "SendDeferred" ? error.failed : error;
+
+                if (failed.reason === "auth") {
+                  return new ProviderSuppressionSyncError({
+                    detail:
+                      "SES rejected suppression sync credentials (IAM role/signing error).",
+                    retryAfterSeconds: null,
+                    retryable: false,
+                    statusCode: null,
+                  });
+                }
+
+                return toSuppressionSyncHostError(error, "SES");
+              }
+
+              return new ProviderSuppressionSyncError({
+                detail: "SES could not be reached while syncing a suppression.",
+                retryAfterSeconds: null,
+                retryable: true,
+                statusCode: null,
+              });
+            })
+          );
+
+          if (response.status >= 200 && response.status < 300) {
+            yield* drainResponse(response);
+
+            return;
+          }
+
+          if (response.status === 401 || response.status === 403) {
+            evictRoleCache(settings);
+          }
+
+          yield* drainResponse(response);
+          const nowMs = yield* Clock.currentTimeMillis;
+
+          return yield* classifySuppressionSyncStatus(
+            response.status,
+            "SES",
+            response.headers["retry-after"],
+            nowMs
+          );
+        }).pipe(
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.catchTag("TimeoutError", () =>
+            Effect.fail(
+              new ProviderSuppressionSyncError({
+                detail: `SES did not answer within ${Duration.format(REQUEST_TIMEOUT)} while syncing a suppression.`,
+                retryAfterSeconds: null,
+                retryable: true,
+                statusCode: null,
+              })
+            )
+          )
         ),
 
       putSuppressedDestination: (settings, input) =>

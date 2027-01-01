@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 
-import { SesAccount, providerConnectionFields } from "./provider-connection.ts";
+import {
+  SesAccount,
+  providerConnectionFields,
+  providerSuppressionSyncResponseField,
+} from "./provider-connection.ts";
 
 /**
  * One Organization's SES account, as the API shows it: its Region, never
@@ -12,6 +16,7 @@ export class SesConnection extends Schema.Class<SesConnection>("SesConnection")(
     ...providerConnectionFields,
     provider: Schema.Literal("ses"),
     ses: SesAccount,
+    suppressionSync: providerSuppressionSyncResponseField,
   }
 ) {}
 

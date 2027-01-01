@@ -37,6 +37,7 @@ import {
   AccountEmailsShortcutSection,
   AutoAddDomainOption,
   CancelAction,
+  DownstreamSuppressionSyncSection,
   FailureBanner,
   OptionalBlock,
   Part,
@@ -61,6 +62,7 @@ import {
   ProviderSchema,
   RATE_DESCRIPTION,
   rateIssue,
+  readSuppressionSync,
   serverSettingsChanged,
   sesAuthModeFor,
   shouldSaveAsAccountEmails,
@@ -250,7 +252,8 @@ export const ConnectionForm = ({
           Schema.decodeSync(ConnectionFormValues)(effectiveValue),
           setupSession,
           existingSesRole,
-          named
+          named,
+          readSuppressionSync(connection) ?? undefined
         );
 
         const eligibleForAccountEmails = shouldSaveAsAccountEmails(
@@ -807,6 +810,13 @@ export const ConnectionForm = ({
 
           return (
             <>
+              {named && !nested && connection !== undefined ? (
+                <DownstreamSuppressionSyncSection
+                  connection={connection}
+                  form={form}
+                  provider={provider}
+                />
+              ) : null}
               <Part
                 about={senderDescription(provider)}
                 nested={nested}

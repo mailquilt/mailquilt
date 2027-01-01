@@ -23,6 +23,7 @@ import { preferencesPath } from "../lists/preferences-link.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 
 /** Whom an unsubscribe link is for: one Contact from either a Campaign or an Automation Send Step. */
@@ -73,6 +74,7 @@ export type UnsubscribeResult =
   | {
       readonly action: "list-unsubscribe" | "opt-out";
       readonly changed: boolean;
+      readonly email?: string;
       readonly found: true;
     };
 
@@ -321,6 +323,14 @@ export const unsubscribe = (
         ? "contact.opted_out"
         : "contact.unsubscribed";
 
+    if (result.action === "opt-out" && result.email !== undefined) {
+      yield* enqueueProviderSuppressionSync(
+        target.organizationId,
+        "unsubscribe",
+        [result.email]
+      ).pipe(inOrganizationOf(target));
+    }
+
     yield* enqueueOutboundWebhookEvent(eventType, {
       contactId: target.contactId,
       source: writeOptions.source ?? "unsubscribe-link",
@@ -372,6 +382,14 @@ export const stopAllEmail = (
 
     if (!result.changed) {
       return;
+    }
+
+    if (result.email !== undefined) {
+      yield* enqueueProviderSuppressionSync(
+        target.organizationId,
+        "unsubscribe",
+        [result.email]
+      ).pipe(inOrganizationOf(target));
     }
 
     yield* enqueueOutboundWebhookEvent("contact.opted_out", {

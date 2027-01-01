@@ -4,6 +4,7 @@ import { DomainName } from "../sending-domains/sending-domain.ts";
 import {
   AccessKeyPart,
   providerConnectionFields,
+  providerSuppressionSyncResponseField,
 } from "./provider-connection.ts";
 
 /** How many Mailgun webhook setup requests a user may run in one window across Organizations. */
@@ -68,6 +69,7 @@ export class MailgunConnection extends Schema.Class<MailgunConnection>(
   ...providerConnectionFields,
   provider: Schema.Literal("mailgun"),
   mailgun: MailgunAccount,
+  suppressionSync: providerSuppressionSyncResponseField,
 }) {}
 
 /**

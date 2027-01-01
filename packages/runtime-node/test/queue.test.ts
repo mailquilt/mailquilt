@@ -157,6 +157,9 @@ import {
   POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
+  PROVIDER_SUPPRESSION_SYNC_QUEUE,
+  PROVIDER_SUPPRESSION_SYNC_QUEUE_CONCURRENCY,
+  PROVIDER_SUPPRESSION_SYNC_QUEUE_GROUP_CONCURRENCY,
   PRUNE_SNS_MESSAGES_QUEUE,
   PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
   PRUNE_SNS_MESSAGES_QUEUE_OPTIONS,
@@ -910,6 +913,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [OUTBOUND_WEBHOOKS_QUEUE]: true,
           [POLL_SES_HEALTH_QUEUE]: true,
           [POLL_SMTP_BOUNCES_QUEUE]: true,
+          [PROVIDER_SUPPRESSION_SYNC_QUEUE]: true,
           [PRUNE_SNS_MESSAGES_QUEUE]: true,
           [SES_HEALTH_SCHEDULER_QUEUE]: true,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: true,
@@ -930,6 +934,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [OUTBOUND_WEBHOOKS_QUEUE]: false,
           [POLL_SES_HEALTH_QUEUE]: false,
           [POLL_SMTP_BOUNCES_QUEUE]: false,
+          [PROVIDER_SUPPRESSION_SYNC_QUEUE]: false,
           [PRUNE_SNS_MESSAGES_QUEUE]: false,
           [SES_HEALTH_SCHEDULER_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
@@ -2072,6 +2077,7 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${CAMPAIGN_QUEUE}`,
           `work:${WEBHOOK_FEEDBACK_QUEUE}`,
           `work:${OUTBOUND_WEBHOOKS_QUEUE}`,
+          `work:${PROVIDER_SUPPRESSION_SYNC_QUEUE}`,
           `work:${POLL_SES_HEALTH_QUEUE}`,
           `work:${POLL_SMTP_BOUNCES_QUEUE}`,
           `work:${LEGACY_MESSAGES_QUEUE}`,
@@ -2090,6 +2096,7 @@ describe("QueueWorkersLive and maintenance", () => {
           `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:true`,
           `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:true`,
           `offWork:${POLL_SES_HEALTH_QUEUE}:worker-${POLL_SES_HEALTH_QUEUE}:true`,
+          `offWork:${PROVIDER_SUPPRESSION_SYNC_QUEUE}:worker-${PROVIDER_SUPPRESSION_SYNC_QUEUE}:true`,
           `offWork:${OUTBOUND_WEBHOOKS_QUEUE}:worker-${OUTBOUND_WEBHOOKS_QUEUE}:true`,
           `offWork:${WEBHOOK_FEEDBACK_QUEUE}:worker-${WEBHOOK_FEEDBACK_QUEUE}:true`,
           `offWork:${CAMPAIGN_QUEUE}:worker-${CAMPAIGN_QUEUE}:true`,
@@ -2138,6 +2145,12 @@ describe("QueueWorkersLive and maintenance", () => {
             localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
             localGroupConcurrency: POLL_SMTP_BOUNCES_QUEUE_GROUP_CONCURRENCY,
             pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
+          },
+          [PROVIDER_SUPPRESSION_SYNC_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: PROVIDER_SUPPRESSION_SYNC_QUEUE_CONCURRENCY,
+            localGroupConcurrency:
+              PROVIDER_SUPPRESSION_SYNC_QUEUE_GROUP_CONCURRENCY,
           },
           [PRUNE_SNS_MESSAGES_QUEUE]: {
             burstWhenBatchFull: true,
@@ -2591,7 +2604,7 @@ describe("QueueWorkersLive and maintenance", () => {
           { enqueueOnly: true, listenNotify: false }
         ).pipe(Effect.scoped);
 
-        assert.strictEqual(enqueueOnlyCreated.length, 13);
+        assert.strictEqual(enqueueOnlyCreated.length, 14);
         assert.deepStrictEqual(
           enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
             ?.options,

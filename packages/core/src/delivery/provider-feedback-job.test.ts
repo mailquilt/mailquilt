@@ -4,10 +4,9 @@ import {
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   ProviderWebhookDeliveryIdSchema,
-  SendFailed,
   SesConnection,
 } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Redacted } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
 
 import { PublicUrl } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
@@ -16,7 +15,9 @@ import { Organizations } from "../organizations/organizations.ts";
 import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
+import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
 import { Queue, QUEUE_RETRIES } from "../queue/queue.ts";
+import type { QueueMessage } from "../queue/queue.ts";
 import { DeliveryFeedback } from "./delivery-feedback.ts";
 import { processProviderFeedback } from "./provider-feedback-job.ts";
 import { ProcessProviderFeedback } from "./provider-feedback-message.ts";
@@ -42,7 +43,11 @@ const WEBHOOK_DELIVERY_ID = ProviderWebhookDeliveryIdSchema.make(
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
 const NOW = DateTime.makeUnsafe("2026-12-20T12:00:00Z");
 
-const makeSesConnection = (id: typeof CONN_ID, tenantName: string | null) =>
+const makeSesConnection = (
+  id: typeof CONN_ID,
+  tenantName: string | null,
+  suppressionSyncEnabled = tenantName !== null
+) =>
   new SesConnection({
     createdAt: NOW,
     defaultForCampaigns: id === CONN_ID,
@@ -52,6 +57,13 @@ const makeSesConnection = (id: typeof CONN_ID, tenantName: string | null) =>
     id,
     name: tenantName === null ? "Plain SES" : `SES (${tenantName})`,
     provider: "ses",
+    suppressionSync: {
+      enabled: suppressionSyncEnabled,
+      includeUnsubscribes: false,
+      lastError: null,
+      lastErrorAt: null,
+      retryingCount: 0,
+    },
     ses: {
       authMode: "access-key",
       bouncePreflight: null,
@@ -282,11 +294,7 @@ describe(processProviderFeedback, () => {
     "best-effort syncs hard bounces and complaints to the SES tenant suppression list without failing on IAM denial",
     () =>
       Effect.gen(function* syncBounceSuppressionsBestEffort() {
-        const synced: {
-          readonly emailAddress: string;
-          readonly reason: string;
-          readonly tenantName: string | null;
-        }[] = [];
+        const enqueued: QueueMessage[] = [];
 
         const job = new ProcessProviderFeedback({
           items: [
@@ -334,53 +342,32 @@ describe(processProviderFeedback, () => {
               }),
               Layer.mock(ProviderConnections, {
                 all: Effect.succeed([
-                  makeSesConnection(CONN_ID, "client-acme"),
+                  makeSesConnection(CONN_ID, "client-acme", true),
                 ]),
-                withCredentials: () =>
-                  Effect.succeed({
-                    connection: makeSesConnection(CONN_ID, "client-acme"),
-                    credentials: {
-                      accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-                      secretAccessKey: Redacted.make("secret"),
-                    },
-                    provider: "ses" as const,
-                  }),
               }),
-              Layer.mock(SesProvider, {
-                putSuppressedDestination: (settings, input) => {
-                  synced.push({
-                    emailAddress: input.emailAddress,
-                    reason: input.reason,
-                    tenantName: settings.account.tenantName ?? null,
-                  });
-
-                  if (input.emailAddress === "spam@example.com") {
-                    return Effect.fail(
-                      new SendFailed({
-                        detail: "AccessDeniedException: missing permission",
-                        reason: "auth",
-                      })
-                    );
-                  }
-
-                  return Effect.void;
-                },
+              Layer.mock(Queue, {
+                enqueue: (messages) =>
+                  Effect.sync(() => {
+                    enqueued.push(...messages);
+                  }),
               })
             )
           )
         );
 
-        assert.deepStrictEqual(synced, [
-          {
-            emailAddress: "bounce@example.com",
-            reason: "BOUNCE",
-            tenantName: "client-acme",
-          },
-          {
-            emailAddress: "spam@example.com",
-            reason: "COMPLAINT",
-            tenantName: "client-acme",
-          },
+        assert.deepStrictEqual(enqueued, [
+          new SyncProviderSuppression({
+            email: "bounce@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: CONN_ID,
+            reason: "hard-bounce",
+          }),
+          new SyncProviderSuppression({
+            email: "spam@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: CONN_ID,
+            reason: "complaint",
+          }),
         ]);
       })
   );
@@ -389,26 +376,17 @@ describe(processProviderFeedback, () => {
     "syncs bounce and complaint suppressions to all tenant-enabled SES connections in the Organization even when a non-tenant sibling connection wins the SNS claim",
     () =>
       Effect.gen(function* syncsToAllOrgTenantSesConnections() {
-        const sendingConn = makeSesConnection(CONN_ID, "client-acme");
+        const sendingConn = makeSesConnection(CONN_ID, "client-acme", true);
 
         const siblingTenantConn = makeSesConnection(
           SIBLING_CONN_ID,
-          "client-sibling"
+          "client-sibling",
+          true
         );
 
-        const plainConn = makeSesConnection(PLAIN_CONN_ID, null);
+        const plainConn = makeSesConnection(PLAIN_CONN_ID, null, false);
 
-        const synced: {
-          readonly emailAddress: string;
-          readonly reason: string;
-          readonly tenantName: string | null;
-        }[] = [];
-
-        const connectionsById = new Map([
-          [CONN_ID, sendingConn],
-          [SIBLING_CONN_ID, siblingTenantConn],
-          [PLAIN_CONN_ID, plainConn],
-        ]);
+        const enqueued: QueueMessage[] = [];
 
         const job = new ProcessProviderFeedback({
           items: [
@@ -449,48 +427,30 @@ describe(processProviderFeedback, () => {
                   sendingConn,
                   siblingTenantConn,
                 ]),
-                withCredentials: (id) => {
-                  const found = connectionsById.get(id);
-
-                  if (found === undefined) {
-                    return Effect.die("unexpected connection id");
-                  }
-
-                  return Effect.succeed({
-                    connection: found,
-                    credentials: {
-                      accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-                      secretAccessKey: Redacted.make("secret"),
-                    },
-                    provider: "ses" as const,
-                  });
-                },
               }),
-              Layer.mock(SesProvider, {
-                putSuppressedDestination: (settings, input) =>
+              Layer.mock(Queue, {
+                enqueue: (messages) =>
                   Effect.sync(() => {
-                    synced.push({
-                      emailAddress: input.emailAddress,
-                      reason: input.reason,
-                      tenantName: settings.account.tenantName ?? null,
-                    });
+                    enqueued.push(...messages);
                   }),
               })
             )
           )
         );
 
-        assert.deepStrictEqual(synced, [
-          {
-            emailAddress: "bounce@example.com",
-            reason: "BOUNCE",
-            tenantName: "client-acme",
-          },
-          {
-            emailAddress: "bounce@example.com",
-            reason: "BOUNCE",
-            tenantName: "client-sibling",
-          },
+        assert.deepStrictEqual(enqueued, [
+          new SyncProviderSuppression({
+            email: "bounce@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: CONN_ID,
+            reason: "hard-bounce",
+          }),
+          new SyncProviderSuppression({
+            email: "bounce@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: SIBLING_CONN_ID,
+            reason: "hard-bounce",
+          }),
         ]);
       })
   );

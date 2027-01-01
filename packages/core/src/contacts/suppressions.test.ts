@@ -11,6 +11,7 @@ import { DateTime, Effect, Layer, Redacted } from "effect";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
+import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
 import { Queue } from "../queue/queue.ts";
 import type { QueueMessage } from "../queue/queue.ts";
 import {
@@ -39,7 +40,8 @@ const NOW = DateTime.makeUnsafe("2026-12-30T10:00:00.000Z");
 
 const makeSesConnection = (
   id: typeof TENANT_CONN_ID,
-  tenantName: string | null
+  tenantName: string | null,
+  suppressionSyncEnabled = tenantName !== null
 ) =>
   new SesConnection({
     createdAt: NOW,
@@ -50,6 +52,13 @@ const makeSesConnection = (
     id,
     name: tenantName === null ? "Plain SES" : "Tenant SES",
     provider: "ses",
+    suppressionSync: {
+      enabled: suppressionSyncEnabled,
+      includeUnsubscribes: false,
+      lastError: null,
+      lastErrorAt: null,
+      retryingCount: 0,
+    },
     ses: {
       authMode: "access-key",
       bouncePreflight: null,
@@ -140,10 +149,11 @@ describe("manual suppression SES tenant sync", () => {
         assert.strictEqual(syncSesCallsDuringRequest, 0);
 
         assert.deepStrictEqual(enqueued, [
-          new SyncSesTenantSuppressions({
-            action: "add",
-            emails: ["newly-added@example.com"],
+          new SyncProviderSuppression({
+            email: "newly-added@example.com",
             organizationId: ORG_ID,
+            providerConnectionId: TENANT_CONN_ID,
+            reason: "manual",
           }),
           new SyncSesTenantSuppressions({
             action: "remove",
@@ -155,10 +165,17 @@ describe("manual suppression SES tenant sync", () => {
   );
 
   it.effect(
-    "skips enqueuing SyncSesTenantSuppressions when no SES connection configures a tenantName",
+    "skips enqueuing SyncSesTenantSuppressions when no SES connection configures a tenantName or sync is disabled",
     () =>
       Effect.gen(function* skipsWhenNoTenantConnection() {
         const plainConn = makeSesConnection(PLAIN_CONN_ID, null);
+
+        const disabledTenantConn = makeSesConnection(
+          TENANT_CONN_ID,
+          "client-acme",
+          false
+        );
+
         const enqueued: QueueMessage[] = [];
 
         const layer = Layer.mergeAll(
@@ -175,15 +192,18 @@ describe("manual suppression SES tenant sync", () => {
                 addedEmails: [...emails],
                 result: { added: emails.length, alreadySuppressed: 0 },
               }),
+            remove: () => Effect.void,
+            removeReturningEmail: () => Effect.succeed("removed@example.com"),
           }),
           Layer.mock(ProviderConnections, {
-            all: Effect.succeed([plainConn]),
+            all: Effect.succeed([plainConn, disabledTenantConn]),
           })
         );
 
         yield* addSuppressions(["manual@example.com"]).pipe(
           Effect.provide(layer)
         );
+        yield* removeSuppression(SUPPRESSION_ID).pipe(Effect.provide(layer));
 
         assert.lengthOf(enqueued, 0);
       })
@@ -233,6 +253,8 @@ describe("manual suppression SES tenant sync", () => {
 
               return Effect.succeed({ nextCursor: null, rows });
             },
+            reasonByEmail: (email) =>
+              Effect.succeed(suppressed.get(email.toLowerCase()) ?? null),
           }),
           Layer.mock(ProviderConnections, {
             all: Effect.succeed([tenantConn, plainConn]),
@@ -383,6 +405,8 @@ describe("manual suppression SES tenant sync", () => {
 
               return Effect.succeed({ nextCursor: null, rows });
             },
+            reasonByEmail: (email) =>
+              Effect.succeed(liveSuppressions.get(email.toLowerCase()) ?? null),
           }),
           Layer.mock(ProviderConnections, {
             all: Effect.succeed([tenantConn]),

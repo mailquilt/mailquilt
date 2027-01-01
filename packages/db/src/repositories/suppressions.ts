@@ -18,7 +18,7 @@ import {
   SuppressionReasonSchema,
   SuppressionsAdded,
 } from "@repo/domain";
-import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -31,6 +31,7 @@ import {
 import {
   computeSuppressionEmailHash,
   getOrCreateOrganizationSuppressionHashKey,
+  getOrganizationSuppressionHashKeyIfPresent,
   normalizeSuppressionEmail,
 } from "../helpers/suppression-hash.ts";
 import { suppressions } from "../schema.ts";
@@ -267,6 +268,40 @@ export const SuppressionsLive = Layer.effect(
             }).pipe(Effect.orDie);
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      reasonByEmail: (email) =>
+        Effect.gen(function* lookupSuppressionReasonByEmail() {
+          const organization = yield* currentOrganizationId;
+          const normalized = normalizeSuppressionEmail(email);
+
+          const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+            db,
+            cipher,
+            organization
+          );
+
+          const emailHash =
+            orgKey === null
+              ? null
+              : computeSuppressionEmailHash(orgKey, normalized);
+
+          const match =
+            emailHash === null
+              ? sql`lower(${suppressions.email}) = ${normalized}`
+              : or(
+                  eq(suppressions.emailHash, emailHash),
+                  sql`lower(${suppressions.email}) = ${normalized}`
+                );
+
+          const [row] = yield* db
+            .select({ reason: suppressions.reason })
+            .from(suppressions)
+            .where(and(eq(suppressions.organizationId, organization), match))
+            .limit(1)
+            .pipe(Effect.orDie);
+
+          return row === undefined ? null : decodeReason(row.reason);
+        }),
 
       remove: (id) =>
         Effect.gen(function* removeSuppression() {

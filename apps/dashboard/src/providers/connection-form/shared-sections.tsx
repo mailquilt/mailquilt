@@ -1,6 +1,8 @@
-import { Banner, Checkbox, LinkButton } from "@cloudflare/kumo";
+import { Banner, Checkbox, LinkButton, Switch } from "@cloudflare/kumo";
+import { isSuppressionSyncSupportedProvider } from "@repo/domain";
+import type { ProviderSuppressionSync } from "@repo/domain";
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { useEffect, useId, useRef } from "react";
 
 import { isApiErrorTag } from "../../api-errors.ts";
@@ -17,10 +19,15 @@ import {
   FIELD,
   PROVIDERS,
   ProviderSchema,
+  readSuppressionSync,
   regionDescription,
   SignInSchema,
 } from "./types-and-validation.ts";
-import type { Provider } from "./types-and-validation.ts";
+import type {
+  ConnectionFormApi,
+  Provider,
+  SavedConnection,
+} from "./types-and-validation.ts";
 
 export const Part = ({
   about,
@@ -409,6 +416,154 @@ export const AccountEmailsShortcutSection = ({
         {checked ? fromEmailField : null}
       </div>
       {children}
+    </SettingsSection>
+  );
+};
+
+const UNSUPPORTED_SYNC_NOTE: Record<"lettermint" | "smtp", string> = {
+  lettermint:
+    "Downstream suppression sync isn’t available for Lettermint because project API tokens cannot write to Lettermint’s suppression API. Mailquilt still blocks all suppressed and erased addresses locally.",
+  smtp: "Downstream suppression sync isn’t available for custom SMTP connections because SMTP has no suppression API. Mailquilt still blocks all suppressed and erased addresses locally.",
+};
+
+const formatSyncErrorTimestamp = (
+  value: (typeof ProviderSuppressionSync.Type)["lastErrorAt"]
+) => {
+  if (value === null) {
+    return null;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+  }).format(DateTime.toDateUtc(value));
+};
+
+/**
+ * Edit-screen `Downstream suppression sync` section placed directly above
+ * `Sender`. Supported providers (`ses`, `mailgun`, `postmark`, `sendgrid`)
+ * expose the 2-control sync opt-in plus retry-failure telemetry; unsupported
+ * providers (`smtp`, `lettermint`) show a calm read-only note with zero toggles.
+ */
+export const DownstreamSuppressionSyncSection = ({
+  connection,
+  form,
+  provider,
+}: {
+  readonly connection: SavedConnection;
+  readonly form: ConnectionFormApi;
+  readonly provider: Provider;
+}) => {
+  const switchDescId = useId();
+  const unsubDescId = useId();
+
+  if (!isSuppressionSyncSupportedProvider(provider)) {
+    const note =
+      provider === "lettermint"
+        ? UNSUPPORTED_SYNC_NOTE.lettermint
+        : UNSUPPORTED_SYNC_NOTE.smtp;
+
+    return (
+      <SettingsSection
+        about="Keep your connected provider’s suppression list aligned with Mailquilt."
+        title="Downstream suppression sync"
+      >
+        <p className="text-sm leading-5 text-pretty text-kumo-subtle">{note}</p>
+      </SettingsSection>
+    );
+  }
+
+  const providerName = ACCOUNT_EMAIL_PROVIDER_NAME[provider];
+
+  const telemetry = readSuppressionSync(connection);
+
+  const hasTelemetryIssue =
+    telemetry !== null &&
+    (telemetry.lastError !== null || telemetry.retryingCount > 0);
+
+  const errorTimestamp =
+    telemetry === null ? null : formatSyncErrorTimestamp(telemetry.lastErrorAt);
+
+  const bannerTitle =
+    telemetry !== null && telemetry.retryingCount > 0
+      ? "Suppression sync is retrying"
+      : "Suppression sync failed";
+
+  return (
+    <SettingsSection
+      about={`Push local Mailquilt suppressions to ${providerName} asynchronously in the background.`}
+      title="Downstream suppression sync"
+    >
+      {hasTelemetryIssue ? (
+        <Banner
+          description={`${telemetry.lastError ?? "Recent suppression sync jobs are retrying."}${errorTimestamp === null ? "" : ` Last attempt: ${errorTimestamp}.`}${telemetry.retryingCount > 0 ? ` ${telemetry.retryingCount} ${telemetry.retryingCount === 1 ? "job" : "jobs"} retrying.` : ""} Mailquilt continues blocking these addresses locally.`}
+          title={bannerTitle}
+          variant="alert"
+        />
+      ) : null}
+      <div className="flex flex-col gap-4">
+        <form.Field name="suppressionSyncEnabled">
+          {(enabledField) => (
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-sm font-medium text-kumo-strong">
+                  Sync suppressions to {providerName}
+                </span>
+                <p
+                  className="text-sm leading-5 text-pretty text-kumo-subtle"
+                  id={switchDescId}
+                >
+                  Automatically pushes hard bounces and spam complaints in the
+                  background without blocking unsubscribe links.
+                </p>
+              </div>
+              <div className="shrink-0 pt-0.5">
+                <Switch
+                  aria-describedby={switchDescId}
+                  aria-label={`Sync suppressions to ${providerName}`}
+                  checked={Boolean(enabledField.state.value)}
+                  onCheckedChange={(checked) =>
+                    enabledField.handleChange(checked)
+                  }
+                />
+              </div>
+            </div>
+          )}
+        </form.Field>
+        <div className="border-t border-kumo-hairline pt-4">
+          <form.Subscribe
+            selector={(state) => Boolean(state.values.suppressionSyncEnabled)}
+          >
+            {(isEnabled) => (
+              <form.Field name="suppressionSyncIncludeUnsubscribes">
+                {(unsubField) => (
+                  <div className="flex flex-col gap-1.5">
+                    <Checkbox
+                      aria-describedby={unsubDescId}
+                      checked={Boolean(unsubField.state.value)}
+                      disabled={!isEnabled}
+                      label="Also sync marketing unsubscribes and opt-outs"
+                      onCheckedChange={(checked) =>
+                        unsubField.handleChange(Boolean(checked))
+                      }
+                    />
+                    <p
+                      className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle"
+                      id={unsubDescId}
+                    >
+                      Leave unchecked if this connection also sends
+                      transactional email. {providerName} provider-level
+                      suppressions block transactional messages too.
+                    </p>
+                  </div>
+                )}
+              </form.Field>
+            )}
+          </form.Subscribe>
+        </div>
+      </div>
     </SettingsSection>
   );
 };

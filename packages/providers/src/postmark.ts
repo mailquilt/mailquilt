@@ -4,6 +4,7 @@ import {
   InvalidPostmarkWebhook,
   parsePostmarkWebhookPayload,
   PostmarkProvider,
+  ProviderSuppressionSyncError,
   SendDeferred,
 } from "@repo/core";
 import type {
@@ -38,6 +39,7 @@ import {
   classifyProviderInspectStatus,
   classifyProviderSendStatus,
   drainResponse,
+  executeSuppressionSyncRequest,
   makeCachedHostCheck,
 } from "./provider-http.ts";
 import { isConnectFailure } from "./unanswered.ts";
@@ -125,6 +127,64 @@ const BatchSendResponseSchema = Schema.fromJsonString(
 const decodeBatchSendResponse = Schema.decodeUnknownOption(
   BatchSendResponseSchema
 );
+
+const SuppressionSyncResponseSchema = Schema.fromJsonString(
+  Schema.Struct({
+    Suppressions: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          Status: Schema.optionalKey(Schema.String),
+        })
+      )
+    ),
+  })
+);
+
+const decodeSuppressionSyncResponse = Schema.decodeUnknownOption(
+  SuppressionSyncResponseSchema
+);
+
+const readPostmarkSuppressionResult = (
+  response: HttpClientResponse.HttpClientResponse
+) =>
+  boundedBodyText(response, "Postmark").pipe(
+    Effect.mapError(
+      () =>
+        new ProviderSuppressionSyncError({
+          detail:
+            "Postmark returned an unreadable response while syncing a suppression.",
+          retryAfterSeconds: null,
+          retryable: false,
+          statusCode: response.status,
+        })
+    ),
+    Effect.flatMap((text) => {
+      if (text.trim() === "") {
+        return Effect.void;
+      }
+
+      const decoded = decodeSuppressionSyncResponse(text);
+
+      if (Option.isNone(decoded)) {
+        return Effect.void;
+      }
+
+      const items = decoded.value.Suppressions ?? [];
+
+      if (items.some((item) => item.Status === "Failed")) {
+        return Effect.fail(
+          new ProviderSuppressionSyncError({
+            detail: "Postmark rejected suppression sync for the address.",
+            retryAfterSeconds: null,
+            retryable: false,
+            statusCode: response.status,
+          })
+        );
+      }
+
+      return Effect.void;
+    })
+  );
 
 const ServerResponseSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -1031,6 +1091,44 @@ export const postmarkProviderLayer = Layer.effect(
             reason: null,
             webhookConfigured: true,
           } satisfies PostmarkConfiguredWebhooks;
+        }),
+
+      pushSuppression: (settings, input) =>
+        Effect.gen(function* pushPostmarkSuppression() {
+          const safeToken = Redacted.value(
+            settings.credentials.serverToken
+          ).trim();
+
+          if (safeToken.length === 0 || !HEADER_SAFE_TOKEN.test(safeToken)) {
+            return yield* new ProviderSuppressionSyncError({
+              detail:
+                "Postmark rejected suppression sync credentials (invalid token).",
+              retryAfterSeconds: null,
+              retryable: false,
+              statusCode: null,
+            });
+          }
+
+          const streamId = encodeURIComponent(settings.account.messageStream);
+
+          const request = HttpClientRequest.post(
+            `https://${POSTMARK_HOST}/message-streams/${streamId}/suppressions`
+          ).pipe(
+            HttpClientRequest.setHeader("accept", "application/json"),
+            HttpClientRequest.setHeader("x-postmark-server-token", safeToken),
+            HttpClientRequest.bodyJsonUnsafe({
+              Suppressions: [{ EmailAddress: input.emailAddress }],
+            })
+          );
+
+          return yield* executeSuppressionSyncRequest({
+            checkHost,
+            http,
+            onSuccess: readPostmarkSuppressionResult,
+            request,
+            timeout: POSTMARK_INSPECT_TIMEOUT,
+            vendorLabel: "Postmark",
+          });
         }),
 
       verifyWebhook: verifyPostmarkWebhook,

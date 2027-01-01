@@ -1,4 +1,4 @@
-import { Result, Schema, SchemaTransformation } from "effect";
+import { Effect, Result, Schema, SchemaTransformation } from "effect";
 import { Host } from "effect/net";
 
 import { BROWSER_EMAIL_INPUT_PATTERN } from "../account/account.ts";
@@ -381,6 +381,78 @@ export const StoredSesCredentials = Schema.Union([
   SesCredentials,
   SesRoleCredentials,
 ]);
+
+const SUPPRESSION_SYNC_PROVIDERS = [
+  "ses",
+  "mailgun",
+  "postmark",
+  "sendgrid",
+] as const;
+
+/** A provider kind that supports automated downstream suppression sync. */
+export type SuppressionSyncProvider =
+  (typeof SUPPRESSION_SYNC_PROVIDERS)[number];
+
+const SUPPRESSION_SYNC_PROVIDER_SET: ReadonlySet<string> = new Set(
+  SUPPRESSION_SYNC_PROVIDERS
+);
+
+/** Returns true when `provider` supports automated downstream suppression sync. */
+export const isSuppressionSyncSupportedProvider = (
+  provider: string
+): provider is SuppressionSyncProvider =>
+  SUPPRESSION_SYNC_PROVIDER_SET.has(provider);
+
+/** Maximum stored length for `suppressionSync.lastError`. */
+export const MAX_SUPPRESSION_SYNC_ERROR_LENGTH = 500;
+
+/**
+ * Downstream suppression sync settings and retry failure telemetry returned
+ * on supported Provider Connections (`ses`, `mailgun`, `postmark`, `sendgrid`).
+ */
+export const ProviderSuppressionSync = Schema.Struct({
+  enabled: Schema.Boolean,
+  includeUnsubscribes: Schema.Boolean,
+  lastError: Schema.NullOr(Schema.String),
+  lastErrorAt: Schema.NullOr(Schema.DateTimeUtc),
+  retryingCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+
+const DEFAULT_PROVIDER_SUPPRESSION_SYNC: typeof ProviderSuppressionSync.Type = {
+  enabled: false,
+  includeUnsubscribes: false,
+  lastError: null,
+  lastErrorAt: null,
+  retryingCount: 0,
+};
+
+/** Input payload for enabling or updating downstream suppression sync on supported providers. */
+export const ProviderSuppressionSyncInput = Schema.Struct({
+  enabled: Schema.Boolean,
+  includeUnsubscribes: Schema.optionalKey(Schema.Boolean),
+});
+
+/** Schema guard that allows omitting `suppressionSync` or passing `enabled: false` on unsupported providers while rejecting `enabled: true` with a clear validation message. */
+export const UnsupportedProviderSuppressionSyncInput = Schema.Struct({
+  enabled: Schema.Boolean.check(
+    Schema.makeFilter((value) => !value, {
+      message:
+        "Downstream suppression sync is not supported for SMTP or Lettermint connections.",
+    })
+  ),
+  includeUnsubscribes: Schema.optionalKey(Schema.Boolean),
+});
+
+/**
+ * Shared field definition for `suppressionSync` on supported Provider Connection
+ * response schemas (`Schema.withConstructorDefault` only, never decoding default).
+ */
+export const providerSuppressionSyncResponseField =
+  ProviderSuppressionSync.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed(DEFAULT_PROVIDER_SUPPRESSION_SYNC)
+    )
+  );
 
 /**
  * What every Provider Connection has, whichever Provider it sends through.

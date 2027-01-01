@@ -11,6 +11,10 @@ import type { DateTime, Redacted } from "effect";
 
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
+import type {
+  ProviderSuppressionSyncError,
+  PushProviderSuppressionInput,
+} from "../suppression-sync.ts";
 
 /**
  * A request that isn't a valid Mailgun webhook signed with this connection's
@@ -178,6 +182,10 @@ export class MailgunProvider extends Context.Service<
     readonly configureWebhooks: (
       input: MailgunConfigureWebhooksInput
     ) => Effect.Effect<MailgunConfiguredWebhooks, SendFailed>;
+    readonly pushSuppression?: (
+      settings: MailgunSettings,
+      input: PushProviderSuppressionInput
+    ) => Effect.Effect<void, ProviderSuppressionSyncError>;
     readonly verifyWebhook: (
       input: MailgunVerifyWebhookInput
     ) => Effect.Effect<VerifiedMailgunWebhook, InvalidMailgunWebhook>;

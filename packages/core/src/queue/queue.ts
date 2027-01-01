@@ -20,6 +20,7 @@ import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { DeliverOutboundWebhook } from "../outbound-webhooks/deliver-outbound-webhook.ts";
 import { PollSesAccountHealth } from "../providers/ses/ses-health-job.ts";
 import { PollSmtpBounceMailbox } from "../providers/smtp/poll-smtp-bounce-mailbox.ts";
+import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
 import { SendTransactionalMessage } from "../transactional/send-transactional-message.ts";
 
 /**
@@ -42,6 +43,7 @@ export const QueueMessageSchema = Schema.Union([
   SendConfirmationEmail,
   SendTransactionalMessage,
   StartScheduledCampaign,
+  SyncProviderSuppression,
   SyncSesTenantSuppressions,
   VerifySignupAddress,
 ]);

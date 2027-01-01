@@ -28,6 +28,7 @@ import {
   VerifySignupAddress,
 } from "../lists/list-jobs.ts";
 import { PollSmtpBounceMailbox } from "../providers/smtp/poll-smtp-bounce-mailbox.ts";
+import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
 import { SendTransactionalMessage } from "../transactional/send-transactional-message.ts";
 import { QueueMessageSchema } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
@@ -109,6 +110,13 @@ const ALL_VARIANTS: readonly QueueMessage[] = [
     at: TIMESTAMP,
     campaignId: CAMPAIGN_ID,
     organizationId: ORG_ID,
+  }),
+  new SyncProviderSuppression({
+    email: "bounced@example.com",
+    organizationId: ORG_ID,
+    providerConnectionId: CONNECTION_ID,
+    reason: "hard-bounce",
+    scheduledAttempt: 2,
   }),
   new SyncSesTenantSuppressions({
     action: "add",

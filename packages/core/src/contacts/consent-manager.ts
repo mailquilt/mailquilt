@@ -31,6 +31,7 @@ import {
   withSecurityEventTransaction,
 } from "../organizations/security-events.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { verifyHmacSha256 } from "../security/hmac-sha256.ts";
 
 const SECRET_RANDOM_BYTES = 32;
@@ -296,6 +297,16 @@ const runWithdrawalForOrganization = (
         email: contact.email,
         source: "consent-manager",
       }).pipe(
+        Effect.provideService(CurrentOrganization, { id: organizationId })
+      );
+    }
+
+    if (outcome.newlyOptedOut.length > 0) {
+      yield* enqueueProviderSuppressionSync(
+        organizationId,
+        "unsubscribe",
+        outcome.newlyOptedOut.map((contact) => contact.email)
+      ).pipe(
         Effect.provideService(CurrentOrganization, { id: organizationId })
       );
     }

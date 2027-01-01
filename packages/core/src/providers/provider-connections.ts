@@ -274,6 +274,13 @@ export type StoredNewProviderConnection = (
   readonly from: typeof Sender.Type;
   /** Its sending rate, if it has one. */
   readonly emailsPerMinute: Option.Option<number>;
+  /** Downstream suppression sync settings for supported providers (`ses`, `mailgun`, `postmark`, `sendgrid`). */
+  readonly suppressionSync?:
+    | {
+        readonly enabled: boolean;
+        readonly includeUnsubscribes?: boolean;
+      }
+    | undefined;
 };
 
 /** What a new Provider Connection is made from. */
@@ -289,6 +296,13 @@ export type NewProviderConnection = (
   readonly from: typeof Sender.Type;
   /** Its sending rate, if it has one. */
   readonly emailsPerMinute: Option.Option<number>;
+  /** Downstream suppression sync settings for supported providers (`ses`, `mailgun`, `postmark`, `sendgrid`). */
+  readonly suppressionSync?:
+    | {
+        readonly enabled: boolean;
+        readonly includeUnsubscribes?: boolean;
+      }
+    | undefined;
 };
 
 /**
@@ -347,6 +361,12 @@ export type ProviderConnectionChanges = (
   readonly name: string;
   readonly from: typeof Sender.Type;
   readonly emailsPerMinute: "keep" | Option.Option<number>;
+  readonly suppressionSync?:
+    | {
+        readonly enabled: boolean;
+        readonly includeUnsubscribes?: boolean;
+      }
+    | undefined;
 };
 
 /**
@@ -649,6 +669,37 @@ export class ProviderConnections extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /**
+     * Records a failed downstream suppression sync attempt on a supported
+     * provider connection (`ses`, `mailgun`, `postmark`, `sendgrid`), updating
+     * `suppression_sync_last_error`, `suppression_sync_last_error_at`, and
+     * clamping `suppression_sync_retrying_count` at `>= 0`.
+     */
+    readonly recordSuppressionSyncFailure?: (
+      id: ProviderConnectionId,
+      input: {
+        readonly at: DateTime.Utc;
+        readonly error: string;
+        readonly retryingDelta: number;
+      }
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Clears stale downstream suppression sync error telemetry after a
+     * successful push and decrements `suppression_sync_retrying_count` when
+     * the succeeded job was a retry.
+     */
+    readonly recordSuppressionSyncSuccess?: (
+      id: ProviderConnectionId,
+      input: { readonly wasRetry: boolean }
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Decrements `suppression_sync_retrying_count` without altering
+     * `last_error` when a retried job exits early because settings changed
+     * or a manual suppression was already removed.
+     */
+    readonly releaseSuppressionSyncRetry?: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
      * Stamps `ses_health_checked_at` without modifying existing enforcement,
      * sending-enabled, production-access, or alert-deduplication state so
@@ -1394,7 +1445,12 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
           return yield* Effect.die(new Error("Unprepared Provider Connection"));
         }
 
-        const saved = yield* connections.create(toSave);
+        const saved = yield* connections.create(
+          connection.suppressionSync === undefined
+            ? toSave
+            : { ...toSave, suppressionSync: connection.suppressionSync }
+        );
+
         const summary = `Added provider connection "${saved.name}" (${saved.provider}).`;
         yield* recordSecurityEvent("provider_connection_created", summary);
 

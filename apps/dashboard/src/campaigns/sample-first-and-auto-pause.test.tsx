@@ -16,6 +16,7 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { DEFAULT_SUPPRESSION_SYNC } from "../providers/test-providers.ts";
 import { server } from "../test-setup.ts";
 import { NewCampaignPage } from "./campaign-form-pages.tsx";
 import { CampaignPage } from "./campaign-page.tsx";
@@ -62,6 +63,7 @@ const SES_CONNECTION = {
   id: "pcn_01h455vb4pex5vsknk084sn02r",
   name: "Amazon SES (us-east-1)",
   provider: "ses",
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
   ses: {
     authMode: "iam-role",
     bouncePreflight: null,

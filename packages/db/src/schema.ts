@@ -1510,6 +1510,21 @@ export const providerConnections = pgTable(
       { withTimezone: true }
     ),
     emailsPerMinute: integer("emails_per_minute"),
+    suppressionSyncEnabled: boolean("suppression_sync_enabled")
+      .notNull()
+      .default(false),
+    suppressionSyncIncludeUnsubscribes: boolean(
+      "suppression_sync_include_unsubscribes"
+    )
+      .notNull()
+      .default(false),
+    suppressionSyncLastError: text("suppression_sync_last_error"),
+    suppressionSyncLastErrorAt: timestamp("suppression_sync_last_error_at", {
+      withTimezone: true,
+    }),
+    suppressionSyncRetryingCount: integer("suppression_sync_retrying_count")
+      .notNull()
+      .default(0),
     defaultForCampaigns: boolean("default_for_campaigns")
       .notNull()
       .default(false),
@@ -1595,6 +1610,18 @@ export const providerConnections = pgTable(
     check(
       "provider_connections_emails_per_minute_check",
       sql`${table.emailsPerMinute} between 10 and 60000`
+    ),
+    check(
+      "provider_connections_suppression_sync_provider_check",
+      sql`${table.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid') or (not ${table.suppressionSyncEnabled} and not ${table.suppressionSyncIncludeUnsubscribes} and ${table.suppressionSyncLastError} is null and ${table.suppressionSyncLastErrorAt} is null and ${table.suppressionSyncRetryingCount} = 0)`
+    ),
+    check(
+      "provider_connections_suppression_sync_error_pair_check",
+      sql`(${table.suppressionSyncLastError} is null) = (${table.suppressionSyncLastErrorAt} is null)`
+    ),
+    check(
+      "provider_connections_suppression_sync_retrying_count_check",
+      sql`${table.suppressionSyncRetryingCount} >= 0`
     ),
   ]
 );

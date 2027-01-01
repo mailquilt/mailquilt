@@ -51,6 +51,32 @@ import { Automations } from "./automations-port.ts";
 import type { LoadedAutomationRun } from "./automations-port.ts";
 import { advanceAutomationRun, sendAutomationStepTest } from "./automations.ts";
 
+const NO_SUPPRESSION_SYNC = {
+  enabled: false,
+  includeUnsubscribes: false,
+  lastError: null,
+  lastErrorAt: null,
+  retryingCount: 0,
+};
+
+const TEST_SES_ACCOUNT = {
+  authMode: "access-key" as const,
+  bouncePreflight: null,
+  configurationSetName: null,
+  enforcementStatus: null,
+  healthCheckedAt: null,
+  productionAccessEnabled: true,
+  region: "us-east-1",
+  roleArn: null,
+  sendingEnabled: null,
+  snsConfirmedAt: null,
+  tenantName: null,
+  tenantStatus: null,
+  tenantStatusCause: null,
+  tenantStatusOrigin: null,
+  tenantStatusUpdatedAt: null,
+};
+
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const AUTOMATION_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
 
@@ -195,23 +221,8 @@ const baseLayers = (
             id: CONNECTION_ID,
             name: "Test SES",
             provider: "ses" as const,
-            ses: {
-              authMode: "access-key" as const,
-              bouncePreflight: null,
-              configurationSetName: null,
-              enforcementStatus: null,
-              healthCheckedAt: null,
-              productionAccessEnabled: true,
-              region: "us-east-1",
-              roleArn: null,
-              sendingEnabled: null,
-              snsConfirmedAt: null,
-              tenantName: null,
-              tenantStatus: null,
-              tenantStatusCause: null,
-              tenantStatusOrigin: null,
-              tenantStatusUpdatedAt: null,
-            },
+            suppressionSync: NO_SUPPRESSION_SYNC,
+            ses: TEST_SES_ACCOUNT,
           },
           credentials: {
             accessKeyId: Redacted.make("test-key"),
@@ -542,23 +553,8 @@ describe("advanceAutomationRun retry semantics", () => {
                   id: CONNECTION_ID,
                   name: "Test SES",
                   provider: "ses" as const,
-                  ses: {
-                    authMode: "access-key" as const,
-                    bouncePreflight: null,
-                    configurationSetName: null,
-                    enforcementStatus: null,
-                    healthCheckedAt: null,
-                    productionAccessEnabled: true,
-                    region: "us-east-1",
-                    roleArn: null,
-                    sendingEnabled: null,
-                    snsConfirmedAt: null,
-                    tenantName: null,
-                    tenantStatus: null,
-                    tenantStatusCause: null,
-                    tenantStatusOrigin: null,
-                    tenantStatusUpdatedAt: null,
-                  },
+                  suppressionSync: NO_SUPPRESSION_SYNC,
+                  ses: TEST_SES_ACCOUNT,
                 },
                 credentials: {
                   accessKeyId: Redacted.make("test-key"),

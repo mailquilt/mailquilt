@@ -61,6 +61,7 @@ import type {
   MailgunProvider,
   McpCimdFetcher,
   OutboundWebhookDeliveryDeferred,
+  ProviderSuppressionSyncDeferred,
   OutboundWebhookSender,
   PasswordBreachChecker,
   PostmarkProvider,
@@ -432,17 +433,26 @@ export const QueueWorker = Context.Service<{
     attempt?: number
   ) => Effect.Effect<
     void,
-    BatchDeferred | BatchStillSending | OutboundWebhookDeliveryDeferred
+    | BatchDeferred
+    | BatchStillSending
+    | OutboundWebhookDeliveryDeferred
+    | ProviderSuppressionSyncDeferred
   >;
   /** Handles every queued message that's due by the `Clock`, and any they queue, until none are left. Returns what it handled. */
   readonly deliverAll: Effect.Effect<
     readonly QueueMessage[],
-    BatchDeferred | BatchStillSending | OutboundWebhookDeliveryDeferred
+    | BatchDeferred
+    | BatchStillSending
+    | OutboundWebhookDeliveryDeferred
+    | ProviderSuppressionSyncDeferred
   >;
   /** Handles only due `ProcessProviderFeedback` messages without touching other queued jobs (e.g. in-flight Campaign batches). */
   readonly deliverFeedback: Effect.Effect<
     readonly QueueMessage[],
-    BatchDeferred | BatchStillSending | OutboundWebhookDeliveryDeferred
+    | BatchDeferred
+    | BatchStillSending
+    | OutboundWebhookDeliveryDeferred
+    | ProviderSuppressionSyncDeferred
   >;
   /** Dispatches due hourly SES `GetAccount` health poll jobs into the in-process queue. */
   readonly dispatchSesHealthPolls: Effect.Effect<number>;

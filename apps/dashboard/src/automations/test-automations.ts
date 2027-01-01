@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 
 import { ACME } from "../organizations/test-organizations.tsx";
+import { DEFAULT_SUPPRESSION_SYNC } from "../providers/test-providers.ts";
 
 /** Shared decoded Organization fixture for automation dashboard tests. */
 export const AUTOMATION_ORGANIZATION =
@@ -93,6 +94,7 @@ export const CONNECTION_SES = {
   id: "pcn_01h455vb4pex5vsknk084sn02q",
   name: "Amazon SES",
   provider: "ses",
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
   ses: {
     authMode: "access-key",
     bouncePreflight: null,

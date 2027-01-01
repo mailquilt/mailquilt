@@ -122,7 +122,10 @@ import {
 import { processContactImport } from "../contacts/contact-imports.ts";
 import { Contacts } from "../contacts/contacts.ts";
 import { Segments } from "../contacts/segments.ts";
-import { syncSesTenantSuppressions } from "../contacts/suppressions.ts";
+import {
+  isEmailCurrentlySuppressed,
+  syncSesTenantSuppressions,
+} from "../contacts/suppressions.ts";
 import { notifyOwnersCampaignAutoPaused } from "../delivery/delivery-feedback.ts";
 import type { AutoPausedCampaign } from "../delivery/delivery-feedback.ts";
 import {
@@ -190,6 +193,7 @@ import {
 } from "../providers/smtp/smtp-feedback-token.ts";
 import type { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { syncProviderSuppression } from "../providers/suppression-sync-service.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import type { QueueMessage } from "../queue/queue.ts";
 import { Scheduler } from "../queue/scheduler.ts";
@@ -4982,6 +4986,12 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "SendTransactionalMessage") {
       return yield* deliverTransactionalMessage(message, attempt);
+    }
+
+    if (message._tag === "SyncProviderSuppression") {
+      return yield* syncProviderSuppression(message, attempt, {
+        isStillSuppressed: isEmailCurrentlySuppressed,
+      }).pipe(asQueuedFor(message));
     }
 
     if (message._tag === "SyncSesTenantSuppressions") {

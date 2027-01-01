@@ -3,6 +3,24 @@ import { fireEvent, screen } from "@testing-library/react";
 /** Base organization-scoped URL pattern for MSW handlers. */
 export const ORGANIZATION_API = "*/api/organizations/:organizationId";
 
+/** Default downstream suppression sync state for raw provider connection JSON fixtures. */
+export const DEFAULT_SUPPRESSION_SYNC = {
+  enabled: false,
+  includeUnsubscribes: false,
+  lastError: null,
+  lastErrorAt: null,
+  retryingCount: 0,
+} as const;
+
+/** Shared defaults for raw Mailgun/Postmark/SendGrid test connection JSON objects. */
+export const API_CONNECTION_DEFAULTS = {
+  createdAt: "2026-12-20T09:00:00.000Z",
+  defaultForCampaigns: false,
+  defaultForTransactional: false,
+  emailsPerMinute: null,
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
+} as const;
+
 /** Provider connections collection URL pattern for MSW handlers. */
 export const CONNECTIONS_API = `${ORGANIZATION_API}/provider-connections`;
 
@@ -67,6 +85,13 @@ export const makeSesConnection = (
     readonly from?: { readonly email: string; readonly name: string | null };
     readonly id?: string;
     readonly name?: string;
+    readonly suppressionSync?: {
+      readonly enabled: boolean;
+      readonly includeUnsubscribes: boolean;
+      readonly lastError: string | null;
+      readonly lastErrorAt: string | null;
+      readonly retryingCount: number;
+    };
     readonly ses?: Partial<{
       readonly authMode: "access-key" | "iam-role";
       readonly bouncePreflight: {
@@ -116,6 +141,13 @@ export const makeSesConnection = (
     tenantStatusOrigin: null,
     tenantStatusUpdatedAt: null,
     ...overrides.ses,
+  },
+  suppressionSync: overrides.suppressionSync ?? {
+    enabled: false,
+    includeUnsubscribes: false,
+    lastError: null,
+    lastErrorAt: null,
+    retryingCount: 0,
   },
 });
 
