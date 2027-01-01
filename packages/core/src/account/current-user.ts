@@ -6,6 +6,8 @@ import type { DateTime } from "effect";
 export interface PrefetchedOrganizationAccess {
   readonly billingReadOnly?: boolean | undefined;
   readonly organizationId: OrganizationId;
+  readonly organizationName?: string | undefined;
+  readonly requireTwoFactor?: boolean | undefined;
   readonly role: Role | null;
   readonly suspended: boolean;
 }
@@ -18,6 +20,7 @@ export interface SessionUser {
   readonly signedInAt: DateTime.Utc;
   readonly ipAddress: Option.Option<string>;
   readonly instanceAdmin?: boolean | undefined;
+  readonly twoFactorEnabled?: boolean | undefined;
   readonly organizationAccess?: PrefetchedOrganizationAccess | undefined;
 }
 

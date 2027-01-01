@@ -14,6 +14,7 @@ import {
   InvalidGrowthAnalyticsRangeError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -47,6 +48,7 @@ export class AnalyticsApi extends HttpApiGroup.make("analytics")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           InvalidGrowthAnalyticsRangeError,
           ListNotFoundError,
@@ -66,6 +68,7 @@ export class AnalyticsApi extends HttpApiGroup.make("analytics")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           InvalidGrowthAnalyticsRangeError,
           RateLimitedError,

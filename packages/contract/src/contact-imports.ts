@@ -27,6 +27,7 @@ import {
   ListNotFoundError,
   LiveImportFailedError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -66,6 +67,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
         ],
@@ -83,6 +85,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -115,6 +118,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           BillingAccountReadOnlyError,
           RateLimitedError,
           LiveImportFailedError,
@@ -133,6 +137,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           BillingAccountReadOnlyError,
           RateLimitedError,
           InvalidCsvFileError,
@@ -152,6 +157,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactImportNotFoundError,
@@ -169,6 +175,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -188,6 +195,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactImportNotFoundError,
@@ -209,6 +217,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -231,6 +240,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactImportNotFoundError,
@@ -249,6 +259,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactImportNotFoundError,

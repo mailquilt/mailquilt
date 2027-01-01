@@ -16,6 +16,7 @@ const ORG = Schema.decodeSync(Organization)({
   name: "Acme Newsletter",
   onboardingGoal: null,
   ownBillingAccount: true,
+  requireTwoFactor: false,
   postalAddress: null,
   publicArchiveDescription: null,
   publicArchiveEnabled: false,

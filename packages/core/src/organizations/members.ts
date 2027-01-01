@@ -52,6 +52,12 @@ export class Members extends Context.Service<
       | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
+    /** Removes the signed-in user's own membership; refuses if they are the last owner or hosted billing owner. */
+    readonly leave?: Effect.Effect<
+      { readonly email: string },
+      LastOwnerRequired | OrganizationNotFound,
+      CurrentOrganization | CurrentUser
+    >;
   }
 >()("@repo/core/Members") {}
 
@@ -178,3 +184,44 @@ export const removeMember = (memberId: MemberId) =>
       ownerEmails,
     });
   });
+
+/**
+ * Lets the signed-in member leave the current Organization without requiring
+ * recent sign-in or enrolled 2FA, while still refusing to remove the last
+ * owner or hosted Billing Account owner.
+ */
+export const leaveOrganization = Effect.gen(
+  function* leaveCurrentOrganization() {
+    const members = yield* Members;
+    const organizations = yield* Organizations;
+
+    if (members.leave === undefined) {
+      return yield* Effect.die(new Error("Members.leave is not implemented"));
+    }
+
+    const leaveMember = members.leave;
+
+    const { detail, organizationName, ownerEmails } =
+      yield* withSecurityEventTransaction(
+        Effect.gen(function* leaveAndRecord() {
+          const before = yield* organizations.ownerEmails;
+          const removed = yield* leaveMember;
+          const summary = `Member ${removed.email} left the organization.`;
+          yield* recordSecurityEvent("member_removed", summary);
+
+          return {
+            detail: summary,
+            organizationName: before.organizationName,
+            ownerEmails: before.ownerEmails,
+          };
+        })
+      );
+
+    yield* sendOwnerAlerts({
+      action: "Member left organization",
+      detail,
+      organizationName,
+      ownerEmails,
+    });
+  }
+);

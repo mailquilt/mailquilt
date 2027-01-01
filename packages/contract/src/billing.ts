@@ -19,6 +19,7 @@ import {
   HighVolumeVerificationRequiredError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
   TrialExtensionNotEligibleError,
@@ -35,7 +36,12 @@ import { organizationParams } from "./params.ts";
 export class BillingApi extends HttpApiGroup.make("billing")
   .add(
     HttpApiEndpoint.get("get", "/organizations/:organizationId/billing", {
-      error: [SignInRequiredError, OrganizationNotFoundError, RateLimitedError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       success: OrganizationBilling,
     })
@@ -48,6 +54,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           BillingPlanChangeNotAllowedError,
@@ -69,6 +76,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           BillingPlanChangeNotAllowedError,
@@ -88,6 +96,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           BillingPlanChangeNotAllowedError,
@@ -109,6 +118,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           RateLimitedError,
@@ -126,6 +136,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           TrialExtensionNotEligibleError,
@@ -144,6 +155,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           RateLimitedError,
@@ -162,6 +174,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           RateLimitedError,
@@ -179,6 +192,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           RateLimitedError,

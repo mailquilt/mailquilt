@@ -101,7 +101,7 @@ describe("Organization settings: Address checks tab", () => {
         "Incoming webhooks",
         "Outbound webhooks",
         "Address checks",
-        "Security log",
+        "Security",
       ],
     });
 

@@ -14,6 +14,7 @@ import {
   InsufficientRoleError,
   OrganizationLimitReachedError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   OrganizationTransferAlreadyPendingError,
   OrganizationTransferNotEligibleError,
@@ -47,6 +48,7 @@ export class OrganizationTransfersApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           RateLimitedError,
@@ -64,6 +66,7 @@ export class OrganizationTransfersApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
@@ -87,6 +90,7 @@ export class OrganizationTransfersApi extends HttpApiGroup.make(
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingNotConfiguredError,
           OrganizationTransferNotFoundError,

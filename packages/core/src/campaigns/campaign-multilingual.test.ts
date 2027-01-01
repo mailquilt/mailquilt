@@ -131,6 +131,7 @@ const TEST_ORG: Organization = {
   name: "Fernhill Coffee",
   onboardingGoal: null,
   ownBillingAccount: true,
+  requireTwoFactor: false,
   postalAddress: "412 Cedar Lane\nPortland, OR 97205",
   publicArchiveDescription: null,
   publicArchiveEnabled: false,

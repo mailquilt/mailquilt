@@ -116,6 +116,7 @@ const makeOrg = (postalAddress: string | null) =>
     name: "Alpha",
     onboardingGoal: null,
     ownBillingAccount: true,
+    requireTwoFactor: false,
     postalAddress,
     publicArchiveDescription: null,
     publicArchiveEnabled: false,

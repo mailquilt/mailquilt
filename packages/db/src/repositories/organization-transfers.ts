@@ -230,6 +230,7 @@ const loadOrganizationForOwner = (
         publicArchiveSlug: organizations.publicArchiveSlug,
         publicArchiveTitle: organizations.publicArchiveTitle,
         recipientLocale: organizations.recipientLocale,
+        requireTwoFactor: organizations.requireTwoFactor,
         suspendedAt: organizations.suspendedAt,
         suspendedReason: organizations.suspendedReason,
         trackingDomain: organizations.trackingDomain,

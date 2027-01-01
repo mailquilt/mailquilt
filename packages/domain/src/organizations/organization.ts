@@ -155,10 +155,24 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   suspendedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Why an instance admin suspended this Organization, or `null` when active. */
   suspendedReason: Schema.NullOr(SuspensionReason),
+  /** Whether the Organization requires enrolled two-factor authentication for browser sessions and MCP OAuth grants. */
+  requireTwoFactor: Schema.Boolean,
   /** Whether this Organization belongs to the signed-in person's own hosted Billing Account. */
   ownBillingAccount: Schema.Boolean,
   /** The role of the person asking. */
   role: RoleSchema,
+}) {}
+
+/**
+ * An Organization's two-factor authentication enforcement policy together with
+ * member enrollment counts for the Organization Security settings view.
+ */
+export class OrganizationTwoFactorPolicy extends Schema.Class<OrganizationTwoFactorPolicy>(
+  "OrganizationTwoFactorPolicy"
+)({
+  enrolledMemberCount: Count,
+  requireTwoFactor: Schema.Boolean,
+  totalMemberCount: Count,
 }) {}
 
 /**

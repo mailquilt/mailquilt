@@ -3,6 +3,7 @@ import {
   LastOwnerRequired,
   Member,
   MemberNotFound,
+  OrganizationNotFound,
   RoleSchema,
 } from "@repo/domain";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -155,6 +156,67 @@ export const MembersLive = Layer.effect(
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
+
+      leave: Effect.gen(function* leaveCurrentOrganization() {
+        const organizationId = yield* currentOrganizationId;
+        const actorId = yield* currentUserId;
+
+        return yield* db
+          .transaction(() =>
+            Effect.gen(function* leaveInsideTransaction() {
+              const { role } = yield* requireActingRole(
+                db,
+                organizationId,
+                actorId,
+                "member",
+                "no key update"
+              ).pipe(Effect.catchTag("InsufficientRole", Effect.die));
+
+              const billingOwnerId =
+                yield* billingAccountOwnerUserId(organizationId);
+
+              if (
+                (billingOwnerId !== null && actorId === billingOwnerId) ||
+                (role === "owner" && (yield* countOwners(organizationId)) <= 1)
+              ) {
+                return yield* new LastOwnerRequired();
+              }
+
+              const [target] = yield* db
+                .select({
+                  email: users.email,
+                  id: members.id,
+                })
+                .from(members)
+                .innerJoin(users, eq(users.id, members.userId))
+                .where(
+                  and(
+                    eq(members.organizationId, organizationId),
+                    eq(members.userId, actorId)
+                  )
+                )
+                .limit(1)
+                .pipe(Effect.orDie);
+
+              if (target === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              yield* db
+                .delete(members)
+                .where(
+                  and(
+                    eq(members.organizationId, organizationId),
+                    eq(members.id, target.id)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              return { email: target.email };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+      }),
 
       updateRole: (memberId, role) =>
         Effect.gen(function* updateOrganizationMemberRole() {

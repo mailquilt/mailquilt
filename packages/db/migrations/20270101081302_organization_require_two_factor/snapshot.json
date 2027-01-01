@@ -1,0 +1,61 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "67494ebc-46df-4d73-9944-fdc0da2cc83e",
+  "prevIds": ["be90e830-8e77-428d-991b-e2bba9f86656"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "require_two_factor"
+      ],
+      "writes": [
+        "s|col|public.organizations.require_two_factor",
+        "n|col|public.organizations.require_two_factor",
+        "e|col|public.organizations.require_two_factor"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "security_events"],
+      "writes": ["s|ck|public.security_events.security_events_kind_check"],
+      "reads": [
+        "n|tbl|public.security_events",
+        "n|sch|public",
+        "n|col|public.security_events.kind",
+        "e|col|public.security_events.kind"
+      ],
+      "sqlHash": "f41fb0d07ff7fddf"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "require_two_factor",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"security_events\",\"security_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_two_factor_required_disabled', 'organization_two_factor_required_enabled', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')"
+      }
+    }
+  ]
+}

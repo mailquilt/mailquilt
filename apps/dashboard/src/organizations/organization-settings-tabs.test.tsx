@@ -36,6 +36,15 @@ const Page = ({
   );
 };
 
+const securityPolicyHandler = () =>
+  http.get(`*/api/organizations/${BOLT.id}/security-policy`, () =>
+    HttpResponse.json({
+      enrolledMemberCount: 1,
+      requireTwoFactor: false,
+      totalMemberCount: 1,
+    })
+  );
+
 describe("Organization settings tabs (Direction A)", () => {
   beforeEach(() => {
     server.use(instanceStatusHandler({ magicLinkEnabled: true }));
@@ -346,6 +355,7 @@ describe("Organization settings tabs (Direction A)", () => {
   it("renders security events with actor, IP, and pagination", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      securityPolicyHandler(),
       http.get(`*/api/organizations/${BOLT.id}/security-events`, () =>
         HttpResponse.json({
           events: [
@@ -853,12 +863,13 @@ describe("Organization settings tabs (Direction A)", () => {
     expect(apiKeysFetched).toBeFalsy();
   });
 
-  it("renders restricted Security log view for admins without firing an unauthorized request", async () => {
+  it("shows 2FA policy for admins on Security tab without firing an unauthorized security-events request", async () => {
     let securityEventsFetched = false;
     const adminOrg = { ...BOLT, role: "admin" as const };
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([adminOrg])),
+      securityPolicyHandler(),
       http.get(`*/api/organizations/${BOLT.id}/security-events`, () => {
         securityEventsFetched = true;
 
@@ -871,7 +882,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
     renderWithOrganizations(<Page initialTab="security" />);
     await expect(
-      screen.findByText("Security log is restricted")
+      screen.findByText("Two-factor authentication")
     ).resolves.toBeDefined();
     expect(securityEventsFetched).toBeFalsy();
   });
@@ -1238,6 +1249,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      securityPolicyHandler(),
       http.get(
         `*/api/organizations/${BOLT.id}/security-events`,
         async ({ request }) => {
@@ -1686,6 +1698,7 @@ describe("Organization settings tabs (Direction A)", () => {
   it("moves focus to the event type filter trigger when clearing the security log filter", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      securityPolicyHandler(),
       http.get(
         `*/api/organizations/${BOLT.id}/security-events`,
         ({ request }) => {

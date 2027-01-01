@@ -20,6 +20,7 @@ import {
   InvalidSegmentDefinitionError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   RateLimitedError,
   SegmentInUseError,
@@ -44,6 +45,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -56,6 +58,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -77,6 +80,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           InvalidSegmentDefinitionError,
@@ -99,6 +103,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           SegmentNotFoundError,
@@ -116,6 +121,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -139,6 +145,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -158,6 +165,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           SegmentNotFoundError,
@@ -176,6 +184,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,

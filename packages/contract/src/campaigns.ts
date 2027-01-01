@@ -58,6 +58,7 @@ import {
   PlanVolumeLimitReachedError,
   PostalAddressRequiredError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   ProofingCommentNotFoundError,
   ProofingNotAvailableError,
@@ -137,6 +138,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -150,6 +152,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -173,6 +176,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
         ],
@@ -189,6 +193,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ListNotFoundError,
@@ -208,6 +213,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -225,6 +231,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -242,6 +249,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -260,6 +268,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -288,6 +297,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -308,6 +318,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -327,6 +338,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -345,6 +357,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -379,6 +392,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -415,6 +429,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -434,6 +449,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -453,6 +469,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -478,6 +495,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -497,6 +515,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -522,6 +541,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -542,6 +562,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -561,6 +582,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -588,6 +610,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           CampaignNotFoundError,
@@ -605,6 +628,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -625,6 +649,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -644,6 +669,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -664,6 +690,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -683,6 +710,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -703,6 +731,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -723,6 +752,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

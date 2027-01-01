@@ -55,11 +55,8 @@ import { AiWritingSection } from "./ai-writing-section.tsx";
 import { BrandKitTab } from "./brand-kit-tab.tsx";
 import { IncomingWebhooksTab } from "./incoming-webhooks-tab.tsx";
 import { McpSettingsTab } from "./mcp-settings-tab.tsx";
-import {
-  ApiKeysTab,
-  MembersTab,
-  SecurityLogTab,
-} from "./organization-settings-tabs.tsx";
+import { OrganizationSecurityTab } from "./organization-security-tab.tsx";
+import { ApiKeysTab, MembersTab } from "./organization-settings-tabs.tsx";
 import {
   useDeleteOrganization,
   useUpdateOrganizationName,
@@ -103,7 +100,7 @@ const BASE_SETTINGS_TABS: readonly {
   { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
   { id: "outbound-webhooks", label: "Outbound webhooks", minRole: "admin" },
   { id: "address-checks", label: "Address checks" },
-  { id: "security", label: "Security log", minRole: "owner" },
+  { id: "security", label: "Security" },
 ];
 
 const isOrganizationSettingsTab = (
@@ -1392,7 +1389,7 @@ const SettingsTabPanel = ({
   }
 
   return (
-    <SecurityLogTab
+    <OrganizationSecurityTab
       filter={currentFilter}
       onKindChange={onSecurityKindChange}
       onPage={onSecurityPage}

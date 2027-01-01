@@ -66,6 +66,7 @@ const makeOrganization = () =>
     name: OrganizationName.make("Northbound Roasters"),
     onboardingGoal: null,
     ownBillingAccount: true,
+    requireTwoFactor: false,
     postalAddress: null,
     publicArchiveDescription: null,
     publicArchiveEnabled: false,

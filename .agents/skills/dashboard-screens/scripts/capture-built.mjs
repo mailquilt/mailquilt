@@ -74,6 +74,7 @@ export const createDefaultCaptureFixtures = ({
       name: "Fernhill Coffee",
       onboardingGoal: null,
       ownBillingAccount: true,
+      requireTwoFactor: false,
       postalAddress: "412 Cedar Lane, Portland, OR 97205",
       publicArchiveDescription:
         "Weekly roast notes, harvest announcements, and brewing guides.",
@@ -96,6 +97,7 @@ export const createDefaultCaptureFixtures = ({
       name: "Alder Roasters",
       onboardingGoal: null,
       ownBillingAccount: true,
+      requireTwoFactor: false,
       postalAddress: "880 NW Flanders St, Portland, OR 97209",
       publicArchiveDescription: null,
       publicArchiveEnabled: false,

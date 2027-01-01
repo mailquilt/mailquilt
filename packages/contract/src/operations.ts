@@ -19,6 +19,7 @@ import {
   FailedJobNotRetryableError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   OutboundWebhookDeliveryNotFoundError,
   OutboundWebhookDeliveryNotRetryableError,
@@ -65,6 +66,7 @@ export class OperationsApi extends HttpApiGroup.make("operations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RateLimitedError,
         ],
@@ -82,6 +84,7 @@ export class OperationsApi extends HttpApiGroup.make("operations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           ProviderWebhookDeliveryNotFoundError,
@@ -101,6 +104,7 @@ export class OperationsApi extends HttpApiGroup.make("operations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RateLimitedError,
         ],
@@ -117,6 +121,7 @@ export class OperationsApi extends HttpApiGroup.make("operations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           OrganizationSuspendedError,

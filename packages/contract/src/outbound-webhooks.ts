@@ -17,6 +17,7 @@ import {
   InsufficientRoleError,
   InsufficientScopeError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OutboundWebhookDeliveryNotFoundError,
   OutboundWebhookDeliveryNotRetryableError,
   OutboundWebhookLimitReachedError,
@@ -59,6 +60,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           RateLimitedError,
@@ -76,6 +78,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -97,6 +100,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           RateLimitedError,
@@ -115,6 +119,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -135,6 +140,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           OutboundWebhookNotFoundError,
@@ -153,6 +159,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -174,6 +181,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           OutboundWebhookNotFoundError,
@@ -192,6 +200,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -211,6 +220,7 @@ export class OutboundWebhooksApi extends HttpApiGroup.make("outboundWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,

@@ -13,6 +13,7 @@ import {
   BillingAccountReadOnlyError,
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
@@ -36,6 +37,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         RateLimitedError,
       ],
@@ -48,6 +50,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         BillingAccountReadOnlyError,
         RecentSignInRequiredError,
@@ -69,6 +72,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           ApiKeyNotFoundError,
           RateLimitedError,

@@ -1,4 +1,4 @@
-import { Banner, Button, LayerCard } from "@cloudflare/kumo";
+import { Banner, Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   Password,
   RECENT_SIGN_IN_REQUIRED,
@@ -776,7 +776,11 @@ const DisableTwoFactorDialog = ({
   );
 };
 
-const TwoFactorTab = () => {
+const TwoFactorTab = ({
+  returnTo,
+}: {
+  readonly returnTo?: string | undefined;
+}) => {
   const account = useAccount();
   const toasts = useConfirmationToast();
 
@@ -844,6 +848,17 @@ const TwoFactorTab = () => {
                   Authenticator app active
                 </span>
               </div>
+              {returnTo ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <LinkButton
+                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+                    href={returnTo}
+                    variant="primary"
+                  >
+                    Return to organization
+                  </LinkButton>
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
                 <Button
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
@@ -1237,8 +1252,10 @@ const isAccountSecurityTab = (
  */
 export const AccountSecurityPage = ({
   activeTab = "two-factor",
+  returnTo,
 }: {
   readonly activeTab?: AccountSecurityTab;
+  readonly returnTo?: string | undefined;
 }) => {
   const navigate = useNavigate();
   const tabsId = useId();
@@ -1280,7 +1297,7 @@ export const AccountSecurityPage = ({
 
   const activeTabVisible = tabs.some((tab) => tab.id === resolvedTab);
 
-  let panel: React.ReactNode = <TwoFactorTab />;
+  let panel: React.ReactNode = <TwoFactorTab returnTo={returnTo} />;
 
   if (resolvedTab === "sessions") {
     panel = <SessionsTab />;

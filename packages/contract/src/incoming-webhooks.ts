@@ -17,6 +17,7 @@ import {
   InsufficientRoleError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
   TagNotFoundError,
@@ -42,6 +43,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RateLimitedError,
         ],
@@ -58,6 +60,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           IncomingWebhookNotFoundError,
           RateLimitedError,
@@ -75,6 +78,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           IncomingWebhookMappingRequiredError,
@@ -96,6 +100,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           IncomingWebhookNotFoundError,
@@ -118,6 +123,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           IncomingWebhookNotFoundError,
@@ -137,6 +143,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           IncomingWebhookNotFoundError,
           RateLimitedError,
@@ -154,6 +161,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           IncomingWebhookNotFoundError,
           RateLimitedError,
@@ -171,6 +179,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           IncomingWebhookNotFoundError,
           RateLimitedError,

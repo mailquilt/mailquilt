@@ -40,6 +40,7 @@ import {
   InsufficientScopeError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   PostalAddressRequiredError,
   ProviderConnectionNotFoundError,
@@ -87,6 +88,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -102,6 +104,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -125,6 +128,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           AutomationNotFoundError,
@@ -142,6 +146,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -167,6 +172,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -186,6 +192,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -217,6 +224,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -237,6 +245,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
@@ -258,6 +267,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -276,6 +286,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           AutomationNotFoundError,
@@ -294,6 +305,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           AutomationNotFoundError,
@@ -312,6 +324,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           AutomationNotFoundError,
@@ -331,6 +344,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           BillingAccountReadOnlyError,
           InsufficientScopeError,
@@ -357,6 +371,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           AutomationNotFoundError,
@@ -377,6 +392,7 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,

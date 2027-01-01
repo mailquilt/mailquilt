@@ -990,6 +990,7 @@ describe("advanceAutomationRun retry semantics", () => {
               name: "Acme",
               onboardingGoal: null,
               ownBillingAccount: false,
+              requireTwoFactor: false,
               postalAddress: "123 Main St",
               publicArchiveDescription: null,
               publicArchiveEnabled: false,

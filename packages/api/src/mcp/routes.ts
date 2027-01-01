@@ -456,6 +456,27 @@ const authenticateMcpRequest = (
     );
 
     if (authOutcome._tag === "Failure") {
+      if (authOutcome.failure._tag === "OrganizationTwoFactorRequired") {
+        const body =
+          authOutcome.failure.organizationName === undefined
+            ? {
+                error: "organization_two_factor_required",
+                error_description: authOutcome.failure.detail,
+                organizationId: authOutcome.failure.organizationId,
+              }
+            : {
+                error: "organization_two_factor_required",
+                error_description: authOutcome.failure.detail,
+                organizationId: authOutcome.failure.organizationId,
+                organizationName: authOutcome.failure.organizationName,
+              };
+
+        return {
+          ok: false,
+          response: jsonResponse(body, 403, NO_STORE_HEADERS),
+        } as const;
+      }
+
       if (authOutcome.failure._tag === "RateLimited") {
         return {
           ok: false,

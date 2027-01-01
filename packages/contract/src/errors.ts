@@ -95,6 +95,7 @@ import {
   OrganizationLimitReached,
   OrganizationNotFound,
   OrganizationSuspended,
+  OrganizationTwoFactorRequired,
   OrganizationTransferAlreadyPending,
   OrganizationTransferNotEligible,
   OrganizationTransferNotFound,
@@ -152,6 +153,7 @@ import {
   TransactionalMessageNotScheduled,
   TransactionalScheduleTooFar,
   TrialExtensionNotEligible,
+  TwoFactorEnrollmentRequired,
   TwoFactorSignInRequired,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
@@ -170,6 +172,14 @@ export const OrganizationNotFoundError = OrganizationNotFound.pipe(
 export const OrganizationSuspendedError = OrganizationSuspended.pipe(
   HttpApiSchema.status(403)
 );
+
+/** The Organization requires enrolled 2FA for browser sessions and MCP OAuth grants. */
+export const OrganizationTwoFactorRequiredError =
+  OrganizationTwoFactorRequired.pipe(HttpApiSchema.status(403));
+
+/** Enabling Organization-required 2FA requires the caller to enroll 2FA on their own account first. */
+export const TwoFactorEnrollmentRequiredError =
+  TwoFactorEnrollmentRequired.pipe(HttpApiSchema.status(409));
 
 export const InstanceAdminRequiredError = InstanceAdminRequired.pipe(
   HttpApiSchema.status(403)

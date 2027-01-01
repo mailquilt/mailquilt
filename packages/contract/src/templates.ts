@@ -39,6 +39,7 @@ import {
   ListNotFoundError,
   LockedRegionModificationNotAllowedError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   ProofingCommentNotFoundError,
   ProviderConnectionNotFoundError,
@@ -93,6 +94,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
       ],
@@ -106,6 +108,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -124,6 +127,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -143,6 +147,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           BillingAccountReadOnlyError,
           RateLimitedError,
         ],
@@ -160,6 +165,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           TemplateNotFoundError,
@@ -177,6 +183,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -199,6 +206,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -217,6 +225,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -237,6 +246,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           TemplateNotFoundError,
@@ -255,6 +265,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           TemplateNotFoundError,
@@ -273,6 +284,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -295,6 +307,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -320,6 +333,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
@@ -342,6 +356,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           TemplateNotFoundError,
@@ -359,6 +374,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -378,6 +394,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -397,6 +414,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -417,6 +435,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -437,6 +456,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

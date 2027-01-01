@@ -11,6 +11,7 @@ import {
   OnboardingGoalSchema,
   Organization,
   OrganizationName,
+  OrganizationTwoFactorPolicy,
   PostalAddress,
   PublicArchiveSettingsInput,
   RecipientLocaleSchema,
@@ -32,12 +33,14 @@ import {
   InsufficientRoleError,
   OrganizationLimitReachedError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   RecentSignInRequiredError,
   SendFailedError,
   SignInRequiredError,
   TrackingDomainRequiredError,
   TrackingDomainUnavailableError,
+  TwoFactorEnrollmentRequiredError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -73,7 +76,12 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
   )
   .add(
     HttpApiEndpoint.get("get", "/organizations/:organizationId", {
-      error: [SignInRequiredError, OrganizationNotFoundError, RateLimitedError],
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
+        RateLimitedError,
+      ],
       params: organizationParams,
       success: Organization,
     })
@@ -86,6 +94,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -98,6 +107,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -115,6 +125,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -135,6 +146,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -153,6 +165,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -174,6 +187,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -194,6 +208,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -214,6 +229,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           ArchiveSlugRequiredError,
@@ -234,6 +250,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           TrackingDomainUnavailableError,
@@ -253,6 +270,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           TrackingDomainRequiredError,
@@ -272,6 +290,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           TrackingDomainRequiredError,
@@ -295,6 +314,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           TrackingDomainRequiredError,
           RateLimitedError,
@@ -312,6 +332,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           TrackingDomainRequiredError,
@@ -331,6 +352,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           TrackingDomainRequiredError,
@@ -354,6 +376,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -369,6 +392,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -380,10 +404,50 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
     )
   )
   .add(
+    HttpApiEndpoint.get(
+      "getTwoFactorPolicy",
+      "/organizations/:organizationId/security-policy",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: OrganizationTwoFactorPolicy,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateTwoFactorPolicy",
+      "/organizations/:organizationId/security-policy",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          TwoFactorEnrollmentRequiredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          requireTwoFactor: Schema.Boolean,
+        }),
+        success: OrganizationTwoFactorPolicy,
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.delete("delete", "/organizations/:organizationId", {
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         RecentSignInRequiredError,
         RateLimitedError,

@@ -9,6 +9,7 @@ import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   InsufficientRoleError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -32,6 +33,7 @@ export class SecurityEventsApi extends HttpApiGroup.make("securityEvents").add(
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         RateLimitedError,
       ],

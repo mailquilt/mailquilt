@@ -1980,6 +1980,8 @@ const SECURITY_EVENT_KIND_FILTER_ITEMS: Record<
   member_role_changed: "Member role changed",
   organization_deleted: "Organization deleted",
   organization_suspended: "Organization suspended",
+  organization_two_factor_required_disabled: "Two-factor requirement disabled",
+  organization_two_factor_required_enabled: "Two-factor requirement enabled",
   organization_transfer_cancelled: "Ownership transfer cancelled",
   organization_transfer_completed: "Ownership transfer completed",
   organization_transfer_initiated: "Ownership transfer requested",

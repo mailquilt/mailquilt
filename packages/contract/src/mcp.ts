@@ -40,6 +40,7 @@ import {
   McpOAuthInvalidScopeError,
   NoSubscribedContactsError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   PlanVolumeLimitReachedError,
   PostalAddressRequiredError,
@@ -99,6 +100,7 @@ export class McpApi extends HttpApiGroup.make("mcp")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         BillingAccountReadOnlyError,
         OrganizationSuspendedError,
@@ -119,6 +121,7 @@ export class McpApi extends HttpApiGroup.make("mcp")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RateLimitedError,
         ],
@@ -135,6 +138,7 @@ export class McpApi extends HttpApiGroup.make("mcp")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           McpGrantNotFoundError,
           RateLimitedError,
@@ -152,6 +156,7 @@ export class McpApi extends HttpApiGroup.make("mcp")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           RateLimitedError,
         ],
@@ -169,6 +174,7 @@ export class McpApi extends HttpApiGroup.make("mcp")
           SignInRequiredError,
           McpHumanApprovalRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           OrganizationSuspendedError,
@@ -217,6 +223,7 @@ export class McpApi extends HttpApiGroup.make("mcp")
           SignInRequiredError,
           McpHumanApprovalRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
           McpApprovalNotFoundError,

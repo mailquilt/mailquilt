@@ -57,8 +57,11 @@ export interface ActiveMcpOAuthGrant {
   readonly clientName: string;
   readonly id: McpOAuthGrantId;
   readonly organizationId: OrganizationId;
+  readonly organizationName?: string | undefined;
+  readonly requireTwoFactor?: boolean | undefined;
   readonly scopes: readonly [McpOAuthScope, ...McpOAuthScope[]];
   readonly suspended?: boolean | undefined;
+  readonly twoFactorEnabled?: boolean | undefined;
   readonly userId: UserId;
 }
 

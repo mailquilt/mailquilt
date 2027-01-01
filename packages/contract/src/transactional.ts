@@ -21,6 +21,7 @@ import {
   InsufficientScopeError,
   InvalidTemplateContentError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   PlanVolumeLimitReachedError,
   ProviderConnectionNotFoundError,
@@ -60,6 +61,7 @@ const transactionalSendHeaders = {
 const transactionalSendErrors = [
   SignInRequiredError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   BillingAccountReadOnlyError,
   PlanVolumeLimitReachedError,
@@ -96,6 +98,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
         ],
@@ -138,6 +141,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           TransactionalMessageNotFoundError,
           RateLimitedError,
@@ -155,6 +159,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           BillingAccountReadOnlyError,
           InsufficientScopeError,
@@ -178,6 +183,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           TransactionalMessageNotFoundError,
           TransactionalMessageNotScheduledError,
@@ -196,6 +202,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           BillingAccountReadOnlyError,
           PlanVolumeLimitReachedError,

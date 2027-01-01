@@ -135,6 +135,7 @@ const makeBetterAuthSessions = Effect.gen(function* betterAuthSessions() {
             organizationAccess: active.value.organizationAccess,
             sessionId: active.value.sessionId,
             signedInAt: active.value.createdAt,
+            twoFactorEnabled: active.value.twoFactorEnabled,
           });
         }
       }
@@ -157,6 +158,7 @@ const makeBetterAuthSessions = Effect.gen(function* betterAuthSessions() {
         ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
         sessionId: session.session.id,
         signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
+        twoFactorEnabled: session.user.twoFactorEnabled === true,
       });
     }),
   };

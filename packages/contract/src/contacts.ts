@@ -38,6 +38,7 @@ import {
   InvalidContactFieldValueError,
   ListNotFoundError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
@@ -161,6 +162,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         RateLimitedError,
         ListNotFoundError,
@@ -182,6 +184,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           SignInRequiredError,
           RecentSignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           ListNotFoundError,
           TagNotFoundError,
           ContactFieldNotFoundError,
@@ -207,6 +210,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -238,6 +242,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactNotFoundError,
@@ -255,6 +260,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactNotFoundError,
@@ -272,6 +278,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactNotFoundError,
@@ -290,6 +297,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -311,6 +319,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactNotFoundError,
@@ -331,6 +340,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -357,6 +367,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -376,6 +387,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -394,6 +406,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -414,6 +427,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -433,6 +447,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,
@@ -454,6 +469,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           BillingAccountReadOnlyError,
           RateLimitedError,

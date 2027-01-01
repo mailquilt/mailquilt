@@ -740,6 +740,7 @@ describe(TrackingDomainCache, () => {
                 name: "Acme",
                 onboardingGoal: null,
                 ownBillingAccount: false,
+                requireTwoFactor: false,
                 postalAddress: null,
                 publicArchiveDescription: null,
                 publicArchiveEnabled: false,
@@ -757,17 +758,15 @@ describe(TrackingDomainCache, () => {
             }),
         });
 
-        const fakeSecurityEvents = Layer.mock(SecurityEvents, {
-          record: () => Effect.void,
-          withTransaction: (effect) => effect,
-        });
-
         const adminUserId = UserIdSchema.make("usr_cache_admin");
 
         const env = Layer.mergeAll(
           TestLayer,
           fakeOrgs,
-          fakeSecurityEvents,
+          Layer.mock(SecurityEvents, {
+            record: () => Effect.void,
+            withTransaction: (effect) => effect,
+          }),
           trackingDomainCacheLayer({ orgTtlMs: 30_000, tlsAllowTtlMs: 30_000 }),
           Layer.succeed(DeploymentMode, { hosted: true }),
           Layer.succeed(TrackingDomainConfig, {

@@ -22,6 +22,7 @@ import {
   InvitationNotFoundError,
   MemberAlreadyExistsError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   OrganizationSuspendedError,
   PasswordCompromisedError,
   RateLimitedError,
@@ -52,6 +53,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientRoleError,
         RateLimitedError,
       ],
@@ -67,6 +69,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
@@ -92,6 +95,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           OrganizationSuspendedError,
           InsufficientRoleError,
           BillingAccountReadOnlyError,
@@ -113,6 +117,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientRoleError,
           InvitationNotFoundError,
           RateLimitedError,

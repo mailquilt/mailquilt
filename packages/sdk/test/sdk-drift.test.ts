@@ -158,7 +158,7 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       leakedCookieIds: [],
       missingBearerIds: [],
       operationCount: 143,
-      schemaCount: 304,
+      schemaCount: 305,
       tagCount: 16,
       tagNames: [...EXPECTED_BEARER_TAGS],
     });

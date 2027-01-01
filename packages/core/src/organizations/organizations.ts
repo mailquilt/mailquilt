@@ -7,11 +7,13 @@ import type {
   OnboardingGoal,
   Organization,
   OrganizationId,
+  OrganizationTwoFactorPolicy,
   PublicArchiveSettingsInputValue,
   RecipientLocale,
   Role,
   SidebarCounts,
   TrackingDomainCheck,
+  TwoFactorEnrollmentRequired,
   UserId,
   ArchiveSlugTaken,
 } from "@repo/domain";
@@ -23,6 +25,7 @@ import {
   InsufficientRole,
   OrganizationNotFound,
   OrganizationSuspended,
+  OrganizationTwoFactorRequired,
   TrackingDomainUnavailable,
 } from "@repo/domain";
 import { Context, DateTime, Effect, Option } from "effect";
@@ -63,9 +66,12 @@ import {
 /** Member role and Organization guard state loaded together for request authorization. */
 export interface OrganizationMemberAccess {
   readonly billingAccountId?: BillingAccountId | null | undefined;
+  readonly organizationName?: string | undefined;
+  readonly requireTwoFactor?: boolean | undefined;
   readonly role: Role;
   readonly suspended: boolean;
   readonly billingReadOnly?: boolean | undefined;
+  readonly twoFactorEnabled?: boolean | undefined;
 }
 
 /** An Organization's name and its owners' email addresses, for security alerts. */
@@ -222,6 +228,23 @@ export class Organizations extends Context.Service<
     ) => Effect.Effect<
       AddressCheckSettings,
       OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Reads the current Organization's 2FA policy and member enrollment counts. */
+    readonly twoFactorPolicy?: Effect.Effect<
+      OrganizationTwoFactorPolicy,
+      OrganizationNotFound,
+      CurrentOrganization
+    >;
+    /** Updates the current Organization's 2FA requirement policy, enforcing caller 2FA enrollment when enabling. */
+    readonly updateTwoFactorPolicy?: (
+      requireTwoFactor: boolean
+    ) => Effect.Effect<
+      {
+        readonly changed: boolean;
+        readonly policy: OrganizationTwoFactorPolicy;
+      },
+      OrganizationNotFound | InsufficientRole | TwoFactorEnrollmentRequired,
       CurrentOrganization | CurrentUser
     >;
     /**
@@ -479,14 +502,27 @@ export const getSidebarCounts = Effect.gen(
   }
 );
 
-/**
- * Runs `effect` in the Organization `organizationId`, if the signed-in person
- * is a member of it with at least `minimumRole`. Non-members fail with
- * `OrganizationNotFound` (404, ADR 0007) so an ID never reveals another
- * tenant; members below `minimumRole` fail with `InsufficientRole` (403).
- * This is the only place a request gets `CurrentOrganization` from.
- */
-export const asMemberOf =
+const twoFactorRequiredError = (
+  organizationId: OrganizationId,
+  organizationName?: string | undefined
+) => {
+  const detail =
+    "This organization requires two-factor authentication. Set up 2FA on your account to continue.";
+
+  return organizationName === undefined
+    ? new OrganizationTwoFactorRequired({
+        detail,
+        organizationId,
+      })
+    : new OrganizationTwoFactorRequired({
+        detail,
+        organizationId,
+        organizationName,
+      });
+};
+
+const makeAsMemberOf =
+  (enforceTwoFactor: boolean) =>
   <MinRole extends Role>(
     organizationId: OrganizationId,
     minimumRole: MinRole
@@ -505,6 +541,17 @@ export const asMemberOf =
         }
 
         if (
+          enforceTwoFactor &&
+          prefetched.requireTwoFactor === true &&
+          user.twoFactorEnabled !== true
+        ) {
+          return yield* twoFactorRequiredError(
+            organizationId,
+            prefetched.organizationName
+          );
+        }
+
+        if (
           minimumRole !== "member" &&
           !hasRole(prefetched.role, minimumRole)
         ) {
@@ -515,6 +562,7 @@ export const asMemberOf =
           Effect.provideService(CurrentOrganization, {
             billingReadOnly: prefetched.billingReadOnly,
             id: organizationId,
+            requireTwoFactor: prefetched.requireTwoFactor,
             suspended: prefetched.suspended,
           }),
           Effect.provideService(CurrentMembership, {
@@ -535,6 +583,19 @@ export const asMemberOf =
           return yield* new OrganizationNotFound();
         }
 
+        const enrolled = access.value.twoFactorEnabled ?? user.twoFactorEnabled;
+
+        if (
+          enforceTwoFactor &&
+          access.value.requireTwoFactor === true &&
+          enrolled !== true
+        ) {
+          return yield* twoFactorRequiredError(
+            organizationId,
+            access.value.organizationName
+          );
+        }
+
         if (
           minimumRole !== "member" &&
           !hasRole(access.value.role, minimumRole)
@@ -545,6 +606,7 @@ export const asMemberOf =
         return yield* effect.pipe(
           Effect.provideService(CurrentOrganization, {
             id: organizationId,
+            requireTwoFactor: access.value.requireTwoFactor,
             suspended: access.value.suspended,
           }),
           Effect.provideService(CurrentMembership, {
@@ -573,8 +635,49 @@ export const asMemberOf =
       );
     });
 
+    return checked;
+  };
+
+/**
+ * Runs `effect` in the Organization `organizationId`, if the signed-in person
+ * is a member of it with at least `minimumRole`. Non-members fail with
+ * `OrganizationNotFound` (404, ADR 0007) so an ID never reveals another
+ * tenant; unenrolled members in a 2FA-enforcing Organization fail with
+ * `OrganizationTwoFactorRequired` (403); members below `minimumRole` fail with
+ * `InsufficientRole` (403).
+ * This is the only place a request gets `CurrentOrganization` from.
+ */
+export const asMemberOf =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     // SAFETY: `InsufficientRole` is only yielded when `minimumRole !== "member"`, so the `"member"` branch never produces it.
-    return checked as Effect.Effect<
+    makeAsMemberOf(true)(organizationId, minimumRole)(effect) as Effect.Effect<
+      A,
+      | E
+      | OrganizationNotFound
+      | OrganizationTwoFactorRequired
+      | (MinRole extends "member" ? never : InsufficientRole),
+      | Exclude<R, CurrentOrganization | CurrentMembership>
+      | CurrentUser
+      | Organizations
+    >;
+
+/**
+ * Same as `asMemberOf`, but exempt from Organization-required 2FA enforcement.
+ * Reserved exclusively for self-leave so an unenrolled member can leave a
+ * 2FA-enforcing Organization without being forced to enroll.
+ */
+export const asMemberOfIgnoringTwoFactor =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    // SAFETY: `InsufficientRole` is only yielded when `minimumRole !== "member"`, so the `"member"` branch never produces it.
+    makeAsMemberOf(false)(organizationId, minimumRole)(effect) as Effect.Effect<
       A,
       | E
       | OrganizationNotFound
@@ -583,14 +686,49 @@ export const asMemberOf =
       | CurrentUser
       | Organizations
     >;
-  };
+
+const enforceMemberAccess = (input: {
+  readonly billingReadOnly: boolean | undefined;
+  readonly enrolled: boolean | undefined;
+  readonly hosted: boolean;
+  readonly minimumRole: Role;
+  readonly organizationId: OrganizationId;
+  readonly organizationName: string | undefined;
+  readonly requireTwoFactor: boolean | undefined;
+  readonly role: Role | null;
+}) =>
+  Effect.gen(function* checkMemberAccess() {
+    if (input.role === null) {
+      return yield* new OrganizationNotFound();
+    }
+
+    if (input.requireTwoFactor === true && input.enrolled !== true) {
+      return yield* twoFactorRequiredError(
+        input.organizationId,
+        input.organizationName
+      );
+    }
+
+    if (
+      input.minimumRole !== "member" &&
+      !hasRole(input.role, input.minimumRole)
+    ) {
+      return yield* new InsufficientRole({ required: input.minimumRole });
+    }
+
+    if (input.hosted && input.billingReadOnly === true) {
+      return yield* new BillingAccountReadOnly();
+    }
+
+    return input.role;
+  });
 
 /**
  * Same as `asMemberOf`, plus refuses writes with `403 BillingAccountReadOnly`
  * when `MAILQUILT_HOSTED=true` and the Organization's Billing Account is in
  * `read_only` (or above its plan's Organization limit). When `Organizations`
- * implements `accessOf`, checks membership, role, suspension, and hosted
- * billing read-only status in a single joined SQL query.
+ * implements `accessOf`, checks membership, role, suspension, 2FA policy, and
+ * hosted billing read-only status in a single joined SQL query.
  */
 export const asWritableMemberOf =
   <MinRole extends Role>(
@@ -631,30 +769,27 @@ export const asWritableMemberOf =
         prefetched.organizationId === organizationId &&
         (!hosted || prefetched.billingReadOnly !== undefined)
       ) {
-        if (prefetched.role === null) {
-          return yield* new OrganizationNotFound();
-        }
-
-        if (
-          minimumRole !== "member" &&
-          !hasRole(prefetched.role, minimumRole)
-        ) {
-          return yield* new InsufficientRole({ required: minimumRole });
-        }
-
-        if (hosted && prefetched.billingReadOnly === true) {
-          return yield* new BillingAccountReadOnly();
-        }
+        const role = yield* enforceMemberAccess({
+          billingReadOnly: prefetched.billingReadOnly,
+          enrolled: user.twoFactorEnabled,
+          hosted,
+          minimumRole,
+          organizationId,
+          organizationName: prefetched.organizationName,
+          requireTwoFactor: prefetched.requireTwoFactor,
+          role: prefetched.role,
+        });
 
         return yield* effect.pipe(
           Effect.provideService(CurrentOrganization, {
             billingReadOnly: prefetched.billingReadOnly,
             id: organizationId,
+            requireTwoFactor: prefetched.requireTwoFactor,
             suspended: prefetched.suspended,
           }),
           Effect.provideService(CurrentMembership, {
             actor: "member",
-            role: prefetched.role,
+            role,
           })
         );
       }
@@ -667,26 +802,27 @@ export const asWritableMemberOf =
         return yield* new OrganizationNotFound();
       }
 
-      if (
-        minimumRole !== "member" &&
-        !hasRole(access.value.role, minimumRole)
-      ) {
-        return yield* new InsufficientRole({ required: minimumRole });
-      }
-
-      if (hosted && access.value.billingReadOnly === true) {
-        return yield* new BillingAccountReadOnly();
-      }
+      const role = yield* enforceMemberAccess({
+        billingReadOnly: access.value.billingReadOnly,
+        enrolled: access.value.twoFactorEnabled ?? user.twoFactorEnabled,
+        hosted,
+        minimumRole,
+        organizationId,
+        organizationName: access.value.organizationName,
+        requireTwoFactor: access.value.requireTwoFactor,
+        role: access.value.role,
+      });
 
       return yield* effect.pipe(
         Effect.provideService(CurrentOrganization, {
           billingReadOnly: access.value.billingReadOnly,
           id: organizationId,
+          requireTwoFactor: access.value.requireTwoFactor,
           suspended: access.value.suspended,
         }),
         Effect.provideService(CurrentMembership, {
           actor: "member",
-          role: access.value.role,
+          role,
         })
       );
     });
@@ -697,6 +833,7 @@ export const asWritableMemberOf =
       | E
       | BillingAccountReadOnly
       | OrganizationNotFound
+      | OrganizationTwoFactorRequired
       | (MinRole extends "member" ? never : InsufficientRole),
       | Exclude<R, CurrentOrganization | CurrentMembership>
       | CurrentUser

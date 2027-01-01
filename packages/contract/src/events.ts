@@ -18,6 +18,7 @@ import {
   ContactNotFoundError,
   InsufficientScopeError,
   OrganizationNotFoundError,
+  OrganizationTwoFactorRequiredError,
   RateLimitedError,
   SignInRequiredError,
 } from "./errors.ts";
@@ -51,6 +52,7 @@ export class EventsApi extends HttpApiGroup.make("events")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -66,6 +68,7 @@ export class EventsApi extends HttpApiGroup.make("events")
       error: [
         SignInRequiredError,
         OrganizationNotFoundError,
+        OrganizationTwoFactorRequiredError,
         InsufficientScopeError,
         BillingAccountReadOnlyError,
         RateLimitedError,
@@ -84,6 +87,7 @@ export class EventsApi extends HttpApiGroup.make("events")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
         ],
@@ -100,6 +104,7 @@ export class EventsApi extends HttpApiGroup.make("events")
         error: [
           SignInRequiredError,
           OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
           InsufficientScopeError,
           RateLimitedError,
           ContactNotFoundError,
