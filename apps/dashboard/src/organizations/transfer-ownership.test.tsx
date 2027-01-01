@@ -658,7 +658,7 @@ describe("Accept organization transfer page", () => {
       href: setupLink.getAttribute("href"),
     }).toStrictEqual({
       acceptButtonShown: false,
-      href: "/account?tab=two-factor",
+      href: "/account?tab=two-factor&next=%2Ftransfers%2Faccept",
     });
 
     fireEvent.click(setupLink);

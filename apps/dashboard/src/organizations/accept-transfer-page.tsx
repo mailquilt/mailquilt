@@ -153,7 +153,7 @@ const blockedBannerCopy = (
 
   if (reason === "two_factor_required") {
     return {
-      ctaHref: "/account?tab=two-factor",
+      ctaHref: "/account?tab=two-factor&next=%2Ftransfers%2Faccept",
       ctaLabel: "Set up two-factor authentication",
       description:
         "This organization requires two-factor authentication for all members. Enroll your account in 2FA, then return to this link to accept.",

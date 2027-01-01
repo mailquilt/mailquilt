@@ -306,6 +306,29 @@ layer(PostgresLive, { timeout: 120_000 })(
             );
 
             yield* sql`
+              insert into suppressions (id, organization_id, email, email_hash, reason)
+              values ('sup_01h455vb4pex5vsknk084sn08z', ${ORG_ID}, ${legacyEmail}, null, 'manual')
+            `;
+
+            const rankedGet = yield* contacts.get(CONTACT_1).pipe(inOrg);
+            assert.strictEqual(rankedGet.suppression?.reason, "hard-bounce");
+
+            const rankedPage = yield* contacts.page({}).pipe(inOrg);
+            assert.strictEqual(
+              rankedPage.contacts[0]?.suppression?.reason,
+              "hard-bounce"
+            );
+
+            const rankedExport = yield* contacts
+              .exportContact(CONTACT_1)
+              .pipe(inOrg);
+
+            assert.strictEqual(
+              rankedExport.contact.suppression?.reason,
+              "hard-bounce"
+            );
+
+            yield* sql`
               update subscriptions
               set status = 'subscribed'
               where id = 'sub_legacy_1'
@@ -1089,6 +1112,26 @@ layer(PostgresLive, { timeout: 120_000 })(
               `;
 
               assert.strictEqual(grantCount?.cnt, 0);
+
+              yield* sql`
+                update organizations
+                set require_two_factor = false
+                where id = ${ORG_ID}
+              `;
+
+              const replayedAfterPolicyCleared = yield* exchangeFn({
+                accessTokenExpiresAt: DateTime.add(NOW, { hours: 1 }),
+                accessTokenHash: accessHash,
+                clientId: "https://client.example.com/oauth.json",
+                codeChallenge: "challenge_val_000000000000000000000000000000",
+                codeHash,
+                now: NOW,
+                redirectUri: "https://client.example.com/cb",
+                refreshTokenExpiresAt: DateTime.add(NOW, { days: 30 }),
+                refreshTokenHash: refreshHash,
+              });
+
+              assert.isTrue(Option.isNone(replayedAfterPolicyCleared));
             }
           }).pipe(Effect.provide(repos));
         })

@@ -988,6 +988,40 @@ const loadDeliveryEventsForContact = (
       )
     );
 
+const suppressionRankForReason = (reason: string | null) => {
+  if (
+    reason === "complaint" ||
+    reason === "hard-bounce" ||
+    reason === "soft-bounce" ||
+    reason === "unsubscribed" ||
+    reason === "manual"
+  ) {
+    return SUPPRESSION_REASON_RANK[reason];
+  }
+
+  return 0;
+};
+
+const shouldPreferMatchedSuppression = (
+  existingId: string | null,
+  existingReason: string | null,
+  matchedId: string,
+  matchedReason: string
+) => {
+  if (existingId === null) {
+    return true;
+  }
+
+  const matchedRank = suppressionRankForReason(matchedReason);
+  const existingRank = suppressionRankForReason(existingReason);
+
+  if (matchedRank !== existingRank) {
+    return matchedRank > existingRank;
+  }
+
+  return matchedId < existingId;
+};
+
 const fillLegacyNullHashSuppressions = <
   Row extends SuppressionColumnsRow & {
     readonly email: string | null;
@@ -1007,11 +1041,7 @@ const fillLegacyNullHashSuppressions = <
     const candidateEmails = new Set<string>();
 
     for (const row of rows) {
-      if (
-        row.email !== null &&
-        row.emailHash === null &&
-        row.suppressionId === null
-      ) {
+      if (row.email !== null && row.emailHash === null) {
         candidateEmails.add(row.email);
       }
     }
@@ -1074,18 +1104,22 @@ const fillLegacyNullHashSuppressions = <
     );
 
     return rows.map((row) => {
-      if (
-        row.email === null ||
-        row.emailHash !== null ||
-        row.suppressionId !== null
-      ) {
+      if (row.email === null || row.emailHash !== null) {
         return row;
       }
 
       const hash = hashByEmail.get(row.email);
       const matched = hash === undefined ? undefined : matchedByHash.get(hash);
 
-      if (matched === undefined) {
+      if (
+        matched === undefined ||
+        !shouldPreferMatchedSuppression(
+          row.suppressionId,
+          row.suppressionReason,
+          matched.suppressionId,
+          matched.suppressionReason
+        )
+      ) {
         return row;
       }
 

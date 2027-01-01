@@ -238,7 +238,7 @@ export const McpOAuthStoreLive = Layer.effect(
                   return Option.none();
                 }
 
-                // WARNING: lock `organizations` FOR SHARE first (parent-first, serializing with `MembersLive.remove`/`leave` and `OrganizationTransfersLive.accept` FOR NO KEY UPDATE), then lock `members` FOR KEY SHARE and verify active membership, non-suspension, and 2FA before consuming the code and inserting into `mcp_oauth_tokens` atomically (S15-1).
+                // WARNING: lock `organizations` FOR SHARE first (parent-first, serializing with `MembersLive.remove`/`leave` and `OrganizationTransfersLive.accept` FOR NO KEY UPDATE), then lock `members` FOR KEY SHARE and `users` FOR SHARE, then burn `mcp_oauth_codes.used_at` before eligibility checks so rejected codes cannot be replayed if suspension or 2FA temporarily clears (S15-1).
                 const [org] = yield* db
                   .select({
                     id: organizations.id,
@@ -250,32 +250,30 @@ export const McpOAuthStoreLive = Layer.effect(
                   .for("share")
                   .pipe(Effect.orDie);
 
-                if (org === undefined || org.suspendedAt !== null) {
-                  return Option.none();
-                }
-
                 const [membership] = yield* db
                   .select({
-                    twoFactorEnabled: users.twoFactorEnabled,
+                    id: members.id,
                   })
                   .from(members)
-                  .innerJoin(users, eq(users.id, members.userId))
                   .where(
                     and(
                       eq(members.organizationId, candidate.organizationId),
                       eq(members.userId, candidate.userId)
                     )
                   )
-                  .for("key share", { of: members })
+                  .for("key share")
                   .limit(1)
                   .pipe(Effect.orDie);
 
-                if (
-                  membership === undefined ||
-                  (org.requireTwoFactor && !membership.twoFactorEnabled)
-                ) {
-                  return Option.none();
-                }
+                const [user] = yield* db
+                  .select({
+                    twoFactorEnabled: users.twoFactorEnabled,
+                  })
+                  .from(users)
+                  .where(eq(users.id, candidate.userId))
+                  .for("share")
+                  .limit(1)
+                  .pipe(Effect.orDie);
 
                 const [row] = yield* db
                   .update(mcpOAuthCodes)
@@ -308,7 +306,14 @@ export const McpOAuthStoreLive = Layer.effect(
                   })
                   .pipe(Effect.orDie);
 
-                if (row === undefined) {
+                if (
+                  row === undefined ||
+                  org === undefined ||
+                  org.suspendedAt !== null ||
+                  membership === undefined ||
+                  user === undefined ||
+                  (org.requireTwoFactor && !user.twoFactorEnabled)
+                ) {
                   return Option.none();
                 }
 
