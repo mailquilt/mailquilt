@@ -10,7 +10,11 @@ import { SqlClient } from "effect/sql";
 
 import {
   clientWithApiKey,
+  clientWithCookie,
+  disableTwoFactorFor,
+  enableTwoFactorFor,
   inviteAndJoin,
+  signedInAccount,
   signUpVerified,
   uniqueEmail,
 } from "./accounts.ts";
@@ -529,6 +533,137 @@ layer(
         });
 
         assert.strictEqual(org2Allowed.status, "queued");
+      })
+  );
+
+  test.effect(
+    "blocks unenrolled Billing Account owners from pivoting through a non-2FA sibling Organization and prevents client owners from locking out an unenrolled Billing Account owner",
+    () =>
+      Effect.gen(function* testHostedBillingTwoFactorIsolation() {
+        const agencyAccount = yield* signedInAccount;
+        const agencyRaw = yield* clientWithCookie(agencyAccount.cookie);
+
+        const openOrg = yield* agencyRaw.organizations.create({
+          payload: { name: "Open Sibling Org" },
+        });
+
+        const initialBilling = yield* agencyRaw.billing.get({
+          params: { organizationId: openOrg.id },
+        });
+
+        const billingAccountId = initialBilling.billingAccount?.id;
+
+        if (billingAccountId === undefined) {
+          return yield* Effect.die(new Error("Expected hosted BillingAccount"));
+        }
+
+        yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_agency_2fa_pivot_setup",
+          object: {
+            customer: { id: "cust_agency_2fa_pivot" },
+            metadata: { billingAccountId },
+            product: { id: CREEM_CONFIG.products.agencyMonthly },
+            subscription: { id: "sub_agency_2fa_pivot" },
+          },
+        });
+
+        const protectedOrg = yield* agencyRaw.organizations.create({
+          payload: { name: "Protected Sibling Org" },
+        });
+
+        const clientCoOwner = yield* inviteAndJoin(
+          agencyRaw,
+          protectedOrg.id,
+          "owner"
+        );
+
+        const enrolledClientCoOwner = yield* enableTwoFactorFor(
+          clientCoOwner.cookie
+        );
+
+        const billingOwnerUnenrolledErr = yield* Effect.flip(
+          enrolledClientCoOwner.client.organizations.updateTwoFactorPolicy({
+            params: { organizationId: protectedOrg.id },
+            payload: { requireTwoFactor: true },
+          })
+        );
+
+        assert.strictEqual(
+          billingOwnerUnenrolledErr._tag,
+          "TwoFactorEnrollmentRequired"
+        );
+
+        const enrolledAgency = yield* enableTwoFactorFor(agencyAccount.cookie);
+
+        yield* enrolledAgency.client.organizations.updateTwoFactorPolicy({
+          params: { organizationId: protectedOrg.id },
+          payload: { requireTwoFactor: true },
+        });
+
+        const openOnlyMember = yield* inviteAndJoin(
+          enrolledAgency.client,
+          openOrg.id,
+          "member"
+        );
+
+        const unenrolledAgency = yield* disableTwoFactorFor(
+          enrolledAgency.cookie
+        );
+
+        const openOrgMemberBilling = yield* openOnlyMember.client.billing.get({
+          params: { organizationId: openOrg.id },
+        });
+
+        assert.strictEqual(openOrgMemberBilling.hosted, true);
+
+        const pivotQuotaErr = yield* Effect.flip(
+          unenrolledAgency.client.billing.setOrganizationQuota({
+            params: {
+              organizationId: openOrg.id,
+              targetOrganizationId: protectedOrg.id,
+            },
+            payload: {
+              monthlyHardSendQuota: 1000,
+              monthlySoftSendQuota: 500,
+            },
+          })
+        );
+
+        assert.strictEqual(pivotQuotaErr._tag, "OrganizationTwoFactorRequired");
+
+        const pivotHealthErr = yield* Effect.flip(
+          unenrolledAgency.client.billing.organizationsHealth({
+            params: { organizationId: openOrg.id },
+          })
+        );
+
+        assert.strictEqual(
+          pivotHealthErr._tag,
+          "OrganizationTwoFactorRequired"
+        );
+
+        const pivotBillingGetErr = yield* Effect.flip(
+          unenrolledAgency.client.billing.get({
+            params: { organizationId: openOrg.id },
+          })
+        );
+
+        assert.strictEqual(
+          pivotBillingGetErr._tag,
+          "OrganizationTwoFactorRequired"
+        );
+
+        const pivotPortalErr = yield* Effect.flip(
+          unenrolledAgency.client.billing.createPortal({
+            params: { organizationId: openOrg.id },
+          })
+        );
+
+        assert.strictEqual(
+          pivotPortalErr._tag,
+          "OrganizationTwoFactorRequired"
+        );
       })
   );
 });

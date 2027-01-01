@@ -6,11 +6,12 @@ import {
   OrganizationNotFound,
   RoleSchema,
 } from "@repo/domain";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 
 import { Database } from "../database.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
+import { revokeMemberMcpOAuthCredentials } from "../helpers/revoke-member-mcp-oauth.ts";
 import { billingAccounts, members, organizations, users } from "../schema.ts";
 
 const decodeMember = Schema.decodeUnknownEffect(Member);
@@ -56,20 +57,39 @@ export const MembersLive = Layer.effect(
           Effect.orDie
         );
 
-    const countOwners = (organizationId: string) =>
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(members)
-        .where(
-          and(
-            eq(members.organizationId, organizationId),
-            eq(members.role, "owner")
+    const hasRemainingOwner = (
+      organizationId: string,
+      departingUserId: string,
+      requireTwoFactor: boolean
+    ) =>
+      Effect.gen(function* checkRemainingOwners() {
+        const remainingOwners = yield* db
+          .select({
+            twoFactorEnabled: users.twoFactorEnabled,
+            userId: members.userId,
+          })
+          .from(members)
+          .innerJoin(users, eq(users.id, members.userId))
+          .where(
+            and(
+              eq(members.organizationId, organizationId),
+              eq(members.role, "owner"),
+              ne(members.userId, departingUserId)
+            )
           )
-        )
-        .pipe(
-          Effect.map(([row]) => row?.count ?? 0),
-          Effect.orDie
-        );
+          .for("share", { of: users })
+          .pipe(Effect.orDie);
+
+        if (remainingOwners.length === 0) {
+          return false;
+        }
+
+        if (requireTwoFactor) {
+          return remainingOwners.some((owner) => owner.twoFactorEnabled);
+        }
+
+        return true;
+      });
 
     return {
       list: Effect.gen(function* listOrganizationMembers() {
@@ -100,7 +120,7 @@ export const MembersLive = Layer.effect(
           return yield* db
             .transaction(() =>
               Effect.gen(function* removeInsideTransaction() {
-                yield* requireActingRole(
+                const { requireTwoFactor } = yield* requireActingRole(
                   db,
                   organizationId,
                   actorId,
@@ -136,7 +156,11 @@ export const MembersLive = Layer.effect(
                   (billingOwnerId !== null &&
                     target.userId === billingOwnerId) ||
                   (target.role === "owner" &&
-                    (yield* countOwners(organizationId)) <= 1)
+                    !(yield* hasRemainingOwner(
+                      organizationId,
+                      target.userId,
+                      requireTwoFactor
+                    )))
                 ) {
                   return yield* new LastOwnerRequired();
                 }
@@ -151,6 +175,12 @@ export const MembersLive = Layer.effect(
                   )
                   .pipe(Effect.orDie);
 
+                yield* revokeMemberMcpOAuthCredentials(
+                  db,
+                  organizationId,
+                  target.userId
+                );
+
                 return { email: target.email };
               })
             )
@@ -164,7 +194,7 @@ export const MembersLive = Layer.effect(
         return yield* db
           .transaction(() =>
             Effect.gen(function* leaveInsideTransaction() {
-              const { role } = yield* requireActingRole(
+              const { requireTwoFactor, role } = yield* requireActingRole(
                 db,
                 organizationId,
                 actorId,
@@ -177,7 +207,12 @@ export const MembersLive = Layer.effect(
 
               if (
                 (billingOwnerId !== null && actorId === billingOwnerId) ||
-                (role === "owner" && (yield* countOwners(organizationId)) <= 1)
+                (role === "owner" &&
+                  !(yield* hasRemainingOwner(
+                    organizationId,
+                    actorId,
+                    requireTwoFactor
+                  )))
               ) {
                 return yield* new LastOwnerRequired();
               }
@@ -212,6 +247,12 @@ export const MembersLive = Layer.effect(
                 )
                 .pipe(Effect.orDie);
 
+              yield* revokeMemberMcpOAuthCredentials(
+                db,
+                organizationId,
+                actorId
+              );
+
               return { email: target.email };
             })
           )
@@ -226,7 +267,7 @@ export const MembersLive = Layer.effect(
           return yield* db
             .transaction(() =>
               Effect.gen(function* updateInsideTransaction() {
-                yield* requireActingRole(
+                const { requireTwoFactor } = yield* requireActingRole(
                   db,
                   organizationId,
                   actorId,
@@ -261,7 +302,11 @@ export const MembersLive = Layer.effect(
                     (billingOwnerId !== null &&
                       target.userId === billingOwnerId) ||
                     (target.role === "owner" &&
-                      (yield* countOwners(organizationId)) <= 1)
+                      !(yield* hasRemainingOwner(
+                        organizationId,
+                        target.userId,
+                        requireTwoFactor
+                      )))
                   ) {
                     return yield* new LastOwnerRequired();
                   }

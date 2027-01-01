@@ -66,7 +66,10 @@ import {
   CurrentOrganization,
   currentOrganizationId,
 } from "./current-organization.ts";
-import { Organizations } from "./organizations.ts";
+import {
+  Organizations,
+  organizationTwoFactorRequiredError,
+} from "./organizations.ts";
 
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 
@@ -76,6 +79,143 @@ const withOrg =
     effect.pipe(
       Effect.provideService(CurrentOrganization, { id: organizationId })
     );
+
+const verifyTargetAccessWithAccessOf = (input: {
+  readonly accessOf: NonNullable<Organizations["Service"]["accessOf"]>;
+  readonly hosted: boolean;
+  readonly sourceOrganizationId: OrganizationId;
+  readonly targetOrganizationId: OrganizationId;
+  readonly user: typeof CurrentUser.Service;
+}) =>
+  Effect.gen(function* checkJoinedTargetAccess() {
+    const targetAccessOption = yield* input.accessOf(
+      input.user.id,
+      input.targetOrganizationId,
+      { checkBillingReadOnly: input.hosted }
+    );
+
+    if (Option.isNone(targetAccessOption)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    const targetAccess = targetAccessOption.value;
+
+    const enrolled =
+      targetAccess.twoFactorEnabled ?? input.user.twoFactorEnabled;
+
+    if (targetAccess.requireTwoFactor === true && enrolled !== true) {
+      return yield* organizationTwoFactorRequiredError(
+        input.targetOrganizationId,
+        targetAccess.organizationName
+      );
+    }
+
+    if (!hasRole(targetAccess.role, "admin")) {
+      return yield* new InsufficientRole({ required: "admin" });
+    }
+
+    if (targetAccess.suspended) {
+      return yield* new OrganizationSuspended();
+    }
+
+    if (!input.hosted) {
+      return {
+        sourceOrganizationId: input.sourceOrganizationId,
+        userId: input.user.id,
+      };
+    }
+
+    const sourceAccessOption = yield* input.accessOf(
+      input.user.id,
+      input.sourceOrganizationId,
+      { checkBillingReadOnly: true }
+    );
+
+    const sourceBillingAccountId = Option.isSome(sourceAccessOption)
+      ? (sourceAccessOption.value.billingAccountId ?? null)
+      : null;
+
+    const targetBillingAccountId = targetAccess.billingAccountId ?? null;
+
+    if (
+      sourceBillingAccountId === null ||
+      targetBillingAccountId === null ||
+      sourceBillingAccountId !== targetBillingAccountId
+    ) {
+      return yield* new CrossOrganizationCloneNotAllowed({
+        detail:
+          "Cross-organization cloning is only allowed between organizations in the same billing account.",
+        reason: "different_billing_account",
+      });
+    }
+
+    if (targetAccess.billingReadOnly === true) {
+      return yield* new BillingAccountReadOnly();
+    }
+
+    return {
+      sourceOrganizationId: input.sourceOrganizationId,
+      userId: input.user.id,
+    };
+  });
+
+const verifyTargetAccessFallback = (input: {
+  readonly hosted: boolean;
+  readonly organizations: Organizations["Service"];
+  readonly sourceOrganizationId: OrganizationId;
+  readonly targetOrganizationId: OrganizationId;
+  readonly user: typeof CurrentUser.Service;
+}) =>
+  Effect.gen(function* checkFallbackTargetAccess() {
+    const targetRole = yield* input.organizations.roleOf(
+      input.user.id,
+      input.targetOrganizationId
+    );
+
+    if (Option.isNone(targetRole)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    if (input.organizations.twoFactorPolicy !== undefined) {
+      const targetPolicy = yield* input.organizations.twoFactorPolicy.pipe(
+        withOrg(input.targetOrganizationId)
+      );
+
+      if (
+        targetPolicy.requireTwoFactor &&
+        input.user.twoFactorEnabled !== true
+      ) {
+        return yield* organizationTwoFactorRequiredError(
+          input.targetOrganizationId
+        );
+      }
+    }
+
+    if (!hasRole(targetRole.value, "admin")) {
+      return yield* new InsufficientRole({ required: "admin" });
+    }
+
+    const targetSuspended = yield* input.organizations.isSuspended.pipe(
+      withOrg(input.targetOrganizationId)
+    );
+
+    if (targetSuspended) {
+      return yield* new OrganizationSuspended();
+    }
+
+    if (input.hosted) {
+      return yield* new CrossOrganizationCloneNotAllowed({
+        detail:
+          "Cross-organization cloning is only allowed between organizations in the same billing account.",
+        reason: "different_billing_account",
+      });
+    }
+
+    return {
+      sourceOrganizationId: input.sourceOrganizationId,
+      userId: input.user.id,
+    };
+  });
 
 const requireCrossOrgCloneAccess = (targetOrganizationId: OrganizationId) =>
   Effect.gen(function* verifyCrossOrgCloneAccess() {
@@ -94,89 +234,22 @@ const requireCrossOrgCloneAccess = (targetOrganizationId: OrganizationId) =>
     const hosted = Option.isSome(mode) && mode.value.hosted;
 
     if (organizations.accessOf !== undefined) {
-      const targetAccessOption = yield* organizations.accessOf(
-        user.id,
+      return yield* verifyTargetAccessWithAccessOf({
+        accessOf: organizations.accessOf,
+        hosted,
+        sourceOrganizationId,
         targetOrganizationId,
-        { checkBillingReadOnly: hosted }
-      );
-
-      if (Option.isNone(targetAccessOption)) {
-        return yield* new OrganizationNotFound();
-      }
-
-      const targetAccess = targetAccessOption.value;
-
-      if (!hasRole(targetAccess.role, "admin")) {
-        return yield* new InsufficientRole({ required: "admin" });
-      }
-
-      if (targetAccess.suspended) {
-        return yield* new OrganizationSuspended();
-      }
-
-      if (hosted) {
-        const sourceAccessOption = yield* organizations.accessOf(
-          user.id,
-          sourceOrganizationId,
-          { checkBillingReadOnly: true }
-        );
-
-        const sourceBillingAccountId = Option.isSome(sourceAccessOption)
-          ? (sourceAccessOption.value.billingAccountId ?? null)
-          : null;
-
-        const targetBillingAccountId = targetAccess.billingAccountId ?? null;
-
-        if (
-          sourceBillingAccountId === null ||
-          targetBillingAccountId === null ||
-          sourceBillingAccountId !== targetBillingAccountId
-        ) {
-          return yield* new CrossOrganizationCloneNotAllowed({
-            detail:
-              "Cross-organization cloning is only allowed between organizations in the same billing account.",
-            reason: "different_billing_account",
-          });
-        }
-
-        if (targetAccess.billingReadOnly === true) {
-          return yield* new BillingAccountReadOnly();
-        }
-      }
-
-      return { sourceOrganizationId, userId: user.id };
-    }
-
-    const targetRole = yield* organizations.roleOf(
-      user.id,
-      targetOrganizationId
-    );
-
-    if (Option.isNone(targetRole)) {
-      return yield* new OrganizationNotFound();
-    }
-
-    if (!hasRole(targetRole.value, "admin")) {
-      return yield* new InsufficientRole({ required: "admin" });
-    }
-
-    const targetSuspended = yield* organizations.isSuspended.pipe(
-      withOrg(targetOrganizationId)
-    );
-
-    if (targetSuspended) {
-      return yield* new OrganizationSuspended();
-    }
-
-    if (hosted) {
-      return yield* new CrossOrganizationCloneNotAllowed({
-        detail:
-          "Cross-organization cloning is only allowed between organizations in the same billing account.",
-        reason: "different_billing_account",
+        user,
       });
     }
 
-    return { sourceOrganizationId, userId: user.id };
+    return yield* verifyTargetAccessFallback({
+      hosted,
+      organizations,
+      sourceOrganizationId,
+      targetOrganizationId,
+      user,
+    });
   });
 
 const cleanupTargetImages = (input: {

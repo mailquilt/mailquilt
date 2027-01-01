@@ -52,6 +52,7 @@ import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
   cacheOrganizationSuppressionHashKey,
   createSealedSuppressionHashKey,
+  evictOrganizationSuppressionHashKey,
 } from "../helpers/suppression-hash.ts";
 import {
   automations,
@@ -1491,6 +1492,51 @@ export const OrganizationsLive = Layer.effect(
                         "Enable two-factor authentication on your own account before requiring it for everyone.",
                     });
                   }
+
+                  const [enrolledOwner] = yield* db
+                    .select({ userId: members.userId })
+                    .from(members)
+                    .innerJoin(users, eq(users.id, members.userId))
+                    .where(
+                      and(
+                        eq(members.organizationId, organizationId),
+                        eq(members.role, "owner"),
+                        eq(users.twoFactorEnabled, true)
+                      )
+                    )
+                    .for("share", { of: users })
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  if (enrolledOwner === undefined) {
+                    return yield* new TwoFactorEnrollmentRequired({
+                      detail:
+                        "At least one organization owner must enable two-factor authentication before requiring it for everyone.",
+                    });
+                  }
+
+                  const [billingOwner] = yield* db
+                    .select({ twoFactorEnabled: users.twoFactorEnabled })
+                    .from(organizations)
+                    .innerJoin(
+                      billingAccounts,
+                      eq(billingAccounts.id, organizations.billingAccountId)
+                    )
+                    .innerJoin(users, eq(users.id, billingAccounts.ownerUserId))
+                    .where(eq(organizations.id, organizationId))
+                    .for("share", { of: users })
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  if (
+                    billingOwner !== undefined &&
+                    billingOwner.twoFactorEnabled !== true
+                  ) {
+                    return yield* new TwoFactorEnrollmentRequired({
+                      detail:
+                        "The billing account owner must enable two-factor authentication before requiring it for this organization.",
+                    });
+                  }
                 }
 
                 const [before] = yield* db
@@ -1686,7 +1732,7 @@ export const OrganizationsLive = Layer.effect(
         const organizationId = yield* currentOrganizationId;
         const actorId = yield* currentUserId;
 
-        return yield* db
+        const removed = yield* db
           .transaction(() =>
             Effect.gen(function* removeInsideTransaction() {
               const { organizationName } = yield* requireActingRole(
@@ -1724,6 +1770,10 @@ export const OrganizationsLive = Layer.effect(
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die));
+
+        evictOrganizationSuppressionHashKey(db, organizationId);
+
+        return removed;
       }),
     };
   })

@@ -26,8 +26,10 @@ import {
   BILLING_WEBHOOK_MAX_FUTURE_SKEW_MINUTES,
   BillingAccounts,
   createBillingCheckout,
+  createBillingPortal,
   extendOrganizationTrial,
   getBillingAccountOrganizationsHealth,
+  getOrganizationBilling,
   receiveBillingWebhook,
   recordHostedAcceptedSends,
   requestHighVolumeVerification,
@@ -743,6 +745,186 @@ describe("billing use-case rollback and guards", () => {
           context: "trial_expired",
           reason_code: "provider_dns_friction",
         });
+      })
+  );
+
+  it.effect(
+    "blocks an unenrolled Billing Account owner from pivoting through a non-2FA sibling Organization across all hosted billing operations when any sibling enforces 2FA",
+    () =>
+      Effect.gen(function* testHostedBillingTwoFactorEnforcement() {
+        const enforcingOrgId = OrganizationIdSchema.make(
+          "org_01jq8m4k9v2x7m3n5p8q1r2s3z"
+        );
+
+        const recordWithEnforcingSibling = {
+          ...makeAccountRecord(true),
+          twoFactorEnforcingOrganization: {
+            id: enforcingOrgId,
+            name: "Protected Client Org",
+          },
+        };
+
+        let quotaCalls = 0;
+        let healthCalls = 0;
+        let portalCalls = 0;
+        let checkoutCalls = 0;
+        let updatePlanCalls = 0;
+        let extendTrialCalls = 0;
+        let highVolumeCalls = 0;
+
+        const makeDeps = (twoFactorEnabled: boolean) =>
+          Layer.mergeAll(
+            Layer.succeed(DeploymentMode, { hosted: true }),
+            Layer.succeed(PublicUrl, {
+              origin: "https://app.mailquilt.example",
+            }),
+            Layer.succeed(CurrentUser, {
+              email: "agency-owner@example.com",
+              id: OWNER_ID,
+              ipAddress: Option.none(),
+              sessionId: "sess_owner",
+              signedInAt: NOW,
+              twoFactorEnabled,
+            }),
+            Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+            Layer.mock(BillingProvider, {
+              configured: true,
+              createCheckoutSession: () => {
+                checkoutCalls += 1;
+
+                return Effect.succeed({
+                  checkoutUrl: "https://checkout.example/session",
+                });
+              },
+              createPortalSession: () => {
+                portalCalls += 1;
+
+                return Effect.succeed({
+                  portalUrl: "https://portal.example/session",
+                });
+              },
+              provider: "creem",
+              updateSubscription: () => {
+                updatePlanCalls += 1;
+
+                return Effect.void;
+              },
+            }),
+            Layer.mock(BillingAccounts, {
+              extendTrial: () => {
+                extendTrialCalls += 1;
+
+                return Effect.succeed(
+                  Option.some(recordWithEnforcingSibling.account)
+                );
+              },
+              forCurrentOrganization: () =>
+                Effect.succeed(Option.some(recordWithEnforcingSibling)),
+              organizationsHealthForCurrentBillingAccount: () => {
+                healthCalls += 1;
+
+                return Effect.succeed(Option.none());
+              },
+              requestHighVolumeVerification: () => {
+                highVolumeCalls += 1;
+
+                return Effect.succeed(true);
+              },
+              setOrganizationSendQuota: () => {
+                quotaCalls += 1;
+
+                return Effect.succeed(
+                  Option.some({
+                    monthlyHardSendQuota: 1000,
+                    monthlySoftSendQuota: 800,
+                    organizationId: enforcingOrgId,
+                    orgSoftQuotaAlertSentAt: null,
+                  })
+                );
+              },
+              updateSubscriptionPlan: () =>
+                Effect.succeed(recordWithEnforcingSibling.account),
+            }),
+            Layer.succeed(Telemetry, {
+              capture: () => Effect.void,
+              disabledByEnvironment: true,
+              enabled: false,
+              flush: Effect.void,
+              notifyInstanceState: () => Effect.void,
+            }),
+            makeRateLimiterMemoryLive()
+          );
+
+        const unenrolledDeps = makeDeps(false);
+
+        const errors = yield* Effect.all([
+          getOrganizationBilling.pipe(Effect.flip),
+          getBillingAccountOrganizationsHealth.pipe(Effect.flip),
+          setOrganizationSendQuota(enforcingOrgId, {
+            monthlyHardSendQuota: 1000,
+            monthlySoftSendQuota: 800,
+          }).pipe(Effect.flip),
+          createBillingPortal.pipe(Effect.flip),
+          createBillingCheckout({
+            billingInterval: "monthly",
+            plan: "agency",
+          }).pipe(Effect.flip),
+          updateBillingPlan({
+            billingInterval: "annual",
+            extraBurstBlocks: 0,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          }).pipe(Effect.flip),
+          extendOrganizationTrial.pipe(Effect.flip),
+          requestHighVolumeVerification.pipe(Effect.flip),
+          submitBillingFeedback({
+            context: "trial_expired",
+            reasonCode: "pricing",
+          }).pipe(Effect.flip),
+        ]).pipe(Effect.provide(unenrolledDeps));
+
+        assert.strictEqual(errors.length, 9);
+
+        for (const error of errors) {
+          assert.strictEqual(error._tag, "OrganizationTwoFactorRequired");
+
+          if (error._tag === "OrganizationTwoFactorRequired") {
+            assert.strictEqual(error.organizationId, enforcingOrgId);
+            assert.strictEqual(error.organizationName, "Protected Client Org");
+          }
+        }
+
+        assert.strictEqual(quotaCalls, 0);
+        assert.strictEqual(healthCalls, 0);
+        assert.strictEqual(portalCalls, 0);
+        assert.strictEqual(checkoutCalls, 0);
+        assert.strictEqual(updatePlanCalls, 0);
+        assert.strictEqual(extendTrialCalls, 0);
+        assert.strictEqual(highVolumeCalls, 0);
+
+        const enrolledDeps = makeDeps(true);
+
+        const billing = yield* getOrganizationBilling.pipe(
+          Effect.provide(enrolledDeps)
+        );
+
+        assert.isNotNull(billing.billingAccount);
+
+        const portal = yield* createBillingPortal.pipe(
+          Effect.provide(enrolledDeps)
+        );
+
+        assert.strictEqual(portal.portalUrl, "https://portal.example/session");
+
+        const quota = yield* setOrganizationSendQuota(enforcingOrgId, {
+          monthlyHardSendQuota: 1000,
+          monthlySoftSendQuota: 800,
+        }).pipe(Effect.provide(enrolledDeps));
+
+        assert.strictEqual(quota.monthlyHardSendQuota, 1000);
+        assert.strictEqual(portalCalls, 1);
+        assert.strictEqual(quotaCalls, 1);
       })
   );
 });

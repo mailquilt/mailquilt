@@ -41,6 +41,7 @@ import { Database } from "../database.ts";
 import { compareAscii } from "../helpers/compare-ascii.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
+import { revokeMemberMcpOAuthCredentials } from "../helpers/revoke-member-mcp-oauth.ts";
 import {
   billingAccounts,
   invitations,
@@ -148,6 +149,7 @@ const loadSourceBillingOwner = (
         billingAccountOwnerUserId: billingAccounts.ownerUserId,
         billingAccountStatus: billingAccounts.status,
         organizationName: organizations.name,
+        requireTwoFactor: organizations.requireTwoFactor,
         suspendedAt: organizations.suspendedAt,
       })
       .from(organizations)
@@ -173,6 +175,7 @@ const loadSourceBillingOwner = (
       billingAccountId: row.billingAccountId,
       billingAccountStatus: row.billingAccountStatus,
       organizationName: row.organizationName,
+      requireTwoFactor: row.requireTwoFactor,
       suspendedAt: row.suspendedAt,
     };
   });
@@ -392,11 +395,20 @@ const applyTransferredMemberships = (
         eq(members.userId, input.initiatedByUserId)
       );
 
-      yield* (
-        input.initiatorStaysAsAdmin
-          ? db.update(members).set({ role: "admin" }).where(initiatorMatch)
-          : db.delete(members).where(initiatorMatch)
-      ).pipe(Effect.orDie);
+      if (input.initiatorStaysAsAdmin) {
+        yield* db
+          .update(members)
+          .set({ role: "admin" })
+          .where(initiatorMatch)
+          .pipe(Effect.orDie);
+      } else {
+        yield* db.delete(members).where(initiatorMatch).pipe(Effect.orDie);
+        yield* revokeMemberMcpOAuthCredentials(
+          db,
+          input.organizationId,
+          input.initiatedByUserId
+        );
+      }
     }
 
     yield* db
@@ -532,13 +544,19 @@ export const OrganizationTransfersLive = Layer.effect(
                     email: users.email,
                     emailVerified: users.emailVerified,
                     id: users.id,
+                    twoFactorEnabled: users.twoFactorEnabled,
                   })
                   .from(users)
                   .where(eq(sql`lower(${users.email})`, normalizedTargetEmail))
+                  .for("share")
                   .limit(1)
                   .pipe(Effect.orDie);
 
-                if (targetUser === undefined || !targetUser.emailVerified) {
+                if (
+                  targetUser === undefined ||
+                  !targetUser.emailVerified ||
+                  (source.requireTwoFactor && !targetUser.twoFactorEnabled)
+                ) {
                   return yield* new OrganizationTransferNotEligible();
                 }
 
@@ -871,6 +889,21 @@ export const OrganizationTransfersLive = Layer.effect(
                   return yield* new OrganizationTransferNotFound();
                 }
 
+                const [targetUser] = yield* db
+                  .select({
+                    emailVerified: users.emailVerified,
+                    twoFactorEnabled: users.twoFactorEnabled,
+                  })
+                  .from(users)
+                  .where(eq(users.id, targetUserId))
+                  .for("share")
+                  .limit(1)
+                  .pipe(Effect.orDie);
+
+                if (targetUser === undefined || !targetUser.emailVerified) {
+                  return yield* new OrganizationTransferNotFound();
+                }
+
                 const { sourceAccount, targetAccount } =
                   yield* lockBillingAccountPair(
                     db,
@@ -882,6 +915,7 @@ export const OrganizationTransfersLive = Layer.effect(
                   .select({
                     billingAccountId: organizations.billingAccountId,
                     id: organizations.id,
+                    requireTwoFactor: organizations.requireTwoFactor,
                     suspendedAt: organizations.suspendedAt,
                   })
                   .from(organizations)
@@ -905,19 +939,9 @@ export const OrganizationTransfersLive = Layer.effect(
                   targetAccount === undefined ||
                   targetAccount.ownerUserId !== targetUserId ||
                   org === undefined ||
-                  org.billingAccountId !== transfer.sourceBillingAccountId
+                  org.billingAccountId !== transfer.sourceBillingAccountId ||
+                  (org.requireTwoFactor && !targetUser.twoFactorEnabled)
                 ) {
-                  return yield* new OrganizationTransferNotFound();
-                }
-
-                const [targetUser] = yield* db
-                  .select({ emailVerified: users.emailVerified })
-                  .from(users)
-                  .where(eq(users.id, targetUserId))
-                  .limit(1)
-                  .pipe(Effect.orDie);
-
-                if (targetUser === undefined || !targetUser.emailVerified) {
                   return yield* new OrganizationTransferNotFound();
                 }
 

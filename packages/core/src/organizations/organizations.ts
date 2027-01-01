@@ -107,11 +107,13 @@ export class Organizations extends Context.Service<
      * Loads `user`'s role, suspension state, and optionally hosted billing
      * read-only state for `organization` in one joined query.
      */
-    readonly accessOf?: (
-      user: UserId,
-      organization: OrganizationId,
-      options?: { readonly checkBillingReadOnly?: boolean | undefined }
-    ) => Effect.Effect<Option.Option<OrganizationMemberAccess>>;
+    readonly accessOf?:
+      | ((
+          user: UserId,
+          organization: OrganizationId,
+          options?: { readonly checkBillingReadOnly?: boolean | undefined }
+        ) => Effect.Effect<Option.Option<OrganizationMemberAccess>>)
+      | undefined;
     /** Renames the current Organization, rechecking acting admin/owner under lock. */
     readonly updateName: (
       name: string
@@ -513,7 +515,8 @@ export const getSidebarCounts = Effect.gen(
   }
 );
 
-const twoFactorRequiredError = (
+/** Builds the standard 403 `OrganizationTwoFactorRequired` error for a 2FA-enforcing Organization. */
+export const organizationTwoFactorRequiredError = (
   organizationId: OrganizationId,
   organizationName?: string | undefined
 ) => {
@@ -531,6 +534,8 @@ const twoFactorRequiredError = (
         organizationName,
       });
 };
+
+const twoFactorRequiredError = organizationTwoFactorRequiredError;
 
 const makeAsMemberOf =
   (enforceTwoFactor: boolean) =>

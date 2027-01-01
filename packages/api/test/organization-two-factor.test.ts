@@ -28,6 +28,7 @@ const PKCE_CHALLENGE = createHash("sha256")
 
 const TokenResponseSchema = Schema.Struct({
   access_token: Schema.String,
+  refresh_token: Schema.String,
 });
 
 const McpErrorResponseSchema = Schema.Struct({
@@ -50,13 +51,11 @@ const registerCimdClient = Effect.gen(function* registerCimd() {
   });
 });
 
-const issueOAuthAccessToken = (
+const issueOAuthAuthorizationCode = (
   client: Effect.Success<ReturnType<typeof clientWithCookie>>,
   organizationId: OrganizationId
 ) =>
-  Effect.gen(function* issueToken() {
-    const appFetch = yield* AppFetch;
-
+  Effect.gen(function* issueCode() {
     const decision = yield* client.mcp.decideAuthorize({
       payload: {
         clientId: CLIENT_ID,
@@ -73,6 +72,13 @@ const issueOAuthAccessToken = (
     const code = new URL(decision.redirectTo).searchParams.get("code") ?? "";
     assert.isTrue(code.startsWith("mqa_"));
 
+    return code;
+  });
+
+const exchangeOAuthCode = (code: string) =>
+  Effect.gen(function* exchangeCode() {
+    const appFetch = yield* AppFetch;
+
     const form = new URLSearchParams({
       client_id: CLIENT_ID,
       code,
@@ -81,19 +87,60 @@ const issueOAuthAccessToken = (
       redirect_uri: REDIRECT_URI,
     });
 
-    const tokenRes = yield* Effect.promise(() =>
+    return yield* Effect.promise(() =>
       appFetch(`${APP_URL}/api/oauth/token`, {
         body: form.toString(),
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          [TRUSTED_IP_HEADER]: uniqueIp(),
+        },
         method: "POST",
       })
     );
+  });
+
+const refreshOAuthToken = (refreshToken: string) =>
+  Effect.gen(function* rotateToken() {
+    const appFetch = yield* AppFetch;
+
+    const form = new URLSearchParams({
+      client_id: CLIENT_ID,
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    });
+
+    return yield* Effect.promise(() =>
+      appFetch(`${APP_URL}/api/oauth/token`, {
+        body: form.toString(),
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          [TRUSTED_IP_HEADER]: uniqueIp(),
+        },
+        method: "POST",
+      })
+    );
+  });
+
+const issueOAuthTokens = (
+  client: Effect.Success<ReturnType<typeof clientWithCookie>>,
+  organizationId: OrganizationId
+) =>
+  Effect.gen(function* issueTokens() {
+    const code = yield* issueOAuthAuthorizationCode(client, organizationId);
+    const tokenRes = yield* exchangeOAuthCode(code);
 
     assert.strictEqual(tokenRes.status, 200);
 
-    return decodeTokenResponse(yield* Effect.promise(() => tokenRes.json()))
-      .access_token;
+    return decodeTokenResponse(yield* Effect.promise(() => tokenRes.json()));
   });
+
+const issueOAuthAccessToken = (
+  client: Effect.Success<ReturnType<typeof clientWithCookie>>,
+  organizationId: OrganizationId
+) =>
+  issueOAuthTokens(client, organizationId).pipe(
+    Effect.map((tokens) => tokens.access_token)
+  );
 
 const callMcpInitialize = (token: string) =>
   Effect.gen(function* postMcp() {
@@ -300,6 +347,228 @@ layer(TestApp, { timeout: "2 minutes" })(
           const kinds = new Set(events.events.map((event) => event.kind));
           assert.isTrue(kinds.has("organization_two_factor_required_enabled"));
           assert.isTrue(kinds.has("organization_two_factor_required_disabled"));
+        })
+    );
+
+    test.effect(
+      "prevents sole-owner 2FA lockout on policy enable, owner leave/demotion/removal, and blocks unenrolled MCP OAuth token exchange/rotation and departed-member token resurrection",
+      () =>
+        Effect.gen(function* verifyTwoFactorHardeningEndToEnd() {
+          yield* registerCimdClient;
+
+          const soleOwnerAccount = yield* signedInAccount;
+
+          const soleOwnerClient = yield* clientWithCookie(
+            soleOwnerAccount.cookie
+          );
+
+          const org = yield* soleOwnerClient.organizations.create({
+            payload: { name: "Hardened Bakery" },
+          });
+
+          const params = { organizationId: org.id };
+
+          const adminMember = yield* inviteAndJoin(
+            soleOwnerClient,
+            org.id,
+            "admin"
+          );
+
+          const enrolledAdmin = yield* enableTwoFactorFor(adminMember.cookie);
+
+          const noEnrolledOwnerErr = yield* Effect.flip(
+            enrolledAdmin.client.organizations.updateTwoFactorPolicy({
+              params,
+              payload: { requireTwoFactor: true },
+            })
+          );
+
+          assert.strictEqual(
+            noEnrolledOwnerErr._tag,
+            "TwoFactorEnrollmentRequired"
+          );
+
+          const enrolledOwner = yield* enableTwoFactorFor(
+            soleOwnerAccount.cookie
+          );
+
+          const unenrolledCoOwner = yield* inviteAndJoin(
+            enrolledOwner.client,
+            org.id,
+            "owner"
+          );
+
+          const unenrolledMember = yield* inviteAndJoin(
+            enrolledOwner.client,
+            org.id,
+            "member"
+          );
+
+          const pendingCodeBeforePolicy = yield* issueOAuthAuthorizationCode(
+            unenrolledMember.client,
+            org.id
+          );
+
+          const prePolicyTokens = yield* issueOAuthTokens(
+            unenrolledMember.client,
+            org.id
+          );
+
+          yield* enrolledAdmin.client.organizations.updateTwoFactorPolicy({
+            params,
+            payload: { requireTwoFactor: true },
+          });
+
+          const codeExchangeBlocked = yield* exchangeOAuthCode(
+            pendingCodeBeforePolicy
+          );
+
+          assert.strictEqual(codeExchangeBlocked.status, 400);
+
+          const grantsBeforeRefresh =
+            yield* enrolledOwner.client.mcp.listGrants({ params });
+
+          const memberGrantBefore = grantsBeforeRefresh.find(
+            (grant) => grant.userEmail === unenrolledMember.email
+          );
+
+          assert.isDefined(memberGrantBefore);
+
+          const refreshBlocked = yield* refreshOAuthToken(
+            prePolicyTokens.refresh_token
+          );
+
+          assert.strictEqual(refreshBlocked.status, 400);
+
+          const grantsAfterRefresh = yield* enrolledOwner.client.mcp.listGrants(
+            { params }
+          );
+
+          const memberGrantAfter = grantsAfterRefresh.find(
+            (grant) => grant.id === memberGrantBefore?.id
+          );
+
+          assert.strictEqual(
+            memberGrantAfter?.lastUsedAt,
+            memberGrantBefore?.lastUsedAt
+          );
+
+          const membersList = yield* enrolledOwner.client.members.list({
+            params,
+          });
+
+          const enrolledOwnerRow = membersList.find(
+            (member) => member.email === soleOwnerAccount.email
+          );
+
+          const unenrolledMemberRow = membersList.find(
+            (member) => member.email === unenrolledMember.email
+          );
+
+          assert.isDefined(enrolledOwnerRow);
+          assert.isDefined(unenrolledMemberRow);
+
+          const lastEnrolledOwnerLeaveErr = yield* Effect.flip(
+            enrolledOwner.client.members.leave({ params })
+          );
+
+          assert.strictEqual(
+            lastEnrolledOwnerLeaveErr._tag,
+            "LastOwnerRequired"
+          );
+
+          if (enrolledOwnerRow !== undefined) {
+            const lastEnrolledOwnerDemoteErr = yield* Effect.flip(
+              enrolledOwner.client.members.updateRole({
+                params: { ...params, memberId: enrolledOwnerRow.id },
+                payload: { role: "admin" },
+              })
+            );
+
+            assert.strictEqual(
+              lastEnrolledOwnerDemoteErr._tag,
+              "LastOwnerRequired"
+            );
+
+            const lastEnrolledOwnerRemoveErr = yield* Effect.flip(
+              enrolledOwner.client.members.remove({
+                params: { ...params, memberId: enrolledOwnerRow.id },
+              })
+            );
+
+            assert.strictEqual(
+              lastEnrolledOwnerRemoveErr._tag,
+              "LastOwnerRequired"
+            );
+          }
+
+          yield* unenrolledCoOwner.client.members.leave({ params });
+
+          if (unenrolledMemberRow !== undefined) {
+            yield* enrolledOwner.client.members.remove({
+              params: { ...params, memberId: unenrolledMemberRow.id },
+            });
+          }
+
+          const grantsAfterRemove = yield* enrolledOwner.client.mcp.listGrants({
+            params,
+          });
+
+          const revokedMemberGrant = grantsAfterRemove.find(
+            (grant) => grant.id === memberGrantBefore?.id
+          );
+
+          assert.isDefined(revokedMemberGrant);
+          assert.isNotNull(revokedMemberGrant?.revokedAt);
+
+          const departedEnrolledAdmin = yield* issueOAuthTokens(
+            enrolledAdmin.client,
+            org.id
+          );
+
+          const departedAdminPendingCode = yield* issueOAuthAuthorizationCode(
+            enrolledAdmin.client,
+            org.id
+          );
+
+          yield* enrolledAdmin.client.members.leave({ params });
+
+          const grantsAfterAdminLeave =
+            yield* enrolledOwner.client.mcp.listGrants({ params });
+
+          const adminGrants = grantsAfterAdminLeave.filter(
+            (grant) => grant.userEmail === adminMember.email
+          );
+
+          assert.isAbove(adminGrants.length, 0);
+          assert.isTrue(adminGrants.every((grant) => grant.revokedAt !== null));
+
+          const reinvited = yield* enrolledOwner.client.invitations.create({
+            params,
+            payload: { email: adminMember.email, role: "admin" },
+          });
+
+          yield* enrolledAdmin.client.invitations.acceptPending({
+            params: { invitationId: reinvited.id },
+          });
+
+          const resurrectedMcp = yield* callMcpInitialize(
+            departedEnrolledAdmin.access_token
+          );
+
+          assert.strictEqual(resurrectedMcp.status, 401);
+
+          const resurrectedRefresh = yield* refreshOAuthToken(
+            departedEnrolledAdmin.refresh_token
+          );
+
+          assert.strictEqual(resurrectedRefresh.status, 400);
+
+          const resurrectedCode = yield* exchangeOAuthCode(
+            departedAdminPendingCode
+          );
+
+          assert.strictEqual(resurrectedCode.status, 400);
         })
     );
   }

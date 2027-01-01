@@ -482,6 +482,22 @@ export const enableTwoFactorFor = (cookie: string) =>
     return { client: updatedClient, cookie: updatedCookie, totpURI };
   });
 
+/** Disables TOTP 2FA on an existing signed-in session cookie and returns the rotated client. */
+export const disableTwoFactorFor = (cookie: string) =>
+  Effect.gen(function* disableTwoFactor() {
+    const disabled = yield* send("POST", "/api/auth/two-factor/disable", {
+      body: { password: PASSWORD },
+      headers: { cookie, [TRUSTED_IP_HEADER]: uniqueIp() },
+    });
+
+    assert.strictEqual(disabled.status, 200);
+
+    const updatedCookie = nextCookie(disabled, cookie);
+    const updatedClient = yield* clientWithCookie(updatedCookie);
+
+    return { client: updatedClient, cookie: updatedCookie };
+  });
+
 /** Builds a fake HIBP range-API `PasswordBreachChecker` that flags `compromisedPassword`. */
 export const mockedHibpChecker = (compromisedPassword: string) =>
   Layer.unwrap(
