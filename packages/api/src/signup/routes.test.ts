@@ -382,4 +382,110 @@ describe("signup POST read deduplication", () => {
       await app.dispose();
     }
   });
+
+  it("preserves the tracking_opt_in checkbox across validation errors and email typo suggestions", async () => {
+    const trackingForm = {
+      ...PUBLISHED_FORM,
+      showTrackingOptIn: true,
+      slug: "tracking-preserve",
+      spamProtection: "hcaptcha" as const,
+    };
+
+    const ports = Layer.mergeAll(
+      authConfigLayer({
+        appUrl: "https://app.mailquilt.test",
+        clientIpHeader: Option.none(),
+        secret: Redacted.make(
+          "test-secret-that-is-at-least-32-characters-long"
+        ),
+      }),
+      Layer.succeed(AbuseContact, { email: Option.none() }),
+      Layer.succeed(DeploymentMode, { hosted: false }),
+      Layer.mock(BillingAccounts, {}),
+      Layer.mock(Queue, { enqueue: () => Effect.void }),
+      Layer.succeed(RateLimiter, {
+        consume: () =>
+          Effect.succeed({
+            allowed: true,
+            limit: 10,
+            remaining: 9,
+            resetSeconds: 60,
+          }),
+      }),
+      Layer.succeed(Captcha, {
+        authProvider: "none" as const,
+        challenge: { fieldName: "website", kind: "honeypot" as const },
+        siteKeys: { hcaptcha: "hc-pub-key", turnstile: null },
+        verify: () => Effect.succeed(true),
+        verifyProvider: () => Effect.succeed(false),
+      }),
+      Layer.succeed(SignupForms, {
+        findPublishedBySlug: (slug) =>
+          Effect.succeed(
+            slug === trackingForm.slug
+              ? Option.some(trackingForm)
+              : Option.none()
+          ),
+        get: () => Effect.die("unused"),
+        subscribe: () => Effect.die("unused"),
+        update: () => Effect.die("unused"),
+      }),
+      makeScriptedDns({ defaultMxForUnsetDomains: true }),
+      signedTokensLayer(TEST_ENCRYPTION_KEYS),
+      signupPageCacheLayer()
+    );
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        SignupRoutes.pipe(HttpRouter.provideRequest(ports)),
+        SecurityHeadersMiddleware
+      ),
+      { disableLogger: true }
+    );
+
+    try {
+      const errorRes = await app.handler(
+        new Request(
+          "https://pages.mailquilt.test/subscribe/tracking-preserve",
+          {
+            body: new URLSearchParams({
+              email: "ada@example.com",
+              [HCAPTCHA_RESPONSE_FIELD]: "bad-token",
+              tracking_opt_in: "true",
+            }).toString(),
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            method: "POST",
+          }
+        )
+      );
+
+      assert.strictEqual(errorRes.status, 400);
+      assert.match(
+        await errorRes.text(),
+        /<input[^>]*id="signup-tracking-opt-in"[^>]*checked=""/u
+      );
+
+      const typoRes = await app.handler(
+        new Request(
+          "https://pages.mailquilt.test/subscribe/tracking-preserve",
+          {
+            body: new URLSearchParams({
+              email: "ada@gmial.com",
+              tracking_opt_in: "true",
+            }).toString(),
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            method: "POST",
+          }
+        )
+      );
+
+      assert.strictEqual(typoRes.status, 200);
+      assert.match(
+        await typoRes.text(),
+        /<input[^>]*id="signup-tracking-opt-in"[^>]*checked=""/u
+      );
+    } finally {
+      await app.dispose();
+    }
+  });
 });

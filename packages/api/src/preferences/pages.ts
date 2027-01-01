@@ -49,10 +49,21 @@ const Check = () =>
     })
   );
 
-const Notice = ({ text }: { readonly text: string }) =>
+interface ResolvedNotice {
+  readonly dir?: "ltr" | "rtl" | undefined;
+  readonly lang?: RecipientLocale | undefined;
+  readonly text: string;
+}
+
+const Notice = ({ dir, lang, text }: ResolvedNotice) =>
   h(
     "div",
-    { className: "mq-notice", role: "status" },
+    {
+      className: "mq-notice",
+      dir,
+      lang,
+      role: "status",
+    },
     h(Check),
     h("p", null, text)
   );
@@ -67,7 +78,7 @@ const isTrackingEnabled = (preferences: ContactPreferences) => {
   return effective.openAllowed || effective.clickAllowed;
 };
 
-const noticeText = (
+const resolveNotice = (
   lists: readonly PreferenceList[],
   optedOut: boolean,
   trackingEnabled: boolean,
@@ -80,19 +91,37 @@ const noticeText = (
   }
 
   if (notice.change === "tracking_on") {
-    return trackingEnabled
-      ? trackingPrivacyCopy(locale).noticeAllowed
-      : undefined;
+    if (!trackingEnabled) {
+      return;
+    }
+
+    const privacyCopy = trackingPrivacyCopy(locale);
+
+    return {
+      dir: privacyCopy.isFallback ? privacyCopy.dir : undefined,
+      lang: privacyCopy.isFallback ? privacyCopy.resolvedLocale : undefined,
+      text: privacyCopy.noticeAllowed,
+    } satisfies ResolvedNotice;
   }
 
   if (notice.change === "tracking_off") {
-    return trackingEnabled
-      ? undefined
-      : trackingPrivacyCopy(locale).noticeTurnedOff;
+    if (trackingEnabled) {
+      return;
+    }
+
+    const privacyCopy = trackingPrivacyCopy(locale);
+
+    return {
+      dir: privacyCopy.isFallback ? privacyCopy.dir : undefined,
+      lang: privacyCopy.isFallback ? privacyCopy.resolvedLocale : undefined,
+      text: privacyCopy.noticeTurnedOff,
+    } satisfies ResolvedNotice;
   }
 
   if (notice.change === "stopped") {
-    return optedOut ? copy.preferences.noticeStopped : undefined;
+    return optedOut
+      ? ({ text: copy.preferences.noticeStopped } satisfies ResolvedNotice)
+      : undefined;
   }
 
   const targetListId = notice.listId;
@@ -103,15 +132,19 @@ const noticeText = (
   }
 
   if (notice.change === "subscribed" && list.status === "subscribed") {
-    return interpolateText(copy.preferences.noticeSubscribed, {
-      list: list.name,
-    });
+    return {
+      text: interpolateText(copy.preferences.noticeSubscribed, {
+        list: list.name,
+      }),
+    } satisfies ResolvedNotice;
   }
 
   if (notice.change === "unsubscribed" && list.status === "unsubscribed") {
-    return interpolateText(copy.preferences.noticeUnsubscribed, {
-      list: list.name,
-    });
+    return {
+      text: interpolateText(copy.preferences.noticeUnsubscribed, {
+        list: list.name,
+      }),
+    } satisfies ResolvedNotice;
   }
 };
 
@@ -215,6 +248,8 @@ const TrackingPrivacySection = ({
     {
       "aria-labelledby": "mq-tracking-privacy-heading",
       className: "mq-tracking-privacy",
+      dir: copy.isFallback ? copy.dir : undefined,
+      lang: copy.isFallback ? copy.resolvedLocale : undefined,
     },
     h(
       "div",
@@ -296,7 +331,7 @@ export const preferencesPage = (
     status: preferences.optedOut ? ("unsubscribed" as const) : list.status,
   }));
 
-  const said = noticeText(
+  const said = resolveNotice(
     lists,
     preferences.optedOut,
     isTrackingEnabled(preferences),
@@ -325,7 +360,7 @@ export const preferencesPage = (
       Fragment,
       null,
       intro,
-      said === undefined ? null : h(Notice, { text: said }),
+      said === undefined ? null : h(Notice, said),
       h(
         "ul",
         { className: "mq-lists" },
@@ -371,7 +406,7 @@ export const preferencesPage = (
     ),
     locale,
     sender: organizationName,
-    tabTitle: notice?.change === "stopped" ? undefined : said,
+    tabTitle: notice?.change === "stopped" ? undefined : said?.text,
     title: preferences.optedOut
       ? copy.preferences.optedOutTitle
       : copy.preferences.title,
@@ -393,7 +428,7 @@ export const noListsPage = (
   const copy = publicPagesCopy(locale);
   const { organizationName } = preferences;
 
-  const said = noticeText(
+  const said = resolveNotice(
     [],
     preferences.optedOut,
     isTrackingEnabled(preferences),
@@ -419,7 +454,7 @@ export const noListsPage = (
           organization: organizationName,
         })
       ),
-      said === undefined ? null : h(Notice, { text: said }),
+      said === undefined ? null : h(Notice, said),
       preferences.optedOut
         ? null
         : h(StopAllForm, {
@@ -436,7 +471,7 @@ export const noListsPage = (
     footer: withOrgNotices(footer, preferences),
     locale,
     sender: organizationName,
-    tabTitle: notice?.change === "stopped" ? undefined : said,
+    tabTitle: notice?.change === "stopped" ? undefined : said?.text,
     title: preferences.optedOut
       ? copy.preferences.optedOutTitle
       : copy.preferences.noListsTitle,

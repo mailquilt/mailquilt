@@ -341,6 +341,41 @@ const renderChallengeWidget = (
   return renderHoneypot(challenge.fieldName, honeypotLabel);
 };
 
+const renderTrackingOptInField = (
+  showTrackingOptIn: boolean | undefined,
+  trackingOptIn: boolean | undefined,
+  privacyCopy: ReturnType<typeof trackingPrivacyCopy>
+) => {
+  if (showTrackingOptIn !== true) {
+    return null;
+  }
+
+  return h(
+    "div",
+    {
+      className: "mq-signup-field",
+      dir: privacyCopy.isFallback ? privacyCopy.dir : undefined,
+      lang: privacyCopy.isFallback ? privacyCopy.resolvedLocale : undefined,
+    },
+    h(
+      "label",
+      {
+        className: "mq-signup-check-row",
+        htmlFor: "signup-tracking-opt-in",
+      },
+      h("input", {
+        className: "mq-signup-checkbox",
+        defaultChecked: trackingOptIn === true,
+        id: "signup-tracking-opt-in",
+        name: "tracking_opt_in",
+        type: "checkbox",
+        value: "true",
+      }),
+      h("span", null, privacyCopy.signupCheckboxLabel)
+    )
+  );
+};
+
 const extraHeadForChallenge = (challenge: SignupFormChallenge) => {
   const extraHeadParts = [SIGNUP_TYPO_HEAD];
 
@@ -371,6 +406,7 @@ export const signupFormPage = ({
   form,
   formError,
   selectedAdditionalListIds,
+  trackingOptIn,
   typoSuggestion,
   utm,
 }: {
@@ -384,6 +420,7 @@ export const signupFormPage = ({
   readonly form: PublicSignupForm;
   readonly formError?: string | undefined;
   readonly selectedAdditionalListIds?: readonly string[] | undefined;
+  readonly trackingOptIn?: boolean | undefined;
   readonly typoSuggestion?: EmailTypoSuggestion | undefined;
   readonly utm?: ConsentUtm | null | undefined;
 }) => {
@@ -475,28 +512,11 @@ export const signupFormPage = ({
           v2Copy.additionalListsLegend
         ),
         renderHiddenUtmInputs(form.captureUtm, utm),
-        form.showTrackingOptIn === true
-          ? h(
-              "div",
-              { className: "mq-signup-field" },
-              h(
-                "label",
-                {
-                  className: "mq-signup-check-row",
-                  htmlFor: "signup-tracking-opt-in",
-                },
-                h("input", {
-                  className: "mq-signup-checkbox",
-                  defaultChecked: false,
-                  id: "signup-tracking-opt-in",
-                  name: "tracking_opt_in",
-                  type: "checkbox",
-                  value: "true",
-                }),
-                h("span", null, privacyCopy.signupCheckboxLabel)
-              )
-            )
-          : null,
+        renderTrackingOptInField(
+          form.showTrackingOptIn,
+          trackingOptIn,
+          privacyCopy
+        ),
         form.consentText === undefined || form.consentText === null
           ? null
           : h("p", { className: "mq-signup-consent" }, form.consentText),

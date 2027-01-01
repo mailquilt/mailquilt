@@ -3,6 +3,10 @@ import type {
   OrganizationId,
   TypedContactFieldValue,
 } from "@repo/domain";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { Effect } from "effect";
+
+import { contactFieldValues } from "../schema.ts";
 
 export interface ContactFieldValueRow {
   readonly contactId: string;
@@ -74,3 +78,45 @@ export const toContactFieldValueRow = (
   valueNumber: typed.type === "number" ? typed.value : null,
   valueText: typed.type === "text" ? typed.value : null,
 });
+
+/** Inserts missing typed custom field values for a Contact without overwriting existing values. */
+export const insertMissingContactFieldValues = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  contactId: string,
+  entries: readonly {
+    readonly fieldId: string;
+    readonly key: string;
+    readonly value: TypedContactFieldValue;
+  }[]
+) =>
+  Effect.gen(function* insertMissingValues() {
+    const written: {
+      readonly key: string;
+      readonly value: TypedContactFieldValue;
+    }[] = [];
+
+    for (const entry of entries) {
+      const [inserted] = yield* db
+        .insert(contactFieldValues)
+        .values(
+          toContactFieldValueRow(
+            organizationId,
+            contactId,
+            entry.fieldId,
+            entry.value
+          )
+        )
+        .onConflictDoNothing({
+          target: [contactFieldValues.contactId, contactFieldValues.fieldId],
+        })
+        .returning({ fieldId: contactFieldValues.fieldId })
+        .pipe(Effect.orDie);
+
+      if (inserted !== undefined) {
+        written.push({ key: entry.key, value: entry.value });
+      }
+    }
+
+    return written;
+  });

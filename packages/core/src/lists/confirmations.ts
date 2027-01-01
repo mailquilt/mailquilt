@@ -18,6 +18,7 @@ import type {
   ProviderConnectionId,
   RecipientLocale,
   SubscriptionStatus,
+  TypedContactFieldValue,
 } from "@repo/domain";
 import {
   Cause,
@@ -81,6 +82,7 @@ export interface SubscriptionConfirmation {
   readonly email: string;
   readonly status: SubscriptionStatus;
   readonly optedOut: boolean;
+  readonly pendingUpgrade?: boolean | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
 }
 
@@ -113,6 +115,17 @@ export interface ConfirmationDelivery {
   readonly providerMessageId: string;
 }
 
+/** Post-commit Contact activity deferred from a double opt-in signup and applied during `/confirm`. */
+export interface ConfirmedSignupActivity {
+  readonly contactCreated: boolean;
+  readonly email: string;
+  readonly upgradedFromSubscribed: boolean;
+  readonly writtenFields: readonly {
+    readonly key: string;
+    readonly value: TypedContactFieldValue;
+  }[];
+}
+
 /** Outcome of attempting to confirm a Subscription in one transaction. */
 export type ConfirmSubscriptionOutcome = "confirmed" | "notFound" | "unchanged";
 
@@ -133,17 +146,18 @@ export class Confirmations extends Context.Service<
       CurrentOrganizationTag
     >;
     /**
-     * Moves a `pending` Subscription to `subscribed`, recording
-     * `double-opt-in` consent and its time. If the Contact had an Opt-out,
-     * lifts it and unsubscribes their other Lists in the same statement.
-     * Leaves `subscribed` and `unsubscribed` Subscriptions untouched, and
+     * Moves a `pending` Subscription to `subscribed` (or upgrades an existing
+     * non-express `subscribed` Subscription with a pending double opt-in
+     * upgrade request), recording `double-opt-in` express consent, applying
+     * any deferred `pending_signup_state` mutations atomically, and lifting
+     * an Opt-out when present. Leaves other Subscriptions untouched, and
      * returns `"notFound"` when the Contact or Subscription does not exist.
      */
     readonly confirm: (
       listId: ListId,
       contactId: ContactId,
       proof?: ConsentProof,
-      onConfirmed?: () => Effect.Effect<void>
+      onConfirmed?: (activity?: ConfirmedSignupActivity) => Effect.Effect<void>
     ) => Effect.Effect<
       ConfirmSubscriptionOutcome,
       never,
@@ -296,8 +310,14 @@ export const confirmSubscription = (
 
     const confirmations = yield* Confirmations;
 
+    let confirmedActivity: ConfirmedSignupActivity | undefined;
+
     const outcome = yield* confirmations
-      .confirm(target.listId, target.contactId, proof)
+      .confirm(target.listId, target.contactId, proof, (activity) =>
+        Effect.sync(() => {
+          confirmedActivity = activity;
+        })
+      )
       .pipe(inOrganizationOf(target));
 
     if (outcome === "notFound") {
@@ -305,11 +325,30 @@ export const confirmSubscription = (
     }
 
     if (outcome === "confirmed") {
-      yield* emitAutomationTrigger({
-        contactId: target.contactId,
-        kind: "list_joined",
-        listId: target.listId,
-      }).pipe(inOrganizationOf(target));
+      if (confirmedActivity?.contactCreated === true) {
+        yield* enqueueOutboundWebhookEvent("contact.created", {
+          contactId: target.contactId,
+          email: confirmedActivity.email,
+          listIds: [target.listId],
+        }).pipe(inOrganizationOf(target));
+      }
+
+      for (const field of confirmedActivity?.writtenFields ?? []) {
+        yield* emitAutomationTrigger({
+          contactId: target.contactId,
+          fieldKey: field.key,
+          kind: "field_changed",
+          value: field.value.value,
+        }).pipe(inOrganizationOf(target));
+      }
+
+      if (confirmedActivity?.upgradedFromSubscribed !== true) {
+        yield* emitAutomationTrigger({
+          contactId: target.contactId,
+          kind: "list_joined",
+          listId: target.listId,
+        }).pipe(inOrganizationOf(target));
+      }
     }
   });
 

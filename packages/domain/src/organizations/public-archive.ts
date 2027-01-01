@@ -237,6 +237,9 @@ const TRACKING_OR_RECIPIENT_PATHS = [
   "/onboarding-unsubscribe",
   "/preferences",
   "/confirm",
+  "/reconfirm",
+  "/proof",
+  "/report",
 ] as const;
 
 const SAFE_DATA_IMAGE_PREFIXES = [

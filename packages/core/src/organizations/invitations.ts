@@ -349,8 +349,10 @@ export const verifyInvitationForSignUp = (input: {
 
     if (hosted) {
       const captcha = yield* Captcha;
+      const publicUrl = yield* PublicUrl;
 
       const verified = yield* captcha.verify({
+        expectedHostname: new URL(publicUrl.origin).hostname,
         honeypot: "",
         remoteIp: input.clientIp,
         token: input.turnstileToken,

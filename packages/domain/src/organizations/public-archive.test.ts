@@ -350,4 +350,34 @@ describe("public web archive domain helpers", () => {
     assert.include(scrubbed, "color:red");
     assert.include(scrubbed, "https://cdn.example.org/bg.png");
   });
+
+  it("strips /reconfirm, /proof, and /report recipient or share links from archived campaign HTML", () => {
+    const html = [
+      '<a href="/reconfirm?token=rc_tok_1">Reconfirm relative</a>',
+      '<a href="https://pages.example.org/reconfirm?token=rc_tok_2">Reconfirm absolute</a>',
+      '<a href="/proof/proof_tok_1">Proof relative</a>',
+      '<a href="https://pages.example.org/proof/proof_tok_2/comments">Proof absolute</a>',
+      '<a href="/report/report_tok_1">Report relative</a>',
+      '<a href="https://pages.example.org/report/report_tok_2">Report absolute</a>',
+      '<a href="https://example.org/article">Keep article</a>',
+    ].join("");
+
+    const scrubbed = scrubArchivedEmailHtml(html);
+
+    for (const stripped of [
+      "rc_tok_1",
+      "rc_tok_2",
+      "proof_tok_1",
+      "proof_tok_2",
+      "report_tok_1",
+      "report_tok_2",
+      "/reconfirm",
+      "/proof/",
+      "/report/",
+    ]) {
+      assert.notInclude(scrubbed, stripped);
+    }
+
+    assert.include(scrubbed, 'href="https://example.org/article"');
+  });
 });

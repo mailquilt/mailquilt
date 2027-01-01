@@ -651,7 +651,6 @@ layer(TestApp, { timeout: 90_000 })(
           })).contacts;
 
           assert.deepStrictEqual(afterBonus?.fields, {
-            company: "Analytical Engines",
             first_name: "Ada",
           });
 

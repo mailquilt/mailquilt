@@ -241,7 +241,7 @@ const renderOrgNoticeFooter = (
 
   return h(
     "div",
-    { className: "mq-public-footer mq-public-org-notice", dir, lang: locale },
+    { className: "mq-public-org-notice", dir, lang: locale },
     ...items
   );
 };
@@ -261,6 +261,8 @@ export const page = ({
   sender,
   tabTitle,
   title,
+  titleDir,
+  titleLang,
 }: {
   readonly align?: "center" | "left";
   readonly block?: BlockKind;
@@ -276,8 +278,17 @@ export const page = ({
   /** What the browser's tab says, and a screen reader reads first on load, when it isn't the title, such as what just changed. */
   readonly tabTitle?: string | undefined;
   readonly title: string;
+  /** Optional explicit direction for `<h1>` when title copy fell back to English on a non-English/RTL page. */
+  readonly titleDir?: "ltr" | "rtl" | undefined;
+  /** Optional explicit language for `<h1>` when title copy fell back to English on a non-English/RTL page. */
+  readonly titleLang?: RecipientLocale | undefined;
 }) => {
   const dir = textDirectionOf(locale);
+
+  const headingProps =
+    titleDir === undefined && titleLang === undefined
+      ? null
+      : { dir: titleDir, lang: titleLang };
 
   return [
     `<!doctype html><html lang="${locale}" dir="${dir}" data-theme="mailquilt"><head><meta charset="utf-8">`,
@@ -304,13 +315,13 @@ export const page = ({
           sender === undefined
             ? null
             : h("p", { className: "mq-public-sender" }, sender),
-          h("h1", null, title),
+          h("h1", headingProps, title),
           body
         ),
-        renderOrgNoticeFooter(footer, locale),
         h(
           "footer",
           { className: "mq-public-footer", dir: "ltr", lang: "en" },
+          renderOrgNoticeFooter(footer, locale),
           h(
             "span",
             null,

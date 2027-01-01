@@ -106,4 +106,56 @@ describe("reconfirm public pages", () => {
     assert.isTrue(hrefs.has("https://example.ca/privacy"));
     assert.isTrue(hrefs.has("mailto:privacy@example.ca"));
   });
+
+  it("stamps lang='en' dir='ltr' on English fallback blocks when rendering RTL locales", () => {
+    for (const locale of ["ar", "he", "fa", "ur"] as const) {
+      const promptHtml = reconfirmConsentPage(
+        { ...baseReconfirmation, recipientLocale: locale },
+        "/reconfirm?token=test"
+      );
+
+      assert.include(promptHtml, `<html lang="${locale}" dir="rtl"`);
+      assert.include(promptHtml, '<h1 dir="ltr" lang="en">');
+      assert.include(
+        promptHtml,
+        '<div class="mq-public-copy-fallback" dir="ltr" lang="en">'
+      );
+
+      const confirmedHtml = reconfirmedConsentPage({
+        ...baseReconfirmation,
+        consentExpiresAt: null,
+        legalBasis: "express",
+        recipientLocale: locale,
+      });
+
+      assert.include(confirmedHtml, '<h1 dir="ltr" lang="en">');
+      assert.include(
+        confirmedHtml,
+        '<div class="mq-public-copy-fallback" dir="ltr" lang="en">'
+      );
+
+      const unavailableHtml = unavailableReconfirmLinkPage(undefined, locale);
+
+      assert.include(unavailableHtml, '<h1 dir="ltr" lang="en">');
+      assert.include(unavailableHtml, '<p dir="ltr" lang="en">');
+
+      const limitedHtml = rateLimitedReconfirmPage(undefined, locale);
+
+      assert.include(limitedHtml, '<h1 dir="ltr" lang="en">');
+      assert.include(limitedHtml, '<p dir="ltr" lang="en">');
+    }
+
+    const frHtml = reconfirmConsentPage(
+      { ...baseReconfirmation, recipientLocale: "fr" },
+      "/reconfirm?token=test"
+    );
+
+    const frMain = frHtml.slice(
+      frHtml.indexOf("<main"),
+      frHtml.indexOf("</main>")
+    );
+
+    assert.notInclude(frMain, 'lang="en"');
+    assert.notInclude(frMain, "mq-public-copy-fallback");
+  });
 });
