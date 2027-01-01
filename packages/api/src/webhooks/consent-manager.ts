@@ -47,17 +47,22 @@ const STRICT_UTF8_DECODER = new TextDecoder("utf-8", {
 });
 
 const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
-const encodeReceipt = Schema.encodeSync(ConsentManagerWithdrawalReceipt);
+
+const ConsentManagerWithdrawalReceiptJson = Schema.toCodecJson(
+  ConsentManagerWithdrawalReceipt
+);
+
+const encodeReceipt = Schema.encodeSync(ConsentManagerWithdrawalReceiptJson);
 
 const decodePayload = Schema.decodeUnknownOption(
-  Schema.fromJsonString(ConsentManagerWithdrawalRequest)
+  Schema.fromJsonString(Schema.toCodecJson(ConsentManagerWithdrawalRequest))
 );
 
 const jsonResponse = (
   status: number,
   body:
     | { readonly error: string }
-    | typeof ConsentManagerWithdrawalReceipt.Encoded,
+    | typeof ConsentManagerWithdrawalReceiptJson.Encoded,
   extraHeaders?: Record<string, string>
 ) =>
   HttpServerResponse.text(JSON.stringify(body), {

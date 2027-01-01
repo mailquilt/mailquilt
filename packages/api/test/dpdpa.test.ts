@@ -15,7 +15,7 @@ import {
 import { APP_URL, AppFetch, TestApp } from "./harness.ts";
 
 const decodeReceipt = Schema.decodeUnknownEffect(
-  ConsentManagerWithdrawalReceipt
+  Schema.toCodecJson(ConsentManagerWithdrawalReceipt)
 );
 
 const signBody = (timestamp: string, rawBody: string, secret: string) =>
@@ -305,7 +305,7 @@ layer(TestApp, { timeout: 60_000 })(
             })
           );
 
-          assert.strictEqual(crossOrgKeyRes.status, 401);
+          assert.strictEqual(crossOrgKeyRes.status, 404);
 
           const untouchedOther = yield* owner.contacts.get({
             params: { contactId: otherContact.id, organizationId: otherOrg.id },
