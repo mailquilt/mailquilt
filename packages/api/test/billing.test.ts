@@ -2041,6 +2041,7 @@ layer(
       "DELETE /api/organizations/{organizationId}/integrations/address-verification",
       "DELETE /api/organizations/{organizationId}/integrations/ai-writing",
       "DELETE /api/organizations/{organizationId}/invitations/{invitationId}",
+      "DELETE /api/organizations/{organizationId}/members/me",
       "DELETE /api/organizations/{organizationId}/members/{memberId}",
       "DELETE /api/organizations/{organizationId}/ownership-transfer/{transferId}",
       "DELETE /api/organizations/{organizationId}/outbound-webhooks/{outboundWebhookId}",
