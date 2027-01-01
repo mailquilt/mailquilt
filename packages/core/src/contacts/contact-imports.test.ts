@@ -3,12 +3,16 @@ import {
   ContactImportIdSchema,
   ContactImportNotFound,
   OrganizationIdSchema,
+  ProviderConnectionIdSchema,
+  SesConnection,
 } from "@repo/domain";
-import { Effect, Exit, Layer, Option, Ref, Stream } from "effect";
+import { DateTime, Effect, Exit, Layer, Option, Ref, Stream } from "effect";
 
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
 import { Integrations } from "../address-checks/integrations.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { ProviderConnections } from "../providers/provider-connections.ts";
+import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
 import { Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import type { QueueMessage } from "../queue/queue.ts";
 import { ScriptedDnsLive } from "../sending-domains/scripted-dns.ts";
@@ -257,6 +261,115 @@ describe("Contact CSV import lifecycle", () => {
         );
 
         assert.isTrue(Exit.isFailure(exit));
+      })
+  );
+
+  it.effect(
+    "enqueues downstream provider suppression sync for imported bounces, complaints, and opt-outs",
+    () =>
+      Effect.gen(function* syncsImportedSuppressionsAndOptOuts() {
+        const enqueued = yield* Ref.make<readonly QueueMessage[]>([]);
+
+        const sesId = ProviderConnectionIdSchema.make(
+          "pcn_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const now = DateTime.makeUnsafe("2026-12-20T12:00:00Z");
+
+        const sesConnection = new SesConnection({
+          createdAt: now,
+          defaultForCampaigns: true,
+          defaultForTransactional: true,
+          emailsPerMinute: null,
+          from: { email: "news@acme.example", name: "Acme" },
+          id: sesId,
+          name: "Primary SES",
+          provider: "ses",
+          ses: {
+            authMode: "access-key",
+            bouncePreflight: null,
+            configurationSetName: null,
+            enforcementStatus: null,
+            healthCheckedAt: null,
+            productionAccessEnabled: true,
+            region: "us-east-1",
+            roleArn: null,
+            sendingEnabled: true,
+            snsConfirmedAt: null,
+            tenantName: null,
+            tenantStatus: null,
+            tenantStatusCause: null,
+            tenantStatusOrigin: null,
+            tenantStatusUpdatedAt: null,
+          },
+          suppressionSync: {
+            enabled: true,
+            includeUnsubscribes: true,
+            lastError: null,
+            lastErrorAt: null,
+            retryingCount: 0,
+          },
+        });
+
+        const importsLayer = Layer.mock(ContactImports, {
+          processNextBatch: () =>
+            Effect.succeed({
+              hasMore: false,
+              optedOutEmails: ["optedout@example.com"],
+              suppressedEntries: [
+                { email: "bounced@example.com", reason: "hard-bounce" },
+                { email: "complained@example.com", reason: "complaint" },
+              ],
+            }),
+        });
+
+        const queueLayer = Layer.mock(Queue, {
+          enqueue: (messages) =>
+            Ref.update(enqueued, (existing) => [...existing, ...messages]),
+        });
+
+        yield* processContactImport(IMPORT_MESSAGE).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              importsLayer,
+              queueLayer,
+              ScriptedDnsLive,
+              Layer.mock(AddressVerifier, {}),
+              Layer.mock(Integrations, {
+                withAddressVerificationCredentials: Effect.succeed(
+                  Option.none()
+                ),
+              }),
+              Layer.mock(ProviderConnections, {
+                all: Effect.succeed([sesConnection]),
+              }),
+              Layer.succeed(CurrentOrganization, { id: ORG_ID })
+            )
+          )
+        );
+
+        const jobs = yield* Ref.get(enqueued);
+
+        assert.deepStrictEqual(jobs, [
+          new SyncProviderSuppression({
+            email: "bounced@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: sesId,
+            reason: "hard-bounce",
+          }),
+          new SyncProviderSuppression({
+            email: "complained@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: sesId,
+            reason: "complaint",
+          }),
+          new SyncProviderSuppression({
+            email: "optedout@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: sesId,
+            reason: "unsubscribe",
+          }),
+        ]);
       })
   );
 });

@@ -300,7 +300,7 @@ export const PreferencesLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return false;
+                return "notFound" as const;
               }
 
               // WARNING: lock the target List row FOR KEY SHARE after Contacts and before updating Subscriptions to avoid AB-BA 40P01 deadlocks with ListsLive.remove.
@@ -336,9 +336,11 @@ export const PreferencesLive = Layer.effect(
                   source: "preferences",
                   userAgent: proof.userAgent,
                 });
+
+                return "unsubscribed" as const;
               }
 
-              return true;
+              return "unchanged" as const;
             })
           );
         }).pipe(Effect.orDie),

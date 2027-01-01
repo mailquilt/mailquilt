@@ -64,6 +64,7 @@ import { consumeRateLimit } from "../../security/rate-limiter.ts";
 import type { RateLimitInfo } from "../../security/rate-limiter.ts";
 import { catchNonInterruptCause } from "../../shared/catch-non-interrupt.ts";
 import { ProviderConnections } from "../provider-connections.ts";
+import { enqueueProviderSuppressionSyncEntries } from "../suppression-sync-service.ts";
 import { ImapClient } from "./imap-client.ts";
 import { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
 import {
@@ -771,6 +772,31 @@ const processPolledMessages = (input: {
           )
         )
       );
+
+      const suppressionSyncEntries: {
+        readonly email: string;
+        readonly reason: "hard-bounce" | "complaint";
+      }[] = [];
+
+      for (const outcome of result.outcomes) {
+        if (
+          (outcome.kind === "hard-bounce" || outcome.kind === "complaint") &&
+          outcome.recipientEmail !== null &&
+          outcome.recipientEmail.trim() !== ""
+        ) {
+          suppressionSyncEntries.push({
+            email: outcome.recipientEmail.trim(),
+            reason: outcome.kind,
+          });
+        }
+      }
+
+      if (suppressionSyncEntries.length > 0) {
+        yield* enqueueProviderSuppressionSyncEntries(
+          input.organizationId,
+          suppressionSyncEntries
+        );
+      }
 
       recorded = result.recordedCount;
     }

@@ -52,6 +52,11 @@ import {
   CurrentOrganization,
   currentOrganizationId,
 } from "../organizations/current-organization.ts";
+import {
+  enqueueProviderSuppressionSync,
+  enqueueProviderSuppressionSyncEntries,
+} from "../providers/suppression-sync-service.ts";
+import type { ProviderSuppressionReason } from "../providers/suppression-sync.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import type { PendingSubscription } from "./contacts.ts";
@@ -113,6 +118,11 @@ export interface ContactImportSkippedRowExportBatch {
 /** Outcome of processing one batch of a started Contact CSV import. */
 export interface ContactImportBatchResult {
   readonly hasMore: boolean;
+  readonly optedOutEmails?: readonly string[];
+  readonly suppressedEntries?: readonly {
+    readonly email: string;
+    readonly reason: ProviderSuppressionReason;
+  }[];
 }
 
 /** Port: Contact CSV import jobs and staged rows for the current Organization. */
@@ -686,6 +696,27 @@ export const processContactImport = (
           enqueuePending,
           isLastBatchInDelivery ? () => queue.enqueue([message]) : undefined
         );
+
+        if (
+          result.suppressedEntries !== undefined &&
+          result.suppressedEntries.length > 0
+        ) {
+          yield* enqueueProviderSuppressionSyncEntries(
+            message.organizationId,
+            result.suppressedEntries
+          );
+        }
+
+        if (
+          result.optedOutEmails !== undefined &&
+          result.optedOutEmails.length > 0
+        ) {
+          yield* enqueueProviderSuppressionSync(
+            message.organizationId,
+            "unsubscribe",
+            result.optedOutEmails
+          );
+        }
 
         if (!result.hasMore) {
           yield* whenTelemetryEnabled(

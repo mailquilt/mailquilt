@@ -2263,6 +2263,7 @@ export const ContactsLive = Layer.effect(
                       sql`(lower(${suppressions.email}) = lower(${locked.email}) or ${suppressions.emailHash} = ${emailHash})`
                     )
                   )
+                  .orderBy(asc(suppressions.id))
                   .for("update")
                   .pipe(Effect.orDie);
 

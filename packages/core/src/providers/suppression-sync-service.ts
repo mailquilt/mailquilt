@@ -303,11 +303,14 @@ const shouldSkipDueToSettingsOrRemoval = (
   opened: ProviderConnectionWithCredentials,
   message: SyncProviderSuppression,
   attempt: number,
-  isStillSuppressed:
-    | ((
-        emailAddress: string
-      ) => Effect.Effect<boolean, never, CurrentOrganization>)
-    | undefined
+  options?: {
+    readonly isStillOptedOut?: (
+      emailAddress: string
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
+    readonly isStillSuppressed?: (
+      emailAddress: string
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
+  }
 ) =>
   Effect.gen(function* checkShouldSkip() {
     if (!isEligibleForSync(opened.connection, message.reason)) {
@@ -327,8 +330,11 @@ const shouldSkipDueToSettingsOrRemoval = (
       return true;
     }
 
-    if (message.reason === "manual" && isStillSuppressed !== undefined) {
-      const stillSuppressed = yield* isStillSuppressed(message.email);
+    if (
+      message.reason === "manual" &&
+      options?.isStillSuppressed !== undefined
+    ) {
+      const stillSuppressed = yield* options.isStillSuppressed(message.email);
 
       if (!stillSuppressed) {
         yield* releaseRetrySlot(
@@ -338,6 +344,30 @@ const shouldSkipDueToSettingsOrRemoval = (
         );
 
         return true;
+      }
+    }
+
+    if (
+      message.reason === "unsubscribe" &&
+      options?.isStillOptedOut !== undefined
+    ) {
+      const stillOptedOut = yield* options.isStillOptedOut(message.email);
+
+      if (!stillOptedOut) {
+        const stillSuppressed =
+          options.isStillSuppressed === undefined
+            ? false
+            : yield* options.isStillSuppressed(message.email);
+
+        if (!stillSuppressed) {
+          yield* releaseRetrySlot(
+            connections,
+            message.providerConnectionId,
+            attempt
+          );
+
+          return true;
+        }
       }
     }
 
@@ -398,6 +428,9 @@ export const syncProviderSuppression = (
   message: SyncProviderSuppression,
   pgBossAttempt = 1,
   options?: {
+    readonly isStillOptedOut?: (
+      emailAddress: string
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
     readonly isStillSuppressed?: (
       emailAddress: string
     ) => Effect.Effect<boolean, never, CurrentOrganization>;
@@ -422,7 +455,7 @@ export const syncProviderSuppression = (
       opened,
       message,
       attempt,
-      options?.isStillSuppressed
+      options
     );
 
     if (skip) {
@@ -440,13 +473,18 @@ export const syncProviderSuppression = (
     );
 
     if (pushResult._tag === "ok") {
-      if (
-        pushResult.outcome &&
-        connections.recordSuppressionSyncSuccess !== undefined
-      ) {
-        yield* connections.recordSuppressionSyncSuccess(
+      if (pushResult.outcome) {
+        if (connections.recordSuppressionSyncSuccess !== undefined) {
+          yield* connections.recordSuppressionSyncSuccess(
+            message.providerConnectionId,
+            { wasRetry: attempt > 1 }
+          );
+        }
+      } else {
+        yield* releaseRetrySlot(
+          connections,
           message.providerConnectionId,
-          { wasRetry: attempt > 1 }
+          attempt
         );
       }
 

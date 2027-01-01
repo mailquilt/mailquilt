@@ -1,6 +1,6 @@
 import { assert, layer } from "@effect/vitest";
 import { SesOutbox } from "@repo/core/testing";
-import { Duration, Effect, Redacted } from "effect";
+import { Duration, Effect, Redacted, Stream } from "effect";
 
 import {
   ownOrganization,
@@ -293,6 +293,52 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                 op.emailAddress === "optout-synced@example.com" &&
                 op.reason === "BOUNCE" &&
                 op.tenantName === "acme-tenant"
+            )
+          );
+
+          const csv = [
+            "Email Address,Status",
+            "imported-bounce@example.com,cleaned",
+            "imported-optout@example.com,unsubscribed",
+          ].join("\n");
+
+          const uploaded = yield* client.contactImports.upload({
+            params,
+            payload: Stream.fromIterable([new TextEncoder().encode(csv)]),
+            query: {
+              filename: "mailchimp-export.csv",
+              sourcePlatform: "mailchimp",
+            },
+          });
+
+          yield* client.contactImports.start({
+            params: { ...params, importId: uploaded.id },
+            payload: {
+              listIds: [list.id],
+              mapping: { emailColumn: 0, fields: {} },
+              optOutUnsubscribed: true,
+            },
+          });
+
+          const importDelivered = yield* worker.deliverAll;
+
+          assert.isTrue(
+            importDelivered.some(
+              (msg) =>
+                msg._tag === "SyncProviderSuppression" &&
+                msg.providerConnectionId === ses.id &&
+                msg.email === "imported-bounce@example.com" &&
+                msg.reason === "hard-bounce"
+            )
+          );
+
+          assert.isTrue(
+            importDelivered.some(
+              (msg) =>
+                msg._tag === "SyncProviderSuppression" &&
+                msg.providerConnectionId === ses.id &&
+                msg.email === "imported-optout@example.com" &&
+                msg.reason === "unsubscribe"
             )
           );
         })

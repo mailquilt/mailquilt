@@ -488,4 +488,97 @@ describe("manual suppression SES tenant sync", () => {
         ]);
       })
   );
+
+  it.effect(
+    "syncs manual suppression removals to account-level SES connections without tenantName and swallows enqueue defects after local deletion",
+    () =>
+      Effect.gen(function* syncsAccountLevelSesAndSwallowsEnqueueDefects() {
+        const accountSesConn = makeSesConnection(PLAIN_CONN_ID, null, true);
+        const enqueued: QueueMessage[] = [];
+
+        const deletedAddresses: {
+          readonly emailAddress: string;
+          readonly tenantName: string | null;
+        }[] = [];
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Queue, {
+            enqueue: (messages) =>
+              Effect.sync(() => {
+                enqueued.push(...messages);
+              }),
+          }),
+          Layer.mock(Suppressions, {
+            reasonByEmail: () => Effect.succeed(null),
+            removeReturningEmail: () =>
+              Effect.succeed("account-level@example.com"),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([accountSesConn]),
+            withCredentials: () =>
+              Effect.succeed({
+                connection: accountSesConn,
+                credentials: {
+                  accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+                  secretAccessKey: Redacted.make("secret"),
+                },
+                provider: "ses" as const,
+              }),
+          }),
+          Layer.mock(SesProvider, {
+            deleteSuppressedDestination: (settings, emailAddress) =>
+              Effect.sync(() => {
+                deletedAddresses.push({
+                  emailAddress,
+                  tenantName: settings.account.tenantName ?? null,
+                });
+              }),
+          })
+        );
+
+        yield* removeSuppression(SUPPRESSION_ID).pipe(Effect.provide(layer));
+
+        assert.deepStrictEqual(enqueued, [
+          new SyncSesTenantSuppressions({
+            action: "remove",
+            emails: ["account-level@example.com"],
+            organizationId: ORG_ID,
+          }),
+        ]);
+
+        yield* syncSesTenantSuppressions(
+          new SyncSesTenantSuppressions({
+            action: "remove",
+            emails: ["account-level@example.com"],
+            organizationId: ORG_ID,
+          })
+        ).pipe(Effect.provide(layer));
+
+        assert.deepStrictEqual(deletedAddresses, [
+          {
+            emailAddress: "account-level@example.com",
+            tenantName: null,
+          },
+        ]);
+
+        const failingQueueLayer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Queue, {
+            enqueue: () => Effect.die(new Error("queue unavailable")),
+          }),
+          Layer.mock(Suppressions, {
+            removeReturningEmail: () =>
+              Effect.succeed("committed-delete@example.com"),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([accountSesConn]),
+          })
+        );
+
+        yield* removeSuppression(SUPPRESSION_ID).pipe(
+          Effect.provide(failingQueueLayer)
+        );
+      })
+  );
 });

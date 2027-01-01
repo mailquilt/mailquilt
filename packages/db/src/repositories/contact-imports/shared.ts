@@ -1,6 +1,7 @@
 import type {
   CredentialCipher,
   ImportEmailVerificationResult,
+  ProviderSuppressionReason,
 } from "@repo/core";
 import type {
   AddressFlag,
@@ -46,6 +47,13 @@ export interface ContactImportDeps {
 export const FIELD_UPSERT_CHUNK_SIZE = 2000;
 
 export const NO_IMPORTED_LISTS: readonly string[] = [];
+
+export const NO_OPTED_OUT_EMAILS: readonly string[] = [];
+
+export const NO_SUPPRESSED_ENTRIES: readonly {
+  readonly email: string;
+  readonly reason: ProviderSuppressionReason;
+}[] = [];
 
 export const SUBSCRIPTION_INSERT_CHUNK_SIZE = 2000;
 
@@ -313,7 +321,9 @@ export const emptyBatchOutcome = (
   cleanupStagedRows,
   hasMore: false,
   importedListIds: NO_IMPORTED_LISTS,
+  optedOutEmails: NO_OPTED_OUT_EMAILS,
   retry,
+  suppressedEntries: NO_SUPPRESSED_ENTRIES,
 });
 
 export const buildSkippedRowPagePayload = ({

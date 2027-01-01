@@ -154,7 +154,7 @@ const readPostmarkSuppressionResult = (
           detail:
             "Postmark returned an unreadable response while syncing a suppression.",
           retryAfterSeconds: null,
-          retryable: false,
+          retryable: true,
           statusCode: response.status,
         })
     ),
@@ -166,7 +166,15 @@ const readPostmarkSuppressionResult = (
       const decoded = decodeSuppressionSyncResponse(text);
 
       if (Option.isNone(decoded)) {
-        return Effect.void;
+        return Effect.fail(
+          new ProviderSuppressionSyncError({
+            detail:
+              "Postmark returned an unreadable response while syncing a suppression.",
+            retryAfterSeconds: null,
+            retryable: true,
+            statusCode: response.status,
+          })
+        );
       }
 
       const items = decoded.value.Suppressions ?? [];

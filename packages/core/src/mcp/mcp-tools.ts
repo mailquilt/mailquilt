@@ -22,6 +22,7 @@ import {
   findUnresolvedSegmentReference,
   GMAIL_CLIP_LIMIT_BYTES,
   isFeedbackCapableConnection,
+  isSubscriptionConsentExpired,
   lintAppleIntelligenceOpening,
   ListIdSchema,
   MCP_APPROVAL_TTL_HOURS,
@@ -55,7 +56,7 @@ import {
 } from "../campaigns/campaigns.ts";
 import { listContacts } from "../contacts/contacts.ts";
 import { Segments } from "../contacts/segments.ts";
-import { listSuppressions } from "../contacts/suppressions.ts";
+import { listSuppressions, Suppressions } from "../contacts/suppressions.ts";
 import { DeploymentMode, PublicUrl } from "../instance/instance-config.ts";
 import { listLists } from "../lists/lists.ts";
 import { CurrentMembership } from "../organizations/current-membership.ts";
@@ -599,7 +600,7 @@ const findExactContactByEmail = (email: string) =>
     return null;
   });
 
-const findExactSuppressionByEmail = (email: string) =>
+const findPlaintextSuppressionByEmail = (email: string) =>
   Effect.gen(function* scanSuppressionsForExactEmail() {
     let after: Parameters<typeof listSuppressions>[0]["after"];
 
@@ -624,6 +625,53 @@ const findExactSuppressionByEmail = (email: string) =>
     }
 
     return null;
+  });
+
+const findExactSuppressionByEmail = (email: string) =>
+  Effect.gen(function* lookupExactSuppressionByEmail() {
+    const suppressions = yield* Suppressions;
+
+    if (suppressions.reasonByEmail !== undefined) {
+      const reason = yield* suppressions.reasonByEmail(email);
+
+      if (reason === null) {
+        return null;
+      }
+
+      const plaintextMatch = yield* findPlaintextSuppressionByEmail(email);
+
+      if (plaintextMatch !== null) {
+        return {
+          createdAt: plaintextMatch.createdAt,
+          email: plaintextMatch.email,
+          erased: false,
+          id: plaintextMatch.id,
+          reason,
+        };
+      }
+
+      return {
+        createdAt: null,
+        email: null,
+        erased: true,
+        id: null,
+        reason,
+      };
+    }
+
+    const plaintextMatch = yield* findPlaintextSuppressionByEmail(email);
+
+    if (plaintextMatch === null) {
+      return null;
+    }
+
+    return {
+      createdAt: plaintextMatch.createdAt,
+      email: plaintextMatch.email,
+      erased: plaintextMatch.erased,
+      id: plaintextMatch.id,
+      reason: plaintextMatch.reason,
+    };
   });
 
 const findExactTransactionalByEmail = (email: string) =>
@@ -1341,24 +1389,57 @@ const diagnoseEmailAddress = (
       "transactional:read",
     ]);
 
-    const [exactContact, exactSuppression, recentTransactional] =
+    const [exactContact, exactSuppression, recentTransactional, now] =
       yield* Effect.all([
         findExactContactByEmail(email),
         findExactSuppressionByEmail(email),
         canReadTransactional
           ? findExactTransactionalByEmail(email)
           : Effect.succeed([]),
+        DateTime.now,
       ]);
 
     if (exactSuppression !== null) {
       findings.push(
-        `Address '${email}' is suppressed (reason: ${exactSuppression.reason}), blocking delivery.`
+        exactSuppression.erased
+          ? `Address '${email}' is suppressed via a GDPR-erased keyed-hash record (reason: ${exactSuppression.reason}), blocking delivery.`
+          : `Address '${email}' is suppressed (reason: ${exactSuppression.reason}), blocking delivery.`
       );
     }
 
     if (exactContact !== null && exactContact.optedOutAt !== null) {
       findings.push(
         `Contact '${email}' has an Organization-wide marketing opt-out.`
+      );
+    }
+
+    const diagnosedSubscriptions =
+      exactContact === null
+        ? []
+        : exactContact.subscriptions.map((sub) => {
+            const consentExpired =
+              sub.status === "subscribed" &&
+              isSubscriptionConsentExpired(sub, now);
+
+            return {
+              consentExpired,
+              consentExpiresAt:
+                sub.consentExpiresAt === null
+                  ? null
+                  : DateTime.formatIso(sub.consentExpiresAt),
+              legalBasis: sub.legalBasis,
+              listId: sub.listId,
+              status: sub.status,
+            };
+          });
+
+    const expiredSubscriptions = diagnosedSubscriptions.filter(
+      (sub) => sub.consentExpired
+    );
+
+    if (expiredSubscriptions.length > 0) {
+      findings.push(
+        `Contact '${email}' has expired implied consent on ${expiredSubscriptions.length} subscribed List(s) (${expiredSubscriptions.map((sub) => sub.listId).join(", ")}), excluding them from marketing sends.`
       );
     }
 
@@ -1379,18 +1460,19 @@ const diagnoseEmailAddress = (
                 exactContact.optedOutAt === null
                   ? null
                   : DateTime.formatIso(exactContact.optedOutAt),
-              subscriptions: exactContact.subscriptions.map((sub) => ({
-                listId: sub.listId,
-                status: sub.status,
-              })),
+              subscriptions: diagnosedSubscriptions,
             },
       recentTransactional,
       suppression:
         exactSuppression === null
           ? null
           : {
-              createdAt: DateTime.formatIso(exactSuppression.createdAt),
+              createdAt:
+                exactSuppression.createdAt === null
+                  ? null
+                  : DateTime.formatIso(exactSuppression.createdAt),
               email: exactSuppression.email,
+              erased: exactSuppression.erased,
               id: exactSuppression.id,
               reason: exactSuppression.reason,
             },

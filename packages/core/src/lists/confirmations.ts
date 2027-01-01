@@ -41,7 +41,10 @@ import {
 import { BatchDeferred } from "../campaigns/campaign-errors.ts";
 import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
-import { CurrentOrganization } from "../organizations/current-organization.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -57,6 +60,7 @@ import {
   SMTP_FEEDBACK_HEADER,
 } from "../providers/smtp/smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "../queue/queue.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
@@ -406,6 +410,19 @@ const sendConfirmationWithClaim = (params: {
                 recipient: params.email.to,
                 source: "confirmation",
               })
+            ),
+            Effect.andThen(
+              bounced.kind === "hard-bounce"
+                ? currentOrganizationId.pipe(
+                    Effect.flatMap((organizationId) =>
+                      enqueueProviderSuppressionSync(
+                        organizationId,
+                        "hard-bounce",
+                        [params.email.to]
+                      )
+                    )
+                  )
+                : Effect.void
             ),
             Effect.andThen(
               // WARNING: never log the recipient's email address or message content (docs/security.md).

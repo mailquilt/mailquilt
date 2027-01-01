@@ -4,6 +4,7 @@ import {
   PostmarkProvider,
   SendGridProvider,
   SesProvider,
+  SesSetupConfig,
 } from "@repo/core";
 import type {
   MailgunSettings,
@@ -11,7 +12,7 @@ import type {
   SendGridSettings,
   SesSettings,
 } from "@repo/core";
-import { Duration, Effect, Fiber, Layer, Redacted } from "effect";
+import { Duration, Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
 import { mailgunProviderLayer } from "../src/mailgun.ts";
@@ -490,6 +491,183 @@ describe("downstream provider suppression sync adapters", () => {
                 defaultResponse: () => new Response("{}", { status: 201 }),
                 ip: "198.51.100.10",
                 leakedSecret: SECRET_SG,
+              })
+            )
+          )
+        )
+      )
+  );
+
+  it.effect(
+    "classifies SES STS 429/500 and mid-flight transport errors as retryable while keeping SSRF blocked host non-retryable",
+    () =>
+      Effect.gen(function* testSesStsAndHostErrors() {
+        const fake = yield* FakeHttp;
+        const ses = yield* SesProvider;
+        const push = ses.pushSuppression;
+
+        if (push === undefined) {
+          assert.fail("Expected SesProvider.pushSuppression to be defined");
+        }
+
+        const roleSettings: SesSettings = {
+          account: {
+            authMode: "iam-role",
+            configurationSetName: null,
+            region: "us-east-1",
+            roleArn: "arn:aws:iam::222222222222:role/mailquilt-ses-test",
+            tenantName: null,
+          },
+          credentials: {
+            authMode: "iam-role",
+            externalId: Redacted.make("ext-id-deterministic-01"),
+          },
+        };
+
+        yield* fake.enqueue({
+          body: "<ErrorResponse><Error><Code>Throttling</Code><Message>Rate exceeded</Message></Error></ErrorResponse>",
+          status: 429,
+        });
+
+        const sts429 = yield* Effect.flip(
+          push(roleSettings, {
+            emailAddress: TEST_EMAIL,
+            reason: "hard-bounce",
+          })
+        );
+
+        assert.strictEqual(sts429._tag, "ProviderSuppressionSyncError");
+        assert.isTrue(sts429.retryable);
+        assertNoLeaks(sts429.detail, SECRET_SES);
+
+        yield* fake.enqueue({
+          body: "<ErrorResponse><Error><Code>InternalFailure</Code><Message>STS outage</Message></Error></ErrorResponse>",
+          status: 500,
+        });
+
+        const sts500 = yield* Effect.flip(
+          push(roleSettings, {
+            emailAddress: TEST_EMAIL,
+            reason: "hard-bounce",
+          })
+        );
+
+        assert.strictEqual(sts500._tag, "ProviderSuppressionSyncError");
+        assert.isTrue(sts500.retryable);
+        assertNoLeaks(sts500.detail, SECRET_SES);
+
+        yield* fake.enqueue("read-error");
+
+        const stsDrop = yield* Effect.flip(
+          push(roleSettings, {
+            emailAddress: TEST_EMAIL,
+            reason: "hard-bounce",
+          })
+        );
+
+        assert.strictEqual(stsDrop._tag, "ProviderSuppressionSyncError");
+        assert.isTrue(stsDrop.retryable);
+        assertNoLeaks(stsDrop.detail, SECRET_SES);
+
+        yield* fake.failNextHostCheck("blocked");
+
+        const blocked = yield* Effect.flip(
+          push(
+            {
+              ...roleSettings,
+              account: { ...roleSettings.account, region: "eu-west-1" },
+            },
+            {
+              emailAddress: TEST_EMAIL,
+              reason: "hard-bounce",
+            }
+          )
+        );
+
+        assert.strictEqual(blocked._tag, "ProviderSuppressionSyncError");
+        assert.isFalse(blocked.retryable);
+        assertNoLeaks(blocked.detail, SECRET_SES);
+      }).pipe(
+        Effect.provide(
+          sesProviderLayer.pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                makeFakeHttpLayer({
+                  defaultResponse: () => new Response("{}", { status: 200 }),
+                  ip: "198.51.100.10",
+                  leakedSecret: SECRET_SES,
+                }),
+                Layer.succeed(SesSetupConfig, {
+                  hostedAwsAccountId: Option.some("111111111111"),
+                  hostedAwsCredentials: Option.some({
+                    accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+                    secretAccessKey: Redacted.make(SECRET_SES),
+                  }),
+                  roleTemplateUrl: "https://templates.example/role.yaml",
+                  userTemplateUrl: "https://templates.example/user.yaml",
+                })
+              )
+            )
+          )
+        )
+      )
+  );
+
+  it.effect(
+    "fails retryably when Postmark returns a malformed or truncated HTTP 200 suppression response",
+    () =>
+      Effect.gen(function* testPostmarkMalformed200() {
+        const fake = yield* FakeHttp;
+        const postmark = yield* PostmarkProvider;
+        const push = postmark.pushSuppression;
+
+        if (push === undefined) {
+          assert.fail(
+            "Expected PostmarkProvider.pushSuppression to be defined"
+          );
+        }
+
+        yield* fake.enqueue({
+          body: '{"Suppressions":[{"Status":"Suppressed"',
+          status: 200,
+        });
+
+        const truncated = yield* Effect.flip(
+          push(makePostmarkSettings(), {
+            emailAddress: TEST_EMAIL,
+            reason: "hard-bounce",
+          })
+        );
+
+        assert.strictEqual(truncated._tag, "ProviderSuppressionSyncError");
+        assert.isTrue(truncated.retryable);
+        assert.strictEqual(truncated.statusCode, 200);
+        assertNoLeaks(truncated.detail, SECRET_PM);
+
+        yield* fake.enqueue({
+          body: "<html>502 Bad Gateway</html>",
+          status: 200,
+        });
+
+        const htmlErr = yield* Effect.flip(
+          push(makePostmarkSettings(), {
+            emailAddress: TEST_EMAIL,
+            reason: "complaint",
+          })
+        );
+
+        assert.strictEqual(htmlErr._tag, "ProviderSuppressionSyncError");
+        assert.isTrue(htmlErr.retryable);
+        assert.strictEqual(htmlErr.statusCode, 200);
+        assertNoLeaks(htmlErr.detail, SECRET_PM);
+      }).pipe(
+        Effect.provide(
+          postmarkProviderLayer.pipe(
+            Layer.provideMerge(
+              makeFakeHttpLayer({
+                defaultResponse: () => new Response("{}", { status: 200 }),
+                ip: "198.51.100.10",
+                leakedSecret: SECRET_PM,
               })
             )
           )

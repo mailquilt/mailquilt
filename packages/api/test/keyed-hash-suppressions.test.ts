@@ -8,7 +8,7 @@ import {
   SmtpHost,
   SmtpPort,
 } from "@repo/domain";
-import { Effect, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
@@ -472,6 +472,107 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.deepStrictEqual(automationSent, []);
           assert.isDefined(controlContact.id);
+
+          const mcpKey = yield* client.apiKeys.create({
+            params,
+            payload: {
+              name: "MCP Diagnostics Key",
+              scopes: [
+                "automations:read",
+                "contacts:read",
+                "suppressions:read",
+                "transactional:read",
+              ],
+            },
+          });
+
+          const mcpRpcResponseSchema = Schema.Struct({
+            result: Schema.optionalKey(
+              Schema.Struct({
+                structuredContent: Schema.optionalKey(Schema.JsonObject),
+              })
+            ),
+          });
+
+          const decodeMcpRpc = Schema.decodeUnknownSync(mcpRpcResponseSchema);
+
+          const callMcp = (
+            id: number,
+            toolName: string,
+            args: Schema.JsonObject
+          ) =>
+            Effect.promise(async () => {
+              const response = await fetch(`${APP_URL}/mcp`, {
+                body: JSON.stringify({
+                  id,
+                  jsonrpc: "2.0",
+                  method: "tools/call",
+                  params: { arguments: args, name: toolName },
+                }),
+                headers: {
+                  authorization: `Bearer ${mcpKey.token}`,
+                  "content-type": "application/json",
+                },
+                method: "POST",
+              });
+
+              return {
+                json: decodeMcpRpc(await response.json()),
+                status: response.status,
+              };
+            });
+
+          const erasedDiag = yield* callMcp(1, "diagnose_delivery", {
+            email: erasedEmail,
+          });
+
+          assert.strictEqual(erasedDiag.status, 200);
+
+          const diagStructured = erasedDiag.json.result?.structuredContent;
+
+          assert.deepStrictEqual(diagStructured?.suppression, {
+            createdAt: null,
+            email: null,
+            erased: true,
+            id: null,
+            reason: "unsubscribed",
+          });
+
+          assert.isFalse(/[0-9a-f]{64}/u.test(JSON.stringify(erasedDiag.json)));
+
+          const autoCheck = yield* callMcp(2, "inspect_automation_run", {
+            automationId: automation.id,
+            contactEmail: erasedEmail,
+          });
+
+          assert.strictEqual(autoCheck.status, 200);
+          assert.deepStrictEqual(
+            autoCheck.json.result?.structuredContent?.contactEligibility,
+            {
+              email: erasedEmail,
+              exists: true,
+              optedOut: false,
+              suppressed: true,
+              suppressionReason: "unsubscribed",
+            }
+          );
+
+          const complaintCheck = yield* callMcp(3, "inspect_automation_run", {
+            automationId: automation.id,
+            contactEmail: complaintEmail,
+          });
+
+          assert.strictEqual(complaintCheck.status, 200);
+          assert.deepStrictEqual(
+            complaintCheck.json.result?.structuredContent?.contactEligibility,
+            {
+              email: complaintEmail,
+              exists: false,
+              optedOut: false,
+              suppressed: true,
+              suppressionReason: "complaint",
+            }
+          );
         })
     );
   }

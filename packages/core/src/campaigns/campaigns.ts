@@ -179,6 +179,7 @@ import {
 } from "../providers/provider.ts";
 import type { ProviderConnectionWithCredentials } from "../providers/provider.ts";
 import type {
+  RejectedRecipient,
   SendBounced,
   SyncBounceKind,
   SendDeferred,
@@ -193,7 +194,10 @@ import {
 } from "../providers/smtp/smtp-feedback-token.ts";
 import type { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
-import { syncProviderSuppression } from "../providers/suppression-sync-service.ts";
+import {
+  enqueueProviderSuppressionSync,
+  syncProviderSuppression,
+} from "../providers/suppression-sync-service.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import type { QueueMessage } from "../queue/queue.ts";
 import { Scheduler } from "../queue/scheduler.ts";
@@ -332,7 +336,10 @@ export type RecipientOutcome =
       readonly contactId: ContactId;
       readonly mailboxProvider?: MailboxProvider | undefined;
       readonly openTrackingEnabled?: boolean | undefined;
-      readonly sent: { readonly messageId: string };
+      readonly sent: {
+        readonly messageId: string;
+        readonly rejectedRecipients?: readonly RejectedRecipient[];
+      };
     }
   | {
       readonly clickTrackingEnabled?: boolean | undefined;
@@ -3498,6 +3505,46 @@ const isOrganizationHardQuotaReached = requireSoftBufferVolumeAvailable.pipe(
 
 const CAMPAIGN_BOUNCE_WEBHOOK_EVENTS = ["email.bounced"] as const;
 
+const enqueueCampaignSyncBounceSuppressions = (
+  organizationId: OrganizationId,
+  outcomes: readonly RecipientOutcome[],
+  recipientEmailByContactId: ReadonlyMap<ContactId, string | null>
+) =>
+  Effect.gen(function* enqueueSyncBounceSuppressions() {
+    const hardBounceEmails: string[] = [];
+
+    for (const outcome of outcomes) {
+      if ("failed" in outcome) {
+        if (outcome.syncBounce === "hard-bounce") {
+          const email = recipientEmailByContactId.get(outcome.contactId);
+
+          if (email !== undefined && email !== null && email.trim() !== "") {
+            hardBounceEmails.push(email);
+          }
+        }
+      } else {
+        for (const rejected of outcome.sent.rejectedRecipients ?? []) {
+          if (
+            rejected.bounceKind === "hard-bounce" &&
+            rejected.email.trim() !== ""
+          ) {
+            hardBounceEmails.push(rejected.email);
+          }
+        }
+      }
+    }
+
+    if (hardBounceEmails.length === 0) {
+      return;
+    }
+
+    yield* enqueueProviderSuppressionSync(
+      organizationId,
+      "hard-bounce",
+      hardBounceEmails
+    );
+  });
+
 const emitCampaignSyncBounceWebhooks = (
   campaignId: CampaignId,
   outcomes: readonly RecipientOutcome[],
@@ -4099,6 +4146,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
           yield* emitCampaignSyncBounceWebhooks(
             message.campaignId,
+            outcomes,
+            recipientEmailByContactId
+          );
+
+          yield* enqueueCampaignSyncBounceSuppressions(
+            message.organizationId,
             outcomes,
             recipientEmailByContactId
           );
@@ -4919,6 +4972,32 @@ const advanceCampaignWarmup = (message: AdvanceCampaignWarmup) =>
     );
   }).pipe(asQueuedFor(message));
 
+const isEmailCurrentlyOptedOut = (emailAddress: string) =>
+  Effect.gen(function* checkEmailStillOptedOut() {
+    const contactsOpt = yield* Effect.serviceOption(Contacts);
+
+    if (
+      Option.isNone(contactsOpt) ||
+      contactsOpt.value.findIdByEmail === undefined
+    ) {
+      return true;
+    }
+
+    const contactId = yield* contactsOpt.value.findIdByEmail(emailAddress);
+
+    if (contactId === null) {
+      return false;
+    }
+
+    const contact = yield* contactsOpt.value.get(contactId).pipe(Effect.option);
+
+    if (Option.isNone(contact)) {
+      return false;
+    }
+
+    return contact.value.optedOutAt !== null;
+  });
+
 /**
  * Does the work one queue message asks for (`EvaluateCampaignSample`,
  * `ProcessContactImport`, `SendCampaignBatch`, `SendConfirmationEmail`, or
@@ -5012,6 +5091,7 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "SyncProviderSuppression") {
       return yield* syncProviderSuppression(message, attempt, {
+        isStillOptedOut: isEmailCurrentlyOptedOut,
         isStillSuppressed: isEmailCurrentlySuppressed,
       }).pipe(asQueuedFor(message));
     }
