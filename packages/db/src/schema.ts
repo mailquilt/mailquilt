@@ -383,8 +383,12 @@ export const organizations = pgTable(
     privacyNoticeUrl: text("privacy_notice_url"),
     /** Optional Grievance Officer contact or HTTPS/mailto URL (DPDPA Rule 3). */
     grievanceOfficerContact: text("grievance_officer_contact"),
-    /** Sealed ADR 0009 JSON ciphertext for the Organization's Consent Manager webhook signing secret (`cmsec_…`). */
+    /** Raw base64url ciphertext sealed under `CredentialCipher` (ADR 0009) for the Organization's Consent Manager webhook signing secret (`cmsec_…`). */
     consentManagerSecretCiphertext: text("consent_manager_secret_ciphertext"),
+    /** Key version in `ENCRYPTION_KEYS` that sealed `consent_manager_secret_ciphertext`. */
+    consentManagerSecretKeyVersion: integer(
+      "consent_manager_secret_key_version"
+    ),
     /** Short non-secret display prefix (`cmsec_…`) for the Consent Manager webhook signing secret. */
     consentManagerSecretPrefix: text("consent_manager_secret_prefix"),
     /** Default retention window (`0–365` days) for Transactional Message bodies and attachments (`0` = immediate redact-on-delivery). */
@@ -481,6 +485,14 @@ export const organizations = pgTable(
     check(
       "organizations_consent_manager_secret_pair_check",
       sql`(${table.consentManagerSecretCiphertext} is null) = (${table.consentManagerSecretPrefix} is null)`
+    ),
+    check(
+      "organizations_consent_manager_secret_key_version_check",
+      sql`${table.consentManagerSecretKeyVersion} is null or ${table.consentManagerSecretKeyVersion} >= 1`
+    ),
+    check(
+      "organizations_consent_manager_secret_version_pair_check",
+      sql`(${table.consentManagerSecretCiphertext} is null) = (${table.consentManagerSecretKeyVersion} is null)`
     ),
     check(
       "organizations_transactional_body_retention_days_check",
@@ -1073,6 +1085,15 @@ export const lists = pgTable(
   ]
 );
 
+/** Deferred unconfirmed double opt-in signup mutations applied only on `/confirm`. */
+interface PendingSignupState {
+  readonly customFields?: Readonly<
+    Record<string, string | number | boolean | null>
+  >;
+  readonly locale?: string | null;
+  readonly trackingOptIn?: boolean;
+}
+
 /**
  * A Contact's Subscription to one List (`sub_…`), with its status and how and
  * when consent was recorded. Its foreign keys include the Organization, so a
@@ -1093,6 +1114,10 @@ export const subscriptions = pgTable(
     }),
     consentSource: text("consent_source"),
     consentedAt: timestamp("consented_at", { withTimezone: true }),
+    /** Deferred unconfirmed double opt-in signup mutations applied only on `/confirm`. */
+    pendingSignupState: jsonb(
+      "pending_signup_state"
+    ).$type<PendingSignupState | null>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1158,6 +1183,10 @@ export const subscriptions = pgTable(
     check(
       "subscriptions_consent_pair_check",
       sql`(${table.consentSource} is null) = (${table.consentedAt} is null)`
+    ),
+    check(
+      "subscriptions_pending_signup_state_object_check",
+      sql`${table.pendingSignupState} is null or jsonb_typeof(${table.pendingSignupState}) = 'object'`
     ),
   ]
 );
@@ -1305,6 +1334,40 @@ export const contactConsentEvents = pgTable(
       "contact_consent_events_metadata_object_check",
       sql`${table.metadata} is null or jsonb_typeof(${table.metadata}) = 'object'`
     ),
+  ]
+);
+
+/**
+ * Durable idempotency ledger of Consent Manager withdrawal webhooks keyed by
+ * `(organization_id, withdrawal_id)` so retries stay idempotent even after
+ * Contacts are deleted (`contact_id` set to `NULL` via narrow FK).
+ */
+export const consentManagerWithdrawals = pgTable(
+  "consent_manager_withdrawals",
+  {
+    organizationId: text("organization_id").notNull(),
+    withdrawalId: text("withdrawal_id").notNull(),
+    contactId: text("contact_id"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.withdrawalId] }),
+    index("consent_manager_withdrawals_org_contact_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "consent_manager_withdrawals_org_fkey",
+    }).onDelete("cascade"),
+    // WARNING: the migration narrows this to `on delete set null (contact_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "consent_manager_withdrawals_contact_fkey",
+    }).onDelete("set null"),
   ]
 );
 
@@ -2186,6 +2249,8 @@ export const campaignRecipients = pgTable(
     campaignId: text("campaign_id").notNull(),
     contactId: text("contact_id").notNull(),
     email: text("email"),
+    /** Per-Organization keyed HMAC-SHA256 digest of the recipient's normalized email (ADR 0049). */
+    emailHash: text("email_hash"),
     batch: integer("batch").notNull(),
     isSample: boolean("is_sample").notNull().default(false),
     abPhase: text("ab_phase"),
@@ -2278,6 +2343,10 @@ export const campaignRecipients = pgTable(
       "campaign_recipients_resolved_locale_check",
       sql`${table.resolvedLocale} is null or (${table.resolvedLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.resolvedLocale}) <= 35)`
     ),
+    check(
+      "campaign_recipients_email_hash_format_check",
+      sql`${table.emailHash} is null or ${table.emailHash} ~ '^[0-9a-f]{64}$'`
+    ),
   ]
 );
 
@@ -2307,6 +2376,8 @@ export const campaignTotals = pgTable(
     humanClicked: integer("human_clicked").notNull().default(0),
     botClicks: integer("bot_clicks").notNull().default(0),
     reviewClicks: integer("review_clicks").notNull().default(0),
+    trackedDelivered: integer("tracked_delivered").notNull().default(0),
+    untrackedDelivered: integer("untracked_delivered").notNull().default(0),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -2326,6 +2397,10 @@ export const campaignTotals = pgTable(
     check(
       "campaign_totals_click_classification_non_negative_check",
       sql`${table.humanClicked} >= 0 and ${table.humanClicked} <= ${table.clicked} and ${table.botClicks} >= 0 and ${table.reviewClicks} >= 0`
+    ),
+    check(
+      "campaign_totals_tracking_delivered_non_negative_check",
+      sql`${table.trackedDelivered} >= 0 and ${table.untrackedDelivered} >= 0`
     ),
   ]
 );
@@ -4451,9 +4526,10 @@ export const providerWebhookDeliveries = pgTable(
       ],
       name: "provider_webhook_deliveries_conn_fkey",
     }).onDelete("set null"),
-    index("provider_webhook_deliveries_org_conn_idx")
-      .on(table.organizationId, table.providerConnectionId)
-      .where(sql`${table.providerConnectionId} is not null`),
+    index("provider_webhook_deliveries_org_conn_idx").on(
+      table.organizationId,
+      table.providerConnectionId
+    ),
     index("provider_webhook_deliveries_org_received_idx").on(
       table.organizationId,
       table.receivedAt,

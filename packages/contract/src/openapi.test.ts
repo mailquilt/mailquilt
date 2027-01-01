@@ -825,4 +825,43 @@ describe("OpenAPI security metadata", () => {
 
     expect(statusMismatches).toStrictEqual([]);
   });
+
+  it("enforces v0.13 contract invariants for revocations, rate limits, and unsupported suppression sync", () => {
+    const spec = mailquiltOpenApiDocument();
+    const operations = collectOperations(spec);
+
+    for (const operationId of [
+      "campaigns.revokeProofingLink",
+      "campaigns.revokeLiveReportLink",
+      "templates.revokeProofingLink",
+    ]) {
+      const response403 = operations.get(operationId)?.responses["403"];
+
+      expect(JSON.stringify(response403)).not.toContain(
+        "BillingAccountReadOnly"
+      );
+    }
+
+    for (const operationId of [
+      "invitations.preview",
+      "contacts.sendReconfirmation",
+    ]) {
+      const response429 = operations.get(operationId)?.responses["429"];
+
+      expect(response429, `${operationId} must declare 429`).toBeDefined();
+      expect(response429?.headers?.["Retry-After"]).toBeDefined();
+      expect(response429?.headers?.["RateLimit-Limit"]).toBeDefined();
+    }
+
+    for (const operationId of [
+      "providerConnections.create",
+      "providerConnections.update",
+    ]) {
+      const requestBodyJson = JSON.stringify(
+        operations.get(operationId)?.requestBody
+      );
+
+      expect(requestBodyJson).toContain('"enum":[false]');
+    }
+  });
 });

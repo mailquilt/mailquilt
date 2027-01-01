@@ -92,6 +92,7 @@ One `RateLimiter` port is used everywhere, including by Better Auth through its 
 | Organization / User | AI writing assistant completions (`POST /api/organizations/:organizationId/ai/complete`) | 60 per 10 minutes per user per Organization (`AI_WRITING_COMPLETE_LIMIT`) | Built |
 | User | Manual SMTP bounce-mailbox poll (`poll`), guided SES setup sessions, SES domain identity creation, SES bounce-loop simulator preflight (`ses-bounce-preflight`), Mailgun/SendGrid webhook setup, Postmark Broadcast stream creation, Postmark webhook setup, and ephemeral Cloudflare DNS pushes | 10 per 10 minutes each | Built |
 | User | Organization invitations (create and resend) | 10 per 10 minutes | Built |
+| IP | Invitation preview (`/api/invitations/preview`) | 30 per minute | Built |
 | IP | Invitation one-step account creation (`/api/invitations/accept-new-account`) | 5 per minute | Built |
 | Email address | Password reset request, magic link, verification email | 3 per hour | Built |
 | IP | Public signup form | 10 per minute | Built |

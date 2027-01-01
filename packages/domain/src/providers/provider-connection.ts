@@ -434,12 +434,10 @@ export const ProviderSuppressionSyncInput = Schema.Struct({
 
 /** Schema guard that allows omitting `suppressionSync` or passing `enabled: false` on unsupported providers while rejecting `enabled: true` with a clear validation message. */
 export const UnsupportedProviderSuppressionSyncInput = Schema.Struct({
-  enabled: Schema.Boolean.check(
-    Schema.makeFilter((value) => !value, {
-      message:
-        "Downstream suppression sync is not supported for SMTP or Lettermint connections.",
-    })
-  ),
+  enabled: Schema.Literal(false).annotate({
+    message:
+      "Downstream suppression sync is not supported for SMTP or Lettermint connections.",
+  }),
   includeUnsubscribes: Schema.optionalKey(Schema.Boolean),
 });
 
