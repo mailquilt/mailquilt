@@ -20,6 +20,11 @@ const orgKeyCacheByDb = new WeakMap<
   Map<OrganizationId, Uint8Array>
 >();
 
+const evictionGenerationByDb = new WeakMap<
+  EffectPgDatabase,
+  Map<OrganizationId, number>
+>();
+
 const getDbKeyCache = (db: EffectPgDatabase) => {
   let cache = orgKeyCacheByDb.get(db);
 
@@ -30,6 +35,22 @@ const getDbKeyCache = (db: EffectPgDatabase) => {
 
   return cache;
 };
+
+const getEvictionGenerationMap = (db: EffectPgDatabase) => {
+  let map = evictionGenerationByDb.get(db);
+
+  if (map === undefined) {
+    map = new Map();
+    evictionGenerationByDb.set(db, map);
+  }
+
+  return map;
+};
+
+const getEvictionGeneration = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId
+) => evictionGenerationByDb.get(db)?.get(organizationId) ?? 0;
 
 /** Caches an Organization's immutable 32-byte suppression hash key for this DB instance. */
 export const cacheOrganizationSuppressionHashKey = (
@@ -43,11 +64,60 @@ export const cacheOrganizationSuppressionHashKey = (
     const oldest = cache.keys().next().value;
 
     if (oldest !== undefined) {
+      const oldestBytes = cache.get(oldest);
+
+      if (oldestBytes !== undefined) {
+        oldestBytes.fill(0);
+      }
+
       cache.delete(oldest);
     }
   }
 
-  cache.set(organizationId, keyBytes);
+  const existing = cache.get(organizationId);
+
+  if (existing !== undefined) {
+    existing.fill(0);
+  }
+
+  cache.set(organizationId, Uint8Array.from(keyBytes));
+};
+
+/**
+ * Zeroes and removes an Organization's cached 32-byte suppression hash key
+ * after the Organization is deleted (ADR 0049 crypto-shredding).
+ */
+export const evictOrganizationSuppressionHashKey = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId
+) => {
+  const generations = getEvictionGenerationMap(db);
+
+  if (
+    generations.size >= MAX_CACHED_KEYS_PER_DB &&
+    !generations.has(organizationId)
+  ) {
+    const oldest = generations.keys().next().value;
+
+    if (oldest !== undefined) {
+      generations.delete(oldest);
+    }
+  }
+
+  generations.set(organizationId, (generations.get(organizationId) ?? 0) + 1);
+
+  const cache = orgKeyCacheByDb.get(db);
+
+  if (cache === undefined) {
+    return;
+  }
+
+  const cached = cache.get(organizationId);
+
+  if (cached !== undefined) {
+    cached.fill(0);
+    cache.delete(organizationId);
+  }
 };
 
 /** Row-bound AES-256-GCM AAD binding the sealed key to one Organization row. */
@@ -111,8 +181,10 @@ export const getOrganizationSuppressionHashKeyIfPresent = (
     const cached = getDbKeyCache(db).get(organizationId);
 
     if (cached !== undefined) {
-      return cached;
+      return Uint8Array.from(cached);
     }
+
+    const generationBefore = getEvictionGeneration(db, organizationId);
 
     const [row] = yield* db
       .select({
@@ -134,7 +206,9 @@ export const getOrganizationSuppressionHashKeyIfPresent = (
       row.version
     );
 
-    cacheOrganizationSuppressionHashKey(db, organizationId, keyBytes);
+    if (getEvictionGeneration(db, organizationId) === generationBefore) {
+      cacheOrganizationSuppressionHashKey(db, organizationId, keyBytes);
+    }
 
     return keyBytes;
   });
@@ -185,6 +259,8 @@ export const getOrCreateOrganizationSuppressionHashKey = (
       return existing;
     }
 
+    const generationBefore = getEvictionGeneration(db, organizationId);
+
     const {
       ciphertext,
       keyBytes: generated,
@@ -210,9 +286,11 @@ export const getOrCreateOrganizationSuppressionHashKey = (
       .pipe(Effect.orDie);
 
     if (updated !== undefined) {
-      cacheOrganizationSuppressionHashKey(db, organizationId, generated);
+      if (getEvictionGeneration(db, organizationId) === generationBefore) {
+        cacheOrganizationSuppressionHashKey(db, organizationId, generated);
+      }
 
-      return generated;
+      return Uint8Array.from(generated);
     }
 
     const raced = yield* getOrganizationSuppressionHashKeyIfPresent(

@@ -5,6 +5,7 @@ import {
   evaluateIspSpike,
   monthlySendLimitFor,
   OrganizationSendQuota,
+  OrganizationTwoFactorRequired,
   SendingDomainCheck,
 } from "@repo/domain";
 import type {
@@ -748,6 +749,7 @@ export const makeBillingOrganizationsHealthMethods = (deps: {
     });
 
   const setOrganizationSendQuota = (input: {
+    readonly actingUserTwoFactorEnabled?: boolean | undefined;
     readonly billingAccountId: BillingAccountId;
     readonly monthlyHardSendQuota: number | null;
     readonly monthlySoftSendQuota: number | null;
@@ -768,6 +770,8 @@ export const makeBillingOrganizationsHealthMethods = (deps: {
                 accountStatus: billingAccounts.status,
                 accountTrialEndsAt: billingAccounts.trialEndsAt,
                 organizationId: organizations.id,
+                organizationName: organizations.name,
+                requireTwoFactor: organizations.requireTwoFactor,
               })
               .from(organizations)
               .innerJoin(
@@ -785,6 +789,18 @@ export const makeBillingOrganizationsHealthMethods = (deps: {
 
             if (joined === undefined) {
               return Option.none<OrganizationSendQuota>();
+            }
+
+            if (
+              input.actingUserTwoFactorEnabled === false &&
+              joined.requireTwoFactor
+            ) {
+              return yield* new OrganizationTwoFactorRequired({
+                detail:
+                  "This organization requires two-factor authentication. Set up 2FA on your account to continue.",
+                organizationId: input.targetOrganizationId,
+                organizationName: joined.organizationName,
+              });
             }
 
             const nowDate = DateTime.toDateUtc(input.now);

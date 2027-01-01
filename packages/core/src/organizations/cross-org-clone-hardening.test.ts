@@ -12,6 +12,7 @@ import {
   imageStorageKey,
   ListIdSchema,
   OrganizationIdSchema,
+  OrganizationTwoFactorPolicy,
   ProviderConnectionIdSchema,
   Segment,
   SegmentIdSchema,
@@ -46,6 +47,7 @@ import { SendingDomains } from "../sending-domains/sending-domains.ts";
 import { Templates } from "../templates/templates.ts";
 import {
   cloneAutomationToOrganization,
+  cloneSegmentToOrganization,
   cloneTemplateToOrganization,
 } from "./cross-org-clone.ts";
 import {
@@ -872,5 +874,165 @@ describe("cross-organization cloning hardening & unresolved segment gates", () =
           );
         }
       )
+  );
+
+  it.effect(
+    "refuses cross-org cloning from a non-2FA source into a 2FA-enforcing target for unenrolled users and allows enrolled users",
+    () =>
+      Effect.gen(function* testCrossOrgCloneTwoFactorEnforcement() {
+        const sourceSegment = new Segment({
+          createdAt: NOW,
+          definition: {
+            match: "all",
+            rules: [
+              {
+                kind: "list_subscription",
+                listId: LST_DST_NEWS,
+                operator: "subscribed",
+              },
+            ],
+          },
+          id: SEG_DST,
+          name: "Active readers",
+          updatedAt: NOW,
+        });
+
+        let targetCreateCalls = 0;
+
+        const baseResourceLayers = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_A }),
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.mock(Lists, { names: Effect.succeed([]) }),
+          Layer.mock(Tags, { all: Effect.succeed([]) }),
+          Layer.mock(ContactFields, { list: () => Effect.succeed([]) }),
+          Layer.mock(Segments, {
+            create: (input) =>
+              Effect.sync(() => {
+                targetCreateCalls += 1;
+
+                return new Segment({
+                  createdAt: NOW,
+                  definition: input.definition,
+                  id: SEG_DST,
+                  name: input.name,
+                  updatedAt: NOW,
+                });
+              }),
+            get: () => Effect.succeed(sourceSegment),
+          })
+        );
+
+        const unenrolledError = yield* cloneSegmentToOrganization(
+          SEG_DST,
+          ORG_B
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseResourceLayers,
+              Layer.succeed(CurrentUser, {
+                email: "admin@acme.example",
+                id: USER_ID,
+                ipAddress: Option.none(),
+                signedInAt: NOW,
+                twoFactorEnabled: false,
+              }),
+              Layer.mock(Organizations, {
+                accessOf: (_user, orgId) =>
+                  Effect.succeed(
+                    Option.some({
+                      organizationName:
+                        orgId === ORG_B ? "Protected Target" : "Open Source",
+                      requireTwoFactor: orgId === ORG_B,
+                      role: "admin",
+                      suspended: false,
+                      twoFactorEnabled: false,
+                    })
+                  ),
+              })
+            )
+          ),
+          Effect.flip
+        );
+
+        assert.strictEqual(
+          unenrolledError._tag,
+          "OrganizationTwoFactorRequired"
+        );
+
+        if (unenrolledError._tag === "OrganizationTwoFactorRequired") {
+          assert.strictEqual(unenrolledError.organizationId, ORG_B);
+          assert.strictEqual(
+            unenrolledError.organizationName,
+            "Protected Target"
+          );
+        }
+
+        assert.strictEqual(targetCreateCalls, 0);
+
+        const fallbackError = yield* cloneSegmentToOrganization(
+          SEG_DST,
+          ORG_B
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseResourceLayers,
+              Layer.succeed(CurrentUser, {
+                email: "admin@acme.example",
+                id: USER_ID,
+                ipAddress: Option.none(),
+                signedInAt: NOW,
+                twoFactorEnabled: false,
+              }),
+              Layer.mock(Organizations, {
+                accessOf: undefined,
+                isSuspended: Effect.succeed(false),
+                roleOf: () => Effect.succeed(Option.some("admin")),
+                twoFactorPolicy: Effect.succeed(
+                  new OrganizationTwoFactorPolicy({
+                    enrolledMemberCount: 1,
+                    requireTwoFactor: true,
+                    totalMemberCount: 2,
+                  })
+                ),
+              })
+            )
+          ),
+          Effect.flip
+        );
+
+        assert.strictEqual(fallbackError._tag, "OrganizationTwoFactorRequired");
+        assert.strictEqual(targetCreateCalls, 0);
+
+        const cloned = yield* cloneSegmentToOrganization(SEG_DST, ORG_B).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseResourceLayers,
+              Layer.succeed(CurrentUser, {
+                email: "admin@acme.example",
+                id: USER_ID,
+                ipAddress: Option.none(),
+                signedInAt: NOW,
+                twoFactorEnabled: true,
+              }),
+              Layer.mock(Organizations, {
+                accessOf: (_user, orgId) =>
+                  Effect.succeed(
+                    Option.some({
+                      organizationName:
+                        orgId === ORG_B ? "Protected Target" : "Open Source",
+                      requireTwoFactor: orgId === ORG_B,
+                      role: "admin",
+                      suspended: false,
+                      twoFactorEnabled: true,
+                    })
+                  ),
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(cloned.targetOrganizationId, ORG_B);
+        assert.strictEqual(targetCreateCalls, 1);
+      })
   );
 });

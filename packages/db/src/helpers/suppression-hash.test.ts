@@ -1,3 +1,4 @@
+import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it } from "@effect/vitest";
 import { CredentialCipher, credentialCipherLayer } from "@repo/core";
 import {
@@ -5,11 +6,18 @@ import {
   OrganizationIdSchema,
   SuppressionKeyedHashPrefix,
 } from "@repo/domain";
-import { Effect, Redacted, Result, Schema } from "effect";
+import * as PgDrizzle from "drizzle-orm/effect-postgres";
+import { Effect, Redacted, Result, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
+import { Reactivity } from "effect/reactivity";
+import { SqlClient, Statement } from "effect/sql";
+import type { SqlConnection } from "effect/sql";
 
 import {
+  cacheOrganizationSuppressionHashKey,
   computeSuppressionEmailHash,
+  evictOrganizationSuppressionHashKey,
+  getOrganizationSuppressionHashKeyIfPresent,
   normalizeSuppressionEmail,
   SUPPRESSION_HASH_KEY_BYTES,
   suppressionHashKeyAad,
@@ -129,5 +137,123 @@ describe("suppression keyed-hash helpers (ADR 0049)", () => {
 
         assert.strictEqual(afterRotationHash, originalHash);
       })
+  );
+
+  it.effect(
+    "zeroes and evicts a deleted Organization's cached suppression hash key without disturbing sibling Organizations",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* verifyCacheEviction() {
+          let selectCalls = 0;
+
+          const connection: SqlConnection.Connection = {
+            execute: () =>
+              Effect.sync(() => {
+                selectCalls += 1;
+
+                return [];
+              }),
+            executeRaw: () =>
+              Effect.sync(() => {
+                selectCalls += 1;
+
+                return { rows: [] };
+              }),
+            executeStream: () => Stream.empty,
+            executeUnprepared: () => Effect.succeed([]),
+            executeValues: () =>
+              Effect.sync(() => {
+                selectCalls += 1;
+
+                return [];
+              }),
+            executeValuesUnprepared: () => Effect.succeed([]),
+          };
+
+          const compiler = Statement.makeCompiler({
+            dialect: "pg",
+            onCustom: () => ["", []],
+            onIdentifier: (value) => value,
+            onRecordUpdate: () => ["", []],
+            placeholder: (index) => `$${index}`,
+          });
+
+          const baseClient = yield* SqlClient.make({
+            acquirer: Effect.succeed(connection),
+            compiler,
+            driver: "pg",
+            spanAttributes: [],
+          }).pipe(Effect.provide(Reactivity.layer));
+
+          const pgClient: PgClient.PgClient & SqlClient.SqlClient =
+            Object.assign(baseClient, {
+              config: {},
+              json: () => baseClient.literal("null"),
+              listen: () => Effect.die(new Error("unused")),
+              notify: () => Effect.die(new Error("unused")),
+              poolStats: Effect.succeed({
+                acquiring: 0,
+                idle: 0,
+                max: 1,
+                min: 1,
+                pending: 0,
+                used: 1,
+              }),
+              queryTextValues: () => Effect.die(new Error("unused")),
+              [PgClient.TypeId]: PgClient.TypeId,
+              withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+                effect,
+            });
+
+          const fakeDb = yield* PgDrizzle.makeWithDefaults().pipe(
+            Effect.provideService(PgClient.PgClient, pgClient)
+          );
+
+          const keyA = new Uint8Array(SUPPRESSION_HASH_KEY_BYTES).fill(0xab);
+          const keyB = new Uint8Array(SUPPRESSION_HASH_KEY_BYTES).fill(0xcd);
+
+          cacheOrganizationSuppressionHashKey(fakeDb, ORG_A, keyA);
+          cacheOrganizationSuppressionHashKey(fakeDb, ORG_B, keyB);
+
+          const cipher = yield* CredentialCipher;
+
+          const beforeEvict = yield* getOrganizationSuppressionHashKeyIfPresent(
+            fakeDb,
+            cipher,
+            ORG_A
+          );
+
+          assert.deepStrictEqual(beforeEvict, keyA);
+          assert.notStrictEqual(beforeEvict, keyA);
+          assert.strictEqual(selectCalls, 0);
+
+          evictOrganizationSuppressionHashKey(fakeDb, ORG_A);
+
+          assert.isTrue(beforeEvict?.every((byte) => byte === 0xab));
+          assert.isTrue(keyB.every((byte) => byte === 0xcd));
+
+          const afterEvictA = yield* getOrganizationSuppressionHashKeyIfPresent(
+            fakeDb,
+            cipher,
+            ORG_A
+          );
+
+          assert.isNull(afterEvictA);
+          assert.strictEqual(selectCalls, 1);
+
+          const stillCachedB =
+            yield* getOrganizationSuppressionHashKeyIfPresent(
+              fakeDb,
+              cipher,
+              ORG_B
+            );
+
+          assert.deepStrictEqual(stillCachedB, keyB);
+          assert.notStrictEqual(stillCachedB, keyB);
+          assert.strictEqual(selectCalls, 1);
+        }).pipe(
+          Effect.provide(credentialCipherLayer(Redacted.make(`1:${KEY_V1}`)))
+        )
+      )
   );
 });

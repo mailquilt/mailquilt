@@ -121,11 +121,16 @@ export const McpOAuthStoreLive = Layer.effect(
               organizations,
               eq(organizations.id, members.organizationId)
             )
+            .innerJoin(users, eq(users.id, members.userId))
             .where(
               and(
                 eq(members.organizationId, row.organizationId),
                 eq(members.userId, row.userId),
-                isNull(organizations.suspendedAt)
+                isNull(organizations.suspendedAt),
+                or(
+                  eq(organizations.requireTwoFactor, false),
+                  eq(users.twoFactorEnabled, true)
+                )
               )
             )
             .limit(1)
@@ -447,7 +452,7 @@ export const McpOAuthStoreLive = Layer.effect(
                 eq(mcpOAuthTokens.clientId, input.clientId),
                 isNull(mcpOAuthTokens.revokedAt),
                 gt(mcpOAuthTokens.refreshTokenExpiresAt, nowDate),
-                sql`exists (select 1 from members inner join organizations on organizations.id = members.organization_id where members.organization_id = ${mcpOAuthTokens.organizationId} and members.user_id = ${mcpOAuthTokens.userId} and organizations.suspended_at is null)`
+                sql`exists (select 1 from members inner join organizations on organizations.id = members.organization_id inner join users on users.id = members.user_id where members.organization_id = ${mcpOAuthTokens.organizationId} and members.user_id = ${mcpOAuthTokens.userId} and organizations.suspended_at is null and (organizations.require_two_factor = false or users.two_factor_enabled = true))`
               )
             )
             .returning({

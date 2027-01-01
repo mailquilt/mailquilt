@@ -38,6 +38,7 @@ export const requireActingRole = (
       .select({
         id: organizations.id,
         name: organizations.name,
+        requireTwoFactor: organizations.requireTwoFactor,
       })
       .from(organizations)
       .where(eq(organizations.id, organizationId))
@@ -69,5 +70,9 @@ export const requireActingRole = (
       return yield* new InsufficientRole({ required: minimumRole });
     }
 
-    return { organizationName: organization.name, role };
+    return {
+      organizationName: organization.name,
+      requireTwoFactor: organization.requireTwoFactor,
+      role,
+    };
   });

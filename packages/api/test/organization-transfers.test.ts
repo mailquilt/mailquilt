@@ -11,8 +11,12 @@ import { TestClock } from "effect/testing";
 
 import {
   ageSessionsForEmail,
+  clientWithCookie,
+  disableTwoFactorFor,
+  enableTwoFactorFor,
   invitationDetailsFor,
   inviteAndJoin,
+  signedInAccount,
   signUpVerified,
   uniqueEmail,
 } from "./accounts.ts";
@@ -622,6 +626,187 @@ layer(
         });
 
         assert.strictEqual(demotedCoOwner.role, "admin");
+      })
+  );
+
+  test.effect(
+    "blocks transferring a 2FA-enforcing Organization to an unenrolled recipient on both create and accept",
+    () =>
+      Effect.gen(function* testTwoFactorTransferGuard() {
+        const agencyAccount = yield* signedInAccount;
+        const clientAccount = yield* signedInAccount;
+        const agency = yield* enableTwoFactorFor(agencyAccount.cookie);
+        const clientRaw = yield* clientWithCookie(clientAccount.cookie);
+        const outbox = yield* SystemMailerOutbox;
+        const sql = yield* SqlClient.SqlClient;
+
+        const org = yield* agency.client.organizations.create({
+          payload: { name: "2FA Transfer Org" },
+        });
+
+        const params = { organizationId: org.id };
+
+        const clientPrimaryOrg = yield* clientRaw.organizations.create({
+          payload: { name: "Recipient Primary" },
+        });
+
+        const [agencyBilling, clientBilling] = yield* Effect.all([
+          agency.client.billing.get({ params }),
+          clientRaw.billing.get({
+            params: { organizationId: clientPrimaryOrg.id },
+          }),
+        ]);
+
+        const agencyBaId = agencyBilling.billingAccount?.id;
+        const clientBaId = clientBilling.billingAccount?.id;
+
+        if (agencyBaId === undefined || clientBaId === undefined) {
+          return yield* Effect.die(
+            new Error("Missing hosted billing accounts")
+          );
+        }
+
+        yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_transfer_2fa_agency",
+          object: {
+            customer: { id: "cust_transfer_2fa_agency" },
+            metadata: { billingAccountId: agencyBaId },
+            product: { id: CREEM_CONFIG.products.agencyMonthly },
+            subscription: { id: "sub_transfer_2fa_agency" },
+          },
+        });
+
+        yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_transfer_2fa_client",
+          object: {
+            customer: { id: "cust_transfer_2fa_client" },
+            metadata: { billingAccountId: clientBaId },
+            product: { id: CREEM_CONFIG.products.proMonthly },
+            subscription: { id: "sub_transfer_2fa_client" },
+          },
+        });
+
+        yield* agency.client.organizations.updateTwoFactorPolicy({
+          params,
+          payload: { requireTwoFactor: true },
+        });
+
+        const createToUnenrolledErr = yield* agency.client.organizationTransfers
+          .create({
+            params,
+            payload: {
+              initiatorStaysAsAdmin: false,
+              targetOwnerEmail: clientAccount.email,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          createToUnenrolledErr._tag,
+          "OrganizationTransferNotEligible"
+        );
+
+        const enrolledClient = yield* enableTwoFactorFor(clientAccount.cookie);
+        const beforeCount = (yield* outbox.sent).length;
+
+        yield* agency.client.organizationTransfers.create({
+          params,
+          payload: {
+            initiatorStaysAsAdmin: false,
+            targetOwnerEmail: clientAccount.email,
+          },
+        });
+
+        const transferEmails = (yield* outbox.sent).slice(beforeCount);
+
+        const requestEmail = transferEmails.find(
+          (email) =>
+            email.to.toLowerCase() === clientAccount.email.toLowerCase()
+        );
+
+        if (requestEmail === undefined) {
+          return yield* Effect.die(
+            new Error("Expected ownership transfer request email")
+          );
+        }
+
+        const token = extractTransferToken(requestEmail.text);
+
+        const disabledClient = yield* disableTwoFactorFor(
+          enrolledClient.cookie
+        );
+
+        const acceptWithoutTwoFactorErr =
+          yield* disabledClient.client.organizationTransfers
+            .accept({ payload: { token } })
+            .pipe(Effect.flip);
+
+        assert.strictEqual(
+          acceptWithoutTwoFactorErr._tag,
+          "OrganizationTransferNotFound"
+        );
+
+        const reEnrolledClient = yield* enableTwoFactorFor(
+          disabledClient.cookie
+        );
+
+        const [agencyUserRow] = yield* sql<{ readonly id: string }>`
+          select id from users where lower(email) = lower(${agencyAccount.email})
+        `;
+
+        if (agencyUserRow === undefined) {
+          return yield* Effect.die(new Error("Expected agency user row"));
+        }
+
+        const futureDate = new Date(Date.now() + 3_600_000);
+
+        const transferTokenId = "mpg_01000000000000000000000001";
+        const transferCodeId = "mqc_01000000000000000000000001";
+
+        yield* sql`
+          insert into mcp_oauth_tokens (
+            id, organization_id, user_id, client_id, client_name, client_host,
+            scopes, access_token_hash, refresh_token_hash,
+            access_token_expires_at, refresh_token_expires_at
+          ) values (
+            ${transferTokenId}, ${org.id}, ${agencyUserRow.id},
+            'https://agent.example/transfer-client.json', 'Transfer Agent', 'agent.example',
+            array['mcp:read'], 'transfer_access_hash_1', 'transfer_refresh_hash_1',
+            ${futureDate}, ${futureDate}
+          )
+        `;
+
+        yield* sql`
+          insert into mcp_oauth_codes (
+            id, organization_id, user_id, client_id, client_name, client_host,
+            redirect_uri, code_challenge, scopes, code_hash, expires_at
+          ) values (
+            ${transferCodeId}, ${org.id}, ${agencyUserRow.id},
+            'https://agent.example/transfer-client.json', 'Transfer Agent', 'agent.example',
+            'https://agent.example/cb', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            array['mcp:read'], 'transfer_code_hash_1', ${futureDate}
+          )
+        `;
+
+        const acceptedOrg =
+          yield* reEnrolledClient.client.organizationTransfers.accept({
+            payload: { token },
+          });
+
+        assert.strictEqual(acceptedOrg.id, org.id);
+
+        const [tokenAfter] = yield* sql<{ readonly revoked_at: Date | null }>`
+          select revoked_at from mcp_oauth_tokens where id = ${transferTokenId}
+        `;
+
+        const [codeAfter] = yield* sql<{ readonly used_at: Date | null }>`
+          select used_at from mcp_oauth_codes where id = ${transferCodeId}
+        `;
+
+        assert.isNotNull(tokenAfter?.revoked_at);
+        assert.isNotNull(codeAfter?.used_at);
       })
   );
 });

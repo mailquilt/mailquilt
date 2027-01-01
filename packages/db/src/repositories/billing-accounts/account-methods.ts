@@ -49,6 +49,7 @@ import { Clock, DateTime, Effect, Option, pipe } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { deleteOrganizationRows } from "../../helpers/delete-organization-rows.ts";
+import { evictOrganizationSuppressionHashKey } from "../../helpers/suppression-hash.ts";
 import {
   billingAccounts,
   members,
@@ -144,6 +145,67 @@ export const buildCurrentOrgUsagePayload = (input: {
     softBufferLimit: softBufferLimitFor(input.effectiveAllowance),
   };
 };
+
+const loadTwoFactorEnforcingOrganization = (
+  db: EffectPgDatabase,
+  input: {
+    readonly actingUserId: UserId;
+    readonly billingAccountId: string;
+    readonly isBillingAccountOwner: boolean;
+    readonly isSingleOrgSummary: boolean;
+  }
+) =>
+  Effect.gen(function* findEnforcingOrg() {
+    if (!input.isBillingAccountOwner && input.isSingleOrgSummary) {
+      return null;
+    }
+
+    const [row] = input.isBillingAccountOwner
+      ? yield* db
+          .select({
+            id: organizations.id,
+            name: organizations.name,
+          })
+          .from(organizations)
+          .where(
+            and(
+              eq(organizations.billingAccountId, input.billingAccountId),
+              eq(organizations.requireTwoFactor, true)
+            )
+          )
+          .orderBy(asc(organizations.createdAt), asc(organizations.id))
+          .limit(1)
+          .pipe(Effect.orDie)
+      : yield* db
+          .select({
+            id: organizations.id,
+            name: organizations.name,
+          })
+          .from(organizations)
+          .innerJoin(
+            members,
+            and(
+              eq(members.organizationId, organizations.id),
+              eq(members.userId, input.actingUserId)
+            )
+          )
+          .where(
+            and(
+              eq(organizations.billingAccountId, input.billingAccountId),
+              eq(organizations.requireTwoFactor, true)
+            )
+          )
+          .orderBy(asc(organizations.createdAt), asc(organizations.id))
+          .limit(1)
+          .pipe(Effect.orDie);
+
+    return row === undefined
+      ? null
+      : {
+          id: OrganizationIdSchema.make(row.id),
+          name: row.name,
+        };
+  });
 
 const loadAccountWideAlerts = (
   db: EffectPgDatabase,
@@ -806,11 +868,20 @@ export const makeBillingAccountMethods = (deps: {
             usagePayload
           ).pipe(Effect.orDie);
 
+          const twoFactorEnforcingOrganization =
+            yield* loadTwoFactorEnforcingOrganization(db, {
+              actingUserId,
+              billingAccountId: joined.account.id,
+              isBillingAccountOwner,
+              isSingleOrgSummary,
+            });
+
           return Option.some({
             account,
             ownerEmail: joined.ownerEmail,
             providerCustomerId: joined.account.providerCustomerId,
             providerSubscriptionId: joined.account.providerSubscriptionId,
+            twoFactorEnforcingOrganization,
             usage,
           });
         }),
@@ -1850,6 +1921,7 @@ export const makeBillingAccountMethods = (deps: {
               .pipe(Effect.orDie);
 
             if (Option.isSome(removed)) {
+              evictOrganizationSuppressionHashKey(db, organizationId);
               usageFlusher.invalidateAccountCache(billingAccountId);
               purged.push({
                 billingAccountId,

@@ -31,6 +31,7 @@ import {
   OrganizationBilling,
   organizationLimitFor,
   OrganizationNotFound,
+  OrganizationTwoFactorRequired,
   planSupportsExtraBurstBlocks,
   planSupportsExtraOrganizations,
   planSupportsExtraVolumeBlocks,
@@ -85,12 +86,22 @@ export interface BillingPlanStatus {
   readonly status: BillingStatus;
 }
 
+/** Reference to an Organization on a Billing Account that requires 2FA. */
+interface TwoFactorEnforcingOrganizationRef {
+  readonly id: OrganizationId;
+  readonly name: string;
+}
+
 /** Internal Billing Account record including provider IDs and current period usage. */
 export interface BillingAccountRecord {
   readonly account: BillingAccount;
   readonly ownerEmail: string | null;
   readonly providerCustomerId: string | null;
   readonly providerSubscriptionId: string | null;
+  readonly twoFactorEnforcingOrganization?:
+    | TwoFactorEnforcingOrganizationRef
+    | null
+    | undefined;
   readonly usage: OrganizationBillingUsage;
 }
 
@@ -239,12 +250,16 @@ export class BillingAccounts extends Context.Service<
      * belong to that Billing Account.
      */
     readonly setOrganizationSendQuota: (input: {
+      readonly actingUserTwoFactorEnabled?: boolean | undefined;
       readonly billingAccountId: BillingAccountId;
       readonly monthlyHardSendQuota: number | null;
       readonly monthlySoftSendQuota: number | null;
       readonly now: DateTime.Utc;
       readonly targetOrganizationId: OrganizationId;
-    }) => Effect.Effect<Option.Option<OrganizationSendQuota>>;
+    }) => Effect.Effect<
+      Option.Option<OrganizationSendQuota>,
+      OrganizationTwoFactorRequired
+    >;
     /** Returns `true` iff `CurrentOrganization`'s Billing Account is in `read_only`. */
     readonly isCurrentOrganizationReadOnly: Effect.Effect<
       boolean,
@@ -426,6 +441,30 @@ const requireBillingAccountOwner = (record: BillingAccountRecord) =>
   record.account.isBillingAccountOwner
     ? Effect.void
     : Effect.fail(new InsufficientRole({ required: "owner" }));
+
+const requireBillingAccountTwoFactor = (
+  record: BillingAccountRecord,
+  user: { readonly twoFactorEnabled?: boolean | undefined }
+) => {
+  const enforcing = record.twoFactorEnforcingOrganization;
+
+  if (
+    enforcing !== null &&
+    enforcing !== undefined &&
+    user.twoFactorEnabled !== true
+  ) {
+    return Effect.fail(
+      new OrganizationTwoFactorRequired({
+        detail:
+          "This billing account includes an organization that requires two-factor authentication. Set up 2FA on your account to continue.",
+        organizationId: enforcing.id,
+        organizationName: enforcing.name,
+      })
+    );
+  }
+
+  return Effect.void;
+};
 
 const validatePlanAndAddOns = (input: {
   readonly extraBurstBlocks: number;
@@ -740,6 +779,10 @@ export const getOrganizationBilling = Effect.gen(
     const now = yield* DateTime.now;
     const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
 
+    if (Option.isSome(record)) {
+      yield* requireBillingAccountTwoFactor(record.value, user);
+    }
+
     return new OrganizationBilling({
       billingAccount: Option.match(record, {
         onNone: () => null,
@@ -777,6 +820,7 @@ export const getBillingAccountOrganizationsHealth = Effect.gen(
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const health =
       yield* billingAccounts.organizationsHealthForCurrentBillingAccount(
@@ -820,8 +864,10 @@ export const setOrganizationSendQuota = (
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const updated = yield* billingAccounts.setOrganizationSendQuota({
+      actingUserTwoFactorEnabled: user.twoFactorEnabled === true,
       billingAccountId: record.value.account.id,
       monthlyHardSendQuota: input.monthlyHardSendQuota,
       monthlySoftSendQuota: input.monthlySoftSendQuota,
@@ -864,6 +910,7 @@ export const createBillingCheckout = (input: {
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const extraBurstBlocks = input.extraBurstBlocks ?? 0;
     const extraOrganizations = input.extraOrganizations ?? 0;
@@ -948,6 +995,7 @@ export const createBillingPortal = Effect.gen(function* openBillingPortal() {
   }
 
   yield* requireBillingAccountOwner(record.value);
+  yield* requireBillingAccountTwoFactor(record.value, user);
 
   const { providerCustomerId } = record.value;
 
@@ -987,6 +1035,7 @@ export const updateBillingPlan = (input: {
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const { account, providerSubscriptionId } = record.value;
 
@@ -1121,6 +1170,7 @@ export const requestHighVolumeVerification = Effect.gen(
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const recorded = yield* billingAccounts.requestHighVolumeVerification({
       billingAccountId: record.value.account.id,
@@ -1158,6 +1208,7 @@ export const extendOrganizationTrial = Effect.gen(
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const extended = yield* billingAccounts.extendTrial({
       billingAccountId: record.value.account.id,
@@ -1225,6 +1276,7 @@ export const submitBillingFeedback = (input: {
     }
 
     yield* requireBillingAccountOwner(record.value);
+    yield* requireBillingAccountTwoFactor(record.value, user);
 
     const { account } = record.value;
 
