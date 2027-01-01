@@ -155,7 +155,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                   else 'u' || g || '@example.com'
                 end,
                 case when g <= 20 then 'de' else 'en' end
-              from generate_series(1, 500) as g
+              from generate_series(1, 1000) as g
             `;
             yield* sql`
               insert into subscriptions (id, organization_id, list_id, contact_id, status)
@@ -165,7 +165,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 ${LIST_ID},
                 'cnt_01h455vb4pex5vsknk0' || lpad(g::text, 7, '0'),
                 'subscribed'
-              from generate_series(1, 500) as g
+              from generate_series(1, 1000) as g
             `;
 
             const draft = yield* campaigns.create({
