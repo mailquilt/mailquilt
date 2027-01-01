@@ -8,6 +8,7 @@ import {
   ListIdSchema,
   OrganizationIdSchema,
   postalAddressLine,
+  privacyNoticeLabelsFor,
   reconfirmEmailCopy,
   reconfirmEmailHtml,
   reconfirmEmailText,
@@ -72,10 +73,12 @@ export interface ReconfirmationTarget {
 export interface SubscriptionReconfirmation {
   readonly consentExpiresAt: DateTime.Utc | null;
   readonly email: string;
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly legalBasis: ConsentLegalBasis;
   readonly listName: string;
   readonly optedOut: boolean;
   readonly organizationName: string;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly status: SubscriptionStatus;
 }
@@ -89,12 +92,14 @@ export interface ReconfirmationPage extends SubscriptionReconfirmation {
 export interface ReconfirmationEmailData {
   readonly consentExpiresAt: DateTime.Utc | null;
   readonly email: string;
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly legalBasis: ConsentLegalBasis;
   readonly legalFooter: string | null;
   readonly listName: string;
   readonly optedOut?: boolean | undefined;
   readonly organizationName: string;
   readonly postalAddress: string | null;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly recipientLocale: RecipientLocale;
   readonly status: SubscriptionStatus;
@@ -400,14 +405,19 @@ export const sendReconfirmationEmail = (contactId: ContactId, listId: ListId) =>
 
     const locale = target.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
     const copy = reconfirmEmailCopy(locale);
+    const noticeLabels = privacyNoticeLabelsFor(locale);
 
     const content = {
       addressLine,
       expiresDateLabel: formatExpiryDateLabel(target.consentExpiresAt, locale),
+      grievanceOfficerContact: target.grievanceOfficerContact,
+      grievanceOfficerLabel: noticeLabels.grievanceOfficer,
       legalFooter: target.legalFooter,
       listName: target.listName,
       locale,
       organizationName: target.organizationName,
+      privacyNoticeLabel: noticeLabels.privacyNotice,
+      privacyNoticeUrl: target.privacyNoticeUrl,
       reconfirmUrl,
     };
 

@@ -22,8 +22,9 @@ const SecurityEventQuery = Schema.Struct({
 }).check(singleCursorFilter);
 
 /**
- * An Organization's security event log, kept for 90 days and visible only to
- * its owners.
+ * An Organization's security event log, retained for 365 days by default
+ * (configurable `90`–`3650` days via `SECURITY_LOG_RETENTION_DAYS`) and
+ * visible only to its owners.
  */
 export class SecurityEventsApi extends HttpApiGroup.make("securityEvents").add(
   HttpApiEndpoint.get(

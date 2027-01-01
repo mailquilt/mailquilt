@@ -199,5 +199,45 @@ describe("CASL implied-consent expiry helpers", () => {
       "https://public.example/reconfirm?token=abc"
     );
     assert.include(text, "North Co, 123 Rue Saint-Paul");
+
+    const noticeHtml = reconfirmEmailHtml({
+      addressLine: null,
+      expiresDateLabel: null,
+      grievanceOfficerContact: "mailto:privacy@example.ca",
+      listName: "Roast Releases",
+      locale: "en",
+      organizationName: "North Co",
+      privacyNoticeUrl: "https://example.ca/privacy",
+      reconfirmUrl: "https://public.example/reconfirm?token=abc",
+    });
+
+    const noticeHrefs = new Set(
+      [...noticeHtml.matchAll(/href="(?<href>[^"]+)"/gu)].map(
+        (match) => match.groups?.href
+      )
+    );
+
+    assert.isTrue(noticeHrefs.has("https://example.ca/privacy"));
+    assert.isTrue(noticeHrefs.has("mailto:privacy@example.ca"));
+
+    const noticeText = reconfirmEmailText({
+      addressLine: null,
+      expiresDateLabel: null,
+      grievanceOfficerContact: "mailto:privacy@example.ca",
+      listName: "Roast Releases",
+      locale: "en",
+      organizationName: "North Co",
+      privacyNoticeUrl: "https://example.ca/privacy",
+      reconfirmUrl: "https://public.example/reconfirm?token=abc",
+    });
+
+    const noticeLines = noticeText.split("\n");
+
+    assert.isTrue(
+      noticeLines.includes("Privacy notice: https://example.ca/privacy")
+    );
+    assert.isTrue(
+      noticeLines.includes("Grievance officer: mailto:privacy@example.ca")
+    );
   });
 });

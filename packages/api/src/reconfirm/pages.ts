@@ -33,6 +33,30 @@ const formatExpiryDate = (
   }).format(DateTime.toDateUtc(expiresAt));
 };
 
+const withOrgNotices = (
+  footer: PublicPageFooter | undefined,
+  org: {
+    readonly grievanceOfficerContact?: string | null | undefined;
+    readonly privacyNoticeUrl?: string | null | undefined;
+  }
+) => {
+  if (
+    (org.privacyNoticeUrl === undefined || org.privacyNoticeUrl === null) &&
+    (org.grievanceOfficerContact === undefined ||
+      org.grievanceOfficerContact === null)
+  ) {
+    return footer;
+  }
+
+  return {
+    grievanceOfficerContact: org.grievanceOfficerContact,
+    hosted: footer?.hosted ?? false,
+    privacyNoticeUrl: org.privacyNoticeUrl,
+    showAbuseLink: footer?.showAbuseLink ?? false,
+    stylesheet: footer?.stylesheet,
+  };
+};
+
 /**
  * Ask-first confirmation page shown on `GET /reconfirm?token=...`. Displays
  * the list name, contact email, and current implied-consent expiry date with a
@@ -81,7 +105,7 @@ export const reconfirmConsentPage = (
         variant: "primary",
       })
     ),
-    footer,
+    footer: withOrgNotices(footer, reconfirmation),
     locale,
     sender: reconfirmation.organizationName,
     title: copy.confirmTitle,
@@ -119,7 +143,7 @@ export const reconfirmedConsentPage = (
       ),
       h(ManagePreferences, { href: reconfirmation.preferencesPath, locale })
     ),
-    footer,
+    footer: withOrgNotices(footer, reconfirmation),
     locale,
     sender: reconfirmation.organizationName,
     title: copy.confirmedTitle,

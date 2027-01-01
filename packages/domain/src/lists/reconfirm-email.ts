@@ -4,6 +4,10 @@ import {
   textDirectionOf,
 } from "../i18n/recipient-locales.ts";
 import type { RecipientLocale } from "../i18n/recipient-locales.ts";
+import {
+  grievanceOfficerHref,
+  isValidPrivacyNoticeUrl,
+} from "../organizations/organization.ts";
 import { escapeHtml } from "../shared/html-scan.ts";
 
 interface ReconfirmEmailCopy {
@@ -59,10 +63,14 @@ export const reconfirmEmailCopy = (
 export interface ReconfirmEmailContent {
   readonly addressLine: string | null;
   readonly expiresDateLabel: string | null;
+  readonly grievanceOfficerContact?: string | null | undefined;
+  readonly grievanceOfficerLabel?: string | undefined;
   readonly legalFooter?: string | null | undefined;
   readonly listName: string;
   readonly locale?: RecipientLocale | undefined;
   readonly organizationName: string;
+  readonly privacyNoticeLabel?: string | undefined;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly reconfirmUrl: string;
 }
 
@@ -94,6 +102,46 @@ export const reconfirmEmailHtml = (content: ReconfirmEmailContent) => {
       ? ""
       : `<p style="margin:${content.addressLine === null ? "24px" : "8px"} 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b">${legalLines.map(escapeHtml).join("<br>")}</p>`;
 
+  const noticeParts: string[] = [];
+
+  if (
+    content.privacyNoticeUrl !== undefined &&
+    content.privacyNoticeUrl !== null &&
+    isValidPrivacyNoticeUrl(content.privacyNoticeUrl)
+  ) {
+    const label = escapeHtml(content.privacyNoticeLabel ?? "Privacy notice");
+    const href = escapeHtml(content.privacyNoticeUrl);
+
+    noticeParts.push(
+      `<a href="${href}" style="color:#52525b;text-decoration:underline">${label}</a>`
+    );
+  }
+
+  if (
+    content.grievanceOfficerContact !== undefined &&
+    content.grievanceOfficerContact !== null &&
+    content.grievanceOfficerContact.trim() !== ""
+  ) {
+    const rawContact = content.grievanceOfficerContact.trim();
+
+    const label = escapeHtml(
+      content.grievanceOfficerLabel ?? "Grievance officer"
+    );
+
+    const href = grievanceOfficerHref(rawContact);
+
+    noticeParts.push(
+      href === null
+        ? `${label}: ${escapeHtml(rawContact)}`
+        : `${label}: <a href="${escapeHtml(href)}" style="color:#52525b;text-decoration:underline">${escapeHtml(rawContact)}</a>`
+    );
+  }
+
+  const noticeHtml =
+    noticeParts.length === 0
+      ? ""
+      : `<p style="margin:${content.addressLine === null && legalLines === null ? "24px" : "8px"} 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b">${noticeParts.join(" · ")}</p>`;
+
   return [
     `<!doctype html><html lang="${locale}" dir="${dir}"><head><meta charset="utf-8"></head>`,
     `<body dir="${dir}" style="margin:0;padding:32px 16px;background:#ffffff;${FONT}color:#111113">`,
@@ -106,6 +154,7 @@ export const reconfirmEmailHtml = (content: ReconfirmEmailContent) => {
     `<p style="margin:16px 0 0;${FONT}font-size:13px;line-height:1.5;color:#52525b;word-break:break-all">${escapeHtml(copy.browserLinkHint)}<br><a href="${escapedUrl}" style="color:#52525b;direction:ltr;unicode-bidi:embed">${escapedUrl}</a></p>`,
     address,
     legal,
+    noticeHtml,
     "</div></body></html>",
   ].join("");
 };
@@ -134,6 +183,32 @@ export const reconfirmEmailText = (content: ReconfirmEmailContent) => {
 
   if (legalLines !== null) {
     parts.push("", legalLines.join("\n"));
+  }
+
+  const noticeLines: string[] = [];
+
+  if (
+    content.privacyNoticeUrl !== undefined &&
+    content.privacyNoticeUrl !== null &&
+    isValidPrivacyNoticeUrl(content.privacyNoticeUrl)
+  ) {
+    noticeLines.push(
+      `${content.privacyNoticeLabel ?? "Privacy notice"}: ${content.privacyNoticeUrl}`
+    );
+  }
+
+  if (
+    content.grievanceOfficerContact !== undefined &&
+    content.grievanceOfficerContact !== null &&
+    content.grievanceOfficerContact.trim() !== ""
+  ) {
+    noticeLines.push(
+      `${content.grievanceOfficerLabel ?? "Grievance officer"}: ${content.grievanceOfficerContact.trim()}`
+    );
+  }
+
+  if (noticeLines.length > 0) {
+    parts.push("", noticeLines.join("\n"));
   }
 
   return parts.join("\n");

@@ -241,7 +241,7 @@ const OrganizationTwoFactorSection = ({
                   requiring it for everyone.
                 </span>
                 <LinkButton
-                  className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
+                  className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
                   href={accountTwoFactorHref()}
                   size="sm"
                   variant="secondary"

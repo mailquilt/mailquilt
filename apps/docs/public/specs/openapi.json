@@ -32281,7 +32281,7 @@
           }
         },
         "summary": "List security events",
-        "description": "Returns a cursor-paged list of Organization security events retained for 90 days. Requires owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Returns a cursor-paged list of Organization security events retained for 365 days by default (configurable `90`–`3650` days via `SECURITY_LOG_RETENTION_DAYS`). Requires owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/sending-domains": {
@@ -61621,7 +61621,7 @@
           "occurredAt"
         ],
         "additionalProperties": false,
-        "description": "Organization security audit log entry retained for 90 days."
+        "description": "Organization security audit log entry retained for 365 days by default (configurable via `SECURITY_LOG_RETENTION_DAYS`)."
       },
       "FailedJobNotRetryableEncoded": {
         "type": "object",
@@ -73022,7 +73022,7 @@
     },
     {
       "name": "securityEvents",
-      "description": "90-day Organization security audit trail visible to Organization owners."
+      "description": "Organization security audit trail retained for 365 days by default (configurable via `SECURITY_LOG_RETENTION_DAYS`) and visible to Organization owners."
     },
     {
       "name": "sendingDomains",
