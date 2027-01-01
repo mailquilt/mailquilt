@@ -18,6 +18,7 @@ import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { Unsubscribes } from "../campaigns/unsubscribe.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import type { PreferencesTarget } from "./preferences-link.ts";
@@ -43,6 +44,12 @@ export interface ContactPreferences {
   readonly privacyNoticeUrl?: string | null | undefined;
   readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
 }
+
+/** Outcome of unsubscribing a Contact from one List via the Preference Center. */
+export type PreferenceUnsubscribeOutcome =
+  | "notFound"
+  | "unchanged"
+  | "unsubscribed";
 
 /**
  * Port: the Subscriptions a preferences link changes, in the Organization it
@@ -72,12 +79,20 @@ export class Preferences extends Context.Service<
       proof?: ConsentProof,
       onSubscribed?: () => Effect.Effect<void>
     ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
-    /** Unsubscribes the Contact from one of their Lists. Returns `false` when the Contact is gone. */
+    /**
+     * Unsubscribes the Contact from one of their Lists. Reports `"notFound"`
+     * when the Contact is gone, `"unsubscribed"` when a Subscription actually
+     * transitioned to `unsubscribed`, or `"unchanged"` otherwise.
+     */
     readonly unsubscribe: (
       contactId: ContactId,
       listId: ListId,
       proof?: ConsentProof
-    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    ) => Effect.Effect<
+      PreferenceUnsubscribeOutcome,
+      never,
+      CurrentOrganizationTag
+    >;
     /** Updates the Contact's open-pixel and click-profiling consent overrides from the Preference Center. */
     readonly updateTrackingConsent?: (
       contactId: ContactId,
@@ -186,12 +201,20 @@ export const unsubscribeFromList = (
 
     const preferences = yield* Preferences;
 
-    const found = yield* preferences
+    const outcome = yield* preferences
       .unsubscribe(target.contactId, listId, proof)
       .pipe(inOrganizationOf(target));
 
-    if (!found) {
+    if (outcome === "notFound") {
       return yield* new InvalidToken();
+    }
+
+    if (outcome === "unsubscribed") {
+      yield* enqueueOutboundWebhookEvent("contact.unsubscribed", {
+        contactId: target.contactId,
+        listId,
+        source: "preferences",
+      }).pipe(inOrganizationOf(target));
     }
   });
 
@@ -212,13 +235,22 @@ export const stopAllFromPreferences = (
       return yield* new InvalidToken();
     }
 
-    if (result.changed && result.email !== undefined) {
+    if (!result.changed) {
+      return;
+    }
+
+    if (result.email !== undefined) {
       yield* enqueueProviderSuppressionSync(
         target.organizationId,
         "unsubscribe",
         [result.email]
       ).pipe(inOrganizationOf(target));
     }
+
+    yield* enqueueOutboundWebhookEvent("contact.opted_out", {
+      contactId: target.contactId,
+      source: "preferences",
+    }).pipe(inOrganizationOf(target));
   });
 
 /** Updates open and click tracking consent for the link's Contact from their preferences page. */

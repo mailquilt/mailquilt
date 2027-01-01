@@ -1045,6 +1045,8 @@ export {
   ProviderSuppressionSyncError,
 } from "./providers/suppression-sync.ts";
 
+export type { ProviderSuppressionReason } from "./providers/suppression-sync.ts";
+
 export {
   createOutboundWebhook,
   deleteOutboundWebhook,

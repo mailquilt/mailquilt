@@ -30,6 +30,7 @@ import { SesProvider } from "../providers/ses/ses-provider.ts";
 import type { SesSettings } from "../providers/ses/ses-provider.ts";
 import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { Queue } from "../queue/queue.ts";
+import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { SyncSesTenantSuppressions } from "./sync-ses-tenant-suppressions-job.ts";
 
 const SUPPRESSION_EXPORT_BATCH_SIZE = 2000;
@@ -203,14 +204,12 @@ const syncManualSuppressionsToSesTenants = (
 
     const allConnections = yield* connectionsOpt.value.all;
 
-    const tenantSesConnections = allConnections.filter(
+    const eligibleSesConnections = allConnections.filter(
       (connection) =>
-        connection.provider === "ses" &&
-        connection.ses.tenantName !== null &&
-        connection.suppressionSync.enabled
+        connection.provider === "ses" && connection.suppressionSync.enabled
     );
 
-    if (tenantSesConnections.length === 0) {
+    if (eligibleSesConnections.length === 0) {
       return;
     }
 
@@ -241,7 +240,7 @@ const syncManualSuppressionsToSesTenants = (
       readonly settings: SesSettings;
     }[] = [];
 
-    for (const connection of tenantSesConnections) {
+    for (const connection of eligibleSesConnections) {
       const opened = yield* connectionsOpt.value
         .withCredentials(connection.id)
         .pipe(Effect.option);
@@ -249,7 +248,7 @@ const syncManualSuppressionsToSesTenants = (
       if (
         Option.isNone(opened) ||
         opened.value.provider !== "ses" ||
-        opened.value.connection.ses.tenantName === null
+        !opened.value.connection.suppressionSync.enabled
       ) {
         continue;
       }
@@ -406,14 +405,12 @@ const enqueueSesTenantSuppressionSync = (
 
     const allConnections = yield* connectionsOpt.value.all;
 
-    const hasTenantSes = allConnections.some(
+    const hasEligibleSes = allConnections.some(
       (connection) =>
-        connection.provider === "ses" &&
-        connection.ses.tenantName !== null &&
-        connection.suppressionSync.enabled
+        connection.provider === "ses" && connection.suppressionSync.enabled
     );
 
-    if (!hasTenantSes) {
+    if (!hasEligibleSes) {
       return;
     }
 
@@ -436,14 +433,24 @@ const enqueueSesTenantSuppressionSync = (
     yield* syncManualSuppressionsToSesTenants(action, emails).pipe(
       Effect.provideService(CurrentOrganization, organization),
       Effect.catchCause((cause) =>
-        Effect.logWarning("Best-effort SES tenant suppression sync failed", {
+        Effect.logWarning("Best-effort SES suppression sync failed", {
           action,
           cause: scrubLogText(Cause.pretty(cause)),
         })
       ),
       Effect.forkDetach
     );
-  });
+  }).pipe(
+    catchNonInterruptCause((cause) =>
+      Effect.logWarning(
+        "Best-effort SES suppression sync enqueue failed; local suppression change remains committed",
+        {
+          action,
+          cause: scrubLogText(Cause.pretty(cause)),
+        }
+      )
+    )
+  );
 
 /** Suppresses addresses by hand in the Organization this request acts in. */
 export const addSuppressions = (emails: readonly string[]) =>

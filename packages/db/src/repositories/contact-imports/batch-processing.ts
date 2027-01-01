@@ -3,6 +3,7 @@ import type {
   ContactImports,
   ImportEmailEvaluationOutcome,
   PendingSubscription,
+  ProviderSuppressionReason,
 } from "@repo/core";
 import type {
   AddressCheckSettings,
@@ -41,7 +42,7 @@ import {
   computeSuppressionEmailHash,
   getOrCreateOrganizationSuppressionHashKey,
 } from "../../helpers/suppression-hash.ts";
-import { upsertSuppressionsBatch } from "../../helpers/suppression-rules.ts";
+import { upsertSuppressionsBatchDetailed } from "../../helpers/suppression-rules.ts";
 import {
   contactConsentEvents,
   contactFields,
@@ -72,6 +73,8 @@ import {
   FIELD_UPSERT_CHUNK_SIZE,
   importColumns,
   NO_IMPORTED_LISTS,
+  NO_OPTED_OUT_EMAILS,
+  NO_SUPPRESSED_ENTRIES,
   normalizeStoredMapping,
   skippedBatchOutcome,
   sliceIntoChunks,
@@ -892,7 +895,10 @@ export const makeBatchProcessingMethods = ({
   ) =>
     Effect.gen(function* insertSuppressions() {
       if (suppressionsByLowerEmail.size === 0) {
-        return 0;
+        return {
+          count: 0,
+          entries: NO_SUPPRESSED_ENTRIES,
+        };
       }
 
       const entries = [...suppressionsByLowerEmail.values()].toSorted(
@@ -911,11 +917,16 @@ export const makeBatchProcessingMethods = ({
 
       let insertedCount = 0;
 
+      const syncedEntries: {
+        readonly email: string;
+        readonly reason: ProviderSuppressionReason;
+      }[] = [];
+
       for (const chunk of sliceIntoChunks(
         entries,
         SUPPRESSION_INSERT_CHUNK_SIZE
       )) {
-        const upserted = yield* upsertSuppressionsBatch(
+        const upserted = yield* upsertSuppressionsBatchDetailed(
           db,
           orgKey,
           random,
@@ -924,9 +935,28 @@ export const makeBatchProcessingMethods = ({
         ).pipe(Effect.orDie);
 
         insertedCount += upserted.length;
+
+        for (const row of upserted) {
+          if (row.email === "") {
+            continue;
+          }
+
+          if (
+            row.reason === "complaint" ||
+            row.reason === "hard-bounce" ||
+            row.reason === "manual"
+          ) {
+            syncedEntries.push({ email: row.email, reason: row.reason });
+          } else if (row.reason === "unsubscribed") {
+            syncedEntries.push({ email: row.email, reason: "unsubscribe" });
+          }
+        }
       }
 
-      return insertedCount;
+      return {
+        count: insertedCount,
+        entries: syncedEntries,
+      };
     });
 
   const resolveBatchTags = (
@@ -1214,7 +1244,10 @@ export const makeBatchProcessingMethods = ({
       }
 
       if (optOutIds.length === 0) {
-        return 0;
+        return {
+          count: 0,
+          emails: NO_OPTED_OUT_EMAILS,
+        };
       }
 
       optOutIds.sort();
@@ -1232,7 +1265,7 @@ export const makeBatchProcessingMethods = ({
             isNull(contacts.optedOutAt)
           )
         )
-        .returning({ id: contacts.id })
+        .returning({ email: contacts.email, id: contacts.id })
         .pipe(Effect.orDie);
 
       if (updated.length > 0) {
@@ -1260,7 +1293,10 @@ export const makeBatchProcessingMethods = ({
         }
       }
 
-      return updated.length;
+      return {
+        count: updated.length,
+        emails: updated.map((row) => row.email),
+      };
     });
 
   const applyBatchUnsubscribes = (
@@ -2140,7 +2176,9 @@ export const makeBatchProcessingMethods = ({
           params.createdCount + params.updatedCount > 0
             ? params.listIds
             : NO_IMPORTED_LISTS,
+        optedOutEmails: NO_OPTED_OUT_EMAILS,
         retry: false,
+        suppressedEntries: NO_SUPPRESSED_ENTRIES,
       };
     });
 
@@ -2246,6 +2284,11 @@ export const makeBatchProcessingMethods = ({
           readonly cleanupStagedRows: boolean;
           readonly hasMore: boolean;
           readonly importedListIds: readonly string[];
+          readonly optedOutEmails: readonly string[];
+          readonly suppressedEntries: readonly {
+            readonly email: string;
+            readonly reason: ProviderSuppressionReason;
+          }[];
         };
 
         for (;;) {
@@ -2431,16 +2474,21 @@ export const makeBatchProcessingMethods = ({
                   addressOutcomes
                 );
 
-                const batchSuppressed = yield* insertBatchSuppressions(
+                const batchSuppressionResult = yield* insertBatchSuppressions(
                   organization,
                   preloadedOrgKey,
                   suppressionsByLowerEmail
                 );
 
+                const batchSuppressed = batchSuppressionResult.count;
                 let batchCreated = 0;
                 let batchUpdated = 0;
                 let batchTagged = 0;
                 let batchOptedOut = 0;
+
+                let batchOptedOutEmails: readonly string[] =
+                  NO_OPTED_OUT_EMAILS;
+
                 let batchUnsubscribed = 0;
                 let batchPending = 0;
                 let batchPendingToEnqueue: readonly PendingSubscription[] = [];
@@ -2475,12 +2523,15 @@ export const makeBatchProcessingMethods = ({
                     tagIdByLowerName
                   );
 
-                  batchOptedOut = yield* applyBatchOptOuts(
+                  const batchOptOutResult = yield* applyBatchOptOuts(
                     organization,
                     mergedByLowerEmail,
                     contactByLowerEmail,
                     importRow.optOutUnsubscribed
                   );
+
+                  batchOptedOut = batchOptOutResult.count;
+                  batchOptedOutEmails = batchOptOutResult.emails;
 
                   batchUnsubscribed = yield* applyBatchUnsubscribes(
                     organization,
@@ -2569,7 +2620,9 @@ export const makeBatchProcessingMethods = ({
                     isFinalBatch && importedCount > 0
                       ? targetLists.map((list) => list.id)
                       : NO_IMPORTED_LISTS,
+                  optedOutEmails: batchOptedOutEmails,
                   retry: false,
+                  suppressedEntries: batchSuppressionResult.entries,
                 };
               })
             )
@@ -2602,7 +2655,11 @@ export const makeBatchProcessingMethods = ({
           yield* deleteStagedRowsForImports(db, [id]);
         }
 
-        return { hasMore: outcome.hasMore };
+        return {
+          hasMore: outcome.hasMore,
+          optedOutEmails: outcome.optedOutEmails,
+          suppressedEntries: outcome.suppressedEntries,
+        };
       }),
   } satisfies Pick<ContactImports["Service"], "processNextBatch">;
 };

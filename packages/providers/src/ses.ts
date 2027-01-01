@@ -1937,6 +1937,21 @@ export const sesProviderLayer = Layer.effect(
                   });
                 }
 
+                if (
+                  error._tag === "SendDeferred" ||
+                  (failed.reason !== "unreachable" &&
+                    failed.reason !== "host-not-found" &&
+                    failed.reason !== "blocked")
+                ) {
+                  return new ProviderSuppressionSyncError({
+                    detail:
+                      "SES could not be reached while syncing a suppression.",
+                    retryAfterSeconds: null,
+                    retryable: true,
+                    statusCode: null,
+                  });
+                }
+
                 return toSuppressionSyncHostError(error, "SES");
               }
 

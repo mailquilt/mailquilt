@@ -101,6 +101,7 @@ import {
   SMTP_FEEDBACK_HEADER,
 } from "../providers/smtp/smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "../queue/queue.ts";
 import { Scheduler } from "../queue/scheduler.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
@@ -1590,6 +1591,19 @@ const executeSendStep = (
                     recipient: claim.contactEmail,
                     source: "automation",
                   })
+                ),
+                Effect.andThen(
+                  error.kind === "hard-bounce"
+                    ? currentOrganizationId.pipe(
+                        Effect.flatMap((organizationId) =>
+                          enqueueProviderSuppressionSync(
+                            organizationId,
+                            "hard-bounce",
+                            [claim.contactEmail]
+                          )
+                        )
+                      )
+                    : Effect.void
                 ),
                 Effect.as(false)
               );

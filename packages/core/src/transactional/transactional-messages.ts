@@ -60,6 +60,7 @@ import {
   SMTP_FEEDBACK_HEADER,
 } from "../providers/smtp/smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import type { SendTransactionalMessage } from "./send-transactional-message.ts";
@@ -1090,6 +1091,10 @@ export const deliverTransactionalMessage = (
 
                 const bouncedTargets = resolveSyncBounceRecipients(row, error);
 
+                const hardBounceEmails = bouncedTargets.flatMap((bounced) =>
+                  bounced.kind === "hard-bounce" ? [bounced.email] : []
+                );
+
                 return enqueueOutboundWebhookEvent("transactional.failed", {
                   messageId: row.id,
                   reason: error.failed.reason,
@@ -1098,6 +1103,13 @@ export const deliverTransactionalMessage = (
                 }).pipe(
                   Effect.andThen(
                     emitTransactionalSyncBounceWebhooks(row.id, bouncedTargets)
+                  ),
+                  Effect.andThen(
+                    enqueueProviderSuppressionSync(
+                      message.organizationId,
+                      "hard-bounce",
+                      hardBounceEmails
+                    )
                   )
                 );
               })
@@ -1177,6 +1189,19 @@ export const deliverTransactionalMessage = (
                         payload
                       );
                     }
+
+                    const hardBounceEmails = bouncedRejections.flatMap(
+                      (rejected) =>
+                        rejected.bounceKind === "hard-bounce"
+                          ? [rejected.email]
+                          : []
+                    );
+
+                    yield* enqueueProviderSuppressionSync(
+                      message.organizationId,
+                      "hard-bounce",
+                      hardBounceEmails
+                    );
                   })
                 ),
                 Effect.andThen(

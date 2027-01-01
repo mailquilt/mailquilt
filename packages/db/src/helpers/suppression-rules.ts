@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { compareAscii } from "./compare-ascii.ts";
+import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import {
   computeSuppressionEmailHash,
   normalizeSuppressionEmail,
@@ -16,6 +17,11 @@ import {
 const SOFT_BOUNCES_TO_SUPPRESS = 3;
 
 const SOFT_BOUNCE_DAYS = 7;
+
+const SUPPRESSION_EMAIL_CONSTRAINT = "suppressions_organization_id_email_key";
+
+const SUPPRESSION_EMAIL_HASH_CONSTRAINT =
+  "suppressions_organization_id_email_hash_key";
 
 /**
  * Monotonic precedence order for Suppression reasons. Exported so GDPR
@@ -29,24 +35,217 @@ export const SUPPRESSION_REASON_RANK: Record<SuppressionReason, number> = {
   unsubscribed: 1,
 };
 
+const toSuppressionReason = (value: string) => {
+  if (
+    value === "complaint" ||
+    value === "hard-bounce" ||
+    value === "soft-bounce" ||
+    value === "unsubscribed" ||
+    value === "manual"
+  ) {
+    return value;
+  }
+
+  return "manual" as const;
+};
+
+const isLegacySuppressionRaceError = (error: Error) =>
+  isUniqueConstraintViolation(error, SUPPRESSION_EMAIL_CONSTRAINT) ||
+  isUniqueConstraintViolation(error, SUPPRESSION_EMAIL_HASH_CONSTRAINT);
+
 /** SQL severity rank expression matching `SUPPRESSION_REASON_RANK`. */
 export const suppressionReasonRankSql = (column: SQL) =>
   sql`(case ${column} when 'complaint' then 4 when 'hard-bounce' then 3 when 'soft-bounce' then 2 when 'unsubscribed' then 1 else 0 end)`;
 
+const backfillLegacyHashesAndUpsert = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  orderedRows: readonly {
+    readonly email: string;
+    readonly emailHash: string;
+    readonly id: string;
+    readonly reason: SuppressionReason;
+  }[]
+) => {
+  const payloadJson = JSON.stringify(orderedRows);
+
+  const runAttempt = () =>
+    db.transaction(() =>
+      Effect.gen(function* backfillAndUpsertInTx() {
+        // WARNING: lock matching legacy `email_hash IS NULL` rows in ascending `id` order to prevent 40P01 deadlocks and merge duplicates into existing hashed siblings before backfilling `email_hash` (S3A-01, S19-01).
+        const { rows: legacyRows } = yield* db.execute<{
+          readonly legacy_id: string;
+          readonly legacy_reason: string;
+          readonly target_hash: string;
+        }>(sql`
+          with input_rows as (
+            select
+              u.email,
+              u."emailHash" as email_hash
+            from jsonb_to_recordset(${payloadJson}::jsonb) as u(
+              id text,
+              email text,
+              "emailHash" text,
+              reason text
+            )
+          )
+          select
+            s.id as legacy_id,
+            s.reason as legacy_reason,
+            u.email_hash as target_hash
+          from suppressions as s
+          inner join input_rows as u
+            on lower(s.email) = lower(u.email)
+          where s.organization_id = ${organization}
+            and s.email_hash is null
+          order by s.id asc
+          for update of s
+        `);
+
+        if (legacyRows.length > 0) {
+          const targetHashes = [
+            ...new Set(legacyRows.map((row) => row.target_hash)),
+          ];
+
+          const { rows: siblingRows } = yield* db.execute<{
+            readonly email_hash: string;
+            readonly sibling_id: string;
+            readonly sibling_reason: string;
+          }>(sql`
+            select
+              s.id as sibling_id,
+              s.email_hash as email_hash,
+              s.reason as sibling_reason
+            from suppressions as s
+            where s.organization_id = ${organization}
+              and s.email_hash = any(${sql.param(targetHashes)}::text[])
+            order by s.id asc
+            for update
+          `);
+
+          const siblingByHash = new Map<
+            string,
+            { readonly id: string; reason: SuppressionReason }
+          >();
+
+          for (const sibling of siblingRows) {
+            siblingByHash.set(sibling.email_hash, {
+              id: sibling.sibling_id,
+              reason: toSuppressionReason(sibling.sibling_reason),
+            });
+          }
+
+          const duplicateLegacyIds: string[] = [];
+          const siblingReasonUpgrades = new Map<string, SuppressionReason>();
+          const backfillIds: string[] = [];
+          const backfillHashes: string[] = [];
+
+          for (const legacy of legacyRows) {
+            const sibling = siblingByHash.get(legacy.target_hash);
+
+            if (sibling === undefined) {
+              backfillIds.push(legacy.legacy_id);
+              backfillHashes.push(legacy.target_hash);
+            } else {
+              duplicateLegacyIds.push(legacy.legacy_id);
+              const legacyReason = toSuppressionReason(legacy.legacy_reason);
+
+              if (
+                SUPPRESSION_REASON_RANK[legacyReason] >
+                SUPPRESSION_REASON_RANK[sibling.reason]
+              ) {
+                sibling.reason = legacyReason;
+                siblingReasonUpgrades.set(sibling.id, legacyReason);
+              }
+            }
+          }
+
+          if (siblingReasonUpgrades.size > 0) {
+            const upgradeEntries = [
+              ...siblingReasonUpgrades.entries(),
+            ].toSorted(([leftId], [rightId]) => compareAscii(leftId, rightId));
+
+            const upgradeIds = upgradeEntries.map(([id]) => id);
+            const upgradeReasons = upgradeEntries.map(([, reason]) => reason);
+
+            // WARNING: update only `reason` on the existing hashed sibling so GDPR-erased rows retain `email = NULL`.
+            yield* db.execute(sql`
+              update suppressions as s
+              set reason = v.reason
+              from unnest(
+                ${sql.param(upgradeIds)}::text[],
+                ${sql.param(upgradeReasons)}::text[]
+              ) as v(id, reason)
+              where s.organization_id = ${organization}
+                and s.id = v.id
+                and ${suppressionReasonRankSql(sql`v.reason`)} > ${suppressionReasonRankSql(sql`s.reason`)}
+            `);
+          }
+
+          if (duplicateLegacyIds.length > 0) {
+            yield* db.execute(sql`
+              delete from suppressions
+              where organization_id = ${organization}
+                and id = any(${sql.param(duplicateLegacyIds)}::text[])
+                and email_hash is null
+            `);
+          }
+
+          if (backfillIds.length > 0) {
+            yield* db.execute(sql`
+              update suppressions as s
+              set email_hash = v.email_hash
+              from unnest(
+                ${sql.param(backfillIds)}::text[],
+                ${sql.param(backfillHashes)}::text[]
+              ) as v(id, email_hash)
+              where s.organization_id = ${organization}
+                and s.id = v.id
+                and s.email_hash is null
+            `);
+          }
+        }
+
+        const { rows: upserted } = yield* db.execute<{
+          readonly email_hash: string;
+          readonly id: string;
+          readonly reason: string;
+        }>(sql`
+          insert into suppressions (id, organization_id, email, email_hash, reason)
+          select
+            u.id,
+            ${organization},
+            u.email,
+            u."emailHash",
+            u.reason
+          from jsonb_to_recordset(${payloadJson}::jsonb) as u(
+            id text,
+            email text,
+            "emailHash" text,
+            reason text
+          )
+          order by u."emailHash" asc
+          on conflict (organization_id, email_hash) where email_hash is not null do update
+            set reason = excluded.reason
+            where ${suppressionReasonRankSql(sql`excluded.reason`)} > ${suppressionReasonRankSql(sql`suppressions.reason`)}
+          returning id, email_hash, reason
+        `);
+
+        return upserted;
+      })
+    );
+
+  return runAttempt().pipe(
+    Effect.catchIf(isLegacySuppressionRaceError, () => runAttempt())
+  );
+};
+
 /**
  * Inserts or monotonically upgrades Suppressions for a batch of addresses,
- * ordered by `email_hash` to prevent lock-order deadlocks on the partial
- * unique `(organization_id, email_hash) WHERE email_hash IS NOT NULL` index.
- *
- * Callers must resolve `orgKey` OUTSIDE any child-table transaction so
- * `organizations` is never locked after child rows (ADR 0049).
- *
- * Legacy plaintext rows (`email_hash IS NULL`) are backfilled first in a
- * separate statement so `RETURNING id` only fires for newly inserted rows or
- * actual reason upgrades, and `suppressions.email` is never overwritten on
- * conflict (keeping erased rows `email = NULL` and plaintext rows intact).
+ * returning each newly inserted or reason-upgraded entry (`id`, `email`,
+ * `reason`) so callers can trigger downstream provider suppression sync.
  */
-export const upsertSuppressionsBatch = (
+export const upsertSuppressionsBatchDetailed = (
   db: EffectPgDatabase,
   orgKey: Uint8Array,
   random: SecureRandom.SecureRandom["Service"],
@@ -56,11 +255,15 @@ export const upsertSuppressionsBatch = (
     readonly reason: SuppressionReason;
   }[]
 ) =>
-  Effect.gen(function* upsertSuppressions() {
+  Effect.gen(function* upsertSuppressionsDetailed() {
     if (entries.length === 0) {
-      const emptyIds: readonly string[] = [];
+      const empty: readonly {
+        readonly email: string;
+        readonly id: string;
+        readonly reason: SuppressionReason;
+      }[] = [];
 
-      return emptyIds;
+      return empty;
     }
 
     const byNormalized = new Map<
@@ -105,46 +308,48 @@ export const upsertSuppressionsBatch = (
       compareAscii(a.emailHash, b.emailHash)
     );
 
-    const payloadJson = JSON.stringify(orderedRows);
+    const emailByHash = new Map<string, string>(
+      orderedRows.map((row) => [row.emailHash, row.email])
+    );
 
-    // WARNING: backfill `email_hash` on legacy pre-migration plaintext rows before `ON CONFLICT (organization_id, email_hash) WHERE email_hash IS NOT NULL` so conflicts match atomically and `RETURNING id` only reports inserts or real reason upgrades.
-    yield* db.execute(sql`
-      update suppressions as s
-      set email_hash = u."emailHash"
-      from jsonb_to_recordset(${payloadJson}::jsonb) as u(
-        id text,
-        email text,
-        "emailHash" text,
-        reason text
-      )
-      where s.organization_id = ${organization}
-        and s.email_hash is null
-        and lower(s.email) = lower(u.email)
-    `);
+    const upserted = yield* backfillLegacyHashesAndUpsert(
+      db,
+      organization,
+      orderedRows
+    );
 
-    const { rows: upserted } = yield* db.execute<{ readonly id: string }>(sql`
-      insert into suppressions (id, organization_id, email, email_hash, reason)
-      select
-        u.id,
-        ${organization},
-        u.email,
-        u."emailHash",
-        u.reason
-      from jsonb_to_recordset(${payloadJson}::jsonb) as u(
-        id text,
-        email text,
-        "emailHash" text,
-        reason text
-      )
-      order by u."emailHash" asc
-      on conflict (organization_id, email_hash) where email_hash is not null do update
-        set reason = excluded.reason
-        where ${suppressionReasonRankSql(sql`excluded.reason`)} > ${suppressionReasonRankSql(sql`suppressions.reason`)}
-      returning id
-    `);
-
-    return upserted.map((row) => row.id);
+    return upserted.map((row) => ({
+      email: emailByHash.get(row.email_hash) ?? "",
+      id: row.id,
+      reason: toSuppressionReason(row.reason),
+    }));
   });
+
+/**
+ * Inserts or monotonically upgrades Suppressions for a batch of addresses,
+ * ordered by `email_hash` to prevent lock-order deadlocks on the partial
+ * unique `(organization_id, email_hash) WHERE email_hash IS NOT NULL` index.
+ *
+ * Callers must resolve `orgKey` OUTSIDE any child-table transaction so
+ * `organizations` is never locked after child rows (ADR 0049).
+ */
+export const upsertSuppressionsBatch = (
+  db: EffectPgDatabase,
+  orgKey: Uint8Array,
+  random: SecureRandom.SecureRandom["Service"],
+  organization: OrganizationId,
+  entries: readonly {
+    readonly email: string;
+    readonly reason: SuppressionReason;
+  }[]
+) =>
+  upsertSuppressionsBatchDetailed(
+    db,
+    orgKey,
+    random,
+    organization,
+    entries
+  ).pipe(Effect.map((upserted) => upserted.map((row) => row.id)));
 
 /** Inserts or monotonically upgrades one Suppression using `upsertSuppressionsBatch`. */
 export const upsertSuppression = (
@@ -347,43 +552,13 @@ export const suppressAddressesForFeedbackBatch = (
       reachedThreshold.map((row) => row.email_hash)
     );
 
-    const toUpsert = orderedSoftRows.filter((row) =>
+    const toUpsert = orderedSoftRows.flatMap((row) =>
       thresholdHashes.has(row.emailHash)
+        ? [{ ...row, reason: "soft-bounce" as const }]
+        : []
     );
 
-    const upsertJson = JSON.stringify(toUpsert);
-
-    yield* db.execute(sql`
-      update suppressions as s
-      set email_hash = u."emailHash"
-      from jsonb_to_recordset(${upsertJson}::jsonb) as u(
-        id text,
-        email text,
-        "emailHash" text
-      )
-      where s.organization_id = ${organization}
-        and s.email_hash is null
-        and lower(s.email) = lower(u.email)
-    `);
-
-    yield* db.execute(sql`
-      insert into suppressions (id, organization_id, email, email_hash, reason)
-      select
-        u.id,
-        ${organization},
-        u.email,
-        u."emailHash",
-        'soft-bounce'
-      from jsonb_to_recordset(${upsertJson}::jsonb) as u(
-        id text,
-        email text,
-        "emailHash" text
-      )
-      order by u."emailHash" asc
-      on conflict (organization_id, email_hash) where email_hash is not null do update
-        set reason = excluded.reason
-        where suppressions.reason in ('manual', 'unsubscribed')
-    `);
+    yield* backfillLegacyHashesAndUpsert(db, organization, toUpsert);
   });
 
 /**

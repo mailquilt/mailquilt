@@ -733,6 +733,50 @@ export const toConnection = (
     });
   }).pipe(Effect.orDie);
 
+const readLivePgBossSuppressionSyncRetryingCount = (
+  db: typeof Database.Service,
+  organization: OrganizationId,
+  connectionId: ProviderConnectionId,
+  excludeCurrentActive: number
+) =>
+  Effect.gen(function* readLivePgBossRetryingCount() {
+    const { rows: existsRows } = yield* db
+      .execute<{ readonly exists: boolean }>(
+        sql`select to_regclass('pgboss.job') is not null as exists`
+      )
+      .pipe(Effect.orDie);
+
+    if (existsRows[0]?.exists !== true) {
+      return null;
+    }
+
+    const { rows } = yield* db
+      .execute<{ readonly cnt: number }>(sql`
+        select count(*)::int as cnt
+        from pgboss.job
+        where name = 'provider-suppression-sync'
+          and group_id = ${organization}
+          and data->>'providerConnectionId' = ${connectionId}
+          and (
+            state = 'retry'
+            or (
+              state = 'created'
+              and coalesce(nullif(data->>'scheduledAttempt', '')::int, 1) > 1
+            )
+            or (
+              state = 'active'
+              and (
+                retry_count > 0
+                or coalesce(nullif(data->>'scheduledAttempt', '')::int, 1) > 1
+              )
+            )
+          )
+      `)
+      .pipe(Effect.orDie);
+
+    return Math.max(0, (rows[0]?.cnt ?? 0) - excludeCurrentActive);
+  });
+
 const toConnectionFromJoined = (row: ConnectionWithMailboxRow) =>
   toConnection(row, mailboxFromJoined(row));
 
@@ -2075,17 +2119,33 @@ export const ProviderConnectionsLive = Layer.effect(
         Effect.gen(function* recordSyncFailure() {
           const organization = yield* currentOrganizationId;
 
+          const liveRetryingCap =
+            input.retryingDelta <= 0
+              ? yield* readLivePgBossSuppressionSyncRetryingCount(
+                  db,
+                  organization,
+                  id,
+                  input.retryingDelta < 0 ? 1 : 0
+                )
+              : null;
+
+          const nextRetryingCount =
+            liveRetryingCap === null
+              ? sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${input.retryingDelta})`
+              : sql`least(greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${input.retryingDelta}), ${liveRetryingCap})`;
+
           yield* db
             .update(providerConnections)
             .set({
               suppressionSyncLastError: input.error,
               suppressionSyncLastErrorAt: DateTime.toDateUtc(input.at),
-              suppressionSyncRetryingCount: sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${input.retryingDelta})`,
+              suppressionSyncRetryingCount: nextRetryingCount,
               updatedAt: sql`now()`,
             })
             .where(
               and(
                 inOrganization(organization, id),
+                eq(providerConnections.suppressionSyncEnabled, true),
                 sql`${providerConnections.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid')`
               )
             )
@@ -2097,17 +2157,31 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const delta = input.wasRetry ? -1 : 0;
 
+          const remainingLiveCap =
+            yield* readLivePgBossSuppressionSyncRetryingCount(
+              db,
+              organization,
+              id,
+              input.wasRetry ? 1 : 0
+            );
+
+          const nextRetryingCount =
+            remainingLiveCap === null
+              ? sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${delta})`
+              : sql`least(greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${delta}), ${remainingLiveCap})`;
+
           yield* db
             .update(providerConnections)
             .set({
               suppressionSyncLastError: null,
               suppressionSyncLastErrorAt: null,
-              suppressionSyncRetryingCount: sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} + ${delta})`,
+              suppressionSyncRetryingCount: nextRetryingCount,
               updatedAt: sql`now()`,
             })
             .where(
               and(
                 inOrganization(organization, id),
+                eq(providerConnections.suppressionSyncEnabled, true),
                 sql`${providerConnections.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid')`
               )
             )
@@ -2118,15 +2192,29 @@ export const ProviderConnectionsLive = Layer.effect(
         Effect.gen(function* releaseSyncRetrySlot() {
           const organization = yield* currentOrganizationId;
 
+          const remainingLiveCap =
+            yield* readLivePgBossSuppressionSyncRetryingCount(
+              db,
+              organization,
+              id,
+              1
+            );
+
+          const nextRetryingCount =
+            remainingLiveCap === null
+              ? sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} - 1)`
+              : sql`least(greatest(0, ${providerConnections.suppressionSyncRetryingCount} - 1), ${remainingLiveCap})`;
+
           yield* db
             .update(providerConnections)
             .set({
-              suppressionSyncRetryingCount: sql`greatest(0, ${providerConnections.suppressionSyncRetryingCount} - 1)`,
+              suppressionSyncRetryingCount: nextRetryingCount,
               updatedAt: sql`now()`,
             })
             .where(
               and(
                 inOrganization(organization, id),
+                eq(providerConnections.suppressionSyncEnabled, true),
                 sql`${providerConnections.provider} in ('ses', 'mailgun', 'postmark', 'sendgrid')`
               )
             )
@@ -2544,7 +2632,11 @@ export const ProviderConnectionsLive = Layer.effect(
                   }
 
                   if (changes.suppressionSync === undefined) {
-                    return {};
+                    return {
+                      suppressionSyncLastError: sql`case when ${providerConnections.provider} <> ${changes.provider} then null else ${providerConnections.suppressionSyncLastError} end`,
+                      suppressionSyncLastErrorAt: sql`case when ${providerConnections.provider} <> ${changes.provider} then null else ${providerConnections.suppressionSyncLastErrorAt} end`,
+                      suppressionSyncRetryingCount: sql`case when ${providerConnections.provider} <> ${changes.provider} then 0 else ${providerConnections.suppressionSyncRetryingCount} end`,
+                    };
                   }
 
                   const base =
@@ -2561,7 +2653,12 @@ export const ProviderConnectionsLive = Layer.effect(
                         };
 
                   return changes.suppressionSync.enabled
-                    ? base
+                    ? {
+                        ...base,
+                        suppressionSyncLastError: sql`case when not ${providerConnections.suppressionSyncEnabled} or ${providerConnections.provider} <> ${changes.provider} then null else ${providerConnections.suppressionSyncLastError} end`,
+                        suppressionSyncLastErrorAt: sql`case when not ${providerConnections.suppressionSyncEnabled} or ${providerConnections.provider} <> ${changes.provider} then null else ${providerConnections.suppressionSyncLastErrorAt} end`,
+                        suppressionSyncRetryingCount: sql`case when not ${providerConnections.suppressionSyncEnabled} or ${providerConnections.provider} <> ${changes.provider} then 0 else ${providerConnections.suppressionSyncRetryingCount} end`,
+                      }
                     : {
                         ...base,
                         suppressionSyncLastError: null,

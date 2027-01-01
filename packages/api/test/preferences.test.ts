@@ -16,7 +16,13 @@ import {
   unsubscribePath,
 } from "./campaign-emails.ts";
 import type { Owner } from "./campaign-emails.ts";
-import { APP_URL, AppFetch, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
+import {
+  APP_URL,
+  AppFetch,
+  QueueWorker,
+  TEST_ENCRYPTION_KEYS,
+  TestApp,
+} from "./harness.ts";
 
 const PREFERENCES_LINK = /href="(?<url>[^"]+\/preferences\?token=[^"]+)"/u;
 
@@ -580,6 +586,54 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         ).toString("utf-8");
 
         assert.include(body, "Slow down for a moment");
+      })
+  );
+
+  test.effect(
+    "emits contact.unsubscribed and contact.opted_out outbound webhooks on Preference Center transitions and skips idempotent repeats",
+    () =>
+      Effect.gen(function* preferencesWebhooks() {
+        const { ada, offers, owner } = yield* adaOnTwoLists;
+        const worker = yield* QueueWorker;
+
+        yield* owner.client.outboundWebhooks.create({
+          params: owner.params,
+          payload: {
+            events: ["contact.unsubscribed", "contact.opted_out"],
+            url: "https://hooks.acme.example/preferences",
+          },
+        });
+
+        const path = preferencesPath(ada);
+
+        const firstUnsub = yield* change(path, "unsubscribe", offers.id);
+        assert.strictEqual(firstUnsub.status, 303);
+
+        const secondUnsub = yield* change(path, "unsubscribe", offers.id);
+        assert.strictEqual(secondUnsub.status, 303);
+
+        const stopPath = path.replace("/preferences?", "/preferences/all?");
+        const firstStop = yield* post(stopPath, "");
+        assert.strictEqual(firstStop.status, 303);
+
+        const secondStop = yield* post(stopPath, "");
+        assert.strictEqual(secondStop.status, 303);
+
+        yield* worker.deliverAll;
+
+        const deliveries = yield* owner.client.outboundWebhooks.listDeliveries({
+          params: owner.params,
+          query: {},
+        });
+
+        const eventTypes = deliveries.deliveries
+          .map((item) => item.eventType)
+          .toSorted();
+
+        assert.deepStrictEqual(eventTypes, [
+          "contact.opted_out",
+          "contact.unsubscribed",
+        ]);
       })
   );
 });

@@ -450,6 +450,7 @@ describe("downstream suppression sync queue service", () => {
         const layer = Layer.mergeAll(
           Layer.succeed(CurrentOrganization, { id: ORG_ID }),
           Layer.mock(ProviderConnections, {
+            recordSuppressionSyncSuccess: () => Effect.void,
             releaseSuppressionSyncRetry: () =>
               Effect.sync(() => {
                 released += 1;
@@ -500,6 +501,114 @@ describe("downstream suppression sync queue service", () => {
 
         assert.strictEqual(pushed, 0);
         assert.strictEqual(released, 2);
+      })
+  );
+
+  it.effect(
+    "skips retried unsubscribe sync when Opt-out was lifted and still pushes when opted out or suppressed",
+    () =>
+      Effect.gen(function* checksOptOutStateOnUnsubscribeRetry() {
+        let released = 0;
+        let pushed = 0;
+        const connection = makeSes(true, true);
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(ProviderConnections, {
+            recordSuppressionSyncSuccess: () => Effect.void,
+            releaseSuppressionSyncRetry: () =>
+              Effect.sync(() => {
+                released += 1;
+              }),
+            withCredentials: () =>
+              Effect.succeed({
+                connection,
+                credentials: {
+                  accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+                  secretAccessKey: Redacted.make("secret"),
+                },
+                provider: "ses" as const,
+              }),
+          }),
+          Layer.mock(SesProvider, {
+            pushSuppression: () =>
+              Effect.sync(() => {
+                pushed += 1;
+              }),
+          })
+        );
+
+        const msg = new SyncProviderSuppression({
+          email: "lifted@example.com",
+          organizationId: ORG_ID,
+          providerConnectionId: SES_ID,
+          reason: "unsubscribe",
+        });
+
+        yield* syncProviderSuppression(msg, 2, {
+          isStillOptedOut: () => Effect.succeed(false),
+          isStillSuppressed: () => Effect.succeed(false),
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(pushed, 0);
+        assert.strictEqual(released, 1);
+
+        yield* syncProviderSuppression(msg, 2, {
+          isStillOptedOut: () => Effect.succeed(true),
+          isStillSuppressed: () => Effect.succeed(false),
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(pushed, 1);
+        assert.strictEqual(released, 1);
+
+        yield* syncProviderSuppression(msg, 2, {
+          isStillOptedOut: () => Effect.succeed(false),
+          isStillSuppressed: () => Effect.succeed(true),
+        }).pipe(Effect.provide(layer));
+
+        assert.strictEqual(pushed, 2);
+        assert.strictEqual(released, 1);
+      })
+  );
+
+  it.effect(
+    "releases retry slot when provider adapter omits pushSuppression on attempt > 1",
+    () =>
+      Effect.gen(function* releasesRetrySlotOnMissingAdapterPush() {
+        let released = 0;
+        const connection = makeSes(true, false);
+
+        const layer = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(ProviderConnections, {
+            recordSuppressionSyncSuccess: () => Effect.void,
+            releaseSuppressionSyncRetry: () =>
+              Effect.sync(() => {
+                released += 1;
+              }),
+            withCredentials: () =>
+              Effect.succeed({
+                connection,
+                credentials: {
+                  accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+                  secretAccessKey: Redacted.make("secret"),
+                },
+                provider: "ses" as const,
+              }),
+          })
+        );
+
+        yield* syncProviderSuppression(
+          new SyncProviderSuppression({
+            email: "bounce@example.com",
+            organizationId: ORG_ID,
+            providerConnectionId: SES_ID,
+            reason: "hard-bounce",
+          }),
+          2
+        ).pipe(Effect.provide(layer));
+
+        assert.strictEqual(released, 1);
       })
   );
 });
