@@ -1,6 +1,6 @@
 ---
 title: Accounts, Roles & Instance Admin
-description: Manage Organization roles, email invitations, 10-minute step-up re-authentication, personal account security, System Mailer, and Instance settings.
+description: Manage Organization roles, invitations, cross-Organization cloning, 1-click ownership transfers, step-up re-authentication, System Mailer, and Instance admin.
 ---
 
 Mailquilt separates **Organization roles** (which control access inside one tenant) from the **Instance admin** (who operates a self-hosted deployment and has no automatic access to any Organization's data).
@@ -50,6 +50,14 @@ When a session is older than 10 minutes, the dashboard opens an **in-place step-
 ### Organization Security log
 
 Security events—role changes, invitations, Provider edits, bulk CSV exports, and API key changes—are recorded in **Settings → Security log**, a **90-day cursor-filtered audit log** visible to Organization **Owners**.
+
+## Cross-Organization cloning & Organization ownership transfer
+
+Agencies and multi-brand teams operating multiple isolated Organizations under one sign-in have two built-in lifecycle tools:
+
+- **Cross-Organization cloning:** Any user who is an **admin** or **owner** in both the source and destination Organizations can clone Templates (`POST .../templates/:templateId/clone`), Segments (`POST .../segments/:segmentId/clone`), and Automations (`POST .../automations/:automationId/clone`, always landing in Draft) across Organizations with automatic cross-org image scrubbing.
+- **1-click Organization ownership transfer (hosted):** An Organization owner can initiate a revocable, signed ownership transfer (`POST /api/organizations/:organizationId/ownership-transfer`, with `GET` / `DELETE` to inspect or cancel) moving the entire isolated Organization—Contacts, consent history, Templates, Domains, and reports—to another user's Billing Account once the recipient previews (`GET /api/transfers/preview`) and accepts (`POST /api/transfers/accept`).
+- **Command Palette (`Cmd/Ctrl+K`):** Press `Cmd+K` (`Ctrl+K`) anywhere in the dashboard to jump between Organizations, search Campaigns, Templates, and Contacts, or trigger quick navigation shortcuts.
 
 ## Personal account security (`/account`)
 

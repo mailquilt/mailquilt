@@ -611,7 +611,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "v0.14 Retention: Preference Center Snooze, 1-click tag/list Link Triggers & Lead Magnets",
           "v0.14 Retention: automated sunset cleanup, custom public domains & dashboard i18n",
-          "v1.0 Cloud GA: EU object storage cutover, trial anti-abuse & IndexNow",
+          "v1.0 Cloud GA: EU object storage cutover & trial anti-abuse",
           "v1.0 Cloud GA: template gallery & final Cloud GA launch prep",
           "1–2 week v1.0.0-rc.1 EU infrastructure soak before broad Cloud GA",
         ],

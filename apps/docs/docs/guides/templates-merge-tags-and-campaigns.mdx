@@ -1,6 +1,6 @@
 ---
 title: Templates, Images & Merge Tags
-description: Author reusable Visual, MJML, or raw HTML Templates from starters, manage local or S3/R2 images, and personalize emails with Liquid merge tags.
+description: Author Visual, Markdown, MJML, or HTML Templates with Brand Kit checks, locked brand regions, 50-locale variants, optional BYO AI writing, and merge tags.
 ---
 
 A **Template** is a reusable email design. When you create a **Campaign** from a Template, Mailquilt copies the Template's rendered HTML independently—editing or deleting a Template later never changes an existing or sent Campaign.
@@ -63,6 +63,7 @@ Create a Template under **Send → Templates → New template**, or click **Brow
 Save frequently reused headers, footers, CTA buttons, callouts, and signatures once per Organization (up to **100 blocks**, **64 KiB** each) and insert them into any Template or Campaign editor in one click via **Insert block**:
 
 - **Categories and formats:** Organize blocks by `header`, `footer`, `cta`, `callout`, `signature`, or `custom` in `markdown`, `html`, or `visual` format.
+- **Synced visual blocks:** Updating a synced visual block can propagate changes across referencing Templates and draft Campaigns (including A/B Variant B drafts) after confirmation, so postal addresses, headers, and legal footers stay aligned.
 - **API access:** Manage blocks programmatically via `/api/organizations/:organizationId/blocks` using API keys with `templates:read` / `campaigns:read` (reads) and `templates:write` / `campaigns:write` (writes).
 
 ## Organization Brand Kit
@@ -70,7 +71,21 @@ Save frequently reused headers, footers, CTA buttons, callouts, and signatures o
 Configure your Organization's shared email styling once under **Settings → Brand kit** (or `PATCH /api/organizations/:organizationId/brand-kit` for owners and admins):
 
 - **Identity tokens:** Optional `https://` (or `/images/...`) logo URL, 6-digit hex `primaryColor`, `accentColor`, `backgroundColor`, and `textColor`, an email-safe `fontFamily` (`system-sans`, `serif`, `georgia`, `helvetica`, `monospace`), an optional `footerAddress`, and up to **6** `https://` `socialLinks`.
-- **Automatic application:** Markdown Templates, Campaigns, and Automation Send Steps (`format: "markdown"`) automatically render with your active Brand Kit header, link/button colors, typography, and footer links.
+- **Automatic application & Check Mode:** Markdown Templates, Campaigns, and Automation Send Steps (`format: "markdown"`) automatically render with your active Brand Kit styling. In visual editors, flipping to **Check** mode audits off-brand hex colors, font stack consistency, HTML size budgets (`60`, `80`, `90`, or `102 KiB`), and live links before sending.
+- **Locked brand regions:** Agency owners can lock header, footer, and legal regions inside the visual editor (`canLock` / `canUnlock`) backed by server-side locked-region validation and restoration, letting collaborators edit body copy without breaking required brand or legal blocks.
+
+## Optional BYO-key AI writing assistant
+
+Configure an optional bring-your-own-API-key AI integration under **Settings → AI writing** (OpenRouter, OpenAI, Anthropic, Google Gemini, or any OpenAI-compatible endpoint proxied through Mailquilt's SSRF-guarded `OutboundGuard`). Keys are verified before saving, sealed with row-bound encryption, never echoed back, and rate-limited to **60 requests per 10 minutes per user** with inline diff previews and zero token markup.
+
+## Multilingual Template variants
+
+Define a `defaultLocale` plus up to **20** per-locale variants (`localeVariants`) on any Template (and its immutable published versions) across Mailquilt's **50** supported recipient locales (including 4 RTL locales with `<bdi>` isolation). When a Campaign or Transactional send renders a multilingual Template, Mailquilt selects the variant matching the Contact's `locale` and falls back to `defaultLocale`.
+
+## Cross-Organization cloning & client proofing
+
+- **Cross-Organization cloning:** Admins and owners with access to both Organizations can clone a Template (`POST .../templates/:templateId/clone`), Segment (`POST .../segments/:segmentId/clone`), or Automation (`POST .../automations/:automationId/clone`, always landing in Draft) into another Organization with automatic cross-org image scrubbing.
+- **Zero-seat Template proofing:** Generate a revocable passwordless proofing link (`POST .../templates/:templateId/proofing/link`) served at `/proof/:token` so external reviewers can inspect numbered draft versions, leave email-level or block-anchored comments, and record a timestamped sign-off that automatically invalidates on any material edit, synced block update, or version rollback.
 
 ## Image storage and the Media Library
 

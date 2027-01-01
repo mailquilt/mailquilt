@@ -4,7 +4,7 @@
 
 ## What the template provisions
 
-- **Mailquilt (`mailquilt`):** `ghcr.io/mailquilt/mailquilt:0.11.0` on port `3000` (default host port `8227`), `GET /health` probe, `90s` shutdown grace period, and persistent local disk image storage at `/var/lib/mailquilt/storage`.
+- **Mailquilt (`mailquilt`):** `ghcr.io/mailquilt/mailquilt:latest` on port `3000` (default host port `8227`), `GET /health` probe, `90s` shutdown grace period, and persistent local disk image storage at `/var/lib/mailquilt/storage`.
 - **PostgreSQL 18 (`mailquilt-db`):** pinned `postgres:18.7-alpine` digest with `max_connections=200`, `work_mem=16MB`, `pg_isready` health check, persistent volume at `/var/lib/postgresql`, and internal-only TCP access (`allowedModes: ["internal"]`).
 - **Automatic secret generation:** Openship generates 32-byte hex secrets (`generate: "secret"`) for `POSTGRES_PASSWORD`, `AUTH_SECRET`, and `ENCRYPTION_KEY_HEX` and encrypts them via `secretEnv`. On boot, `mailquilt`'s `commandArgv` validates `ENCRYPTION_KEY_HEX` and derives `ENCRYPTION_KEYS=1:<32-byte-base64>` automatically (unless you set an explicit `ENCRYPTION_KEYS` override in Settings for key rotation), then `exec`s `bun apps/server/dist/main.mjs`.
 - **Reverse proxy & HTTPS:** `APP_URL` resolves from `{{publicUrl:mailquilt}}` and `CLIENT_IP_HEADER` defaults to `X-Real-IP` to match Openship's OpenResty edge.

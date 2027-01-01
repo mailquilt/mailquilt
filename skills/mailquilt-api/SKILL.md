@@ -9,7 +9,7 @@ Use this skill when making direct HTTP requests against a Mailquilt Cloud or sel
 
 ## Base URL and Tenant Scoping
 
-- All **129 bearer-authenticated operations across 16 tags** live under `/api/organizations/{organizationId}/...` where `organizationId` is a TypeID (`org_...`).
+- All **143 bearer-authenticated operations across 16 tags** live under `/api/organizations/{organizationId}/...` where `organizationId` is a TypeID (`org_...`).
 - Unauthenticated health checks live at `GET /health`.
 - The canonical OpenAPI 3.1 specification is published at `https://mailquilt.com/specs/openapi.json` (checked into `apps/docs/public/specs/openapi.json`).
 
@@ -18,7 +18,7 @@ Use this skill when making direct HTTP requests against a Mailquilt Cloud or sel
 - Server-to-server requests authenticate with a scoped Organization API key via: `Authorization: Bearer $MAILQUILT_API_KEY`
 - API keys are rate-limited to **600 requests per minute per key**, and CORS is disabled on API-key requests.
 - Never hardcode raw API keys in source files, docs, or shell history; always reference `$MAILQUILT_API_KEY`.
-- Cookie/session-only admin endpoints (Account, Organization admin, Billing, Members, Invitations, API Keys, Incoming Webhooks, Provider Connections, Integrations, Sending Domains, Security Events, Instance admin, `contacts.export`, and `campaigns.testSend`) reject API keys with `401 SignInRequired`.
+- Cookie/session-only admin endpoints (Account, Organization admin and Ownership Transfers, Cross-Organization Cloning, Billing and Multi-Org Health/Quotas, Members, Invitations, API Keys, Incoming Webhooks, Operations, MCP approvals/grants, Provider Connections, Integrations, Sending Domains, Security Events, Instance admin, `contacts.export`, `contactImports.liveLists`/`livePull`, `templates.checkLinks`, and `campaigns.testSend`) reject API keys with `401 SignInRequired`.
 
 ### Valid API Key Scopes
 
