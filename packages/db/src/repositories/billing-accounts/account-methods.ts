@@ -642,6 +642,7 @@ export const makeBillingAccountMethods = (deps: {
                 trackingDomain: null,
                 trackingDomainLastCheck: null,
                 trackingDomainVerifiedAt: null,
+                trackingPrivacyProfile: "standard",
                 transactionalBodyRetentionDays: 30,
               }).pipe(Effect.orDie);
 

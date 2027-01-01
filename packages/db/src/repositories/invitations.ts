@@ -276,6 +276,7 @@ export const InvitationsLive = Layer.effect(
                     organizations.trackingDomainLastCheck,
                   trackingDomainVerifiedAt:
                     organizations.trackingDomainVerifiedAt,
+                  trackingPrivacyProfile: organizations.trackingPrivacyProfile,
                   transactionalBodyRetentionDays:
                     organizations.transactionalBodyRetentionDays,
                 })
@@ -506,6 +507,8 @@ export const InvitationsLive = Layer.effect(
                       organizations.trackingDomainLastCheck,
                     trackingDomainVerifiedAt:
                       organizations.trackingDomainVerifiedAt,
+                    trackingPrivacyProfile:
+                      organizations.trackingPrivacyProfile,
                     transactionalBodyRetentionDays:
                       organizations.transactionalBodyRetentionDays,
                   })
