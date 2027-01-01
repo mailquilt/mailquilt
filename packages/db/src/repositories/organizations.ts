@@ -49,7 +49,10 @@ import { deleteOrganizationRows } from "../helpers/delete-organization-rows.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
-import { createSealedSuppressionHashKey } from "../helpers/suppression-hash.ts";
+import {
+  cacheOrganizationSuppressionHashKey,
+  createSealedSuppressionHashKey,
+} from "../helpers/suppression-hash.ts";
 import {
   automations,
   billingAccounts,
@@ -305,7 +308,7 @@ export const OrganizationsLive = Layer.effect(
                 userId: owner,
               });
 
-              return yield* decodeOrganization({
+              const created = yield* decodeOrganization({
                 brandKit: null,
                 id,
                 legalFooter: null,
@@ -329,9 +332,18 @@ export const OrganizationsLive = Layer.effect(
                 transactionalBodyRetentionDays:
                   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
               });
+
+              return { created, id, keyBytes: sealedKey.keyBytes };
             })
           )
-          .pipe(Effect.orDie),
+          .pipe(
+            Effect.map(({ created, id, keyBytes }) => {
+              cacheOrganizationSuppressionHashKey(db, id, keyBytes);
+
+              return created;
+            }),
+            Effect.orDie
+          ),
 
       current: Effect.gen(function* currentOrganization() {
         const organizationId = yield* currentOrganizationId;

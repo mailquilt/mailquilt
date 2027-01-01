@@ -775,8 +775,8 @@ export const makeCampaignDispatchMethods = (deps: {
             select 1
             from claimed c
             left join ${contacts} ct
-              on ct.organization_id = ${organization}
-              and ct.id = c.contact_id
+              on ct.id = c.contact_id
+              and coalesce(ct.organization_id, '') = ${organization}
             join ${suppressions} s
               on s.organization_id = ${organization}
               and (

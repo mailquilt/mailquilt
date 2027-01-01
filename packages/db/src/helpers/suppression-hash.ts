@@ -13,6 +13,43 @@ import { organizations } from "../schema.ts";
 /** Length of each Organization's raw random HMAC-SHA256 key (ADR 0049). */
 export const SUPPRESSION_HASH_KEY_BYTES = 32;
 
+const MAX_CACHED_KEYS_PER_DB = 4096;
+
+const orgKeyCacheByDb = new WeakMap<
+  EffectPgDatabase,
+  Map<OrganizationId, Uint8Array>
+>();
+
+const getDbKeyCache = (db: EffectPgDatabase) => {
+  let cache = orgKeyCacheByDb.get(db);
+
+  if (cache === undefined) {
+    cache = new Map();
+    orgKeyCacheByDb.set(db, cache);
+  }
+
+  return cache;
+};
+
+/** Caches an Organization's immutable 32-byte suppression hash key for this DB instance. */
+export const cacheOrganizationSuppressionHashKey = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  keyBytes: Uint8Array
+) => {
+  const cache = getDbKeyCache(db);
+
+  if (cache.size >= MAX_CACHED_KEYS_PER_DB && !cache.has(organizationId)) {
+    const oldest = cache.keys().next().value;
+
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+
+  cache.set(organizationId, keyBytes);
+};
+
 /** Row-bound AES-256-GCM AAD binding the sealed key to one Organization row. */
 export const suppressionHashKeyAad = (organizationId: OrganizationId) =>
   `organizations_suppression_hash_key:${organizationId}`;
@@ -71,6 +108,12 @@ export const getOrganizationSuppressionHashKeyIfPresent = (
   organizationId: OrganizationId
 ) =>
   Effect.gen(function* readOrgSuppressionKey() {
+    const cached = getDbKeyCache(db).get(organizationId);
+
+    if (cached !== undefined) {
+      return cached;
+    }
+
     const [row] = yield* db
       .select({
         ciphertext: organizations.suppressionHashKeyCiphertext,
@@ -84,12 +127,16 @@ export const getOrganizationSuppressionHashKeyIfPresent = (
       return null;
     }
 
-    return yield* openKeyBytes(
+    const keyBytes = yield* openKeyBytes(
       cipher,
       organizationId,
       row.ciphertext,
       row.version
     );
+
+    cacheOrganizationSuppressionHashKey(db, organizationId, keyBytes);
+
+    return keyBytes;
   });
 
 /**
@@ -163,6 +210,8 @@ export const getOrCreateOrganizationSuppressionHashKey = (
       .pipe(Effect.orDie);
 
     if (updated !== undefined) {
+      cacheOrganizationSuppressionHashKey(db, organizationId, generated);
+
       return generated;
     }
 
