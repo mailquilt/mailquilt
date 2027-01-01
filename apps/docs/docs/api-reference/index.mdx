@@ -41,7 +41,7 @@ You can retrieve Mailquilt’s machine-readable OpenAPI 3.1 schema (291 operatio
 
 Use either document with OpenAPI code generators, Postman, or Insomnia to generate typed clients and inspect exact request, response, and error schemas—or install the official MIT-licensed [`@mailquilt/sdk`](/guides/sdk).
 
-- **Authentication in OpenAPI:** API-key-compatible operations (143 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (142 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
+- **Authentication in OpenAPI:** API-key-compatible operations (143 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (143 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
 - **Webhook ingestion routes:** Signed webhook ingestion endpoints under `/api/webhooks/*` (Incoming Webhooks at `/api/webhooks/incoming/:token`, provider webhooks at `/api/webhooks/ses`, `/api/webhooks/lettermint`, `/api/webhooks/mailgun`, `/api/webhooks/postmark`, `/api/webhooks/sendgrid`, `/api/webhooks/smtp`, and hosted billing webhooks at `/api/webhooks/creem`) are transport-level ingestion routes and live outside `/api/openapi.json`. See [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) and [Providers](/providers).
 
 ## Authentication
@@ -106,13 +106,13 @@ Each API key only accesses operations whose required scopes it holds. Operations
 
 ### Session-only endpoints
 
-The following 142 dashboard operations require a signed-in browser session (`cookieAuth`, not `bearerAuth`) and reject API keys with `401 SignInRequired`:
+The following 143 dashboard operations require a signed-in browser session (`cookieAuth`, not `bearerAuth`) and reject API keys with `401 SignInRequired`:
 
 - **Account**: Reading step-up re-authentication methods, confirming password step-up re-authentication, and reading or updating hosted onboarding email preferences.
 - **Contacts and Campaigns**: Bulk CSV Contact exports (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
 - **Organizations**: Listing, creating, reading, and deleting Organizations, reading sidebar counts (`organizations.sidebarCounts`), updating Organization name (`organizations.updateName`), onboarding goal (`organizations.updateOnboardingGoal`), postal address, or Tracking Domain (`organizations.updateTrackingDomain`, `organizations.verifyTrackingDomain`, `organizations.publishTrackingDomainCloudflareDns`), reading or updating built-in address check settings, and initiating, previewing, cancelling, or accepting hosted Organization ownership transfers (`organizationTransfers.{getPending,create,cancel,preview,accept}`).
 - **Cross-Organization Cloning**: Cloning Templates (`templates.clone`), Segments (`segments.clone`), and Automations (`automations.clone`) into another Organization where the caller is an admin or owner.
-- **Billing**: Reading Organization billing status and monthly usage (`billing.get`), inspecting multi-Organization deliverability health (`billing.organizationsHealth`), setting optional per-Organization monthly send quotas (`billing.setOrganizationQuota`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, requesting `>10M/month` high-volume verification, and claiming a one-time 7-day trial extension (`billing.extendTrial`).
+- **Billing**: Reading Organization billing status and monthly usage (`billing.get`), inspecting multi-Organization deliverability health (`billing.organizationsHealth`), setting optional per-Organization monthly send quotas (`billing.setOrganizationQuota`), submitting hosted workspace feedback (`billing.submitFeedback`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, requesting `>10M/month` high-volume verification, and claiming a one-time 7-day trial extension (`billing.extendTrial`).
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST .../provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
 - **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification).
 - **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, listing captured samples, and listing delivery diagnostic logs (`incomingWebhooks.listDeliveries`) for Incoming Webhooks.
@@ -156,7 +156,11 @@ Every Organization-scoped endpoint names the Organization in its path (`/api/org
 | `aur_` | Automation Run            | `auv_` | Automation Version        |
 | `bac_` | Billing Account           | `art_` | Consent Artifact          |
 | `owh_` | Outbound Webhook          | `owd_` | Outbound Webhook Delivery |
-| `pwd_` | Provider Webhook Delivery |        |                           |
+| `pwd_` | Provider Webhook Delivery | `blk_` | Saved Content Block       |
+| `otr_` | Ownership Transfer        | `shl_` | Public Share Link         |
+| `pfv_` | Proofing Version          | `pfc_` | Proofing Comment          |
+| `pfa_` | Proofing Approval         | `mpa_` | MCP Approval Request      |
+| `mpg_` | MCP OAuth Grant           | `mpc_` | MCP OAuth Code            |
 
 ### Cursor pagination
 

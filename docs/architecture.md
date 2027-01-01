@@ -2,7 +2,7 @@
 
 How Mailquilt is built to run on Docker (Bun 1.5 — JIT default, opt-in AOT) with Postgres and local disk or S3-compatible image storage ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md), [ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
 
-This is Mailquilt's current `v0.8.x` architecture across single-node self-hosted installs and horizontally scaled Cloud stacks. Where a part isn't built yet, it says **planned**.
+This is Mailquilt's current `v0.12.0` architecture across single-node self-hosted installs and horizontally scaled Cloud stacks. Where a part isn't built yet, it says **planned**.
 
 ## Deployment
 
@@ -72,7 +72,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 ## Public pages
 
-- Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), hosted onboarding email unsubscribe (`/onboarding-unsubscribe`, `packages/api/src/onboarding-unsubscribe/`, returns `404` when self-hosted), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), opt-in public web archive and RSS 2.0 (`/archive/:orgSlug`, `/archive/:orgSlug/:issueSlug`, `/archive/:orgSlug/:issueSlug/body`, `/archive/:orgSlug/rss.xml`, `packages/api/src/archive/`, [ADR 0043](adr/0043-growth-analytics-and-public-web-archive.md)) (#816), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
+- Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), hosted onboarding email unsubscribe (`/onboarding-unsubscribe`, `packages/api/src/onboarding-unsubscribe/`, returns `404` when self-hosted), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), opt-in public web archive and RSS 2.0 (`/archive/:orgSlug`, `/archive/:orgSlug/:issueSlug`, `/archive/:orgSlug/:issueSlug/body`, `/archive/:orgSlug/rss.xml`, `packages/api/src/archive/`, [ADR 0043](adr/0043-growth-analytics-and-public-web-archive.md)) (#816), zero-seat client proofing and signed live campaign reports (`/proof/:token`, `/report/:token`, `packages/api/src/proofing/`, [ADR 0048](adr/0048-revocable-public-share-tokens-and-client-proofing.md)) (#1024), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
 - Rendered on the server by `apps/server` with React and Kumo (`renderToStaticMarkup`), with no client JavaScript needed; only a theme script, allowed by its hash, picks light or dark. They're written in `.ts` with `createElement` and link the dashboard's own stylesheet, which its build also publishes as `/public-pages.css` (`apps/dashboard/vite.config.ts`), so Kumo and the Mailquilt theme look the same as in the dashboard.
 - On hosted, they are served from a separate domain (`PUBLIC_PAGES_URL`) that never receives cookies. On a single-domain self-host, archived email bodies (`/archive/:orgSlug/:issueSlug/body`) are served with `Content-Security-Policy: sandbox`.
 
@@ -93,12 +93,12 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 | `db` | Vitest + Testcontainers (real Postgres): queries, migrations, partitions, cross-Organization isolation |
 | `providers` | Vitest with a fake `HttpClient` Layer and recorded responses; Mailpit as the SMTP server |
 | End to end | Playwright: first-run setup → add a Provider Connection, a List and Contacts → send a Campaign → email arrives in Mailpit, against the Docker image |
-| Security | CI suites for isolation, signed-token tampering and cross-purpose refusal across all 16 purposes, rate limits, 10-minute re-confirmation, SSRF blocking, Better Auth allow list, and suspension enforcement |
+| Security | CI suites for isolation, signed-token tampering and cross-purpose refusal across all 21 purposes, rate limits, 10-minute re-confirmation, SSRF blocking, Better Auth allow list, and suspension enforcement |
 
 ## Versions
 
 - Every dependency version is pinned exactly in one `workspaces.catalog` in `package.json`. Upgrades are separate, deliberate changes.
-- Baseline (`v0.11.0`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
+- Baseline (`v0.12.0`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
 - `minimumReleaseAge` is 7 days (`bunfig.toml`). Exceptions are listed in `minimumReleaseAgeExcludes`, reviewed one by one. The first is `drizzle-orm` (and `drizzle-kit`), because the Effect integration exists only in its newest release candidates.
 
 ## Lessons from the earlier prototypes

@@ -31,7 +31,7 @@ Commands:
 
 ## GitOps Template Sync (All 4 Formats)
 
-Mailquilt Templates support four authoring formats: **`visual`**, **`mjml`**, **`html`**, and **`markdown`**.
+Mailquilt Templates support four authoring formats: **`visual`**, **`mjml`**, **`html`**, and **`markdown`**, including multilingual `defaultLocale` and `localeVariants` sync.
 
 Required scopes: `templates:read` (or `campaigns:read`) for list/pull; `templates:write` (or `campaigns:write`) for push/publish.
 

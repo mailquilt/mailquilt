@@ -140,7 +140,7 @@
     },
     "packages/cli": {
       "name": "mailquilt",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "bin": {
         "mailquilt": "dist/mailquilt.mjs",
       },
@@ -265,7 +265,7 @@
     },
     "packages/sdk": {
       "name": "@mailquilt/sdk",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "devDependencies": {
         "@repo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",

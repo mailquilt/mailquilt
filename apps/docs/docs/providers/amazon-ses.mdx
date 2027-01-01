@@ -1,6 +1,6 @@
 ---
 title: Connect Amazon SES
-description: Connect Amazon SES with 1-click AWS CloudFormation or an IAM access key, cached MaxSendRate throttling, and SNS bounce and complaint notifications.
+description: Connect Amazon SES with 1-click CloudFormation or IAM keys, SESv2 TenantName isolation, EventBridge alerts, MaxSendRate throttling, and SNS bounce feedback.
 ---
 
 Amazon SES is Mailquilt's most complete Provider: it supports 1-click AWS CloudFormation onboarding, live account and identity discovery, automatic throttling against your AWS account's `MaxSendRate`, and automated bounce and complaint Suppressions via Amazon SNS.
@@ -27,10 +27,10 @@ Mailquilt ships auditable, versioned CloudFormation templates under [`infra/clou
     Click **Launch CloudFormation in `<region>`** to open AWS CloudFormation with parameters pre-filled. Review the template, acknowledge IAM resource creation, and click **Create stack**.
 
     The stack creates:
-    - A least-privilege IAM identity scoped strictly to SES sending and identity discovery:
+    - A least-privilege IAM identity scoped strictly to SES sending, identity discovery, and optional SES tenant health/suppression sync (`ses:GetTenant`, `ses:GetReputationEntity`, `ses:PutSuppressedDestination`, `ses:DeleteSuppressedDestination`):
       - **Self-hosted installs** (`mailquilt-ses-user-v1.yaml`): creates an `AWS::IAM::User` and outputs a link to generate an access key in IAM (static secrets are never written into CloudFormation Outputs).
       - **Hosted installs** (`mailquilt-ses-role-v1.yaml`): creates a cross-account `AWS::IAM::Role` guarded by a server-issued `ExternalId` (`sts:AssumeRole`) with zero static access keys.
-    - An **Amazon SNS topic** with an access policy allowing `ses.amazonaws.com` to call `sns:Publish`.
+    - An **Amazon SNS topic** with an access policy allowing `ses.amazonaws.com` and `events.amazonaws.com` (for EventBridge SES tenant status notifications) to call `sns:Publish`, scoped to your `aws:SourceAccount`.
     - An **HTTPS SNS subscription** pointing to Mailquilt's signed `/api/webhooks/ses?token=…` webhook with `RawMessageDelivery: false`.
     - An **SES Configuration Set** routing `bounce` and `complaint` events to that SNS topic.
     - Optional: an **SES domain identity** (if you supplied `SendingDomain`) and **Route 53 Easy DKIM CNAME records** (if you supplied `Route53HostedZoneId`).
@@ -74,7 +74,11 @@ If you manage AWS IAM through Terraform, CDK, or an existing policy, create an I
         "ses:ListEmailIdentities",
         "ses:GetEmailIdentity",
         "ses:CreateEmailIdentity",
-        "ses:PutEmailIdentityMailFromAttributes"
+        "ses:PutEmailIdentityMailFromAttributes",
+        "ses:GetTenant",
+        "ses:GetReputationEntity",
+        "ses:PutSuppressedDestination",
+        "ses:DeleteSuppressedDestination"
       ],
       "Resource": "*"
     }
@@ -82,7 +86,7 @@ If you manage AWS IAM through Terraform, CDK, or an existing policy, create an I
 }
 ```
 
-The optional `ses:CreateEmailIdentity` and `ses:PutEmailIdentityMailFromAttributes` actions let Mailquilt create verified SES domain identities and configure custom `MAIL FROM` attributes directly from the dashboard instead of switching to the AWS Console.
+The optional `ses:CreateEmailIdentity` and `ses:PutEmailIdentityMailFromAttributes` actions let Mailquilt create verified SES domain identities and configure custom `MAIL FROM` attributes directly from the dashboard instead of switching to the AWS Console. The optional `ses:GetTenant`, `ses:GetReputationEntity`, `ses:PutSuppressedDestination`, and `ses:DeleteSuppressedDestination` actions enable AWS SES Tenant Isolation health checks and per-tenant suppression sync.
 
 <Callout type="tip" title="Narrow send-only keys work too">
   Only `ses:SendEmail` is strictly required to send Campaigns. If you omit
@@ -112,6 +116,15 @@ If your AWS account is still in the **Amazon SES sandbox** in that Region, Mailq
 </Callout>
 
 Mailquilt also polls SESv2 `GetAccount` hourly for active SES connections (degrading gracefully on narrow send-only credentials lacking `ses:GetAccount`) to track `EnforcementStatus` (`HEALTHY`, `PROBATION`, `SHUTDOWN`) and `SendingEnabled`. If AWS places an account on `PROBATION`, `SHUTDOWN`, or disables sending, Mailquilt surfaces a prominent alert on **Providers** and **Bounces and complaints** and emails Organization owners once per status degradation.
+
+## AWS SES Tenant Isolation (multi-client agencies)
+
+Agencies running multiple client Organizations through one Amazon SES account can assign an explicit **SES tenant name** to each Organization's SES Provider Connection so one client's bounce or complaint spike never pauses sibling client workspaces:
+
+- **Per-send tenant tagging:** Mailquilt passes SESv2 `TenantName` on outbound sends (`POST /v2/email/outbound-emails`) and scopes `ses:PutSuppressedDestination` / `ses:DeleteSuppressedDestination` suppression sync to that tenant.
+- **EventBridge status handling:** Route Amazon SES EventBridge `SendingStatusAggregate` events (`ENABLED`, `REINSTATED`, `DISABLED`) to your connection's SNS feedback topic (the updated `v1` CloudFormation templates already allow `events.amazonaws.com` to call `sns:Publish`).
+- **Automatic tenant circuit-breaker:** If AWS transitions a client tenant to `DISABLED`, Mailquilt alerts the Organization owners once without alert floods and pauses active Campaigns on that connection (`pause_reason = 'ses-tenant-disabled'`) while sibling Organizations keep sending.
+- **Upgrading an existing stack:** Existing SES connections continue working without changes; to enable tenant isolation on an older stack, update it with the latest `infra/cloudformation/` template or add `events.amazonaws.com` `sns:Publish` and the four tenant/suppression IAM actions above.
 
 ## Live bounce-loop preflight
 

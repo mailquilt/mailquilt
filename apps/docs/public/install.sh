@@ -4,7 +4,7 @@ set -eu
 # Official installer for the standalone Mailquilt Platform CLI (`mailquilt`).
 # Usage:
 #   curl -fsSL https://mailquilt.com/install.sh | sh
-#   MAILQUILT_CLI_VERSION=v0.11.0 curl -fsSL https://mailquilt.com/install.sh | sh
+#   MAILQUILT_CLI_VERSION=v0.12.0 curl -fsSL https://mailquilt.com/install.sh | sh
 #   MAILQUILT_INSTALL_DIR=/usr/local/bin curl -fsSL https://mailquilt.com/install.sh | sh
 
 RELEASE_BASE_URL="${MAILQUILT_RELEASE_BASE_URL:-https://github.com/mailquilt/mailquilt/releases}"
@@ -50,7 +50,7 @@ validate_version() {
       fi
       ;;
   esac
-  die "Invalid release version '${1}'. Expected a tag like v0.11.0."
+  die "Invalid release version '${1}'. Expected a tag like v0.12.0."
 }
 
 resolve_version() {

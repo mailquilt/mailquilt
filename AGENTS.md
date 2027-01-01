@@ -84,7 +84,7 @@ Prefer mechanical enforcement over prose reminders. Keep this table current when
 | API endpoint auth, scope, role, and cross-Org isolation coverage | Test / Lint | `packages/api/test/endpoint-matrix.ts`, `oxlint.config.mts` (`MailquiltApi.groups` ban) |
 | Runtime Docker image hygiene (non-root, no sourcemaps, no `apps/dashboard/dist/server`) | CI / Script | `.github/workflows/ci.yml` (`smoke` job) |
 | Full-history secret scanning & dependency advisories | CI / Script | `.github/workflows/ci.yml` (`secrets`, `audit`) |
-| Safe release tagging (clean synced `main`, immutable tags, Verified badge preservation) | CI / Script | `scripts/release-tag.ts` |
+| Safe release tagging (clean synced `main`, immutable tags, Verified badge preservation, CLI/SDK/`CHANGELOG.md` version parity, live S3 CloudFormation parity) | CI / Script | `scripts/release-tag.ts` |
 | Local pre-push CI parity (checks + zero-Docker unit & dashboard suites) | CI / Script | `bun run verify:pr` |
 | Docs, OpenAPI, legal mirror, and GEO/roadmap parity | Test | `apps/docs/src/{docs-parity,geo-docs-parity,facts,openapi}.test.ts` (`bun run --filter docs test`) |
 | Public copy guardrails (hero `<p class="lede">` `<= 35`w, compare `heroLead <= 42`w, receipt `.sub <= 45`ch, WCAG link clarity, compliance phrasing, AI-tell & LLM-residue bans) | Test | `apps/docs/src/{copy-guardrails,blog/posts,compare/data}.test.ts` (`bun run --filter docs test`, `bun run verify:pr`) |

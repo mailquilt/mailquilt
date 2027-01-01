@@ -1,6 +1,6 @@
 ---
 title: Cloud Billing & Plans
-description: How Mailquilt Cloud Billing Accounts, Starter/Pro/Agency/Scale Plans, 14-day trials with 7-day extensions, volume soft buffers, and self-hosted bypass work.
+description: How Cloud Billing Accounts, Plans, 14-day trials, Multi-Org Health Dashboard, per-Organization send quotas, soft buffers, and self-hosted bypass work.
 ---
 
 Mailquilt Cloud uses flat, predictable **Plan** pricing with **no core feature gating**, **unlimited Contacts and Members**, and **zero per-email markup**. You connect your own sending Provider (Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or SMTP) and pay wholesale delivery rates directly to your Provider.
@@ -97,7 +97,14 @@ When accepted sends cross **80%** or **100%** of the active monthly allowance, M
 | **Active Automation Send Steps** | Allowed inside soft buffer | Allowed inside soft buffer | Send Step fails with `PlanVolumeLimitReached` |
 | **Double opt-in confirmations** | Allowed inside soft buffer | Allowed inside soft buffer | Blocked |
 
-On **Agency** (and multi-Organization Pro/Scale) accounts, Organizations share the Billing Account’s monthly pool with no per-Organization send wall—so an anchor client can use the full pool without hitting a fixed per-Organization ceiling, while keeping Contacts, Lists, Suppressions, Sending Domains, and Provider Connections strictly isolated.
+On **Agency** (and multi-Organization Pro/Scale) accounts, Organizations share the Billing Account’s monthly pool by default with no fixed per-Organization send wall—so an anchor client can use the full pool while keeping Contacts, Lists, Suppressions, Sending Domains, and Provider Connections strictly isolated. When you want budget guardrails for a specific client workspace, you can also configure optional per-Organization monthly soft and hard send quotas (`PUT /api/organizations/:organizationId/billing/organizations/:targetOrganizationId/quota`) from the Multi-Org Health tab on **Billing**.
+
+### Multi-Org Health Dashboard & per-Organization quotas
+
+Multi-Organization Billing Accounts include a unified **Multi-Org Health** view on **Billing** (`GET /api/organizations/:organizationId/billing/organizations-health`) showing every sibling Organization side by side:
+
+- **Deliverability & DNS at a glance:** Inspect rolling hard-bounce rate, complaint rate, Sending Domain DKIM/DMARC readiness, paused Campaigns, and monthly volume across all client workspaces without switching Organizations one by one.
+- **Optional per-Organization soft and hard monthly quotas:** Set a monthly **soft quota** to trigger an alert notice when a client approaches their budgeted share, and an optional **hard quota** to block additional Campaign, Automation, and Transactional sends for that single Organization before it consumes the rest of the shared Billing Account pool.
 
 ## High-volume verification (`>10M/month`)
 

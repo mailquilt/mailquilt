@@ -1,0 +1,126 @@
+---
+title: "Agency Multi-Org, Proofing & Locales (v0.12)"
+description: "AWS SES tenant isolation, unified multi-org health and quotas, zero-seat client proofing, cross-org cloning, 50-locale variants, and org transfers."
+date: "2027-01-01"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 5
+stampCode: "V0.12"
+stampColor: "red"
+airmail: true
+envelopeTo: "Agencies & multi-workspace teams"
+envelopeHeading: "v0.12: SES tenants, proofing & locales"
+ogImage: "/images/blog/og-v0-12-agency-multi-org-suite.png"
+---
+
+Running email for 5 to 50 client brands usually forces an ugly trade-off: pay for separate ESP accounts on every client, or pile clients into one shared account where a single bad import triggers an AWS SES pause across everybody. In v0.12, Mailquilt ships the Agency Multi-Org Suite: AWS SES tenant isolation, a unified Multi-Org Health Dashboard with per-Organization send quotas, zero-seat client proofing and signed live campaign reports (ADR 0048), cross-Organization cloning with locked brand regions, first-class multilingual variants across 50 locales, and self-serve Organization ownership transfers.
+
+<figure>
+  <picture>
+    <source
+      height="1984"
+      media="(max-width: 40rem)"
+      srcset="/images/blog/organizations-health-mobile.webp"
+      width="780"
+    />
+    <img
+      src="/images/blog/organizations-health.webp"
+      alt="Mailquilt v0.12 Multi-Org Health Dashboard showing sibling client organizations, bounce and complaint rates, DNS status, and per-organization monthly send quotas"
+      width="1440"
+      height="980"
+      loading="lazy"
+      decoding="async"
+    />
+  </picture>
+  <figcaption>
+    The Multi-Org Health Dashboard surfaces bounce rates, complaint rates, DNS
+    readiness, paused campaigns, and per-Organization send caps across every
+    client workspace under one Billing Account.
+  </figcaption>
+</figure>
+
+## AWS SES tenant isolation so one client can't pause another
+
+When an agency sends multiple client brands through one Amazon SES account, AWS tracks account-level complaints unless each client is isolated behind its own SES tenant. In v0.12, each Organization's [Amazon SES provider connection](/docs/providers/amazon-ses) supports AWS SES Tenant Isolation (`20261230143403_ses_tenant_isolation`): Mailquilt passes SESv2 `TenantName` on sends, syncs per-tenant suppressions, and listens to EventBridge `SendingStatusAggregate` transitions (`ENABLED`, `REINSTATED`, `DISABLED`).
+
+If AWS disables one client tenant, Mailquilt marks that connection's `ses_tenant_status = 'DISABLED'`, alerts the operator once without alert floods, and pauses affected campaigns with `pause_reason = 'ses-tenant-disabled'`. Sibling Organizations under the same login keep sending uninterrupted.
+
+This mechanism applies specifically to Amazon SES connections. Teams using Lettermint, Mailgun, Postmark, SendGrid, or SMTP already isolate sending credentials per Organization through separate `provider_connections` rows.
+
+## Unified Multi-Org Health Dashboard and per-Organization send quotas
+
+Checking deliverability across 15 client workspaces by switching Organization menus one by one misses slow complaint creep until a client's domain lands in spam. On `/billing`, `GET /api/organizations/:organizationId/billing/organizations-health` aggregates bounce rate, complaint rate, DNS/DMARC verification state, paused campaigns, and monthly volume across every Organization in the Billing Account (covered in the [Cloud Billing & Multi-Org quotas guide](/docs/guides/cloud-billing-and-plans)).
+
+Each Organization also accepts optional monthly soft and hard send caps (`20261230154726_org_monthly_send_quotas`, `PUT .../billing/organizations/:targetOrganizationId/quota`). Soft caps fire a warning notice when a client crosses their expected monthly budget; hard caps enforce live ceilings across Campaign dispatch, Automations, and Transactional sends so one runaway client can't burn through the agency's shared `5M` pool.
+
+## Zero-seat client proofing and signed live reports (ADR 0048)
+
+Agency sign-off breaks down in forwarded test emails and Slack threads: nobody knows which revision the client approved, and last-minute edits slip out after sign-off. [ADR 0048](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0048-revocable-public-share-tokens-and-client-proofing.md) adds revocable, purpose-bound public links backed by `public_share_links` (`shl_...`), expanding Mailquilt's HKDF-SHA-256 cross-purpose refusal matrix from `19x19` to `21x21` (see the [Campaigns, proofing & reports guide](/docs/guides/campaigns-and-reports)).
+
+| Share link type | Public route | Capabilities and safety boundaries |
+| --- | --- | --- |
+| **Client proofing** | `/proof/:token` | Sandboxed `iframe srcdoc` preview, numbered draft versions (`pfv_...`), email-level and element-anchored `<mailquilt-editor>` comments (`pfc_...`), and timestamped sign-off (`pfa_...`) |
+| **Live campaign report** | `/report/:token` | Live aggregate counts (delivered, Verified Human CTR vs. raw CTR, bounces, complaints, per-link clicks, ISP breakdown) with zero Contact PII |
+
+Both routes are strictly cookieless on `PUBLIC_PAGES_URL` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, and per-IP rate limits (`120/min` reads, `20/min` comments or approvals). Revoking a link flips `revoked_at` immediately and returns `410 Gone`.
+
+Approvals never stay stale after edits. Any material change to an approved Campaign or Template draft — whether through Campaign Studio, template rollback, synced visual block propagation, or MCP draft tools — marks the active `proofing_approvals` row invalid (`invalidated_reason` set to `edited`, `content_block_synced`, or `rolled_back`) and snapshots a new version requiring fresh sign-off.
+
+## Cross-Organization cloning, locked brand regions, and handoff transfers
+
+Setting up a new client workspace used to mean rebuilding welcome sequences, segments, and master layouts from scratch. Admins and owners with access to both workspaces can now clone Templates (`POST .../templates/:templateId/clone`), Segments (`POST .../segments/:segmentId/clone`), and Automations (`POST .../automations/:automationId/clone`) across Organizations (see [Accounts, roles & Organization transfers](/docs/guides/accounts-roles-and-instance-admin)). Cloned Automations always land in **Draft** so nothing fires unexpectedly, and cross-org image references are scrubbed cleanly.
+
+Inside `<mailquilt-editor>`, agency owners can lock header, footer, and legal regions (`canLock` / `canUnlock`) backed by server-side locked-region validation and restoration (documented under [Templates, locked brand regions & merge tags](/docs/guides/templates-merge-tags-and-campaigns)). Clients edit campaign body copy without breaking postal addresses, unsubscribe links, or brand typography.
+
+When a retainer ends and a client brings email in-house, `POST .../ownership-transfer` (`20261230165716_organization_ownership_transfers`) lets the agency transfer the isolated Organization — contacts, consent history, templates, domains, and reports — directly to the client's own Billing Account in one signed flow. Full white-label agency domains and SAML/OIDC SSO remain scoped for Phase 4 (`v1.4.0`), so agencies needing custom login hostnames today should review the [public roadmap](/roadmap) first.
+
+## Multilingual Template and Campaign variants across 50 locales
+
+Sending localized broadcasts previously required duplicating a Campaign per language and slicing Segments manually. In v0.12 (`20261230171841_multilingual_variants`), [multilingual Templates](/docs/guides/templates-merge-tags-and-campaigns), immutable Template Versions, and [multilingual Campaigns](/docs/guides/campaigns-and-reports) store a `defaultLocale` plus up to `20` per-locale variants alongside `contacts.locale`.
+
+```sql
+-- Database-enforced invariants on multilingual campaigns
+CHECK (ab_test_json IS NULL OR locale_variants_json IS NULL)
+```
+
+At dispatch time, Mailquilt matches each Contact's locale against the Campaign's variants, falls back cleanly to `defaultLocale`, records `campaign_recipients.resolved_locale`, and preserves RTL `<bdi>` isolation across all 50 supported locales. The `mailquilt` CLI pulls and pushes multilingual template variants in GitOps workflows too. One deliberate v1 trade-off: multilingual variants and A/B testing are mutually exclusive on a single Campaign (`campaigns_ab_locale_mutual_exclusion_check`) so reporting and holdout math stay unambiguous.
+
+## Preflight guardrails, dispatch speed, and free tools
+
+Alongside the Agency suite, v0.12 adds statistical sample-power and confidence guardrails to Campaign A/B tests, non-blocking copy-clarity and generic link-text checks in Preflight, zero-setup transactional sandbox testing during onboarding, and fenced campaign dispatch consent plans with inlined ISP totals. The public site also adds free zero-signup utilities at the [free email tools hub](/tools) — the [DNS deliverability checker](/tools/dns-deliverability-check), [email cost calculator](/tools/email-cost-calculator), and [Gmail 102 KB clip checker](/tools/gmail-clip-checker) — plus a [16-platform email cost study](/blog/email-cost-across-16-platforms) and 9 new migration guides.
+
+The [OpenAPI 3.1 contract](/docs/api-reference) grows to **291 operations across 225 paths** (`+25` added, `0` removed; `143` `bearerAuth`, `143` `cookieAuth`, `5` public), with `@mailquilt/sdk` `0.12.0` covering all `143` API-key operations across 16 namespaces.
+
+<div class="ps">
+  <b>Try v0.12 today</b>
+  <ol>
+    <li>
+      <strong>Self-hosted:</strong> Follow the{" "}
+      <a href="/self-host">self-hosting guide</a> to pull{" "}
+      <code>ghcr.io/mailquilt/mailquilt:0.12.0</code> (or{" "}
+      <code>0.12.0-aot</code>) and restart. Seven database migrations run
+      automatically on boot with full backward compatibility from{" "}
+      <code>v0.11.0</code>.
+    </li>
+    <li>
+      <strong>Agencies on Mailquilt Cloud:</strong> Explore the{" "}
+      <a href="/agencies">Agencies overview</a> or start a 14-day cardless trial
+      to test Multi-Org Health, SES Tenant Isolation, and zero-seat Client
+      Proofing links.
+    </li>
+    <li>
+      <strong>SDK and CLI users:</strong> Upgrade to{" "}
+      <a href="/docs/guides/sdk">
+        <code>@mailquilt/sdk@0.12.0</code>
+      </a>{" "}
+      and{" "}
+      <a href="/docs/guides/cli">
+        <code>mailquilt@0.12.0</code>
+      </a>{" "}
+      (or browse the <a href="/docs/api-reference">Public API guide</a>) for all
+      143 bearer-authenticated operations and multilingual template GitOps sync.
+    </li>
+  </ol>
+</div>

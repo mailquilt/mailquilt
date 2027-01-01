@@ -2,8 +2,24 @@ import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const SEMVER_TAG_PATTERN = /^v\d+\.\d+\.\d+$/u;
+const PACKAGE_VERSION_PATTERN = /^\s*"version":\s*"(?<version>[^"]+)"/mu;
+const S3_FETCH_TIMEOUT_MS = 15_000;
 
-const USAGE = "Usage: bun scripts/release-tag.ts <vX.Y.Z> [--dry-run] [--push]";
+const USAGE =
+  "Usage: bun scripts/release-tag.ts <vX.Y.Z> [--check-only] [--dry-run] [--push]";
+
+const CLOUDFORMATION_TEMPLATES = [
+  {
+    localPath: "infra/cloudformation/mailquilt-ses-role-v1.yaml",
+    s3Uri: "s3://mailquilt-public-assets/cfn/v1/mailquilt-ses-role-v1.yaml",
+    url: "https://mailquilt-public-assets.s3.ap-southeast-2.amazonaws.com/cfn/v1/mailquilt-ses-role-v1.yaml",
+  },
+  {
+    localPath: "infra/cloudformation/mailquilt-ses-user-v1.yaml",
+    s3Uri: "s3://mailquilt-public-assets/cfn/v1/mailquilt-ses-user-v1.yaml",
+    url: "https://mailquilt-public-assets.s3.ap-southeast-2.amazonaws.com/cfn/v1/mailquilt-ses-user-v1.yaml",
+  },
+] as const;
 
 const runGit = async (args: readonly string[]) => {
   const proc = Bun.spawn(["git", ...args], {
@@ -59,10 +75,16 @@ const requireGitInherited = async (
 
 const parseArgs = (argv: readonly string[]) => {
   let version: string | null = null;
+  let checkOnly = false;
   let dryRun = false;
   let push = false;
 
   for (const arg of argv) {
+    if (arg === "--check-only") {
+      checkOnly = true;
+      continue;
+    }
+
     if (arg === "--dry-run") {
       dryRun = true;
       continue;
@@ -94,7 +116,11 @@ const parseArgs = (argv: readonly string[]) => {
     );
   }
 
-  return { dryRun, push, version };
+  if (checkOnly && push) {
+    throw new Error(`Cannot combine --check-only with --push.\n${USAGE}`);
+  }
+
+  return { checkOnly, dryRun, push, version };
 };
 
 const assertCleanSyncedMain = async () => {
@@ -182,6 +208,114 @@ const assertTagDoesNotExist = async (version: string) => {
   }
 };
 
+const readRepoFile = (relativePath: string) =>
+  Bun.file(path.join(REPO_ROOT, relativePath)).text();
+
+const readPackageVersion = (raw: string) =>
+  PACKAGE_VERSION_PATTERN.exec(raw)?.groups?.version ?? null;
+
+const assertReleaseArtifactsMatchVersion = async (version: string) => {
+  const expected = version.slice(1);
+  const mismatches: string[] = [];
+
+  const [cliPkgRaw, cliConstants, sdkPkgRaw, sdkClient, changelog] =
+    await Promise.all([
+      readRepoFile("packages/cli/package.json"),
+      readRepoFile("packages/cli/src/constants.ts"),
+      readRepoFile("packages/sdk/package.json"),
+      readRepoFile("packages/sdk/src/client.ts"),
+      readRepoFile("CHANGELOG.md"),
+    ]);
+
+  const cliVersion = readPackageVersion(cliPkgRaw);
+  const sdkVersion = readPackageVersion(sdkPkgRaw);
+
+  if (cliVersion !== expected) {
+    mismatches.push(
+      `packages/cli/package.json version is "${String(cliVersion)}", expected "${expected}"`
+    );
+  }
+
+  if (!cliConstants.includes(`CLI_VERSION = "${expected}"`)) {
+    mismatches.push(
+      `packages/cli/src/constants.ts does not define CLI_VERSION = "${expected}"`
+    );
+  }
+
+  if (sdkVersion !== expected) {
+    mismatches.push(
+      `packages/sdk/package.json version is "${String(sdkVersion)}", expected "${expected}"`
+    );
+  }
+
+  if (
+    !sdkClient.includes(`DEFAULT_USER_AGENT = "@mailquilt/sdk/${expected}"`)
+  ) {
+    mismatches.push(
+      `packages/sdk/src/client.ts does not define DEFAULT_USER_AGENT = "@mailquilt/sdk/${expected}"`
+    );
+  }
+
+  if (!changelog.includes(`## [${expected}] - `)) {
+    mismatches.push(`CHANGELOG.md is missing a "## [${expected}] - " heading`);
+  }
+
+  if (mismatches.length > 0) {
+    throw new Error(
+      `Release version parity failed for ${version}:\n- ${mismatches.join("\n- ")}`
+    );
+  }
+};
+
+const assertCloudFormationS3InSync = async () => {
+  const issues: string[] = [];
+
+  await Promise.all(
+    CLOUDFORMATION_TEMPLATES.map(async (entry) => {
+      const localContent = await readRepoFile(entry.localPath);
+
+      const response = await fetch(entry.url, {
+        signal: AbortSignal.timeout(S3_FETCH_TIMEOUT_MS),
+      });
+
+      if (!response.ok) {
+        issues.push(
+          `Failed to fetch live S3 template ${entry.url} (HTTP ${response.status}).`
+        );
+
+        return;
+      }
+
+      const remoteContent = await response.text();
+
+      if (remoteContent !== localContent) {
+        issues.push(
+          `Live S3 template ${entry.url} differs from ${entry.localPath}. Upload it first:\n  aws s3 cp ${entry.localPath} ${entry.s3Uri} --content-type "text/yaml; charset=utf-8"`
+        );
+      }
+    })
+  );
+
+  if (issues.length > 0) {
+    throw new Error(
+      `AWS SES CloudFormation S3 parity check failed:\n- ${issues.join("\n- ")}`
+    );
+  }
+};
+
+const printExternalChecklist = (version: string) => {
+  process.stdout.write(
+    `${[
+      "Release preflight checks passed (CLI/SDK/CHANGELOG versions + live S3 CloudFormation templates).",
+      "External operator checklist:",
+      "  1. Hosted Cloud env: confirm any new optional/changed env vars (e.g. POSTHOG_API_KEY/POSTHOG_HOST, DOMAIN_CONNECT_*) are set as intended.",
+      "  2. Docs site deploy: confirm Cloudflare build has INDEXNOW_KEY set and deploys using root wrangler.json.",
+      `  3. External PaaS registries: sync any pinned external templates (Cloudron, PikaPods) after ${version} publishes to GHCR.`,
+      `  4. GitHub: close the ${version} milestone after verifying the GitHub Release and npm publish workflow.`,
+    ].join("\n")}\n`
+  );
+};
+
 const shouldSignTag = async () => {
   const result = await runGit([
     "config",
@@ -194,10 +328,21 @@ const shouldSignTag = async () => {
 };
 
 const run = async () => {
-  const { dryRun, push, version } = parseArgs(process.argv.slice(2));
+  const { checkOnly, dryRun, push, version } = parseArgs(process.argv.slice(2));
+
+  await assertReleaseArtifactsMatchVersion(version);
+  await assertCloudFormationS3InSync();
+
+  if (checkOnly) {
+    printExternalChecklist(version);
+
+    return;
+  }
+
   const headSha = await assertCleanSyncedMain();
 
   await assertTagDoesNotExist(version);
+  printExternalChecklist(version);
 
   const signed = await shouldSignTag();
   const tagRef = `refs/tags/${version}`;

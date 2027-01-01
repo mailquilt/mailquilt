@@ -4,6 +4,62 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2027-01-01
+
+Phase 2b Agency Multi-Org Suite release across 56 pull requests (**291 OpenAPI operations**: +25 added, 0 removed; **7 database migrations**; **1 new ADR**: [0048](docs/adr/0048-revocable-public-share-tokens-and-client-proofing.md)): AWS SES Tenant Isolation with per-tenant suppressions and EventBridge status handling, unified Multi-Org Health Dashboard and configurable per-Organization monthly send quotas, zero-seat canvas Client Proofing links and signed live Campaign report links, cross-Organization cloning with locked brand regions, first-class Multilingual Template and Campaign variants across 50 locales with RTL `<bdi>` isolation, self-serve Organization ownership transfer across Billing Accounts, A/B sample-power & copy-clarity preflight guardrails, zero-setup transactional sandbox onboarding, fenced campaign dispatch consent plans and inlined ISP totals, free client-side deliverability/cost/clip tools, 9 new migration guides, 2 new competitor comparisons, and a full pre-release backend and dashboard hardening sweep.
+
+### Added
+
+- **AWS SES Tenant Isolation, per-tenant suppressions & EventBridge status handling (#1019, #1029, #1048)**
+  - Added per-Organization AWS SES Tenant Isolation (`20261230143403_ses_tenant_isolation`) passing SESv2 `TenantName` on sends, syncing per-tenant suppressions, and handling EventBridge `SendingStatusAggregate` (`ENABLED`, `REINSTATED`, `DISABLED`) alerts and auto-pause (`pause_reason = 'ses-tenant-disabled'`) so one client's bounce or complaint spike cannot jeopardize sibling Organizations.
+  - Updated 1-click CloudFormation IAM policies, tenant status deduplication, and SES provider alerts in the dashboard.
+
+- **Unified Multi-Org Health Dashboard & per-Organization monthly send quotas (#1020, #1031, #1034, #1048)**
+  - Added a Billing Account-wide Multi-Org Health Dashboard (`GET /api/organizations/:organizationId/billing/organizations-health`) surfacing bounce/complaint rates, DNS/DMARC readiness, paused Campaigns, and monthly volume across all sibling Organizations under one login.
+  - Added optional per-Organization monthly soft and hard send quotas (`20261230154726_org_monthly_send_quotas`, `PUT .../billing/organizations/:targetOrganizationId/quota`) with soft alert notices and live quota enforcement across Campaign dispatch, Automations, and Transactional sends.
+
+- **Zero-seat Client Proofing links & signed live Campaign reports ([ADR 0048](docs/adr/0048-revocable-public-share-tokens-and-client-proofing.md); #1024, #1032, #1033, #1047)**
+  - Added revocable HKDF-bound public share links (`20261230192248_client_proofing_and_live_reports`, `public_share_links`, `proofing_versions`, `proofing_comments`, `proofing_approvals`) served on cookieless `/proof/:token` and `/report/:token` routes (`Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, sandboxed `<iframe srcdoc>` preview).
+  - External stakeholders inspect numbered draft versions, leave email-level or `<mailquilt-editor>` element-anchored comments, and record immutable timestamped sign-offs that automatically invalidate on any material edit, block sync, or rollback; live Campaign reports expose aggregate metrics and ISP/link clicks with zero Contact PII.
+
+- **Cross-Organization cloning & locked brand regions (#1021, #1030, #1035, #1047)**
+  - Added cross-Organization cloning for Templates (`POST .../templates/:templateId/clone`), Segments (`POST .../segments/:segmentId/clone`), and Automations (`POST .../automations/:automationId/clone`, always landing in Draft) for callers with `admin`/`owner` access in both Organizations, with cross-org image scrubbing.
+  - Added locked brand regions (`canLock` / `canUnlock` in `<mailquilt-editor>` plus server-side validation and locked-region restoration) so agency headers, footers, and legal blocks stay protected while client teams edit body copy.
+
+- **Multilingual Template & Campaign variants across 50 locales (#1023, #1036, #1037, #1039, #1047, #1049)**
+  - Added first-class `defaultLocale` and up to 20 per-locale variants on Templates, immutable Template Versions, and Campaigns (`20261230171841_multilingual_variants`, plus `contacts.locale` and `campaign_recipients.resolved_locale`), automatically matching each Contact's locale at dispatch time with fallback to `defaultLocale` and RTL `<bdi>` isolation across 50 locales.
+  - Added multilingual variant sync to the `mailquilt` CLI (`#1039`) and unified locale switchers across Campaign Studio, Templates, and Audience screens.
+
+- **Self-serve 1-click Organization ownership transfer across Billing Accounts (#1022, #1028, #1048)**
+  - Added signed, revocable Organization ownership transfers (`20261230165716_organization_ownership_transfers`, `GET/POST/DELETE .../ownership-transfer`, `GET /api/transfers/preview`, `POST /api/transfers/accept`) so agencies can hand over an isolated client Organization cleanly to a client's Billing Account with privilege and lock-ordering checks.
+
+- **A/B sample-power guardrails, copy-clarity preflight & onboarding upgrades (#1038, #1044, #1045, #1053, #1056)**
+  - Added statistical sample-power and confidence guardrails to Campaign A/B testing (`#1045`) and non-blocking copy-clarity and generic link-text preflight info checks in `@repo/domain` (`#1044`).
+  - Enabled zero-setup transactional sandbox testing during onboarding (`#1053`), added hosted billing feedback (`POST .../billing/feedback`), and routed optional hosted attribution and feedback to PostHog (`#1056`).
+
+- **Public marketing site, free tools, migration guides & SEO upgrades (#1018, #1025–#1027, #1042, #1043, #1046, #1050, #1051, #1054, #1055, #1057–#1064, #1066, #1068–#1073)**
+  - Launched free interactive tools at `/tools` (`/tools/dns-deliverability-check` client-side DNS deliverability checker, `/tools/email-cost-calculator`, and `/tools/gmail-clip-checker`), a 16-platform email cost study, Mailcoach and Keila comparison pages (16 total comparisons), and 9 new migration guides (Resend, Loops, MailerLite, Mailcoach, Keila, Plunk, Mautic, Notifuse, useSend).
+  - Added `/changelog`, static blog/author pagination, IndexNow deployment pings, product-page desktop/mobile WebP screenshots, root `wrangler.json` (`drop-trailing-slash`, `workers.dev` disabled), refreshed PaaS catalog metadata and `latest` defaults, and automated shift-left copy guardrails in `apps/docs`.
+
+### Performance
+
+- **Fenced campaign dispatch consent plans & inlined ISP totals (#1065, #1067)**
+  - Fenced campaign dispatch consent-check query plans and inlined per-ISP totals in `packages/db` and `packages/core` (`#1065`), and warmed W6 contacts burst benchmarks at full test concurrency (`#1067`).
+
+### Security & Hardening
+
+- **Pre-release backend, agency isolation, MCP, CLI & dashboard hardening (#1028–#1037, #1039–#1041, #1047–#1049, #1074)**
+  - Hardened SES tenant status dedupe, suppression sync, and CloudFormation IAM policies (`#1029`); hardened ownership transfer privileges and lock ordering (`#1028`); wired live quotas on usage flush, `intendedCount`, and MCP preflight (`#1031`); hardened proofing transactions, `BillingAccountReadOnly` gates, and schedule locking (`#1033`).
+  - Enforced send quotas and lock checks on A/B sends, webhook backoff, and locale defaults (`#1034`); hardened locked-region restoration, synced content blocks, and cross-org image scrubbing (`#1035`); preserved explicit `defaultLocale` on dispatch and hardened locale normalization and segment `NULL` semantics (`#1039`); hardened automation post-send commits, webhook/trigger parity, and MCP argument validation (`#1041`).
+  - Completed a focused dashboard hardening and UI polish pass across cloned automation drafts, proofing dialogs, locale switchers and RTL rendering, preflight drawers, template multilingual editing, billing org health, SES provider alerts, transfer missing-token screens, audience locale controls, and the automation step inspector (`#1030`, `#1032`, `#1036`, `#1037`, `#1047`–`#1049`).
+
+### Changed
+
+- **Compatibility & upgrade notes**
+  - **Database migrations:** 7 migrations run automatically on boot (`20261230143403_ses_tenant_isolation`, `20261230154726_org_monthly_send_quotas`, `20261230165716_organization_ownership_transfers`, `20261230171841_multilingual_variants`, `20261230192248_client_proofing_and_live_reports`, plus `20261231063426_billing_acquisition_attribution` and `20261231132834_drop_billing_acquisition_attribution` which add and remove the temporary attribution column now routed to PostHog). All new schema changes are backward-compatible with `v0.11.0`.
+  - **AWS SES CloudFormation stacks (existing connections):** Existing Amazon SES connections continue sending with zero changes. To enable AWS SES Tenant Isolation, per-tenant suppression sync, and EventBridge `SendingStatusAggregate` alerts on an existing stack, update your CloudFormation stack from the updated `v1` templates in `infra/cloudformation/` (or add `events.amazonaws.com` `sns:Publish` to your SNS feedback topic policy plus `ses:GetTenant`, `ses:GetReputationEntity`, `ses:PutSuppressedDestination`, and `ses:DeleteSuppressedDestination` to your IAM policy).
+  - **OpenAPI & SDK:** **291 operations across 225 paths** (`+25` added, `0` removed; `143` `bearerAuth`, `143` `cookieAuth`, `5` public). `@mailquilt/sdk` (`0.12.0`) covers all `143` `bearerAuth` operations across 16 namespaces (`310` exported types and schemas). All new fields and endpoints are strictly additive.
+
 ## [0.11.0] - 2026-12-30
 
 Phase 2b Studio & SaaS UX release across 27 pull requests (**266 OpenAPI operations**: +9 added, 0 removed; **6 additive database migrations**; **1 new ADR**: [0047](docs/adr/0047-campaign-ab-testing.md)): writing-first visual Campaign Studio with flexible drafts and autosave, full `@mailquilt/editor` capability wiring (living Brand Kit defaults, Check Mode, synced visual blocks, and optional BYO-API-key AI writing assistant), `Cmd/Ctrl+K` Command Palette and Contact quick-inspect drawers, 60-second create-first onboarding, universal billing webhooks v2 with 1-click Stripe sync and SaaS automation blueprints, Verified-Human-Click Campaign A/B testing with auto-winner selection, major hot-path database and rate-limiter performance speedups, official Openship self-hosting template, redesigned Post Office marketing site with 14 comparison pages and 12 engineering/release blog posts, and a comprehensive pre-release backend, webhook, AI, and dashboard hardening sweep.

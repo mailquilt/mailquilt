@@ -12,7 +12,7 @@ See [CHANGELOG.md](CHANGELOG.md) for tagged release history and [ROADMAP.md](ROA
 | --- | --- |
 | **Writing & Templates** | Writing-first visual Campaign Studio (`simple` sheet + `studio` mode) with autosave, Markdown, MJML, and raw HTML editors, living Brand Kit guardrails, locked brand regions, synced reusable blocks, first-class Multilingual Template & Campaign Variants (50 locales, RTL `<bdi>` isolation), Draft/Published versioning, `102 KiB` Gmail clip meter, Apple Intelligence opening lint, and optional BYO-API-key AI writing. |
 | **Campaigns & A/B Tests** | Live-SQL Segments v2, Lists, Tags, Verified-Human-Click A/B testing with auto-winner selection, time-zone scheduling, progressive warm-up ramps, 50 recipient locales (4 RTL), customizable legal footers (`§ 5 DDG`), Growth Analytics, and a sandboxed Public Web Archive with RSS 2.0. |
-| **Agency Multi-Org** | Isolated client Organizations under one login, AWS SES Tenant Isolation (`X-SES-TENANT`, per-tenant suppressions), Unified Multi-Org Health Dashboard & per-Org send quotas, zero-seat canvas Client Proofing & signed live Campaign Report links, cross-org Blueprint/Template/Segment/Automation cloning, and self-serve Org ownership transfer. |
+| **Agency Multi-Org** | Isolated client Organizations under one login, AWS SES Tenant Isolation (SESv2 `TenantName`, per-tenant suppressions), Unified Multi-Org Health Dashboard & per-Org send quotas, zero-seat canvas Client Proofing & signed live Campaign Report links, cross-org Blueprint/Template/Segment/Automation cloning, and self-serve Org ownership transfer. |
 | **Deliverability Brakes** | Live DKIM and DMARC send gates, Domain Connect 1-click DNS, custom Tracking Domains with Caddy on-demand TLS, Sample-first sends, `2.0%` hard-bounce / `0.08%` complaint auto-pause, per-ISP reports, and per-event bot-click filtering (Verified Human CTR). |
 | **Automations & Events** | Acyclic immutable DAG journeys (`event.*` merge tags, `wait_for_event`, Exit-on-Event Goals, A/B splits, dry-run simulator), Contact Events API (`/identify` & `/track`), 13 signed Incoming Webhook provider presets + 3 open standards (including 1-click Stripe sync + SaaS blueprints), and signed Outbound Webhooks with retry UI. |
 | **Transactional & SMTP** | Priority `202 Accepted` Transactional Messages API with 24h idempotency, attachments/CID, CC/BCC, batch sends, scheduling, replay, sandbox mode, configurable `0–365 day` body redaction, and an opt-in authenticated STARTTLS SMTP relay. |
@@ -27,8 +27,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.11.0 in production (defaults to latest, Bun JIT;
-# append -aot such as latest-aot / 0.11.0-aot for the experimental low-RAM AOT image)
+# Pin a release tag such as 0.12.0 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.12.0-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=
