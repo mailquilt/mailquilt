@@ -1183,6 +1183,9 @@ export const validateSegmentReferences = (
     return fieldsByKey;
   });
 
+const notSuppressedContactSql = (orgExpr: SQL, alias: SQL) =>
+  sql`and not exists (select 1 from suppressions x where x.organization_id = ${orgExpr} and lower(x.email) = lower(${alias}.email)) and (${alias}.email_hash is null or not exists (select 1 from suppressions x where x.organization_id = ${orgExpr} and x.email_hash is not null and x.email_hash = ${alias}.email_hash))`;
+
 /**
  * Shared consent & deliverability gate for an emailable Contact: at least one
  * `subscribed` Subscription, no Opt-out, and no Suppression.
@@ -1198,18 +1201,7 @@ export const emailableContactCondition = (
       and s.contact_id = ${contactAlias}.id
       and ${activeSubscriptionCondition()}
   )
-  and not exists (
-    select 1 from suppressions x
-    where x.organization_id = ${organizationId}
-      and (
-        lower(x.email) = lower(${contactAlias}.email)
-        or (
-          x.email_hash is not null
-          and ${contactAlias}.email_hash is not null
-          and x.email_hash = ${contactAlias}.email_hash
-        )
-      )
-  )
+  ${notSuppressedContactSql(sql`${organizationId}`, contactAlias)}
 `;
 
 const compileCampaignTargetClause = ({
@@ -1440,47 +1432,25 @@ export const campaignRecipientsSql = ({
 
   if (candidateIdsParam === null) {
     return sql`
-    select c.id, c.email
+    select c.id, c.email, c.email_hash
     from contacts c
     where c.organization_id = ${organizationId}
       and c.opted_out_at is null
       and ${targetClause}
       ${exclusionSql}
-      and not exists (
-        select 1 from suppressions x
-        where x.organization_id = c.organization_id
-          and (
-            lower(x.email) = lower(c.email)
-            or (
-              x.email_hash is not null
-              and c.email_hash is not null
-              and x.email_hash = c.email_hash
-            )
-          )
-      )
+      ${notSuppressedContactSql(sql`c.organization_id`, sql`c`)}
   `;
   }
 
   // WARNING: `coalesce(c.organization_id, '')` prevents `contacts_org_created_at_idx` from beating `contacts_pkey` on unanalyzed tables when checking a small micro-batch of candidate Contact IDs.
   return sql`
-    select c.id, c.email
+    select c.id, c.email, c.email_hash
     from contacts c
     where c.id = any(${candidateIdsParam})
       and coalesce(c.organization_id, '') = ${organizationId}
       and c.opted_out_at is null
       and ${targetClause}
       ${exclusionSql}
-      and not exists (
-        select 1 from suppressions x
-        where x.organization_id = c.organization_id
-          and (
-            lower(x.email) = lower(c.email)
-            or (
-              x.email_hash is not null
-              and c.email_hash is not null
-              and x.email_hash = c.email_hash
-            )
-          )
-      )
+      ${notSuppressedContactSql(sql`c.organization_id`, sql`c`)}
   `;
 };

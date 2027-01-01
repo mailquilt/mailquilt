@@ -2,6 +2,7 @@ import type {
   CampaignDeliveryIssueFilter,
   CampaignFilter,
   Campaigns,
+  CredentialCipher,
 } from "@repo/core";
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
@@ -66,6 +67,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lte,
   or,
   sql,
@@ -85,6 +87,7 @@ import {
   campaignRecipientsSql,
   loadFieldsForSegments,
 } from "../../helpers/segment-compiler.ts";
+import { findSuppressedKeysByEmail } from "../../helpers/suppression-hash.ts";
 import {
   campaignIspTotals,
   campaignLinkClicks,
@@ -113,6 +116,7 @@ import {
   decodeAbTestSummaryJson,
   decodeAbVariantId,
   decodeWarmupRampJson,
+  encodeAbSummaryJson,
   encodeAbTestSummaryJson,
   encodeAbVariantContentJson,
   encodeLocaleVariantContentJson,
@@ -128,6 +132,7 @@ import {
   requireNotSuspended,
   requireResolvedCampaignSegments,
   requireSegments,
+  snapshotAbSummaryForCampaign,
   summaryColumns,
   toSummary,
 } from "./shared.ts";
@@ -1072,15 +1077,37 @@ const loadTrackingDeliveryCounts = (
     readonly delivered: number;
     readonly organization: OrganizationId;
     readonly recipientsPrunedAt: Date | null;
+    readonly recipientsPruningStartedAt: Date | null;
     readonly trackClicks: boolean;
+    readonly trackedDelivered: number;
     readonly trackOpens: boolean;
+    readonly untrackedDelivered: number;
   }
 ) =>
   Effect.gen(function* countTrackingDeliveryStats() {
+    if (input.delivered <= 0 || !(input.trackOpens || input.trackClicks)) {
+      return {
+        trackedDeliveredCount: input.delivered,
+        untrackedDeliveredCount: 0,
+      };
+    }
+
+    if (input.trackedDelivered + input.untrackedDelivered > 0) {
+      return {
+        trackedDeliveredCount: Math.min(
+          input.delivered,
+          input.trackedDelivered
+        ),
+        untrackedDeliveredCount: Math.min(
+          input.delivered,
+          input.untrackedDelivered
+        ),
+      };
+    }
+
     if (
-      input.delivered <= 0 ||
       input.recipientsPrunedAt !== null ||
-      !(input.trackOpens || input.trackClicks)
+      input.recipientsPruningStartedAt !== null
     ) {
       return {
         trackedDeliveredCount: input.delivered,
@@ -1093,26 +1120,9 @@ const loadTrackingDeliveryCounts = (
         readonly click_untracked_delivered: number;
         readonly untracked_delivered: number;
       }>(sql`
-        select
-          count(*) filter (
-            where status = 'sent'
-              and hard_bounced_at is null
-              and soft_bounced_at is null
-              and (
-                (${input.trackOpens} and not open_tracking_enabled)
-                or (${input.trackClicks} and not click_tracking_enabled)
-              )
-          )::int as untracked_delivered,
-          count(*) filter (
-            where status = 'sent'
-              and hard_bounced_at is null
-              and soft_bounced_at is null
-              and (${input.trackClicks} and not click_tracking_enabled)
-          )::int as click_untracked_delivered
-        from campaign_recipients
-        where organization_id = ${input.organization}
-          and campaign_id = ${input.campaignId}
-      `)
+select count(*) filter (where status = 'sent' and hard_bounced_at is null and soft_bounced_at is null and ((${input.trackOpens} and not open_tracking_enabled) or (${input.trackClicks} and not click_tracking_enabled)))::int as untracked_delivered,
+count(*) filter (where status = 'sent' and hard_bounced_at is null and soft_bounced_at is null and (${input.trackClicks} and not click_tracking_enabled))::int as click_untracked_delivered
+from campaign_recipients where organization_id = ${input.organization} and campaign_id = ${input.campaignId}`)
       .pipe(Effect.orDie);
 
     const untrackedDeliveredCount = Math.min(
@@ -1137,6 +1147,238 @@ const loadTrackingDeliveryCounts = (
     };
   });
 
+const abSummaryMatchesCampaignTotals = (
+  stored: {
+    readonly holdout: CampaignAbHoldoutReport;
+    readonly variants: readonly CampaignAbVariantReport[];
+  },
+  totals: {
+    readonly bounced: number;
+    readonly clicked: number;
+    readonly complained: number;
+    readonly hardBounced: number;
+    readonly humanClicked: number;
+    readonly recipientsFailed: number;
+    readonly sent: number;
+    readonly softBounced: number;
+    readonly unsubscribed: number;
+  }
+) => {
+  const slices = [...stored.variants, stored.holdout];
+  let sent = 0;
+  let failed = 0;
+  let bounced = 0;
+  let hardBounced = 0;
+  let softBounced = 0;
+  let complained = 0;
+  let unsubscribed = 0;
+  let rawClicked = 0;
+  let humanClicked = 0;
+
+  for (const slice of slices) {
+    sent += slice.sent;
+    failed += slice.failed;
+    bounced += slice.bounced;
+    hardBounced += slice.hardBounced;
+    softBounced += slice.softBounced;
+    complained += slice.complained;
+    unsubscribed += slice.unsubscribed;
+    rawClicked += slice.rawClicked;
+    humanClicked += slice.humanClicked;
+  }
+
+  return (
+    sent === totals.sent &&
+    failed === totals.recipientsFailed &&
+    bounced === totals.bounced &&
+    hardBounced === totals.hardBounced &&
+    softBounced === totals.softBounced &&
+    complained === totals.complained &&
+    unsubscribed === totals.unsubscribed &&
+    rawClicked === totals.clicked &&
+    humanClicked === totals.humanClicked
+  );
+};
+
+const emptyAbReportSlices = (
+  abTest: CampaignAbTestSummary,
+  abHoldoutCount: number
+) => ({
+  holdout: new CampaignAbHoldoutReport({
+    bounced: 0,
+    complained: 0,
+    delivered: 0,
+    failed: 0,
+    hardBounced: 0,
+    humanClicked: 0,
+    rawClicked: 0,
+    sent: 0,
+    softBounced: 0,
+    total: abHoldoutCount,
+    unsubscribed: 0,
+    verifiedHumanCtr: 0,
+  }),
+  variants: abTest.variants.map(
+    (variant) =>
+      new CampaignAbVariantReport({
+        bounced: 0,
+        complained: 0,
+        delivered: 0,
+        failed: 0,
+        hardBounced: 0,
+        humanClicked: 0,
+        rawClicked: 0,
+        sent: 0,
+        softBounced: 0,
+        subject: variant.subject,
+        unsubscribed: 0,
+        variantId: variant.id,
+        verifiedHumanCtr: 0,
+      })
+  ),
+});
+
+const persistTerminalAbSummary = (options: {
+  readonly db: EffectPgDatabase;
+  readonly id: CampaignId;
+  readonly onlyIfNull: boolean;
+  readonly organization: OrganizationId;
+  readonly summary: Parameters<typeof encodeAbSummaryJson>[0];
+}) =>
+  Effect.gen(function* saveAbSummary() {
+    const encoded = yield* encodeAbSummaryJson(options.summary).pipe(
+      Effect.orDie
+    );
+
+    yield* options.db
+      .update(campaigns)
+      .set({ abSummaryJson: encoded })
+      .where(
+        and(
+          inOrganization(options.organization, options.id),
+          inArray(campaigns.status, ["sent", "cancelled"]),
+          options.onlyIfNull ? isNull(campaigns.abSummaryJson) : undefined,
+          isNull(campaigns.recipientsPruningStartedAt),
+          isNull(campaigns.recipientsPrunedAt)
+        )
+      )
+      .pipe(Effect.orDie);
+  });
+
+const resolveAbReportSlices = (options: {
+  readonly abTest: CampaignAbTestSummary;
+  readonly canReadLiveRecipients: boolean;
+  readonly db: EffectPgDatabase;
+  readonly id: CampaignId;
+  readonly isTerminal: boolean;
+  readonly organization: OrganizationId;
+  readonly reportTotals: {
+    readonly bounced: number;
+    readonly clicked: number;
+    readonly complained: number;
+    readonly hardBounced: number;
+    readonly humanClicked: number;
+    readonly recipientsFailed: number;
+    readonly sent: number;
+    readonly softBounced: number;
+    readonly unsubscribed: number;
+  };
+  readonly row: {
+    readonly abHoldoutCount: number;
+    readonly abSummaryJson: unknown;
+    readonly recipientsFailed: number;
+    readonly recipientsSent: number;
+    readonly status: string;
+  };
+}) =>
+  Effect.gen(function* loadAbSlices() {
+    const {
+      abTest,
+      canReadLiveRecipients,
+      db,
+      id,
+      isTerminal,
+      organization,
+      reportTotals,
+      row,
+    } = options;
+
+    if (row.abSummaryJson !== null) {
+      const stored = yield* decodeAbSummaryJson(row.abSummaryJson).pipe(
+        Effect.orDie
+      );
+
+      // WARNING: serve cached `ab_summary_json` with zero `campaign_recipients` scan whenever pruning has started/completed or totals match; only re-aggregate and refresh when late clicks/bounces/unsubscribes changed `campaign_totals` on an unpruned terminal campaign.
+      if (
+        !canReadLiveRecipients ||
+        !isTerminal ||
+        abSummaryMatchesCampaignTotals(stored, reportTotals)
+      ) {
+        return { holdout: stored.holdout, variants: stored.variants };
+      }
+
+      const live = yield* aggregateAbMetricsFromRecipients(
+        db,
+        organization,
+        id,
+        abTest,
+        row.abHoldoutCount
+      );
+
+      if (!live.hasRecipientRows) {
+        return { holdout: stored.holdout, variants: stored.variants };
+      }
+
+      yield* persistTerminalAbSummary({
+        db,
+        id,
+        onlyIfNull: false,
+        organization,
+        summary: live.summary,
+      });
+
+      return { holdout: live.holdout, variants: live.variants };
+    }
+
+    if (!canReadLiveRecipients) {
+      return emptyAbReportSlices(abTest, row.abHoldoutCount);
+    }
+
+    const isPreSendStatus =
+      row.status === "draft" ||
+      row.status === "scheduled" ||
+      row.status === "preparing";
+
+    if (
+      !isTerminal &&
+      row.recipientsSent === 0 &&
+      row.recipientsFailed === 0 &&
+      isPreSendStatus
+    ) {
+      return emptyAbReportSlices(abTest, row.abHoldoutCount);
+    }
+
+    const live = yield* aggregateAbMetricsFromRecipients(
+      db,
+      organization,
+      id,
+      abTest,
+      row.abHoldoutCount
+    );
+
+    if (isTerminal && live.hasRecipientRows) {
+      yield* persistTerminalAbSummary({
+        db,
+        id,
+        onlyIfNull: true,
+        organization,
+        summary: live.summary,
+      });
+    }
+
+    return { holdout: live.holdout, variants: live.variants };
+  });
+
 const buildCampaignAbReport = (options: {
   readonly db: EffectPgDatabase;
   readonly id: CampaignId;
@@ -1150,10 +1392,19 @@ const buildCampaignAbReport = (options: {
     readonly abWinnerSelectedAt: Date | null;
     readonly abWinnerSelectedBy: string | null;
     readonly abWinnerVariantId: string | null;
+    readonly bounced: number | null;
+    readonly clicked: number | null;
+    readonly complained: number | null;
+    readonly hardBounced: number | null;
+    readonly humanClicked: number | null;
     readonly recipientsFailed: number;
     readonly recipientsPrunedAt: Date | null;
+    readonly recipientsPruningStartedAt: Date | null;
     readonly recipientsSent: number;
+    readonly sent: number | null;
+    readonly softBounced: number | null;
     readonly status: string;
+    readonly unsubscribed: number | null;
   };
 }) =>
   Effect.gen(function* resolveAbReport() {
@@ -1169,61 +1420,35 @@ const buildCampaignAbReport = (options: {
 
     const winnerVariantId = decodeAbVariantId(row.abWinnerVariantId);
 
-    let variantReports: readonly CampaignAbVariantReport[];
-    let holdoutReport: CampaignAbHoldoutReport;
+    const canReadLiveRecipients =
+      row.recipientsPruningStartedAt === null &&
+      row.recipientsPrunedAt === null;
 
-    if (row.abSummaryJson !== null) {
-      const stored = yield* decodeAbSummaryJson(row.abSummaryJson).pipe(
-        Effect.orDie
-      );
+    const isTerminal = row.status === "sent" || row.status === "cancelled";
 
-      variantReports = stored.variants;
-      holdoutReport = stored.holdout;
-    } else if (row.recipientsPrunedAt === null) {
-      const live = yield* aggregateAbMetricsFromRecipients(
-        db,
-        organization,
-        id,
+    const reportTotals = {
+      bounced: row.bounced ?? 0,
+      clicked: row.clicked ?? 0,
+      complained: row.complained ?? 0,
+      hardBounced: row.hardBounced ?? 0,
+      humanClicked: row.humanClicked ?? 0,
+      recipientsFailed: row.recipientsFailed,
+      sent: row.sent ?? 0,
+      softBounced: row.softBounced ?? 0,
+      unsubscribed: row.unsubscribed ?? 0,
+    };
+
+    const { holdout: holdoutReport, variants: variantReports } =
+      yield* resolveAbReportSlices({
         abTest,
-        row.abHoldoutCount
-      );
-
-      variantReports = live.variants;
-      holdoutReport = live.holdout;
-    } else {
-      variantReports = abTest.variants.map(
-        (variant) =>
-          new CampaignAbVariantReport({
-            bounced: 0,
-            complained: 0,
-            delivered: 0,
-            failed: 0,
-            hardBounced: 0,
-            humanClicked: 0,
-            rawClicked: 0,
-            sent: 0,
-            softBounced: 0,
-            subject: variant.subject,
-            unsubscribed: 0,
-            variantId: variant.id,
-            verifiedHumanCtr: 0,
-          })
-      );
-      holdoutReport = new CampaignAbHoldoutReport({
-        bounced: 0,
-        complained: 0,
-        delivered: 0,
-        failed: 0,
-        hardBounced: 0,
-        humanClicked: 0,
-        rawClicked: 0,
-        sent: 0,
-        softBounced: 0,
-        total: row.abHoldoutCount,
-        unsubscribed: 0,
-        verifiedHumanCtr: 0,
+        canReadLiveRecipients,
+        db,
+        id,
+        isTerminal,
+        organization,
+        reportTotals,
+        row,
       });
-    }
 
     return new CampaignAbReport({
       axis: abTest.axis,
@@ -1573,11 +1798,12 @@ const resumeAbTestCampaign = (options: {
   });
 
 export const makeCampaignCrudMethods = (deps: {
+  readonly cipher: CredentialCipher["Service"];
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
   readonly random: SecureRandom.SecureRandom["Service"];
 }) => {
-  const { db, lookups, random } = deps;
+  const { cipher, db, lookups, random } = deps;
 
   // WARNING: moving to the status it's already in answers with the Campaign, so a second click, or two members at once, aren't refused. One whose every email was recorded is done though not yet marked sent, so it's marked sent and refused rather than paused or cancelled.
   const moveSending = (
@@ -1638,12 +1864,19 @@ export const makeCampaignCrudMethods = (deps: {
                 )
               )
               .returning({
+                abTestJson: campaigns.abTestJson,
                 id: campaigns.id,
               })
               .pipe(Effect.orDie);
 
             if (updated === undefined) {
               return Option.none();
+            }
+
+            if (to === "cancelled" && updated.abTestJson !== null) {
+              yield* snapshotAbSummaryForCampaign(db, organization, id, {
+                overwrite: true,
+              });
             }
 
             const campaign = yield* lookups
@@ -2231,6 +2464,7 @@ export const makeCampaignCrudMethods = (deps: {
             providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
             recipientsFailed: campaigns.recipientsFailed,
             recipientsPrunedAt: campaigns.recipientsPrunedAt,
+            recipientsPruningStartedAt: campaigns.recipientsPruningStartedAt,
             recipientsSent: campaigns.recipientsSent,
             reviewClicks: campaignTotals.reviewClicks,
             sent: campaignTotals.sent,
@@ -2239,8 +2473,10 @@ export const makeCampaignCrudMethods = (deps: {
             status: campaigns.status,
             syncBounced: campaignTotals.syncBounced,
             trackClicks: campaigns.trackClicks,
+            trackedDelivered: campaignTotals.trackedDelivered,
             trackOpens: campaigns.trackOpens,
             unsubscribed: campaignTotals.unsubscribed,
+            untrackedDelivered: campaignTotals.untrackedDelivered,
           })
           .from(campaigns)
           .leftJoin(
@@ -2351,8 +2587,11 @@ export const makeCampaignCrudMethods = (deps: {
             delivered,
             organization,
             recipientsPrunedAt: row.recipientsPrunedAt,
+            recipientsPruningStartedAt: row.recipientsPruningStartedAt,
             trackClicks: row.trackClicks,
+            trackedDelivered: row.trackedDelivered ?? 0,
             trackOpens: row.trackOpens,
+            untrackedDelivered: row.untrackedDelivered ?? 0,
           });
 
         const currentConnectionCapable =
@@ -2433,20 +2672,10 @@ export const makeCampaignCrudMethods = (deps: {
                   failureReason: campaignRecipients.failureReason,
                   hardBouncedAt: campaignRecipients.hardBouncedAt,
                   id: campaignRecipients.contactId,
+                  needsHashCheck: sql<boolean>`(${campaignRecipients.emailHash} is null and ${campaignRecipients.email} is not null and (${contacts.emailHash} is null or lower(${contacts.email}) is distinct from lower(${campaignRecipients.email})))`,
                   processedAt: campaignRecipients.processedAt,
                   softBouncedAt: campaignRecipients.softBouncedAt,
-                  suppressed: sql<boolean>`exists (
-                      select 1 from ${suppressions}
-                      where ${suppressions.organizationId} = ${campaignRecipients.organizationId}
-                        and (
-                          lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))
-                          or (
-                            ${suppressions.emailHash} is not null
-                            and ${contacts.emailHash} is not null
-                            and ${suppressions.emailHash} = ${contacts.emailHash}
-                          )
-                        )
-                    )`,
+                  suppressed: sql<boolean>`(exists (select 1 from ${suppressions} where ${suppressions.organizationId} = ${campaignRecipients.organizationId} and lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))) or (${campaignRecipients.emailHash} is not null and exists (select 1 from ${suppressions} where ${suppressions.organizationId} = ${campaignRecipients.organizationId} and ${suppressions.emailHash} is not null and ${suppressions.emailHash} = ${campaignRecipients.emailHash})) or (${campaignRecipients.emailHash} is null and ${contacts.emailHash} is not null and lower(${contacts.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email})) and exists (select 1 from ${suppressions} where ${suppressions.organizationId} = ${campaignRecipients.organizationId} and ${suppressions.emailHash} is not null and ${suppressions.emailHash} = ${contacts.emailHash})))`,
                 })
                 .from(campaignRecipients)
                 .leftJoin(
@@ -2466,6 +2695,28 @@ export const makeCampaignCrudMethods = (deps: {
             table: campaignRecipients,
           });
 
+          const fallbackCheckEntries: {
+            readonly email: string;
+            readonly key: string;
+          }[] = [];
+
+          for (const item of items) {
+            if (
+              !item.suppressed &&
+              item.needsHashCheck &&
+              item.email !== null
+            ) {
+              fallbackCheckEntries.push({ email: item.email, key: item.id });
+            }
+          }
+
+          const fallbackSuppressedIds = yield* findSuppressedKeysByEmail(
+            db,
+            cipher,
+            organization,
+            fallbackCheckEntries
+          );
+
           return yield* decodeDeliveryIssuePage({
             ...page,
             issues: items.map((item) => ({
@@ -2473,7 +2724,7 @@ export const makeCampaignCrudMethods = (deps: {
               email: item.email,
               reason: issueReason(filter.type, item),
               recordedAt: issueRecordedAt(filter.type, item),
-              suppressed: item.suppressed,
+              suppressed: item.suppressed || fallbackSuppressedIds.has(item.id),
               type: filter.type,
             })),
           }).pipe(Effect.orDie);

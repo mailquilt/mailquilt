@@ -27,7 +27,7 @@ interface ExpiredCampaignCursor {
 }
 
 interface ExpiredCampaignRow {
-  readonly ab_summary_missing: boolean;
+  readonly ab_needs_snapshot: boolean;
   readonly id: string;
   readonly organization_id: string;
   readonly terminal_at: string;
@@ -54,7 +54,11 @@ const findExpiredTerminalCampaignWindow = (
       select
         c.id,
         c.organization_id,
-        (c.ab_test_json is not null and c.ab_summary_json is null) as ab_summary_missing,
+        (
+          c.ab_test_json is not null
+          and c.recipients_pruning_started_at is null
+          and c.recipients_pruned_at is null
+        ) as ab_needs_snapshot,
         coalesce(c.sent_at, c.updated_at)::text as terminal_at
       from campaigns as c
       where c.status in ('sent', 'cancelled')
@@ -69,6 +73,29 @@ const findExpiredTerminalCampaignWindow = (
       Effect.orDie
     );
 };
+
+const snapshotMissingTrackingDeliveryCounts = (
+  db: EffectPgDatabase,
+  campaignIds: readonly string[]
+) =>
+  campaignIds.length === 0
+    ? Effect.void
+    : db
+        .execute(sql`
+with counts as (
+select r.organization_id, r.campaign_id,
+count(*) filter (where r.status = 'sent' and r.hard_bounced_at is null and r.soft_bounced_at is null and case when c.track_clicks then r.click_tracking_enabled when c.track_opens then r.open_tracking_enabled else true end)::int as tracked_delivered,
+count(*) filter (where r.status = 'sent' and r.hard_bounced_at is null and r.soft_bounced_at is null and ((c.track_opens and not r.open_tracking_enabled) or (c.track_clicks and not r.click_tracking_enabled)))::int as untracked_delivered
+from campaigns as c
+join campaign_totals as t on t.organization_id = c.organization_id and t.campaign_id = c.id
+join campaign_recipients as r on r.organization_id = c.organization_id and r.campaign_id = c.id
+where c.id = any(${sqlTextArray(campaignIds)}) and c.recipients_pruning_started_at is null and c.recipients_pruned_at is null and t.tracked_delivered = 0 and t.untracked_delivered = 0 and greatest(0, t.sent - greatest(0, t.bounced - t.sync_bounced)) > 0
+group by r.organization_id, r.campaign_id)
+update campaign_totals as t
+set tracked_delivered = counts.tracked_delivered, untracked_delivered = counts.untracked_delivered, updated_at = now()
+from counts
+where t.organization_id = counts.organization_id and t.campaign_id = counts.campaign_id and t.tracked_delivered = 0 and t.untracked_delivered = 0`)
+        .pipe(Effect.asVoid, Effect.orDie);
 
 const markPruningStarted = (
   db: EffectPgDatabase,
@@ -164,11 +191,12 @@ const snapshotMissingAbSummaries = (
 ) =>
   Effect.gen(function* persistWindowAbSummaries() {
     for (const row of campaignRows) {
-      if (row.ab_summary_missing) {
+      if (row.ab_needs_snapshot) {
         yield* snapshotAbSummaryForCampaign(
           db,
           OrganizationIdSchema.make(row.organization_id),
-          CampaignIdSchema.make(row.id)
+          CampaignIdSchema.make(row.id),
+          { overwrite: true }
         );
       }
     }
@@ -264,9 +292,11 @@ export const makeCampaignRetentionMethods = (db: EffectPgDatabase) =>
             return { deleted: totalDeleted, reachedLimit: false };
           }
 
+          const windowCampaignIds = campaignRows.map((row) => row.id);
+
+          yield* snapshotMissingTrackingDeliveryCounts(db, windowCampaignIds);
           yield* snapshotMissingAbSummaries(db, campaignRows);
 
-          const windowCampaignIds = campaignRows.map((row) => row.id);
           const lastWindowRow = campaignRows.at(-1);
 
           const windowOutcome = yield* pruneCampaignWindowChunks({

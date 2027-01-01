@@ -42,7 +42,7 @@ const makeCampaignsLive = (config?: { readonly snapshotChunkSize?: number }) =>
       const lookups = makeCampaignLookups(db);
 
       return {
-        ...makeCampaignCrudMethods({ db, lookups, random }),
+        ...makeCampaignCrudMethods({ cipher, db, lookups, random }),
         ...makeCampaignDispatchMethods({ cipher, db, lookups, random }),
         ...makeCampaignSnapshotMethods({
           db,

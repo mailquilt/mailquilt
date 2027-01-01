@@ -51,7 +51,10 @@ import type { SecureRandom } from "effect/crypto";
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
 import { campaignRecipientsSql } from "../../helpers/segment-compiler.ts";
 import type { ResolvedSegmentField } from "../../helpers/segment-compiler.ts";
-import { getOrCreateOrganizationSuppressionHashKey } from "../../helpers/suppression-hash.ts";
+import {
+  findSuppressedKeysByEmail,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../../helpers/suppression-hash.ts";
 import { suppressAddressesForFeedbackBatch } from "../../helpers/suppression-rules.ts";
 import {
   campaignIspTotals,
@@ -652,6 +655,30 @@ export const makeCampaignDispatchMethods = (deps: {
       });
     });
 
+  const applyFallbackHashSuppressionChecks = (
+    organization: OrganizationId,
+    fallbackCheckRows: readonly {
+      readonly contactId: ContactId;
+      readonly email: string;
+    }[],
+    results: Map<ContactId, RecipientClaim>
+  ) =>
+    Effect.gen(function* checkHashedSuppressions() {
+      const matched = yield* findSuppressedKeysByEmail(
+        db,
+        cipher,
+        organization,
+        fallbackCheckRows.map((entry) => ({
+          email: entry.email,
+          key: entry.contactId,
+        }))
+      );
+
+      for (const cid of matched) {
+        results.set(cid, "left");
+      }
+    });
+
   const claimBatchInOrg = (
     organization: OrganizationId,
     id: CampaignId,
@@ -719,81 +746,45 @@ export const makeCampaignDispatchMethods = (deps: {
       // WARNING: locking `campaign_recipients` rows in deterministic `contact_id` order prevents deadlocks across concurrent deliveries of the same batch; the `update` waits for any in-flight claim to commit and finds it no longer queued, guaranteeing at-most-once delivery (ADR 0014). Using `coalesce(cr.organization_id, '')` and `status is not distinct from 'queued'` forces `campaign_recipients_pkey (campaign_id, contact_id)` over the partial active-batch index on unanalyzed tables while preserving Read Committed EvalPlanQual chain traversal when a concurrent Contact deletion updates `email = null` on the same row.
       const { rows } = yield* db.execute<{
         readonly claimed: boolean;
+        readonly claimedEmail: string | null;
         readonly consents: boolean;
         readonly contactId: string;
+        readonly needsHashCheck: boolean;
         readonly sending: boolean;
       }>(sql`
-      with campaign as (
-        select
-          (c.status = 'sending' and o.suspended_at is null) as sending,
-          (c.ab_test_json is not null and c.ab_winner_variant_id is null) as ab_holdout_locked
-        from ${campaigns} c
-        join ${organizations} o on o.id = c.organization_id
-        where c.id = ${id}
-          and coalesce(c.organization_id, '') = ${organization}
-      ),
-      requested as (
-        select req.contact_id
-        from unnest(${sortedIdsParam}) as req(contact_id)
-      ),
-      lock_order as (
-        select cr.contact_id
-        from ${campaignRecipients} cr
-        where cr.campaign_id = ${id}
-          and cr.contact_id = any(${sortedIdsParam})
-          and coalesce(cr.organization_id, '') = ${organization}
-          and cr.status is not distinct from 'queued'
-          and coalesce((select sending from campaign), false)
-          and (not coalesce((select ab_holdout_locked from campaign), false) or cr.ab_phase = 'test')
-        order by cr.contact_id asc
-        for update of cr
-      ),
-      claimed as (
-        update ${campaignRecipients} as cr
-        set status = 'sending',
-          claimed_at = ${DateTime.formatIso(at)}::timestamptz
-        from lock_order lo
-        where cr.campaign_id = ${id}
-          and cr.contact_id = lo.contact_id
-          and cr.contact_id = any(${sortedIdsParam})
-          and coalesce(cr.organization_id, '') = ${organization}
-          and cr.status is not distinct from 'queued'
-        returning cr.contact_id, cr.email
-      ),
-      consenting as (
-        select r.id as contact_id
-        from (${consentQuery}) as r
-        where r.id in (select contact_id from claimed)
-      )
-      select
-        req.contact_id as "contactId",
-        coalesce((select sending from campaign), false) as sending,
-        exists (select 1 from claimed c where c.contact_id = req.contact_id) as claimed,
-        (
-          exists (select 1 from consenting cn where cn.contact_id = req.contact_id)
-          and not exists (
-            select 1
-            from claimed c
-            left join ${contacts} ct
-              on ct.id = c.contact_id
-              and coalesce(ct.organization_id, '') = ${organization}
-            join ${suppressions} s
-              on s.organization_id = ${organization}
-              and (
-                lower(s.email) = lower(c.email)
-                or (
-                  s.email_hash is not null
-                  and ct.email_hash is not null
-                  and lower(ct.email) = lower(c.email)
-                  and s.email_hash = ct.email_hash
-                )
-              )
-            where c.contact_id = req.contact_id
-              and c.email is not null
-          )
-        ) as consents
-      from requested req
-    `);
+with campaign as (
+select (c.status = 'sending' and o.suspended_at is null) as sending,
+(c.ab_test_json is not null and c.ab_winner_variant_id is null) as ab_holdout_locked
+from ${campaigns} c join ${organizations} o on o.id = c.organization_id
+where c.id = ${id} and coalesce(c.organization_id, '') = ${organization}),
+requested as (select req.contact_id from unnest(${sortedIdsParam}) as req(contact_id)),
+lock_order as (
+select cr.contact_id from ${campaignRecipients} cr
+where cr.campaign_id = ${id} and cr.contact_id = any(${sortedIdsParam})
+and coalesce(cr.organization_id, '') = ${organization} and cr.status is not distinct from 'queued'
+and coalesce((select sending from campaign), false)
+and (not coalesce((select ab_holdout_locked from campaign), false) or cr.ab_phase = 'test')
+order by cr.contact_id asc for update of cr),
+claimed as (
+update ${campaignRecipients} as cr
+set status = 'sending', claimed_at = ${DateTime.formatIso(at)}::timestamptz
+from lock_order lo
+where cr.campaign_id = ${id} and cr.contact_id = lo.contact_id and cr.contact_id = any(${sortedIdsParam})
+and coalesce(cr.organization_id, '') = ${organization} and cr.status is not distinct from 'queued'
+returning cr.contact_id, cr.email, cr.email_hash),
+consenting as (select r.id as contact_id from (${consentQuery}) as r where r.id in (select contact_id from claimed))
+select req.contact_id as "contactId",
+coalesce((select sending from campaign), false) as sending,
+(c.contact_id is not null) as claimed,
+c.email as "claimedEmail",
+(c.contact_id is not null and c.email is not null and c.email_hash is null and (ct.email_hash is null or lower(ct.email) is distinct from lower(c.email))) as "needsHashCheck",
+(exists (select 1 from consenting cn where cn.contact_id = req.contact_id) and (c.email is null or (
+not exists (select 1 from ${suppressions} s where s.organization_id = ${organization} and lower(s.email) = lower(c.email))
+and (c.email_hash is null or not exists (select 1 from ${suppressions} s where s.organization_id = ${organization} and s.email_hash is not null and s.email_hash = c.email_hash))
+and (c.email_hash is not null or ct.email_hash is null or lower(ct.email) is distinct from lower(c.email) or not exists (select 1 from ${suppressions} s where s.organization_id = ${organization} and s.email_hash is not null and s.email_hash = ct.email_hash))))) as consents
+from requested req
+left join claimed c on c.contact_id = req.contact_id
+left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id, '') = ${organization}`);
 
       const isSending = rows[0]?.sending === true;
 
@@ -807,17 +798,39 @@ export const makeCampaignDispatchMethods = (deps: {
 
       const results = new Map<ContactId, RecipientClaim>();
 
+      const fallbackCheckRows: {
+        readonly contactId: ContactId;
+        readonly email: string;
+      }[] = [];
+
       for (const row of rows) {
         const cid = ContactIdSchema.make(row.contactId);
 
         if (!row.sending) {
           results.set(cid, "stopped");
         } else if (row.claimed) {
-          results.set(cid, row.consents ? "consents" : "left");
+          if (row.consents) {
+            results.set(cid, "consents");
+
+            if (row.needsHashCheck && row.claimedEmail !== null) {
+              fallbackCheckRows.push({
+                contactId: cid,
+                email: row.claimedEmail,
+              });
+            }
+          } else {
+            results.set(cid, "left");
+          }
         } else {
           results.set(cid, "taken");
         }
       }
+
+      yield* applyFallbackHashSuppressionChecks(
+        organization,
+        fallbackCheckRows,
+        results
+      );
 
       return results;
     });
@@ -1015,63 +1028,39 @@ export const makeCampaignDispatchMethods = (deps: {
         r.status,
         r.provider_message_id,
         r.processed_at,
+        r.open_tracking_enabled,
+        r.click_tracking_enabled,
         outcome.sync_bounce,
         outcome.mailbox_provider
     ),
+    campaign_tracking as (select track_opens, track_clicks from ${campaigns} where id = ${id} and coalesce(organization_id, '') = ${organization}),
     events as (
       insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
-      select
-        organization_id,
-        campaign_id,
-        contact_id,
-        case
-          when status = 'sent' then 'sent'
-          when sync_bounce = 'hard-bounce' then 'bounced'
-          else 'soft-bounced'
-        end,
+      select organization_id, campaign_id, contact_id,
+        case when status = 'sent' then 'sent' when sync_bounce = 'hard-bounce' then 'bounced' else 'soft-bounced' end,
         provider_message_id
-      from recorded
-      where status = 'sent' or sync_bounce is not null
-    ),
+      from recorded where status = 'sent' or sync_bounce is not null),
     deltas as (
-      select
-        (count(*) filter (where status = 'sent'))::int as delta_sent,
-        (count(*) filter (where status = 'failed'))::int as delta_failed,
-        (count(*) filter (where sync_bounce is not null))::int as delta_sync_bounced,
-        (count(*) filter (where sync_bounce = 'hard-bounce'))::int as delta_hard_bounced,
-        (count(*) filter (where sync_bounce = 'soft-bounce'))::int as delta_soft_bounced,
+      select (count(*) filter (where r.status = 'sent'))::int as delta_sent,
+        (count(*) filter (where r.status = 'failed'))::int as delta_failed,
+        (count(*) filter (where r.sync_bounce is not null))::int as delta_sync_bounced,
+        (count(*) filter (where r.sync_bounce = 'hard-bounce'))::int as delta_hard_bounced,
+        (count(*) filter (where r.sync_bounce = 'soft-bounce'))::int as delta_soft_bounced,
+        (count(*) filter (where r.status = 'sent' and case when coalesce((select track_clicks from campaign_tracking), false) then r.click_tracking_enabled when coalesce((select track_opens from campaign_tracking), false) then r.open_tracking_enabled else true end))::int as delta_tracked_delivered,
+        (count(*) filter (where r.status = 'sent' and ((coalesce((select track_opens from campaign_tracking), false) and not r.open_tracking_enabled) or (coalesce((select track_clicks from campaign_tracking), false) and not r.click_tracking_enabled))))::int as delta_untracked_delivered,
         count(*)::int as total_recorded
-      from recorded
-    ),
+      from recorded r),
     totals as (
-      insert into ${campaignTotals} (
-        organization_id,
-        campaign_id,
-        sent,
-        bounced,
-        sync_bounced,
-        hard_bounced,
-        soft_bounced
-      )
-      select
-        ${organization},
-        ${id},
-        delta_sent,
-        delta_sync_bounced,
-        delta_sync_bounced,
-        delta_hard_bounced,
-        delta_soft_bounced
-      from deltas
-      where delta_sent > 0 or delta_sync_bounced > 0
+      insert into ${campaignTotals} (organization_id, campaign_id, sent, bounced, sync_bounced, hard_bounced, soft_bounced, tracked_delivered, untracked_delivered)
+      select ${organization}, ${id}, delta_sent, delta_sync_bounced, delta_sync_bounced, delta_hard_bounced, delta_soft_bounced, delta_tracked_delivered, delta_untracked_delivered
+      from deltas where delta_sent > 0 or delta_sync_bounced > 0
       on conflict (campaign_id) do update
-        set sent = ${campaignTotals}.sent + excluded.sent,
-          bounced = ${campaignTotals}.bounced + excluded.bounced,
-          sync_bounced = ${campaignTotals}.sync_bounced + excluded.sync_bounced,
-          hard_bounced = ${campaignTotals}.hard_bounced + excluded.hard_bounced,
+        set sent = ${campaignTotals}.sent + excluded.sent, bounced = ${campaignTotals}.bounced + excluded.bounced,
+          sync_bounced = ${campaignTotals}.sync_bounced + excluded.sync_bounced, hard_bounced = ${campaignTotals}.hard_bounced + excluded.hard_bounced,
           soft_bounced = ${campaignTotals}.soft_bounced + excluded.soft_bounced,
-          updated_at = now()
-      returning sent, sync_bounced, hard_bounced, complained
-    )${inlineIspTotalsCte},
+          tracked_delivered = ${campaignTotals}.tracked_delivered + excluded.tracked_delivered,
+          untracked_delivered = ${campaignTotals}.untracked_delivered + excluded.untracked_delivered, updated_at = now()
+      returning sent, sync_bounced, hard_bounced, complained)${inlineIspTotalsCte},
     engagement as (
       insert into ${contactEngagement} (
         organization_id,

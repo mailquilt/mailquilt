@@ -11,6 +11,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import {
   campaignRecipientsSql,
   compileSegmentDefinition,
+  emailableContactCondition,
 } from "./segment-compiler.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -440,5 +441,50 @@ describe("compileSegmentDefinition date validation", () => {
     assert.include(hybrid.sql, "where tc.id = any($");
     assert.include(hybrid.sql, "coalesce(tc.organization_id, '') = $");
     assert.include(hybrid.sql, "offset 0");
+  });
+
+  it("splits plaintext and keyed-hash suppression checks into conjunctive NOT EXISTS anti-joins", () => {
+    const emailable = dialect.sqlToQuery(
+      emailableContactCondition(ORG_ID, sql`c`)
+    );
+
+    const fullSnapshot = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: true,
+        excludedListIds: [],
+        excludedSegments: [],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [LIST_ID],
+        organizationId: ORG_ID,
+        targetSegments: [],
+      })
+    );
+
+    const microBatch = dialect.sqlToQuery(
+      campaignRecipientsSql({
+        applyExclusions: false,
+        candidateContactIds: [
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02a"),
+        ],
+        excludedListIds: [],
+        excludedSegments: [],
+        fieldsByKey: baseContext.fieldsByKey,
+        listIds: [LIST_ID],
+        organizationId: ORG_ID,
+        targetSegments: [],
+      })
+    );
+
+    for (const query of [emailable, fullSnapshot, microBatch]) {
+      const notExistsCount = (query.sql.match(/not exists \(/gu) ?? []).length;
+
+      assert.isAtLeast(notExistsCount, 2);
+      assert.include(query.sql, "lower(x.email) = lower(c.email)");
+      assert.include(query.sql, "c.email_hash is null");
+      assert.include(query.sql, "x.email_hash = c.email_hash");
+    }
+
+    assert.include(fullSnapshot.sql, "select c.id, c.email, c.email_hash");
+    assert.include(microBatch.sql, "select c.id, c.email, c.email_hash");
   });
 });

@@ -377,11 +377,13 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
     () =>
       Effect.gen(function* enforcesOrgHardQuotaWithoutBreakingAccountPool() {
         const recipients = Array.from({ length: 5 }, (_, index) => ({
+          clickProfilingAllowed: null,
           contactId: ContactIdSchema.make(
             `cnt_01h455vb4pex5vsknk084sn02${String(index)}`
           ),
           email: `user${index}@example.com`,
           fields: {},
+          openPixelAllowed: null,
         }));
 
         let sentCount = 0;
@@ -605,11 +607,13 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
     () =>
       Effect.gen(function* flushesStreamingPoolOnDefectAndInterrupt() {
         const recipients = Array.from({ length: 8 }, (_, index) => ({
+          clickProfilingAllowed: null,
           contactId: ContactIdSchema.make(
             `cnt_01h455vb4pex5vsknk084sn02${String(index)}`
           ),
           email: `user${index}@example.com`,
           fields: {},
+          openPixelAllowed: null,
         }));
 
         const recordedIds: ContactId[] = [];
@@ -891,9 +895,11 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
                     Option.some(
                       makeBatch([
                         {
+                          clickProfilingAllowed: null,
                           contactId,
                           email: "bounced@example.com",
                           fields: {},
+                          openPixelAllowed: null,
                         },
                       ])
                     )
@@ -957,12 +963,14 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
         let maxActiveSends = 0;
 
         const recipients = contactIds.map((contactId, index) => ({
+          clickProfilingAllowed: null,
           contactId,
           email:
             index % 2 === 0
               ? `user${index}@gmail.com`
               : `user${index}@example.com`,
           fields: {},
+          openPixelAllowed: null,
         }));
 
         const fiber = yield* handleQueueMessage(

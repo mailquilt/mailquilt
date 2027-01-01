@@ -2,13 +2,13 @@ import { createHmac } from "node:crypto";
 
 import type { CredentialCipher } from "@repo/core";
 import type { OrganizationId } from "@repo/domain";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Effect, Redacted, Result } from "effect";
 import type { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
-import { organizations } from "../schema.ts";
+import { organizations, suppressions } from "../schema.ts";
 
 /** Length of each Organization's raw random HMAC-SHA256 key (ADR 0049). */
 export const SUPPRESSION_HASH_KEY_BYTES = 32;
@@ -309,3 +309,61 @@ export const getOrCreateOrganizationSuppressionHashKey = (
 
     return raced;
   }).pipe(Effect.orDie);
+
+/**
+ * Computes keyed HMAC hashes for `entries` using the Organization's existing
+ * suppression hash key (if provisioned) and returns the keys whose hash exists
+ * in `suppressions`. Safe inside read-only transactions.
+ */
+export const findSuppressedKeysByEmail = <K>(
+  db: EffectPgDatabase,
+  cipher: CredentialCipher["Service"],
+  organizationId: OrganizationId,
+  entries: readonly { readonly email: string; readonly key: K }[]
+) =>
+  Effect.gen(function* checkEntries() {
+    const matched = new Set<K>();
+
+    if (entries.length === 0) {
+      return matched;
+    }
+
+    const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+      db,
+      cipher,
+      organizationId
+    );
+
+    if (orgKey === null) {
+      return matched;
+    }
+
+    const hashByKey = new Map<K, string>();
+    const uniqueHashes = new Set<string>();
+
+    for (const entry of entries) {
+      const hash = computeSuppressionEmailHash(orgKey, entry.email);
+
+      hashByKey.set(entry.key, hash);
+      uniqueHashes.add(hash);
+    }
+
+    const hashesParam = sql`${sql.param([...uniqueHashes])}::text[]`;
+
+    const { rows } = yield* db
+      .execute<{ readonly email_hash: string }>(sql`
+select s.email_hash from ${suppressions} s
+where s.organization_id = ${organizationId}
+and s.email_hash is not null and s.email_hash = any(${hashesParam})`)
+      .pipe(Effect.orDie);
+
+    const suppressedHashes = new Set(rows.map((row) => row.email_hash));
+
+    for (const [key, hash] of hashByKey) {
+      if (suppressedHashes.has(hash)) {
+        matched.add(key);
+      }
+    }
+
+    return matched;
+  });

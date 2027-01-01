@@ -24,9 +24,13 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { compareAscii } from "../helpers/compare-ascii.ts";
-import { getOrCreateOrganizationSuppressionHashKey } from "../helpers/suppression-hash.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../helpers/suppression-hash.ts";
 import {
   suppressAddressesForFeedbackBatch,
+  suppressErasedHashesForFeedbackBatch,
   upsertSuppression,
 } from "../helpers/suppression-rules.ts";
 import { contactConsentEvents } from "../schema.ts";
@@ -44,6 +48,28 @@ const matchesExpectedRecipient = (
   expectedRecipient === undefined ||
   (email !== null && email.toLowerCase() === expectedRecipient.toLowerCase());
 
+const matchesCampaignExpectedRecipient = (
+  state: RecipientState,
+  expectedRecipient: string | undefined,
+  orgKey: Uint8Array
+) => {
+  if (expectedRecipient === undefined) {
+    return true;
+  }
+
+  if (state.email !== null) {
+    return state.email.toLowerCase() === expectedRecipient.toLowerCase();
+  }
+
+  if (state.emailHash === null) {
+    return false;
+  }
+
+  return (
+    computeSuppressionEmailHash(orgKey, expectedRecipient) === state.emailHash
+  );
+};
+
 const EVENT_KIND = {
   complaint: "complained",
   "hard-bounce": "bounced",
@@ -58,9 +84,15 @@ interface FeedbackTimestamps {
 
 interface RecipientRow extends FeedbackTimestamps {
   readonly campaign_id: string;
+  readonly click_tracking_enabled: boolean;
   readonly contact_id: string;
   readonly email: string | null;
+  readonly email_hash: string | null;
+  readonly open_tracking_enabled: boolean;
   readonly provider_message_id: string | null;
+  readonly status: string;
+  readonly track_clicks: boolean;
+  readonly track_opens: boolean;
 }
 
 interface ConfirmationDeliveryRow extends FeedbackTimestamps {
@@ -125,6 +157,7 @@ type ResolvedFeedbackItem =
       readonly source: "campaign";
     }
   | {
+      readonly contactId: string;
       readonly expectedRecipient: string | undefined;
       readonly kind: ProviderFeedbackKind;
       readonly providerMessageId: string;
@@ -158,9 +191,15 @@ interface MutableFeedbackFlags {
 
 interface RecipientState extends MutableFeedbackFlags {
   readonly campaignId: string;
+  readonly clickTrackingEnabled: boolean;
   readonly contactId: string;
   readonly email: string | null;
+  readonly emailHash: string | null;
+  readonly openTrackingEnabled: boolean;
   readonly providerMessageId: string | null;
+  readonly status: string;
+  readonly trackClicks: boolean;
+  readonly trackOpens: boolean;
 }
 
 interface ConfirmationState extends MutableFeedbackFlags {
@@ -190,6 +229,8 @@ interface CampaignTotalsDelta {
   complained: number;
   hardBounced: number;
   softBounced: number;
+  trackedDeliveredDecrement: number;
+  untrackedDeliveredDecrement: number;
 }
 
 interface CampaignIspTotalsDelta {
@@ -424,6 +465,7 @@ const resolveItemList = (
 
             assignedByMessageId.set(chosen.providerMessageId, state);
             resolved.push({
+              contactId: target.contactId,
               expectedRecipient,
               kind,
               providerMessageId: chosen.providerMessageId,
@@ -458,6 +500,7 @@ const resolveItemList = (
       });
     } else if (hit.source === "confirmation") {
       resolved.push({
+        contactId: hit.k2,
         expectedRecipient: feedback.expectedRecipient,
         kind: feedback.kind,
         providerMessageId: hit.k1,
@@ -519,6 +562,8 @@ const addCampaignTotalsDelta = (
     readonly complained: number;
     readonly hardBounced: number;
     readonly softBounced: number;
+    readonly trackedDeliveredDecrement: number;
+    readonly untrackedDeliveredDecrement: number;
   }
 ) => {
   const existing = map.get(campaignId);
@@ -530,6 +575,8 @@ const addCampaignTotalsDelta = (
     existing.hardBounced += deltas.hardBounced;
     existing.softBounced += deltas.softBounced;
     existing.complained += deltas.complained;
+    existing.trackedDeliveredDecrement += deltas.trackedDeliveredDecrement;
+    existing.untrackedDeliveredDecrement += deltas.untrackedDeliveredDecrement;
 
     if (deltas.checkAutoPause) {
       existing.checkAutoPause = true;
@@ -582,6 +629,10 @@ interface BatchEffectAccumulator {
   readonly campaignIspTotalsDeltas: Map<string, CampaignIspTotalsDelta>;
   readonly campaignTotalsDeltas: Map<string, CampaignTotalsDelta>;
   readonly contactEngagementDeltas: Map<string, ContactEngagementDelta>;
+  readonly erasedSuppressionEntries: {
+    readonly emailHash: string;
+    readonly kind: ProviderFeedbackKind;
+  }[];
   readonly outcomes: AppliedDeliveryFeedbackOutcome[];
   recordedCount: number;
   readonly suppressionEntries: {
@@ -590,16 +641,46 @@ interface BatchEffectAccumulator {
   }[];
 }
 
+const computeDeliveredTrackingDecrements = (
+  state: RecipientState,
+  bouncedDelta: number
+) => {
+  if (bouncedDelta !== 1 || state.status !== "sent") {
+    return {
+      trackedDeliveredDecrement: 0,
+      untrackedDeliveredDecrement: 0,
+    };
+  }
+
+  let wasTracked = true;
+
+  if (state.trackClicks) {
+    wasTracked = state.clickTrackingEnabled;
+  } else if (state.trackOpens) {
+    wasTracked = state.openTrackingEnabled;
+  }
+
+  const wasUntracked =
+    (state.trackOpens && !state.openTrackingEnabled) ||
+    (state.trackClicks && !state.clickTrackingEnabled);
+
+  return {
+    trackedDeliveredDecrement: wasTracked ? 1 : 0,
+    untrackedDeliveredDecrement: wasUntracked ? 1 : 0,
+  };
+};
+
 const applyCampaignItem = (
   item: Extract<ResolvedFeedbackItem, { readonly source: "campaign" }>,
   campaigns: ReadonlyMap<string, RecipientState>,
+  orgKey: Uint8Array,
   acc: BatchEffectAccumulator
 ) => {
   const state = campaigns.get(pairKey(item.campaignId, item.contactId));
 
   if (
     state === undefined ||
-    !matchesExpectedRecipient(state.email, item.expectedRecipient) ||
+    !matchesCampaignExpectedRecipient(state, item.expectedRecipient, orgKey) ||
     alreadyRecordedFlags(state, item.kind)
   ) {
     return;
@@ -620,6 +701,9 @@ const applyCampaignItem = (
   const softBouncedDelta = item.kind === "soft-bounce" ? 1 : 0;
   const complainedDelta = item.kind === "complaint" ? 1 : 0;
 
+  const { trackedDeliveredDecrement, untrackedDeliveredDecrement } =
+    computeDeliveredTrackingDecrements(state, bouncedDelta);
+
   applyFlag(state, item.kind);
   acc.campaignEvents.push({
     campaignId: state.campaignId,
@@ -633,6 +717,8 @@ const applyCampaignItem = (
     complained: complainedDelta,
     hardBounced: hardBouncedDelta,
     softBounced: softBouncedDelta,
+    trackedDeliveredDecrement,
+    untrackedDeliveredDecrement,
   });
   addCampaignIspTotalsDelta(
     acc.campaignIspTotalsDeltas,
@@ -654,6 +740,11 @@ const applyCampaignItem = (
 
   if (state.email !== null) {
     acc.suppressionEntries.push({ email: state.email, kind: item.kind });
+  } else if (state.emailHash !== null) {
+    acc.erasedSuppressionEntries.push({
+      emailHash: state.emailHash,
+      kind: item.kind,
+    });
   }
 };
 
@@ -871,7 +962,8 @@ const computeBatchEffects = (
     readonly campaigns: ReadonlyMap<string, RecipientState>;
     readonly confirmations: ReadonlyMap<string, ConfirmationState>;
     readonly transactionals: ReadonlyMap<string, TransactionalState>;
-  }
+  },
+  orgKey: Uint8Array
 ) => {
   const acc: BatchEffectAccumulator = {
     automationEvents: [],
@@ -879,6 +971,7 @@ const computeBatchEffects = (
     campaignIspTotalsDeltas: new Map(),
     campaignTotalsDeltas: new Map(),
     contactEngagementDeltas: new Map(),
+    erasedSuppressionEntries: [],
     outcomes: [],
     recordedCount: 0,
     suppressionEntries: [],
@@ -886,7 +979,7 @@ const computeBatchEffects = (
 
   for (const item of resolved) {
     if (item.source === "campaign") {
-      applyCampaignItem(item, locked.campaigns, acc);
+      applyCampaignItem(item, locked.campaigns, orgKey, acc);
     } else if (item.source === "confirmation") {
       applyConfirmationItem(item, locked.confirmations, acc);
     } else if (item.source === "transactional") {
@@ -1008,7 +1101,7 @@ export const DeliveryFeedbackLive = Layer.effect(
             'confirmation' as source,
             cd.provider_message_id,
             cd.provider_message_id as k1,
-            '' as k2,
+            cd.contact_id as k2,
             '' as k3
           from confirmation_deliveries as cd
           inner join candidates as c
@@ -1178,6 +1271,10 @@ export const DeliveryFeedbackLive = Layer.effect(
               contactId: item.contactId,
             });
           } else if (item.source === "confirmation") {
+            if (item.contactId.length > 0) {
+              contactIds.add(item.contactId);
+            }
+
             confirmationIds.add(item.providerMessageId);
           } else if (item.source === "transactional") {
             transactionalIds.add(item.id);
@@ -1227,17 +1324,26 @@ export const DeliveryFeedbackLive = Layer.effect(
             }))
           );
 
-          // WARNING: lock matched `campaign_recipients` rows in ascending `(campaign_id, contact_id)` order before updating `campaign_totals` and `campaigns`, matching `recordOutcome` and preventing 40P01 deadlocks.
+          // WARNING: lock matched `campaign_recipients` rows in ascending `(campaign_id, contact_id)` order before updating `campaign_totals` and `campaigns`, matching `recordOutcome` and preventing 40P01 deadlocks. `for no key update of r` intentionally avoids locking the joined `campaigns` row.
           const { rows } = yield* db.execute<RecipientRow>(sql`
             select
               r.campaign_id,
               r.contact_id,
               r.email,
+              r.email_hash,
+              r.status,
+              r.open_tracking_enabled,
+              r.click_tracking_enabled,
+              c.track_opens,
+              c.track_clicks,
               r.provider_message_id,
               r.hard_bounced_at,
               r.soft_bounced_at,
               r.complained_at
             from campaign_recipients as r
+            inner join campaigns as c
+              on c.organization_id = r.organization_id
+             and c.id = r.campaign_id
             inner join jsonb_to_recordset(${campaignPayload}::jsonb) as k(
               campaign_id text,
               contact_id text
@@ -1253,9 +1359,15 @@ export const DeliveryFeedbackLive = Layer.effect(
             campaigns.set(pairKey(row.campaign_id, row.contact_id), {
               ...makeFlags(row),
               campaignId: row.campaign_id,
+              clickTrackingEnabled: row.click_tracking_enabled,
               contactId: row.contact_id,
               email: row.email,
+              emailHash: row.email_hash,
+              openTrackingEnabled: row.open_tracking_enabled,
               providerMessageId: row.provider_message_id,
+              status: row.status,
+              trackClicks: row.track_clicks,
+              trackOpens: row.track_opens,
             });
           }
         }
@@ -1729,6 +1841,10 @@ export const DeliveryFeedbackLive = Layer.effect(
       suppressionEntries: readonly {
         readonly email: string;
         readonly kind: ProviderFeedbackKind;
+      }[],
+      erasedSuppressionEntries: readonly {
+        readonly emailHash: string;
+        readonly kind: ProviderFeedbackKind;
       }[]
     ) =>
       Effect.gen(function* upsertAggregates() {
@@ -1752,6 +1868,8 @@ export const DeliveryFeedbackLive = Layer.effect(
               complained: delta.complained,
               hard_bounced: delta.hardBounced,
               soft_bounced: delta.softBounced,
+              tracked_delivered_decrement: delta.trackedDeliveredDecrement,
+              untracked_delivered_decrement: delta.untrackedDeliveredDecrement,
             }))
           );
 
@@ -1762,37 +1880,21 @@ export const DeliveryFeedbackLive = Layer.effect(
             readonly sent: number;
             readonly sync_bounced: number;
           }>(sql`
-            insert into campaign_totals (
-              organization_id,
-              campaign_id,
-              bounced,
-              hard_bounced,
-              soft_bounced,
-              complained
-            )
-            select
-              ${organization},
-              u.campaign_id,
-              u.bounced,
-              u.hard_bounced,
-              u.soft_bounced,
-              u.complained
-            from jsonb_to_recordset(${payload}::jsonb) as u(
-              campaign_id text,
-              bounced int,
-              hard_bounced int,
-              soft_bounced int,
-              complained int
-            )
-            order by u.campaign_id asc
-            on conflict (campaign_id) do update
-              set bounced = campaign_totals.bounced + excluded.bounced,
-                hard_bounced = campaign_totals.hard_bounced + excluded.hard_bounced,
-                soft_bounced = campaign_totals.soft_bounced + excluded.soft_bounced,
-                complained = campaign_totals.complained + excluded.complained,
-                updated_at = now()
-            returning campaign_id, sent, sync_bounced, hard_bounced, complained
-          `);
+with input as (
+select u.campaign_id, u.bounced, u.hard_bounced, u.soft_bounced, u.complained, u.tracked_delivered_decrement, u.untracked_delivered_decrement
+from jsonb_to_recordset(${payload}::jsonb) as u(campaign_id text, bounced int, hard_bounced int, soft_bounced int, complained int, tracked_delivered_decrement int, untracked_delivered_decrement int)
+order by u.campaign_id asc)
+insert into campaign_totals (organization_id, campaign_id, bounced, hard_bounced, soft_bounced, complained, tracked_delivered, untracked_delivered)
+select ${organization}, i.campaign_id, i.bounced, i.hard_bounced, i.soft_bounced, i.complained, 0, 0 from input i
+on conflict (campaign_id) do update
+set bounced = campaign_totals.bounced + excluded.bounced,
+hard_bounced = campaign_totals.hard_bounced + excluded.hard_bounced,
+soft_bounced = campaign_totals.soft_bounced + excluded.soft_bounced,
+complained = campaign_totals.complained + excluded.complained,
+tracked_delivered = greatest(0, campaign_totals.tracked_delivered - coalesce((select i.tracked_delivered_decrement from input i where i.campaign_id = campaign_totals.campaign_id), 0)),
+untracked_delivered = greatest(0, campaign_totals.untracked_delivered - coalesce((select i.untracked_delivered_decrement from input i where i.campaign_id = campaign_totals.campaign_id), 0)),
+updated_at = now()
+returning campaign_id, sent, sync_bounced, hard_bounced, complained`);
 
           updatedTotalsRows = rows;
         }
@@ -1962,6 +2064,13 @@ export const DeliveryFeedbackLive = Layer.effect(
           random,
           organization,
           suppressionEntries
+        );
+
+        yield* suppressErasedHashesForFeedbackBatch(
+          db,
+          random,
+          organization,
+          erasedSuppressionEntries
         );
 
         return autoPaused;
@@ -2139,7 +2248,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         }
 
         const locked = yield* lockMatchedRows(organization, resolved);
-        const effects = computeBatchEffects(resolved, locked);
+        const effects = computeBatchEffects(resolved, locked, orgKey);
 
         yield* persistDirtyDeliveryTimestamps(organization, locked);
         yield* persistDeliveryEvents(
@@ -2154,7 +2263,8 @@ export const DeliveryFeedbackLive = Layer.effect(
           effects.campaignTotalsDeltas,
           effects.campaignIspTotalsDeltas,
           effects.contactEngagementDeltas,
-          effects.suppressionEntries
+          effects.suppressionEntries,
+          effects.erasedSuppressionEntries
         );
 
         return {
