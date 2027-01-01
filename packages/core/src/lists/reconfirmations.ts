@@ -71,7 +71,13 @@ const RECONFIRMATION_TOKEN_LIFETIME_DAYS = 30;
 
 const MINUTE_MILLIS = 60_000;
 
-const ISSUED_AT_MILLIS = /^\d+$/u;
+const ISSUED_AT_DIGITS = /^\d{1,19}$/u;
+
+const MAX_EPOCH_MICROS = 8_640_000_000_000_000_000n;
+
+const LEGACY_MILLIS_MAX_DIGITS = 14;
+
+const MICROS_PER_MILLI = 1000n;
 
 const RECONFIRM_ACTOR_LIMIT = {
   max: TEST_EMAIL_LIMIT.max,
@@ -88,7 +94,7 @@ const MAX_RECONFIRM_SYNC_SLOT_WAIT = Duration.seconds(10);
 /** Target Subscription named inside a signed re-confirmation token. */
 export interface ReconfirmationTarget {
   readonly contactId: ContactId;
-  readonly issuedAt?: DateTime.Utc | undefined;
+  readonly issuedAtMicros?: bigint | undefined;
   readonly listId: ListId;
   readonly organizationId: OrganizationId;
 }
@@ -128,7 +134,7 @@ export interface ReconfirmationEmailData {
   readonly privacyNoticeUrl?: string | null | undefined;
   readonly providerConnectionId: ProviderConnectionId | null;
   readonly recipientLocale: RecipientLocale;
-  readonly serverNow?: DateTime.Utc | undefined;
+  readonly serverNowMicros?: bigint | undefined;
   readonly status: SubscriptionStatus;
   readonly suppressed?: boolean | undefined;
 }
@@ -151,7 +157,7 @@ export class Reconfirmations extends Context.Service<
     readonly reconfirmationOf: (
       listId: ListId,
       contactId: ContactId,
-      tokenIssuedAt?: DateTime.Utc
+      tokenIssuedAtMicros?: bigint
     ) => Effect.Effect<
       Option.Option<SubscriptionReconfirmation>,
       never,
@@ -169,7 +175,7 @@ export class Reconfirmations extends Context.Service<
       listId: ListId,
       contactId: ContactId,
       proof?: ConsentProof,
-      tokenIssuedAt?: DateTime.Utc
+      tokenIssuedAtMicros?: bigint
     ) => Effect.Effect<
       ReconfirmSubscriptionOutcome,
       never,
@@ -191,8 +197,10 @@ const reconfirmationUrl = (target: ReconfirmationTarget) =>
     const tokens = yield* SignedTokens;
     const { origin } = yield* PublicPagesUrl;
     const now = yield* DateTime.now;
-    const issuedAt = target.issuedAt ?? now;
-    const issuedAtMs = DateTime.toEpochMillis(issuedAt);
+
+    const issuedAtMicros =
+      target.issuedAtMicros ??
+      BigInt(DateTime.toEpochMillis(now)) * MICROS_PER_MILLI;
 
     const token = yield* tokens.sign(
       "reconfirmation",
@@ -200,7 +208,7 @@ const reconfirmationUrl = (target: ReconfirmationTarget) =>
         target.organizationId,
         target.listId,
         target.contactId,
-        String(issuedAtMs),
+        issuedAtMicros.toString(),
       ].join("."),
       {
         expiresAt: DateTime.add(now, {
@@ -226,25 +234,30 @@ const targetOf = (token: string) =>
       parts.slice(0, 3)
     ).pipe(Effect.mapError(() => new InvalidToken()));
 
-    let issuedAt: DateTime.Utc | undefined;
+    let issuedAtMicros: bigint | undefined;
 
     if (parts.length === 4) {
       const rawIssuedAt = parts[3] ?? "";
-      const parsedMs = Number(rawIssuedAt);
 
-      if (
-        !ISSUED_AT_MILLIS.test(rawIssuedAt) ||
-        !Number.isSafeInteger(parsedMs)
-      ) {
+      if (!ISSUED_AT_DIGITS.test(rawIssuedAt)) {
         return yield* new InvalidToken();
       }
 
-      issuedAt = DateTime.makeUnsafe(parsedMs);
+      const rawNumber = BigInt(rawIssuedAt);
+
+      issuedAtMicros =
+        rawIssuedAt.length <= LEGACY_MILLIS_MAX_DIGITS
+          ? rawNumber * MICROS_PER_MILLI
+          : rawNumber;
+
+      if (issuedAtMicros > MAX_EPOCH_MICROS) {
+        return yield* new InvalidToken();
+      }
     }
 
     return {
       contactId,
-      issuedAt,
+      issuedAtMicros,
       listId,
       organizationId,
     } satisfies ReconfirmationTarget;
@@ -283,7 +296,7 @@ export const reconfirmationPage = (token: string) =>
     const reconfirmations = yield* Reconfirmations;
 
     const found = yield* reconfirmations
-      .reconfirmationOf(target.listId, target.contactId, target.issuedAt)
+      .reconfirmationOf(target.listId, target.contactId, target.issuedAtMicros)
       .pipe(inOrganizationOf(target));
 
     if (Option.isNone(found)) {
@@ -323,7 +336,7 @@ export const reconfirmSubscription = (
     const reconfirmations = yield* Reconfirmations;
 
     const outcome = yield* reconfirmations
-      .reconfirm(target.listId, target.contactId, proof, target.issuedAt)
+      .reconfirm(target.listId, target.contactId, proof, target.issuedAtMicros)
       .pipe(inOrganizationOf(target));
 
     if (outcome !== "reconfirmed") {
@@ -589,7 +602,7 @@ export const sendReconfirmationEmail = <R = never>(
 
     const reconfirmUrl = yield* reconfirmationUrl({
       contactId,
-      issuedAt: current.serverNow,
+      issuedAtMicros: current.serverNowMicros,
       listId,
       organizationId,
     });
@@ -661,6 +674,16 @@ export const sendReconfirmationEmail = <R = never>(
             kind: bounced.kind,
           })
           .pipe(
+            catchNonInterruptCause((cause) =>
+              Effect.logWarning(
+                "Failed to record sync bounce after re-confirmation email",
+                {
+                  cause: scrubLogText(String(cause)),
+                  contactId,
+                  organizationId,
+                }
+              )
+            ),
             Effect.andThen(
               enqueueOutboundWebhookEvent("email.bounced", {
                 kind: bounced.kind,
@@ -689,11 +712,24 @@ export const sendReconfirmationEmail = <R = never>(
     );
 
     if (sent.messageId.length > 0) {
-      yield* confirmations.recordDelivery({
-        contactId,
-        email: current.email,
-        providerMessageId: sent.messageId,
-      });
+      yield* confirmations
+        .recordDelivery({
+          contactId,
+          email: current.email,
+          providerMessageId: sent.messageId,
+        })
+        .pipe(
+          catchNonInterruptCause((cause) =>
+            Effect.logWarning(
+              "Failed to record delivery after re-confirmation email",
+              {
+                cause: scrubLogText(String(cause)),
+                contactId,
+                organizationId,
+              }
+            )
+          )
+        );
     }
 
     yield* recordHostedAcceptedSend.pipe(

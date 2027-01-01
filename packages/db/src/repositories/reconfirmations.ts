@@ -1,4 +1,8 @@
-import { currentOrganizationId, Reconfirmations } from "@repo/core";
+import {
+  CredentialCipher,
+  currentOrganizationId,
+  Reconfirmations,
+} from "@repo/core";
 import {
   ConsentLegalBasisSchema,
   EMPTY_CONSENT_PROOF,
@@ -6,13 +10,17 @@ import {
   resolveRecipientLocale,
   SubscriptionStatusSchema,
 } from "@repo/domain";
-import type { ConsentArtifactPayload } from "@repo/domain";
+import type { ConsentArtifactPayload, OrganizationId } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { recordConsentArtifact } from "../helpers/consent-artifacts.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrganizationSuppressionHashKeyIfPresent,
+} from "../helpers/suppression-hash.ts";
 import {
   contactConsentEvents,
   contacts,
@@ -27,6 +35,7 @@ interface ReconfirmRow {
   readonly already_reconfirmed: boolean;
   readonly consent_expires_at: Date | null;
   readonly email: string;
+  readonly email_hash: string | null;
   readonly grievance_officer_contact: string | null;
   readonly legal_basis: string;
   readonly list_name: string;
@@ -41,6 +50,7 @@ interface ReconfirmRow {
 interface ReconfirmSendRow {
   readonly consent_expires_at: Date | null;
   readonly email: string;
+  readonly email_hash: string | null;
   readonly grievance_officer_contact: string | null;
   readonly legal_basis: string;
   readonly legal_footer: string | null;
@@ -51,7 +61,7 @@ interface ReconfirmSendRow {
   readonly privacy_notice_url: string | null;
   readonly provider_connection_id: string | null;
   readonly recipient_locale: string;
-  readonly server_now: Date;
+  readonly server_now_micros: string;
   readonly status: string;
   readonly suppressed: boolean;
 }
@@ -78,15 +88,47 @@ export const ReconfirmationsLive = Layer.effect(
   Reconfirmations,
   Effect.gen(function* reconfirmationsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
+    const isLegacyNullHashSuppressed = (
+      organization: OrganizationId,
+      email: string
+    ) =>
+      Effect.gen(function* checkLegacyNullHashSuppression() {
+        const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+          db,
+          cipher,
+          organization
+        );
+
+        if (orgKey === null) {
+          return false;
+        }
+
+        const computedHash = computeSuppressionEmailHash(orgKey, email);
+
+        const { rows } = yield* db.execute<{ readonly suppressed: boolean }>(
+          sql`select exists (select 1 from suppressions x where x.organization_id = ${organization} and x.email_hash = ${computedHash}) as suppressed`
+        );
+
+        return rows[0]?.suppressed === true;
+      });
+
     return {
-      reconfirm: (listId, contactId, rawProof, tokenIssuedAt) =>
-        db
-          .transaction(() =>
+      reconfirm: (listId, contactId, rawProof, tokenIssuedAtMicros) =>
+        Effect.gen(function* reconfirmSubscription() {
+          const organization = yield* currentOrganizationId;
+
+          const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+            db,
+            cipher,
+            organization
+          );
+
+          return yield* db.transaction(() =>
             Effect.gen(function* reconfirmSubscriptionTx() {
               const proof = rawProof ?? EMPTY_CONSENT_PROOF;
-              const organization = yield* currentOrganizationId;
 
               const [organizationRow] = yield* db
                 .select({ suspendedAt: organizations.suspendedAt })
@@ -140,23 +182,29 @@ export const ReconfirmationsLive = Layer.effect(
                 return "notFound" as const;
               }
 
+              const effectiveEmailHash =
+                contact.emailHash ??
+                (orgKey === null
+                  ? null
+                  : computeSuppressionEmailHash(orgKey, contact.email));
+
               const { rows: suppressionRows } = yield* db.execute<{
                 readonly suppressed: boolean;
               }>(
-                sql`select ${isSuppressedForContact(organization, contact.email, contact.emailHash)} as suppressed`
+                sql`select ${isSuppressedForContact(organization, contact.email, effectiveEmailHash)} as suppressed`
               );
 
               if (suppressionRows[0]?.suppressed === true) {
                 return "notEligible" as const;
               }
 
-              if (tokenIssuedAt !== undefined) {
-                const issuedAtDate = DateTime.toDateUtc(tokenIssuedAt);
+              if (tokenIssuedAtMicros !== undefined) {
+                const issuedAtMicrosStr = tokenIssuedAtMicros.toString();
 
                 const { rows: priorEventRows } = yield* db.execute<{
                   readonly already_used: boolean;
                 }>(
-                  sql`select exists (select 1 from contact_consent_events e where e.organization_id = ${organization} and e.contact_id = ${contactId} and e.list_id = ${listId} and e.action in ('reconfirmed', 'unsubscribed') and e.occurred_at >= ${issuedAtDate}) as already_used`
+                  sql`select exists (select 1 from contact_consent_events e where e.organization_id = ${organization} and e.contact_id = ${contactId} and e.list_id = ${listId} and e.action in ('reconfirmed', 'unsubscribed') and e.occurred_at > ('epoch'::timestamptz + (${issuedAtMicrosStr}::bigint * interval '1 microsecond'))) as already_used`
                 );
 
                 if (priorEventRows[0]?.already_used === true) {
@@ -288,28 +336,28 @@ export const ReconfirmationsLive = Layer.effect(
 
               return "reconfirmed" as const;
             })
-          )
-          .pipe(Effect.orDie),
+          );
+        }).pipe(Effect.orDie),
 
-      reconfirmationOf: (listId, contactId, tokenIssuedAt) =>
+      reconfirmationOf: (listId, contactId, tokenIssuedAtMicros) =>
         Effect.gen(function* findReconfirmation() {
           const organization = yield* currentOrganizationId;
 
-          const issuedAtDate =
-            tokenIssuedAt === undefined
+          const issuedAtMicrosStr =
+            tokenIssuedAtMicros === undefined
               ? null
-              : DateTime.toDateUtc(tokenIssuedAt);
+              : tokenIssuedAtMicros.toString();
 
           const { rows } = yield* db.execute<ReconfirmRow>(sql`
 select o.name as organization_name, o.recipient_locale, o.privacy_notice_url, o.grievance_officer_contact,
-l.name as list_name, c.email, s.status, s.legal_basis, s.consent_expires_at,
+l.name as list_name, c.email, c.email_hash, s.status, s.legal_basis, s.consent_expires_at,
 c.opted_out_at is not null as opted_out,
 ${SUPPRESSED_JOIN_SQL} as suppressed,
-case when ${issuedAtDate}::timestamptz is null then false else exists (
+case when ${issuedAtMicrosStr}::bigint is null then false else exists (
 select 1 from contact_consent_events e
 where e.organization_id = s.organization_id and e.contact_id = s.contact_id
 and e.list_id = s.list_id and e.action in ('reconfirmed', 'unsubscribed')
-and e.occurred_at >= ${issuedAtDate}::timestamptz) end as already_reconfirmed
+and e.occurred_at > ('epoch'::timestamptz + (${issuedAtMicrosStr}::bigint * interval '1 microsecond'))) end as already_reconfirmed
 from subscriptions s
 join organizations o on o.id = s.organization_id
 join lists l on l.organization_id = s.organization_id and l.id = s.list_id
@@ -321,6 +369,11 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
           if (row === undefined) {
             return Option.none();
           }
+
+          const suppressed =
+            row.suppressed ||
+            (row.email_hash === null &&
+              (yield* isLegacyNullHashSuppressed(organization, row.email)));
 
           return Option.some({
             alreadyReconfirmed: row.already_reconfirmed,
@@ -334,7 +387,7 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
             privacyNoticeUrl: row.privacy_notice_url,
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             status: yield* decodeStatus(row.status),
-            suppressed: row.suppressed,
+            suppressed,
           });
         }).pipe(Effect.orDie),
 
@@ -343,7 +396,8 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
           const organization = yield* currentOrganizationId;
 
           const { rows } = yield* db.execute<ReconfirmSendRow>(sql`
-select now() as server_now, c.email, o.name as organization_name, o.postal_address,
+select floor(extract(epoch from now()) * 1000000)::bigint::text as server_now_micros,
+c.email, c.email_hash, o.name as organization_name, o.postal_address,
 o.legal_footer, o.recipient_locale, o.privacy_notice_url, o.grievance_officer_contact,
 l.name as list_name, s.status, s.legal_basis, s.consent_expires_at,
 c.opted_out_at is not null as opted_out,
@@ -363,6 +417,11 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
             return Option.none();
           }
 
+          const suppressed =
+            row.suppressed ||
+            (row.email_hash === null &&
+              (yield* isLegacyNullHashSuppressed(organization, row.email)));
+
           return Option.some({
             consentExpiresAt: toNullableUtc(row.consent_expires_at),
             email: row.email,
@@ -379,9 +438,9 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
                 ? null
                 : ProviderConnectionIdSchema.make(row.provider_connection_id),
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
-            serverNow: DateTime.fromDateUnsafe(row.server_now),
+            serverNowMicros: BigInt(row.server_now_micros),
             status: yield* decodeStatus(row.status),
-            suppressed: row.suppressed,
+            suppressed,
           });
         }).pipe(Effect.orDie),
     };

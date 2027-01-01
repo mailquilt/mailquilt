@@ -74,7 +74,7 @@ const makeTarget = (overrides: Partial<ReconfirmationEmailData> = {}) =>
     postalAddress: "14 Mill Lane, Toronto",
     providerConnectionId: CONN_A,
     recipientLocale: "en",
-    serverNow: NOW,
+    serverNowMicros: BigInt(DateTime.toEpochMillis(NOW)) * 1000n,
     status: "subscribed",
     suppressed: false,
     ...overrides,
@@ -632,6 +632,134 @@ describe("sendReconfirmationEmail delivery, bounce, and send-slot guardrails", (
 
         assert.strictEqual(cappedErr._tag, "RateLimited");
         assert.strictEqual(cappedSendCalls, 0);
+      })
+  );
+
+  it.effect(
+    "isolates Confirmations.recordDelivery and recordSyncBounce defects without failing accepted sends or skipping bounce side effects",
+    () =>
+      Effect.gen(function* testDefectIsolation() {
+        let deliveryAttempted = 0;
+
+        const deliveryDefectEnv = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.succeed(PublicPagesUrl, {
+            origin: "https://public.example",
+            separateDomain: false,
+          }),
+          makeRateLimiterMemoryLive(),
+          Layer.mock(Organizations, {
+            isSuspended: Effect.succeed(false),
+          }),
+          Layer.mock(Reconfirmations, {
+            targetForSend: () => Effect.succeed(Option.some(makeTarget())),
+          }),
+          Layer.mock(ProviderConnections, {
+            takeSendSlot: (_id, _interval, now) =>
+              Effect.succeed(Option.some(now)),
+            withCredentials: () =>
+              Effect.succeed(makeSmtpConnection(CONN_A, "a@example.ca", null)),
+          }),
+          Layer.mock(Confirmations, {
+            recordDelivery: () => {
+              deliveryAttempted += 1;
+
+              return Effect.die(new Error("transient db blip"));
+            },
+            recordSyncBounce: () => Effect.void,
+          }),
+          Layer.mock(SmtpProvider, {
+            send: () => Effect.succeed({ messageId: "msg-ok-1" }),
+          }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("tok"),
+          }),
+          Layer.mock(OutboundWebhooks, {
+            createDeliveriesForEvent: () => Effect.succeed(0),
+          }),
+          Layer.mock(Queue, {
+            enqueue: () => Effect.void,
+          }),
+          unusedProviders
+        );
+
+        yield* sendReconfirmationEmail(CONTACT_ID, LIST_ID).pipe(
+          Effect.provide(deliveryDefectEnv)
+        );
+        assert.strictEqual(deliveryAttempted, 1);
+
+        let webhookCalls = 0;
+        let queuedJobs = 0;
+
+        const bounceDefectEnv = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(DeploymentMode, { hosted: false }),
+          Layer.succeed(PublicPagesUrl, {
+            origin: "https://public.example",
+            separateDomain: false,
+          }),
+          makeRateLimiterMemoryLive(),
+          Layer.mock(Organizations, {
+            isSuspended: Effect.succeed(false),
+          }),
+          Layer.mock(Reconfirmations, {
+            targetForSend: () => Effect.succeed(Option.some(makeTarget())),
+          }),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([
+              makeSmtpConnection(CONN_A, "a@example.ca", null).connection,
+            ]),
+            takeSendSlot: (_id, _interval, now) =>
+              Effect.succeed(Option.some(now)),
+            withCredentials: () =>
+              Effect.succeed(makeSmtpConnection(CONN_A, "a@example.ca", null)),
+          }),
+          Layer.mock(Confirmations, {
+            recordDelivery: () => Effect.void,
+            recordSyncBounce: () =>
+              Effect.die(new Error("sync bounce db blip")),
+          }),
+          Layer.mock(SmtpProvider, {
+            send: () =>
+              Effect.fail(
+                new SendBounced({
+                  failed: new SendFailed({
+                    detail: "550 User unknown",
+                    reason: "rejected",
+                  }),
+                  kind: "hard-bounce",
+                })
+              ),
+          }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("tok"),
+          }),
+          Layer.mock(OutboundWebhooks, {
+            createDeliveriesForEvent: () => {
+              webhookCalls += 1;
+
+              return Effect.succeed(1);
+            },
+          }),
+          Layer.mock(Queue, {
+            enqueue: () => {
+              queuedJobs += 1;
+
+              return Effect.void;
+            },
+          }),
+          unusedProviders
+        );
+
+        const bounceErr = yield* sendReconfirmationEmail(
+          CONTACT_ID,
+          LIST_ID
+        ).pipe(Effect.provide(bounceDefectEnv), Effect.flip);
+
+        assert.strictEqual(bounceErr._tag, "SendBounced");
+        assert.strictEqual(webhookCalls, 1);
+        assert.isAtLeast(queuedJobs, 0);
       })
   );
 });

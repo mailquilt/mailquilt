@@ -399,6 +399,27 @@ layer(TestApp, { timeout: 120_000 })(
             )
           `;
 
+          yield* sql`
+            update contacts
+            set email_hash = null
+            where organization_id = ${org.id} and id = ${hashedContact.id}
+          `;
+
+          const sendSuppressedErr = yield* client.contacts
+            .sendReconfirmation({
+              params: {
+                ...params,
+                contactId: hashedContact.id,
+                listId: list.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            sendSuppressedErr._tag,
+            "SubscriptionNotSubscribed"
+          );
+
           for (const [label, url, contact] of [
             ["plaintext", plaintextUrl, plaintextContact],
             ["hashed", hashedUrl, hashedContact],
@@ -483,6 +504,41 @@ layer(TestApp, { timeout: 120_000 })(
           assert.strictEqual(
             afterReplay.subscriptions[0]?.legalBasis,
             "implied_purchase"
+          );
+
+          yield* client.contacts.sendReconfirmation({
+            params: {
+              ...params,
+              contactId: replayContact.id,
+              listId: list.id,
+            },
+          });
+
+          const freshUrl = new URL(
+            extractReconfirmUrl((yield* outbox.sent).at(-1)?.email.html ?? "")
+          );
+
+          const freshPath = `${freshUrl.pathname}${freshUrl.search}`;
+
+          const freshGet = yield* Effect.promise(() =>
+            appFetch(new Request(`${APP_URL}${freshPath}`, { method: "GET" }))
+          );
+
+          assert.strictEqual(freshGet.status, 200);
+
+          const freshPost = yield* Effect.promise(() =>
+            appFetch(new Request(`${APP_URL}${freshPath}`, { method: "POST" }))
+          );
+
+          assert.strictEqual(freshPost.status, 200);
+
+          const afterFresh = yield* client.contacts.get({
+            params: { ...params, contactId: replayContact.id },
+          });
+
+          assert.strictEqual(
+            afterFresh.subscriptions[0]?.legalBasis,
+            "express"
           );
         })
     );

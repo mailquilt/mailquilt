@@ -86,7 +86,7 @@ const buildReposForUrl = (url: string) => {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     ReconfirmationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(shared),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     PreferencesLive.pipe(Layer.provide(database)),
