@@ -10,15 +10,21 @@ import {
   AutomationsBatchedLive,
   BillingAccountsBatchedLive,
   ContactEventPartitionsLive,
+  Database,
   DatabaseLive,
   DatabasePortsLive,
   DeliveryEventPartitionsLive,
+  evictOrganizationSuppressionHashKey,
   makeBillingAccountsLive,
+  registerSuppressionHashKeyEvictionPublisher,
 } from "@repo/db";
 import { Config, Duration, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { makeRedisBillingGuardInvalidation } from "./cache-invalidation-redis.ts";
+import {
+  makeRedisBillingGuardInvalidation,
+  makeRedisSuppressionHashKeyInvalidation,
+} from "./cache-invalidation-redis.ts";
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
 import {
   readDatabaseDirectUrl,
@@ -175,6 +181,37 @@ export const BillingAccountsBatchedOverrideLive = Layer.unwrap(
   })
 );
 
+const RedisSuppressionHashKeyInvalidationLive = Layer.unwrap(
+  Effect.gen(function* buildSuppressionHashKeyInvalidation() {
+    const maybeRedisOption = yield* Effect.serviceOption(OptionalRedisClient);
+    const maybeRedis = Option.flatten(maybeRedisOption);
+
+    if (Option.isNone(maybeRedis)) {
+      return Layer.empty;
+    }
+
+    const db = yield* Database;
+
+    const { onEvictOrganization, registerRemoteEvictor } =
+      yield* makeRedisSuppressionHashKeyInvalidation(maybeRedis.value);
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        registerSuppressionHashKeyEvictionPublisher(onEvictOrganization)
+      ),
+      (unregister) => Effect.sync(unregister)
+    );
+
+    yield* registerRemoteEvictor((organizationId) => {
+      evictOrganizationSuppressionHashKey(db, organizationId, {
+        broadcast: false,
+      });
+    });
+
+    return Layer.empty;
+  })
+).pipe(Layer.provide(DatabaseLive));
+
 /**
  * Builds the Postgres ports, optional Redis overrides, optional direct-connection
  * partition maintenance, and the shared `SqlClient` pool **without** starting
@@ -206,11 +243,16 @@ export const makePostgresDataPortsLive = (options?: {
 
   const portsWithRedis = RedisOverridesLive.pipe(Layer.provideMerge(dataPorts));
 
+  const portsWithSuppressionKeyInvalidation =
+    RedisSuppressionHashKeyInvalidationLive.pipe(
+      Layer.provideMerge(portsWithRedis)
+    );
+
   const portsWithBilling = batchedBillingAccounts
     ? BillingAccountsBatchedOverrideLive.pipe(
-        Layer.provideMerge(portsWithRedis)
+        Layer.provideMerge(portsWithSuppressionKeyInvalidation)
       )
-    : portsWithRedis;
+    : portsWithSuppressionKeyInvalidation;
 
   return portsWithBilling.pipe(
     Layer.provideMerge(PostgresLive),

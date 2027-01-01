@@ -71,6 +71,33 @@ const makeInMemoryStore = (codeHash: string) => {
 
           return GRANT_ID;
         }),
+      exchangeAuthorizationCodeForGrant: (input) =>
+        Effect.sync(() => {
+          if (
+            usedAt !== null ||
+            input.codeHash !== codeHash ||
+            input.clientId !== CLIENT_ID ||
+            input.redirectUri !== REDIRECT_URI ||
+            input.codeChallenge !== sha256Base64Url(VALID_VERIFIER)
+          ) {
+            return Option.none();
+          }
+
+          usedAt = input.now;
+          createdGrants.push(input.accessTokenHash);
+
+          return Option.some({
+            clientHost: "client.example",
+            clientId: CLIENT_ID,
+            clientName: "Test Client",
+            codeChallenge: sha256Base64Url(VALID_VERIFIER),
+            id: CODE_ID,
+            organizationId: ORG_ID,
+            redirectUri: REDIRECT_URI,
+            scopes: SCOPES,
+            userId: USER_ID,
+          });
+        }),
     })
   );
 

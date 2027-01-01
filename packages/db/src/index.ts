@@ -65,11 +65,16 @@ export {
 
 export { ContactEventPartitionsLive } from "./partitions/contact-event-partitions.ts";
 
-export { DatabaseLive } from "./database.ts";
+export { Database, DatabaseLive } from "./database.ts";
 
 export { DeliveryEventPartitionsLive } from "./partitions/delivery-event-partitions.ts";
 
 export { resealEncryptionKeys } from "./helpers/reseal-encryption-keys.ts";
+
+export {
+  evictOrganizationSuppressionHashKey,
+  registerSuppressionHashKeyEvictionPublisher,
+} from "./helpers/suppression-hash.ts";
 
 export { OperationalRetentionLive } from "./repositories/retention.ts";
 

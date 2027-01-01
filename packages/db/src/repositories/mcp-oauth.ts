@@ -207,6 +207,157 @@ export const McpOAuthStoreLive = Layer.effect(
           return id;
         }),
 
+      exchangeAuthorizationCodeForGrant: (input) =>
+        Effect.gen(function* exchangeCodeAtomically() {
+          const nowDate = DateTime.toDateUtc(input.now);
+          const grantId = yield* withRandom(newMcpOAuthGrantId);
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* exchangeCodeInTx() {
+                const [candidate] = yield* db
+                  .select({
+                    organizationId: mcpOAuthCodes.organizationId,
+                    userId: mcpOAuthCodes.userId,
+                  })
+                  .from(mcpOAuthCodes)
+                  .where(
+                    and(
+                      eq(mcpOAuthCodes.codeHash, input.codeHash),
+                      eq(mcpOAuthCodes.clientId, input.clientId),
+                      eq(mcpOAuthCodes.redirectUri, input.redirectUri),
+                      eq(mcpOAuthCodes.codeChallenge, input.codeChallenge),
+                      isNull(mcpOAuthCodes.usedAt),
+                      gt(mcpOAuthCodes.expiresAt, nowDate)
+                    )
+                  )
+                  .limit(1)
+                  .pipe(Effect.orDie);
+
+                if (candidate === undefined) {
+                  return Option.none();
+                }
+
+                // WARNING: lock `organizations` FOR SHARE first (parent-first, serializing with `MembersLive.remove`/`leave` and `OrganizationTransfersLive.accept` FOR NO KEY UPDATE), then lock `members` FOR KEY SHARE and `users` FOR SHARE, then burn `mcp_oauth_codes.used_at` before eligibility checks so rejected codes cannot be replayed if suspension or 2FA temporarily clears (S15-1).
+                const [org] = yield* db
+                  .select({
+                    id: organizations.id,
+                    requireTwoFactor: organizations.requireTwoFactor,
+                    suspendedAt: organizations.suspendedAt,
+                  })
+                  .from(organizations)
+                  .where(eq(organizations.id, candidate.organizationId))
+                  .for("share")
+                  .pipe(Effect.orDie);
+
+                const [membership] = yield* db
+                  .select({
+                    id: members.id,
+                  })
+                  .from(members)
+                  .where(
+                    and(
+                      eq(members.organizationId, candidate.organizationId),
+                      eq(members.userId, candidate.userId)
+                    )
+                  )
+                  .for("key share")
+                  .limit(1)
+                  .pipe(Effect.orDie);
+
+                const [user] = yield* db
+                  .select({
+                    twoFactorEnabled: users.twoFactorEnabled,
+                  })
+                  .from(users)
+                  .where(eq(users.id, candidate.userId))
+                  .for("share")
+                  .limit(1)
+                  .pipe(Effect.orDie);
+
+                const [row] = yield* db
+                  .update(mcpOAuthCodes)
+                  .set({ usedAt: nowDate })
+                  .where(
+                    and(
+                      eq(mcpOAuthCodes.codeHash, input.codeHash),
+                      eq(
+                        mcpOAuthCodes.organizationId,
+                        candidate.organizationId
+                      ),
+                      eq(mcpOAuthCodes.userId, candidate.userId),
+                      eq(mcpOAuthCodes.clientId, input.clientId),
+                      eq(mcpOAuthCodes.redirectUri, input.redirectUri),
+                      eq(mcpOAuthCodes.codeChallenge, input.codeChallenge),
+                      isNull(mcpOAuthCodes.usedAt),
+                      gt(mcpOAuthCodes.expiresAt, nowDate)
+                    )
+                  )
+                  .returning({
+                    clientHost: mcpOAuthCodes.clientHost,
+                    clientId: mcpOAuthCodes.clientId,
+                    clientName: mcpOAuthCodes.clientName,
+                    codeChallenge: mcpOAuthCodes.codeChallenge,
+                    id: mcpOAuthCodes.id,
+                    organizationId: mcpOAuthCodes.organizationId,
+                    redirectUri: mcpOAuthCodes.redirectUri,
+                    scopes: mcpOAuthCodes.scopes,
+                    userId: mcpOAuthCodes.userId,
+                  })
+                  .pipe(Effect.orDie);
+
+                if (
+                  row === undefined ||
+                  org === undefined ||
+                  org.suspendedAt !== null ||
+                  membership === undefined ||
+                  user === undefined ||
+                  (org.requireTwoFactor && !user.twoFactorEnabled)
+                ) {
+                  return Option.none();
+                }
+
+                const scopes = yield* decodeScopes(row.scopes).pipe(
+                  Effect.orDie
+                );
+
+                yield* db
+                  .insert(mcpOAuthTokens)
+                  .values({
+                    accessTokenExpiresAt: DateTime.toDateUtc(
+                      input.accessTokenExpiresAt
+                    ),
+                    accessTokenHash: input.accessTokenHash,
+                    clientHost: row.clientHost,
+                    clientId: row.clientId,
+                    clientName: row.clientName,
+                    id: grantId,
+                    organizationId: row.organizationId,
+                    refreshTokenExpiresAt: DateTime.toDateUtc(
+                      input.refreshTokenExpiresAt
+                    ),
+                    refreshTokenHash: input.refreshTokenHash,
+                    scopes: [...scopes],
+                    userId: row.userId,
+                  })
+                  .pipe(Effect.orDie);
+
+                return Option.some({
+                  clientHost: row.clientHost,
+                  clientId: row.clientId,
+                  clientName: row.clientName,
+                  codeChallenge: row.codeChallenge,
+                  id: McpOAuthCodeIdSchema.make(row.id),
+                  organizationId: OrganizationIdSchema.make(row.organizationId),
+                  redirectUri: row.redirectUri,
+                  scopes,
+                  userId: UserIdSchema.make(row.userId),
+                });
+              })
+            )
+            .pipe(Effect.orDie);
+        }),
+
       findActiveGrantByAccessTokenHash: (accessTokenHash, now) =>
         Effect.gen(function* findActiveGrant() {
           const nowDate = DateTime.toDateUtc(now);

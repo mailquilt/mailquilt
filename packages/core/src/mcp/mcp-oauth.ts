@@ -354,21 +354,39 @@ export const exchangeMcpAuthorizationCode = (input: {
     const codeHash = yield* hashApiKeyToken(input.code);
     const expectedChallenge = computePkceS256Challenge(input.codeVerifier);
 
-    const consumed = yield* store.consumeAuthorizationCode({
+    const accessToken = generateOpaqueToken(MCP_OAUTH_ACCESS_TOKEN_PREFIX);
+    const refreshToken = generateOpaqueToken(MCP_OAUTH_REFRESH_TOKEN_PREFIX);
+
+    const accessTokenExpiresAt = DateTime.add(now, {
+      seconds: MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
+    });
+
+    const refreshTokenExpiresAt = DateTime.add(now, {
+      days: MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS,
+    });
+
+    const accessTokenHash = yield* hashApiKeyToken(accessToken);
+    const refreshTokenHash = yield* hashApiKeyToken(refreshToken);
+
+    const exchanged = yield* store.exchangeAuthorizationCodeForGrant({
+      accessTokenExpiresAt,
+      accessTokenHash,
       clientId: input.clientId,
       codeChallenge: expectedChallenge,
       codeHash,
       now,
       redirectUri: input.redirectUri,
+      refreshTokenExpiresAt,
+      refreshTokenHash,
     });
 
-    if (Option.isNone(consumed)) {
+    if (Option.isNone(exchanged)) {
       return yield* new McpOAuthInvalidGrant({
         detail: "Authorization code is invalid, expired, or already used.",
       });
     }
 
-    const record = consumed.value;
+    const record = exchanged.value;
 
     if (
       record.clientId !== input.clientId ||
@@ -385,33 +403,6 @@ export const exchangeMcpAuthorizationCode = (input: {
         detail: "PKCE S256 code_verifier verification failed.",
       });
     }
-
-    const accessToken = generateOpaqueToken(MCP_OAUTH_ACCESS_TOKEN_PREFIX);
-    const refreshToken = generateOpaqueToken(MCP_OAUTH_REFRESH_TOKEN_PREFIX);
-
-    const accessTokenExpiresAt = DateTime.add(now, {
-      seconds: MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
-    });
-
-    const refreshTokenExpiresAt = DateTime.add(now, {
-      days: MCP_OAUTH_REFRESH_TOKEN_TTL_DAYS,
-    });
-
-    const accessTokenHash = yield* hashApiKeyToken(accessToken);
-    const refreshTokenHash = yield* hashApiKeyToken(refreshToken);
-
-    yield* store.createTokenGrant({
-      accessTokenExpiresAt,
-      accessTokenHash,
-      clientHost: record.clientHost,
-      clientId: record.clientId,
-      clientName: record.clientName,
-      organizationId: record.organizationId,
-      refreshTokenExpiresAt,
-      refreshTokenHash,
-      scopes: record.scopes,
-      userId: record.userId,
-    });
 
     return {
       access_token: accessToken,

@@ -141,6 +141,10 @@ const DPA_RETENTION_TABLE_SPECS = {
     legalPageLabel: "deduplication claims",
     tier: "365 days",
   },
+  consent_manager_withdrawals: {
+    legalPageLabel: "consent manager withdrawal ledger",
+    tier: "365 days",
+  },
   contact_import_skipped_rows: {
     legalPageLabel: "Contact import skipped rows",
     tier: "90 days",

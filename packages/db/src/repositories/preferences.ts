@@ -10,7 +10,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
-import { contactConsentEvents, contacts, lists } from "../schema.ts";
+import {
+  contactConsentEvents,
+  contacts,
+  lists,
+  organizations,
+} from "../schema.ts";
 
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
@@ -129,6 +134,18 @@ export const PreferencesLive = Layer.effect(
 
           return yield* db.transaction(() =>
             Effect.gen(function* subscribeInsideTransaction() {
+              const [organizationRow] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization));
+
+              if (
+                organizationRow === undefined ||
+                organizationRow.suspendedAt !== null
+              ) {
+                return false;
+              }
+
               const [contact] = yield* db
                 .select({
                   id: contacts.id,
@@ -355,6 +372,20 @@ export const PreferencesLive = Layer.effect(
 
           return yield* db.transaction(() =>
             Effect.gen(function* saveTrackingInsideTx() {
+              if (allowed) {
+                const [organizationRow] = yield* db
+                  .select({ suspendedAt: organizations.suspendedAt })
+                  .from(organizations)
+                  .where(eq(organizations.id, organization));
+
+                if (
+                  organizationRow === undefined ||
+                  organizationRow.suspendedAt !== null
+                ) {
+                  return false;
+                }
+              }
+
               const [contact] = yield* db
                 .select({
                   clickProfilingAllowed: contacts.clickProfilingAllowed,

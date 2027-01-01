@@ -13,17 +13,41 @@ import { organizations, suppressions } from "../schema.ts";
 /** Length of each Organization's raw random HMAC-SHA256 key (ADR 0049). */
 export const SUPPRESSION_HASH_KEY_BYTES = 32;
 
+const SUPPRESSION_HASH_KEY_CACHE_TTL_MS = 5 * 60 * 1000;
+
 const MAX_CACHED_KEYS_PER_DB = 4096;
+
+interface CachedSuppressionHashKey {
+  readonly expiresAtMs: number;
+  readonly keyBytes: Uint8Array;
+}
 
 const orgKeyCacheByDb = new WeakMap<
   EffectPgDatabase,
-  Map<OrganizationId, Uint8Array>
+  Map<OrganizationId, CachedSuppressionHashKey>
 >();
 
 const evictionGenerationByDb = new WeakMap<
   EffectPgDatabase,
   Map<OrganizationId, number>
 >();
+
+const evictionPublishers = new Set<(organizationId: OrganizationId) => void>();
+
+/**
+ * Registers a process-wide best-effort publisher invoked whenever an
+ * Organization's cached suppression hash key is evicted locally (used by
+ * `@repo/runtime-node` to broadcast cross-replica Redis Pub/Sub evictions).
+ */
+export const registerSuppressionHashKeyEvictionPublisher = (
+  publish: (organizationId: OrganizationId) => void
+) => {
+  evictionPublishers.add(publish);
+
+  return () => {
+    evictionPublishers.delete(publish);
+  };
+};
 
 const getDbKeyCache = (db: EffectPgDatabase) => {
   let cache = orgKeyCacheByDb.get(db);
@@ -56,7 +80,8 @@ const getEvictionGeneration = (
 export const cacheOrganizationSuppressionHashKey = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
-  keyBytes: Uint8Array
+  keyBytes: Uint8Array,
+  ttlMs = SUPPRESSION_HASH_KEY_CACHE_TTL_MS
 ) => {
   const cache = getDbKeyCache(db);
 
@@ -64,10 +89,10 @@ export const cacheOrganizationSuppressionHashKey = (
     const oldest = cache.keys().next().value;
 
     if (oldest !== undefined) {
-      const oldestBytes = cache.get(oldest);
+      const oldestEntry = cache.get(oldest);
 
-      if (oldestBytes !== undefined) {
-        oldestBytes.fill(0);
+      if (oldestEntry !== undefined) {
+        oldestEntry.keyBytes.fill(0);
       }
 
       cache.delete(oldest);
@@ -77,10 +102,13 @@ export const cacheOrganizationSuppressionHashKey = (
   const existing = cache.get(organizationId);
 
   if (existing !== undefined) {
-    existing.fill(0);
+    existing.keyBytes.fill(0);
   }
 
-  cache.set(organizationId, Uint8Array.from(keyBytes));
+  cache.set(organizationId, {
+    expiresAtMs: Date.now() + ttlMs,
+    keyBytes: Uint8Array.from(keyBytes),
+  });
 };
 
 /**
@@ -89,7 +117,8 @@ export const cacheOrganizationSuppressionHashKey = (
  */
 export const evictOrganizationSuppressionHashKey = (
   db: EffectPgDatabase,
-  organizationId: OrganizationId
+  organizationId: OrganizationId,
+  options?: { readonly broadcast?: boolean | undefined }
 ) => {
   const generations = getEvictionGenerationMap(db);
 
@@ -108,15 +137,23 @@ export const evictOrganizationSuppressionHashKey = (
 
   const cache = orgKeyCacheByDb.get(db);
 
-  if (cache === undefined) {
-    return;
+  if (cache !== undefined) {
+    const cached = cache.get(organizationId);
+
+    if (cached !== undefined) {
+      cached.keyBytes.fill(0);
+      cache.delete(organizationId);
+    }
   }
 
-  const cached = cache.get(organizationId);
-
-  if (cached !== undefined) {
-    cached.fill(0);
-    cache.delete(organizationId);
+  if (options?.broadcast !== false) {
+    for (const publish of evictionPublishers) {
+      try {
+        publish(organizationId);
+      } catch {
+        // WARNING: eviction publishers are best-effort cross-replica broadcasts and must never fail local crypto-shredding.
+      }
+    }
   }
 };
 
@@ -178,10 +215,16 @@ export const getOrganizationSuppressionHashKeyIfPresent = (
   organizationId: OrganizationId
 ) =>
   Effect.gen(function* readOrgSuppressionKey() {
-    const cached = getDbKeyCache(db).get(organizationId);
+    const cache = getDbKeyCache(db);
+    const cached = cache.get(organizationId);
 
     if (cached !== undefined) {
-      return Uint8Array.from(cached);
+      if (Date.now() < cached.expiresAtMs) {
+        return Uint8Array.from(cached.keyBytes);
+      }
+
+      cached.keyBytes.fill(0);
+      cache.delete(organizationId);
     }
 
     const generationBefore = getEvictionGeneration(db, organizationId);

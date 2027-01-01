@@ -65,7 +65,7 @@ export const makeAutomationsLive = (config?: {
           withCommittedStepCounts,
           withRandom,
         }),
-        simulate: makeSimulateMethod(db),
+        simulate: makeSimulateMethod(db, cipher),
         ...makeRunLifecycleMethods({
           applyStepCountDelta,
           db,
@@ -75,6 +75,7 @@ export const makeAutomationsLive = (config?: {
         }),
         ...makeV2StepMethods({
           applyStepCountDelta,
+          cipher,
           db,
           withCommittedStepCounts,
           withRandom,

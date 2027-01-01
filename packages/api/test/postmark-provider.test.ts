@@ -1084,12 +1084,19 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
             ])
           );
 
-          assert.strictEqual(
-            byEmail.get("deleted-pm@example.com"),
-            "unsubscribed"
-          );
+          assert.isUndefined(byEmail.get("deleted-pm@example.com"));
           assert.isUndefined(byEmail.get("recreated-pm@example.com"));
           assert.isUndefined(byEmail.get("probe-bracketed@example.com"));
+
+          const readdedDeleted = yield* client.contacts.create({
+            params,
+            payload: { email: "deleted-pm@example.com", listIds: [list.id] },
+          });
+
+          assert.strictEqual(
+            readdedDeleted.suppression?.reason,
+            "unsubscribed"
+          );
 
           const updatedRecreated = yield* client.contacts.get({
             params: { ...params, contactId: recreatedContact.id },

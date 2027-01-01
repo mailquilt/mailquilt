@@ -1,4 +1,4 @@
-import { currentOrganizationId, Segments } from "@repo/core";
+import { CredentialCipher, currentOrganizationId, Segments } from "@repo/core";
 import type { SegmentContactsFilter } from "@repo/core";
 import type {
   OrganizationId,
@@ -19,7 +19,7 @@ import {
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
@@ -319,7 +319,8 @@ const evaluateSegmentContactsPage = (
   organizationId: OrganizationId,
   definition: SegmentDefinition,
   fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>,
-  filter: SegmentContactsFilter
+  filter: SegmentContactsFilter,
+  cipher?: CredentialCipher["Service"]
 ) =>
   Effect.gen(function* evaluatePage() {
     const predicate = compileSegmentDefinition(definition, {
@@ -416,7 +417,8 @@ const evaluateSegmentContactsPage = (
     const hydratedContacts = yield* hydrateContactsByIds(
       db,
       organizationId,
-      resolved.pageIds
+      resolved.pageIds,
+      cipher
     );
 
     return yield* decodeContactPage({
@@ -472,6 +474,11 @@ export const SegmentsLive = Layer.effect(
   Segments,
   Effect.gen(function* segmentsRepository() {
     const db = yield* Database;
+
+    const cipher = Option.getOrUndefined(
+      yield* Effect.serviceOption(CredentialCipher)
+    );
+
     const random = yield* SecureRandom.SecureRandom;
 
     return {
@@ -525,7 +532,8 @@ export const SegmentsLive = Layer.effect(
               organizationId,
               definition,
               fieldsByKey,
-              filter
+              filter,
+              cipher
             );
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),
@@ -614,7 +622,8 @@ export const SegmentsLive = Layer.effect(
               organizationId,
               definition,
               fieldsByKey,
-              filter
+              filter,
+              cipher
             );
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),

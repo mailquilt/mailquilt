@@ -2114,7 +2114,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
 
           const liveRetryingCap =
-            input.retryingDelta <= 0
+            input.stillRetrying !== true && input.retryingDelta <= 0
               ? yield* readLivePgBossSuppressionSyncRetryingCount(
                   db,
                   organization,

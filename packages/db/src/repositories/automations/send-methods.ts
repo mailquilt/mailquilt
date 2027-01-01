@@ -23,7 +23,10 @@ import { DateTime, Effect, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
-import { getOrCreateOrganizationSuppressionHashKey } from "../../helpers/suppression-hash.ts";
+import {
+  findSuppressedKeysByEmail,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../../helpers/suppression-hash.ts";
 import { suppressAddressForFeedback } from "../../helpers/suppression-rules.ts";
 import {
   automationRunSteps,
@@ -42,6 +45,7 @@ interface ClaimSendSnapshot {
   readonly automation_status: string | null;
   readonly contact_click_profiling_allowed: boolean | null;
   readonly contact_email: string | null;
+  readonly contact_email_hash: string | null;
   readonly contact_id: string | null;
   readonly contact_open_pixel_allowed: boolean | null;
   readonly contact_opted_out_at: Date | null;
@@ -264,6 +268,7 @@ export const makeSendMethods = (deps: {
             rs.executed_at as existing_step_executed_at,
             c.id as contact_id,
             c.email as contact_email,
+            c.email_hash as contact_email_hash,
             c.open_pixel_allowed as contact_open_pixel_allowed,
             c.click_profiling_allowed as contact_click_profiling_allowed,
             c.opted_out_at as contact_opted_out_at,
@@ -319,7 +324,29 @@ export const makeSendMethods = (deps: {
         `)
         .pipe(Effect.orDie);
 
-      const [snapshot] = snapshotRows;
+      const [rawSnapshot] = snapshotRows;
+      let snapshot = rawSnapshot;
+
+      if (
+        snapshot !== undefined &&
+        !snapshot.is_suppressed &&
+        snapshot.contact_id !== null &&
+        snapshot.contact_email !== null &&
+        snapshot.contact_email_hash === null &&
+        snapshot.contact_opted_out_at === null
+      ) {
+        const suppressedKeys = yield* findSuppressedKeysByEmail(
+          db,
+          cipher,
+          organization,
+          [{ email: snapshot.contact_email, key: snapshot.contact_id }]
+        );
+
+        if (suppressedKeys.size > 0) {
+          snapshot = { ...snapshot, is_suppressed: true };
+        }
+      }
+
       const now = yield* DateTime.now;
 
       const decision = evaluateClaimSendSnapshot(

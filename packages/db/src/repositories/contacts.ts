@@ -60,6 +60,7 @@ import { requireLists } from "../helpers/require-lists.ts";
 import {
   computeSuppressionEmailHash,
   getOrCreateOrganizationSuppressionHashKey,
+  getOrganizationSuppressionHashKeyIfPresent,
 } from "../helpers/suppression-hash.ts";
 import {
   SUPPRESSION_REASON_RANK,
@@ -343,6 +344,7 @@ const contactColumns = {
   clickProfilingAllowed: contacts.clickProfilingAllowed,
   createdAt: contacts.createdAt,
   email: contacts.email,
+  emailHash: contacts.emailHash,
   id: contacts.id,
   locale: contacts.locale,
   openPixelAllowed: contacts.openPixelAllowed,
@@ -986,18 +988,174 @@ const loadDeliveryEventsForContact = (
       )
     );
 
+const suppressionRankForReason = (reason: string | null) => {
+  if (
+    reason === "complaint" ||
+    reason === "hard-bounce" ||
+    reason === "soft-bounce" ||
+    reason === "unsubscribed" ||
+    reason === "manual"
+  ) {
+    return SUPPRESSION_REASON_RANK[reason];
+  }
+
+  return 0;
+};
+
+const shouldPreferMatchedSuppression = (
+  existingId: string | null,
+  existingReason: string | null,
+  matchedId: string,
+  matchedReason: string
+) => {
+  if (existingId === null) {
+    return true;
+  }
+
+  const matchedRank = suppressionRankForReason(matchedReason);
+  const existingRank = suppressionRankForReason(existingReason);
+
+  if (matchedRank !== existingRank) {
+    return matchedRank > existingRank;
+  }
+
+  return matchedId < existingId;
+};
+
+const fillLegacyNullHashSuppressions = <
+  Row extends SuppressionColumnsRow & {
+    readonly email: string | null;
+    readonly emailHash: string | null;
+  },
+>(
+  db: EffectPgDatabase,
+  cipher: CredentialCipher["Service"] | undefined,
+  organization: OrganizationId,
+  rows: readonly Row[]
+) =>
+  Effect.gen(function* resolveLegacySuppressions() {
+    if (cipher === undefined) {
+      return rows;
+    }
+
+    const candidateEmails = new Set<string>();
+
+    for (const row of rows) {
+      if (row.email !== null && row.emailHash === null) {
+        candidateEmails.add(row.email);
+      }
+    }
+
+    if (candidateEmails.size === 0) {
+      return rows;
+    }
+
+    const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+      db,
+      cipher,
+      organization
+    );
+
+    if (orgKey === null) {
+      return rows;
+    }
+
+    const hashByEmail = new Map<string, string>();
+    const uniqueHashes = new Set<string>();
+
+    for (const email of candidateEmails) {
+      const hash = computeSuppressionEmailHash(orgKey, email);
+
+      hashByEmail.set(email, hash);
+      uniqueHashes.add(hash);
+    }
+
+    const hashesParam = sql`${sql.param([...uniqueHashes])}::text[]`;
+
+    const { rows: matchedRows } = yield* db
+      .execute<{
+        readonly emailHash: string;
+        readonly suppressionCreatedAt: Date;
+        readonly suppressionId: string;
+        readonly suppressionReason: string;
+      }>(sql`
+        select distinct on (s.email_hash)
+          s.email_hash as "emailHash",
+          s.id as "suppressionId",
+          s.reason as "suppressionReason",
+          s.created_at as "suppressionCreatedAt"
+        from ${suppressions} as s
+        where s.organization_id = ${organization}
+          and s.email_hash is not null
+          and s.email_hash = any(${hashesParam})
+        order by
+          s.email_hash asc,
+          ${suppressionReasonRankSql(sql`s.reason`)} desc,
+          s.id asc
+      `)
+      .pipe(Effect.orDie);
+
+    if (matchedRows.length === 0) {
+      return rows;
+    }
+
+    const matchedByHash = new Map(
+      matchedRows.map((matched) => [matched.emailHash, matched])
+    );
+
+    return rows.map((row) => {
+      if (row.email === null || row.emailHash !== null) {
+        return row;
+      }
+
+      const hash = hashByEmail.get(row.email);
+      const matched = hash === undefined ? undefined : matchedByHash.get(hash);
+
+      if (
+        matched === undefined ||
+        !shouldPreferMatchedSuppression(
+          row.suppressionId,
+          row.suppressionReason,
+          matched.suppressionId,
+          matched.suppressionReason
+        )
+      ) {
+        return row;
+      }
+
+      return {
+        ...row,
+        suppressionCreatedAt: matched.suppressionCreatedAt,
+        suppressionId: matched.suppressionId,
+        suppressionReason: matched.suppressionReason,
+      };
+    });
+  });
+
 /** Loads one Contact with its Subscriptions, Tags, Suppression, engagement, and custom fields. */
 export const loadContactById = (
   db: EffectPgDatabase,
   organization: OrganizationId,
-  id: string
+  id: string,
+  cipher?: CredentialCipher["Service"]
 ) =>
   Effect.gen(function* readContactById() {
-    const [row] = yield* selectHydratedContacts(db, organization)
+    const [rawRow] = yield* selectHydratedContacts(db, organization)
       .where(
         and(eq(contacts.organizationId, organization), eq(contacts.id, id))
       )
       .pipe(Effect.orDie);
+
+    if (rawRow === undefined) {
+      return yield* new ContactNotFound();
+    }
+
+    const [row] = yield* fillLegacyNullHashSuppressions(
+      db,
+      cipher,
+      organization,
+      [rawRow]
+    );
 
     if (row === undefined) {
       return yield* new ContactNotFound();
@@ -1014,14 +1172,15 @@ export const loadContactById = (
 export const hydrateContactsByIds = (
   db: EffectPgDatabase,
   organization: OrganizationId,
-  ids: readonly string[]
+  ids: readonly string[],
+  cipher?: CredentialCipher["Service"]
 ) =>
   Effect.gen(function* readHydratedContacts() {
     if (ids.length === 0) {
       return [];
     }
 
-    const rows = yield* selectHydratedContacts(db, organization)
+    const rawRows = yield* selectHydratedContacts(db, organization)
       .where(
         and(
           eq(contacts.organizationId, organization),
@@ -1029,6 +1188,13 @@ export const hydrateContactsByIds = (
         )
       )
       .pipe(Effect.orDie);
+
+    const rows = yield* fillLegacyNullHashSuppressions(
+      db,
+      cipher,
+      organization,
+      rawRows
+    );
 
     const rowById = new Map(rows.map((row) => [row.id, row]));
     const hydrated: ReturnType<typeof toContact>[] = [];
@@ -1050,6 +1216,7 @@ interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
   readonly addressVerifiedAt: Date | null;
   readonly createdAt: Date | null;
   readonly email: string | null;
+  readonly emailHash: string | null;
   readonly hydratedFieldValues: readonly HydratedFieldValueJson[];
   readonly clickProfilingAllowed: boolean | null;
   readonly hydratedSubscriptions: readonly HydratedSubscriptionJson[];
@@ -1069,7 +1236,8 @@ const PAGE_TOTAL_PROBE_LITERAL = sql.raw(String(PAGE_TOTAL_CAP + 1));
 const loadFirstContactsPage = (
   db: EffectPgDatabase,
   organization: OrganizationId,
-  matching: SQL | undefined
+  matching: SQL | undefined,
+  cipher?: CredentialCipher["Service"]
 ) =>
   Effect.gen(function* readFirstContactsPage() {
     const scope = eq(contacts.organizationId, organization);
@@ -1129,6 +1297,7 @@ const loadFirstContactsPage = (
           pm.raw_total as "rawTotal",
           pr.id as "id",
           pr.email as "email",
+          pr.email_hash as "emailHash",
           pr.locale as "locale",
           pr.open_pixel_allowed as "openPixelAllowed",
           pr.click_profiling_allowed as "clickProfilingAllowed",
@@ -1272,9 +1441,16 @@ const loadFirstContactsPage = (
       };
     }
 
+    const resolvedRows = yield* fillLegacyNullHashSuppressions(
+      db,
+      cipher,
+      organization,
+      rows
+    );
+
     const hydratedContacts: ReturnType<typeof toContact>[] = [];
 
-    for (const row of rows) {
+    for (const row of resolvedRows) {
       if (
         row.id === null ||
         row.email === null ||
@@ -1315,7 +1491,8 @@ const loadContactsPageWithWhere = (
   cursor: {
     readonly after?: string | undefined;
     readonly before?: string | undefined;
-  }
+  },
+  cipher?: CredentialCipher["Service"]
 ) =>
   Effect.gen(function* readContactsPage() {
     const { items, next, previous, start, total, totalCapped } =
@@ -1337,7 +1514,8 @@ const loadContactsPageWithWhere = (
     const hydratedContacts = yield* hydrateContactsByIds(
       db,
       organization,
-      items.map((item) => item.id)
+      items.map((item) => item.id),
+      cipher
     );
 
     return {
@@ -1412,7 +1590,7 @@ export const ContactsLive = Layer.effect(
     ) => subscriptionsForContacts(db, organization, ids);
 
     const loadOneContact = (organization: OrganizationId, id: string) =>
-      loadContactById(db, organization, id);
+      loadContactById(db, organization, id, cipher);
 
     const fieldValuesOf = (
       organization: OrganizationId,
@@ -2163,7 +2341,8 @@ export const ContactsLive = Layer.effect(
             const page = yield* loadFirstContactsPage(
               db,
               organization,
-              searchPredicate(filter.search)
+              searchPredicate(filter.search),
+              cipher
             );
 
             return yield* decodePage(page).pipe(Effect.orDie);
@@ -2177,12 +2356,18 @@ export const ContactsLive = Layer.effect(
               );
 
               const page = isFirstPage
-                ? yield* loadFirstContactsPage(db, organization, matching)
+                ? yield* loadFirstContactsPage(
+                    db,
+                    organization,
+                    matching,
+                    cipher
+                  )
                 : yield* loadContactsPageWithWhere(
                     db,
                     organization,
                     matching,
-                    filter
+                    filter,
+                    cipher
                   );
 
               return yield* decodePage(page).pipe(Effect.orDie);

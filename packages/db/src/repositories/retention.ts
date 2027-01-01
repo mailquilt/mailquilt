@@ -850,6 +850,10 @@ export const OperationalRetentionLive = Layer.effect(
 
           const nowIso = DateTime.formatIso(input.now);
 
+          const hmacWithdrawalCutoff = DateTime.formatIso(
+            DateTime.subtract(input.now, { days: 1 })
+          );
+
           let reachedLimit = false;
 
           let transactionalMessagesDeleted = 0;
@@ -911,6 +915,20 @@ removed as (delete from confirmation_delivery_claims as cdc using doomed as d wh
 select count(*)::int as deleted from removed`);
 
           reachedLimit ||= confirmationClaimsResult.reachedLimit;
+
+          const consentManagerHmacWithdrawals = yield* runChunkedDelete(sql`
+with doomed as (select organization_id, withdrawal_id from consent_manager_withdrawals where created_at < ${hmacWithdrawalCutoff}::timestamptz and withdrawal_id like 'hmac:%' order by created_at asc, organization_id asc, withdrawal_id asc limit ${chunkSize} for update skip locked),
+removed as (delete from consent_manager_withdrawals as cmw using doomed as d where cmw.organization_id = d.organization_id and cmw.withdrawal_id = d.withdrawal_id returning 1)
+select count(*)::int as deleted from removed`);
+
+          const consentManagerIdWithdrawals = yield* runChunkedDelete(sql`
+with doomed as (select organization_id, withdrawal_id from consent_manager_withdrawals where created_at < ${confirmationCutoff}::timestamptz and withdrawal_id like 'id:%' order by created_at asc, organization_id asc, withdrawal_id asc limit ${chunkSize} for update skip locked),
+removed as (delete from consent_manager_withdrawals as cmw using doomed as d where cmw.organization_id = d.organization_id and cmw.withdrawal_id = d.withdrawal_id returning 1)
+select count(*)::int as deleted from removed`);
+
+          reachedLimit ||=
+            consentManagerHmacWithdrawals.reachedLimit ||
+            consentManagerIdWithdrawals.reachedLimit;
 
           const skippedRowsResult = yield* pruneExpiredImportSkippedRows(
             db,
@@ -1011,6 +1029,9 @@ select count(*)::int as deleted from removed`);
             campaignRecipientLinkClicks: campaignRecipientLinkClicksDeleted,
             confirmationDeliveries: confirmationResult.deleted,
             consentExpiredEvents: mcpAndConsent.consentExpired,
+            consentManagerWithdrawals:
+              consentManagerHmacWithdrawals.deleted +
+              consentManagerIdWithdrawals.deleted,
             contactImportSkippedRows: skippedRowsResult.deleted,
             mcpApprovalRequests: mcpAndConsent.approvals,
             mcpOAuthCodes: mcpAndConsent.codes,

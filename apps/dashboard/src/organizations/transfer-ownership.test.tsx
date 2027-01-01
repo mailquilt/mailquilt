@@ -618,4 +618,51 @@ describe("Accept organization transfer page", () => {
       targetHeading: true,
     });
   });
+
+  it("blocks acceptance with a 2FA setup link and preserves the pending transfer token when blockedReason is two_factor_required", async () => {
+    clearPendingTransferToken();
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { createdAt: "2026-12-30T10:00:00.000Z" },
+          user: {
+            email: "clara@northboundroasters.com",
+            id: "usr_clara",
+            instanceAdmin: false,
+            name: "Clara Chen",
+          },
+        })
+      ),
+      http.get("*/api/transfers/preview", () =>
+        HttpResponse.json({
+          ...TRANSFER_PREVIEW,
+          blockedReason: "two_factor_required",
+        })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderAcceptTransfer("1.two-factor-required.sig");
+
+    await screen.findByText("Two-factor authentication required");
+
+    const setupLink = screen.getByRole("link", {
+      name: "Set up two-factor authentication",
+    });
+
+    expect({
+      acceptButtonShown: Boolean(
+        screen.queryByRole("button", { name: "Accept organization transfer" })
+      ),
+      href: setupLink.getAttribute("href"),
+    }).toStrictEqual({
+      acceptButtonShown: false,
+      href: "/account?tab=two-factor&next=%2Ftransfers%2Faccept",
+    });
+
+    fireEvent.click(setupLink);
+    expect(readPendingTransferToken()).toBe("1.two-factor-required.sig");
+    clearPendingTransferToken();
+  });
 });

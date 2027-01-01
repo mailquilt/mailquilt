@@ -34,6 +34,7 @@ export interface OperationalRetentionPruneResult {
   readonly campaignRecipientLinkClicks: number;
   readonly confirmationDeliveries: number;
   readonly consentExpiredEvents?: number | undefined;
+  readonly consentManagerWithdrawals?: number | undefined;
   readonly contactImportSkippedRows: number;
   readonly mcpApprovalRequests?: number | undefined;
   readonly mcpOAuthCodes?: number | undefined;

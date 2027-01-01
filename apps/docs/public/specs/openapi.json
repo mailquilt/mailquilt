@@ -71954,7 +71954,8 @@
               "organization_limit_reached",
               "billing_account_read_only",
               "billing_account_past_due",
-              "organization_suspended"
+              "organization_suspended",
+              "two_factor_required"
             ]
           }
         },
@@ -72010,7 +72011,8 @@
                   "organization_limit_reached",
                   "billing_account_read_only",
                   "billing_account_past_due",
-                  "organization_suspended"
+                  "organization_suspended",
+                  "two_factor_required"
                 ]
               },
               {

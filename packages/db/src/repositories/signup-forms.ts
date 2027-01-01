@@ -616,6 +616,7 @@ const subscribeTargetsWithArtifact = (input: {
               and contact_id = ${input.contactId}
               and status = 'subscribed'
               and legal_basis <> 'express'
+              and coalesce((pending_signup_state->>'upgradeToExpress')::boolean, false) = false
             returning contact_id as "contactId"
           `)
           .pipe(Effect.orDie);

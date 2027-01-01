@@ -99,6 +99,22 @@ export class McpOAuthStore extends Context.Service<
       readonly now: DateTime.Utc;
       readonly redirectUri: string;
     }) => Effect.Effect<Option.Option<ConsumedMcpOAuthCode>>;
+    /**
+     * Atomically consumes a single-use authorization code and inserts the
+     * resulting OAuth token grant inside one transaction serialized against
+     * Organization membership removal, suspension, and 2FA policy changes.
+     */
+    readonly exchangeAuthorizationCodeForGrant: (input: {
+      readonly accessTokenExpiresAt: DateTime.Utc;
+      readonly accessTokenHash: string;
+      readonly clientId: string;
+      readonly codeChallenge: string;
+      readonly codeHash: string;
+      readonly now: DateTime.Utc;
+      readonly redirectUri: string;
+      readonly refreshTokenExpiresAt: DateTime.Utc;
+      readonly refreshTokenHash: string;
+    }) => Effect.Effect<Option.Option<ConsumedMcpOAuthCode>>;
     readonly createTokenGrant: (input: {
       readonly accessTokenExpiresAt: DateTime.Utc;
       readonly accessTokenHash: string;

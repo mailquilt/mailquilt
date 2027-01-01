@@ -96,6 +96,10 @@ const blockedHeadingDescription = (
     return `This organization is currently suspended and cannot be transferred. Expires ${expiry}.`;
   }
 
+  if (reason === "two_factor_required") {
+    return `This organization requires two-factor authentication. Set up 2FA on your account before accepting. Expires ${expiry}.`;
+  }
+
   return `Review what moves to your billing account before accepting. Expires ${expiry}.`;
 };
 
@@ -147,6 +151,16 @@ const blockedBannerCopy = (
     };
   }
 
+  if (reason === "two_factor_required") {
+    return {
+      ctaHref: "/account?tab=two-factor&next=%2Ftransfers%2Faccept",
+      ctaLabel: "Set up two-factor authentication",
+      description:
+        "This organization requires two-factor authentication for all members. Enroll your account in 2FA, then return to this link to accept.",
+      title: "Two-factor authentication required",
+    };
+  }
+
   return {
     ctaHref: null,
     ctaLabel: null,
@@ -156,8 +170,16 @@ const blockedBannerCopy = (
   };
 };
 
-const acceptTransferErrorMessage = (error: Error) =>
-  matchApiError(error, {
+const acceptTransferErrorMessage = (error: Error) => {
+  if (
+    isApiErrorTag(error, "OrganizationTransferTargetUnavailable") &&
+    "reason" in error &&
+    error.reason === "two_factor_required"
+  ) {
+    return "This organization requires two-factor authentication. Set up 2FA in your account settings, then return to accept.";
+  }
+
+  return matchApiError(error, {
     fallback:
       "Mailquilt couldn’t complete this ownership transfer. Check your connection, then try again.",
     overrides: {
@@ -169,6 +191,7 @@ const acceptTransferErrorMessage = (error: Error) =>
         "This organization transfer cannot be completed right now because of the billing account or organization status.",
     },
   });
+};
 
 const TransferExpiredView = ({
   onUseDifferentAccount,

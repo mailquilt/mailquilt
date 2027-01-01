@@ -89,12 +89,12 @@ count(*) filter (where r.status = 'sent' and r.hard_bounced_at is null and r.sof
 from campaigns as c
 join campaign_totals as t on t.organization_id = c.organization_id and t.campaign_id = c.id
 join campaign_recipients as r on r.organization_id = c.organization_id and r.campaign_id = c.id
-where c.id = any(${sqlTextArray(campaignIds)}) and c.recipients_pruning_started_at is null and c.recipients_pruned_at is null and t.tracked_delivered = 0 and t.untracked_delivered = 0 and greatest(0, t.sent - greatest(0, t.bounced - t.sync_bounced)) > 0
+where c.id = any(${sqlTextArray(campaignIds)}) and c.recipients_pruning_started_at is null and c.recipients_pruned_at is null and (t.tracked_delivered + t.untracked_delivered) < greatest(0, t.sent - greatest(0, t.bounced - t.sync_bounced)) and greatest(0, t.sent - greatest(0, t.bounced - t.sync_bounced)) > 0
 group by r.organization_id, r.campaign_id)
 update campaign_totals as t
 set tracked_delivered = counts.tracked_delivered, untracked_delivered = counts.untracked_delivered, updated_at = now()
 from counts
-where t.organization_id = counts.organization_id and t.campaign_id = counts.campaign_id and t.tracked_delivered = 0 and t.untracked_delivered = 0`)
+where t.organization_id = counts.organization_id and t.campaign_id = counts.campaign_id and (t.tracked_delivered + t.untracked_delivered) < greatest(0, t.sent - greatest(0, t.bounced - t.sync_bounced))`)
         .pipe(Effect.asVoid, Effect.orDie);
 
 const markPruningStarted = (

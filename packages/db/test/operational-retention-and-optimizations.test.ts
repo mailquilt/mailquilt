@@ -321,6 +321,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               campaignRecipientLinkClicks: 0,
               confirmationDeliveries: 1,
               consentExpiredEvents: 0,
+              consentManagerWithdrawals: 0,
               contactImportSkippedRows: 2,
               mcpApprovalRequests: 0,
               mcpOAuthCodes: 0,

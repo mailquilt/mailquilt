@@ -55,7 +55,10 @@ import {
   findSuppressedKeysByEmail,
   getOrCreateOrganizationSuppressionHashKey,
 } from "../../helpers/suppression-hash.ts";
-import { suppressAddressesForFeedbackBatch } from "../../helpers/suppression-rules.ts";
+import {
+  suppressAddressesForFeedbackBatch,
+  suppressErasedHashesForFeedbackBatch,
+} from "../../helpers/suppression-rules.ts";
 import {
   campaignIspTotals,
   campaignLists,
@@ -835,6 +838,49 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
       return results;
     });
 
+  const applyRecordedSyncBounceSuppressions = (input: {
+    readonly erasedSyncBounces: readonly {
+      readonly emailHash: string;
+      readonly syncBounce: "hard-bounce" | "soft-bounce";
+    }[];
+    readonly orgKey: Uint8Array | null;
+    readonly organization: OrganizationId;
+    readonly syncBounces: readonly RecordedSyncBounceRow[];
+  }) =>
+    Effect.gen(function* applySyncBounceSuppressions() {
+      const hasHardBounce =
+        input.syncBounces.some(
+          (bounce) => bounce.syncBounce === "hard-bounce"
+        ) ||
+        input.erasedSyncBounces.some(
+          (bounce) => bounce.syncBounce === "hard-bounce"
+        );
+
+      yield* suppressAddressesForFeedbackBatch(
+        db,
+        input.orgKey ??
+          (yield* Effect.die(new Error("Missing suppression orgKey"))),
+        random,
+        input.organization,
+        input.syncBounces.map((bounce) => ({
+          email: bounce.email,
+          kind: bounce.syncBounce,
+        }))
+      );
+
+      yield* suppressErasedHashesForFeedbackBatch(
+        db,
+        random,
+        input.organization,
+        input.erasedSyncBounces.map((bounce) => ({
+          emailHash: bounce.emailHash,
+          kind: bounce.syncBounce,
+        }))
+      );
+
+      return hasHardBounce;
+    });
+
   const recordOutcomesBatchInOrg = (
     organization: OrganizationId,
     id: CampaignId,
@@ -964,6 +1010,10 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
     const executeBulkWrite = db.execute<{
       readonly complained: number | null;
       readonly delta_sent: number;
+      readonly erased_sync_bounces: readonly {
+        readonly emailHash: string;
+        readonly syncBounce: "hard-bounce" | "soft-bounce";
+      }[];
       readonly hard_bounced: number | null;
       readonly isp_outcomes: readonly {
         readonly email: string | null;
@@ -1025,6 +1075,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
         r.campaign_id,
         r.contact_id,
         r.email,
+        r.email_hash,
         r.status,
         r.provider_message_id,
         r.processed_at,
@@ -1124,7 +1175,17 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
           '[]'::jsonb
         )
         from recorded r
-      ) as sync_bounces
+      ) as sync_bounces,
+      (
+        select coalesce(
+          jsonb_agg(
+            jsonb_build_object('emailHash', r.email_hash, 'syncBounce', r.sync_bounce)
+            order by r.contact_id asc
+          ) filter (where r.sync_bounce is not null and r.email is null and r.email_hash is not null),
+          '[]'::jsonb
+        )
+        from recorded r
+      ) as erased_sync_bounces
     from (select 1) as anchor
     left join totals t on true
   `);
@@ -1237,27 +1298,14 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
           `);
           }
 
-          let hasHardBounce = false;
-
-          if (hasSyncBounce) {
-            const syncBounces = row?.sync_bounces ?? [];
-
-            hasHardBounce = syncBounces.some(
-              (bounce) => bounce.syncBounce === "hard-bounce"
-            );
-
-            yield* suppressAddressesForFeedbackBatch(
-              db,
-              orgKey ??
-                (yield* Effect.die(new Error("Missing suppression orgKey"))),
-              random,
-              organization,
-              syncBounces.map((bounce) => ({
-                email: bounce.email,
-                kind: bounce.syncBounce,
-              }))
-            );
-          }
+          const hasHardBounce = hasSyncBounce
+            ? yield* applyRecordedSyncBounceSuppressions({
+                erasedSyncBounces: row?.erased_sync_bounces ?? [],
+                orgKey,
+                organization,
+                syncBounces: row?.sync_bounces ?? [],
+              })
+            : false;
 
           if (
             totals === undefined ||
