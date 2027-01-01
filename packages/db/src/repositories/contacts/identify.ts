@@ -29,6 +29,7 @@ import { Effect, Predicate, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { toContactFieldValueRow } from "../../helpers/contact-field-values.ts";
+import { computeSuppressionEmailHash } from "../../helpers/suppression-hash.ts";
 import {
   contactConsentEvents,
   contactFields,
@@ -205,6 +206,7 @@ const resolveOrCreateIdentifiedContact = (
   db: EffectPgDatabase,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
+  orgKey: Uint8Array,
   input: IdentifyContactInput
 ) =>
   Effect.gen(function* resolveContact() {
@@ -275,6 +277,7 @@ const resolveOrCreateIdentifiedContact = (
       .values({
         addressFlags: [...(input.addressFlags ?? [])],
         email: input.target.email,
+        emailHash: computeSuppressionEmailHash(orgKey, input.target.email),
         id: candidateId,
         organizationId: organization,
       })
@@ -653,6 +656,7 @@ const subscribeIdentifiedContact = (
   db: EffectPgDatabase,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
+  orgKey: Uint8Array,
   contact: {
     readonly email: string;
     readonly id: string;
@@ -670,13 +674,15 @@ const subscribeIdentifiedContact = (
       return joinedListIds;
     }
 
+    const emailHash = computeSuppressionEmailHash(orgKey, contact.email);
+
     const [suppressed] = yield* db
       .select({ id: suppressions.id })
       .from(suppressions)
       .where(
         and(
           eq(suppressions.organizationId, organization),
-          sql`lower(${suppressions.email}) = lower(${contact.email})`
+          sql`(lower(${suppressions.email}) = lower(${contact.email}) or ${suppressions.emailHash} = ${emailHash})`
         )
       )
       .pipe(Effect.orDie);
@@ -759,6 +765,7 @@ export const executeIdentifyContact = (
   db: EffectPgDatabase,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
+  orgKey: Uint8Array,
   input: IdentifyContactInput,
   loadContact: (
     organization: OrganizationId,
@@ -798,6 +805,7 @@ export const executeIdentifyContact = (
           db,
           random,
           organization,
+          orgKey,
           input
         );
 
@@ -821,6 +829,7 @@ export const executeIdentifyContact = (
           db,
           random,
           organization,
+          orgKey,
           resolvedContact,
           listById,
           uniqueListIds,

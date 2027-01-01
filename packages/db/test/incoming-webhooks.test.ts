@@ -79,7 +79,7 @@ const setupDatabase = Effect.gen(function* setupWebhookDb() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, cipher)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database))

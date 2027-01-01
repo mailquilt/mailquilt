@@ -1,4 +1,5 @@
 import {
+  CredentialCipher,
   currentOrganizationId,
   DeliveryFeedback,
   messageIdCandidates,
@@ -23,6 +24,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { compareAscii } from "../helpers/compare-ascii.ts";
+import { getOrCreateOrganizationSuppressionHashKey } from "../helpers/suppression-hash.ts";
 import {
   suppressAddressesForFeedbackBatch,
   upsertSuppression,
@@ -911,6 +913,7 @@ export const DeliveryFeedbackLive = Layer.effect(
   DeliveryFeedback,
   Effect.gen(function* deliveryFeedbackRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
     const claimSnsMessage = (
@@ -1719,6 +1722,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const persistAggregatesAndAutoPause = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       campaignTotalsDeltas: ReadonlyMap<string, CampaignTotalsDelta>,
       campaignIspTotalsDeltas: ReadonlyMap<string, CampaignIspTotalsDelta>,
       contactEngagementDeltas: ReadonlyMap<string, ContactEngagementDelta>,
@@ -1954,6 +1958,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
         yield* suppressAddressesForFeedbackBatch(
           db,
+          orgKey,
           random,
           organization,
           suppressionEntries
@@ -2011,6 +2016,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const recordBatchInTx = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       items: readonly DeliveryFeedbackBatchItem[],
       additionalClaims?: readonly {
         readonly id: string;
@@ -2144,6 +2150,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
         const autoPaused = yield* persistAggregatesAndAutoPause(
           organization,
+          orgKey,
           effects.campaignTotalsDeltas,
           effects.campaignIspTotalsDeltas,
           effects.contactEngagementDeltas,
@@ -2203,6 +2210,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const insertUnsubscribedSuppression = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       email: string
     ) =>
       Effect.gen(function* suppressUnsubscribedAddress() {
@@ -2212,10 +2220,16 @@ export const DeliveryFeedbackLive = Layer.effect(
           return false;
         }
 
-        const upsertedIds = yield* upsertSuppression(db, random, organization, {
-          email: normalizedEmail,
-          reason: "unsubscribed",
-        });
+        const upsertedIds = yield* upsertSuppression(
+          db,
+          orgKey,
+          random,
+          organization,
+          {
+            email: normalizedEmail,
+            reason: "unsubscribed",
+          }
+        );
 
         return upsertedIds.length > 0;
       });
@@ -2255,6 +2269,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const recordUnsubscribeForCampaign = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       recipient: UnsubscribeRecipientRow,
       resolvedContactId: string | undefined,
       recipientEmail: string
@@ -2297,7 +2312,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         const recordedRecipient = recipient.unsubscribed_at === null;
 
         const appliedOptOut = yield* resolvedContactId === undefined
-          ? insertUnsubscribedSuppression(organization, recipientEmail)
+          ? insertUnsubscribedSuppression(organization, orgKey, recipientEmail)
           : optOutContactById(organization, resolvedContactId);
 
         return recordedRecipient || appliedOptOut;
@@ -2305,6 +2320,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const recordUnsubscribeForAutomation = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       delivery: UnsubscribeAutomationDeliveryRow,
       resolvedContactId: string | undefined,
       recipientEmail: string
@@ -2353,7 +2369,7 @@ export const DeliveryFeedbackLive = Layer.effect(
         const recordedDelivery = delivery.unsubscribed_at === null;
 
         const appliedOptOut = yield* resolvedContactId === undefined
-          ? insertUnsubscribedSuppression(organization, recipientEmail)
+          ? insertUnsubscribedSuppression(organization, orgKey, recipientEmail)
           : optOutContactById(organization, resolvedContactId);
 
         return recordedDelivery || appliedOptOut;
@@ -2361,6 +2377,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const recordSingleInTx = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       message: { readonly id: string; readonly expiresAt: DateTime.Utc },
       feedback: DeliveryFeedbackBatchItem["feedback"],
       additionalClaims?: readonly {
@@ -2371,6 +2388,7 @@ export const DeliveryFeedbackLive = Layer.effect(
       Effect.gen(function* recordSingleWithClaims() {
         const { autoPaused, outcomes } = yield* recordBatchInTx(
           organization,
+          orgKey,
           [{ feedback, message }],
           additionalClaims
         );
@@ -2383,6 +2401,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
     const recordUnsubscribeInTx = (
       organization: OrganizationId,
+      orgKey: Uint8Array,
       message: { readonly id: string; readonly expiresAt: DateTime.Utc },
       unsubscribe: {
         readonly providerMessageId: string | null;
@@ -2463,6 +2482,7 @@ export const DeliveryFeedbackLive = Layer.effect(
             if (recipient !== undefined) {
               const optedOut = yield* recordUnsubscribeForCampaign(
                 organization,
+                orgKey,
                 recipient,
                 resolvedContactId,
                 recipientEmail
@@ -2524,6 +2544,7 @@ export const DeliveryFeedbackLive = Layer.effect(
             if (delivery !== undefined) {
               const optedOut = yield* recordUnsubscribeForAutomation(
                 organization,
+                orgKey,
                 delivery,
                 resolvedContactId,
                 recipientEmail
@@ -2650,119 +2671,163 @@ export const DeliveryFeedbackLive = Layer.effect(
         }),
 
       record: (message, feedback, additionalClaims) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordSingleFeedback() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* recordSingleFeedbackOuter() {
+          const organization = yield* currentOrganizationId;
 
-              const { autoPaused } = yield* recordSingleInTx(
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          return yield* db
+            .transaction(() =>
+              recordSingleInTx(
                 organization,
+                orgKey,
                 message,
                 feedback,
                 additionalClaims
-              );
-
-              return autoPaused;
-            })
-          )
-          .pipe(Effect.orDie),
+              ).pipe(Effect.map(({ autoPaused }) => autoPaused))
+            )
+            .pipe(Effect.orDie);
+        }),
 
       recordBatch: (items, additionalClaims) =>
         items.length === 0
           ? Effect.succeed([])
-          : db
-              .transaction(() =>
-                Effect.gen(function* recordBatchFeedback() {
-                  const organization = yield* currentOrganizationId;
+          : Effect.gen(function* recordBatchFeedbackOuter() {
+              const organization = yield* currentOrganizationId;
 
-                  const { autoPaused } = yield* recordBatchInTx(
+              const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+                db,
+                cipher,
+                random,
+                organization
+              );
+
+              return yield* db
+                .transaction(() =>
+                  recordBatchInTx(
                     organization,
+                    orgKey,
                     items,
                     additionalClaims
-                  );
-
-                  return autoPaused;
-                })
-              )
-              .pipe(Effect.orDie),
+                  ).pipe(Effect.map(({ autoPaused }) => autoPaused))
+                )
+                .pipe(Effect.orDie);
+            }),
 
       recordBatchWithCount: (items, additionalClaims) =>
         items.length === 0
           ? Effect.succeed({ autoPaused: [], recordedCount: 0 })
-          : db
-              .transaction(() =>
-                Effect.gen(function* recordBatchFeedbackWithCount() {
-                  const organization = yield* currentOrganizationId;
+          : Effect.gen(function* recordBatchFeedbackWithCountOuter() {
+              const organization = yield* currentOrganizationId;
 
-                  const { autoPaused, recordedCount } = yield* recordBatchInTx(
+              const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+                db,
+                cipher,
+                random,
+                organization
+              );
+
+              return yield* db
+                .transaction(() =>
+                  recordBatchInTx(
                     organization,
+                    orgKey,
                     items,
                     additionalClaims
-                  );
-
-                  return { autoPaused, recordedCount };
-                })
-              )
-              .pipe(Effect.orDie),
+                  ).pipe(
+                    Effect.map(({ autoPaused, recordedCount }) => ({
+                      autoPaused,
+                      recordedCount,
+                    }))
+                  )
+                )
+                .pipe(Effect.orDie);
+            }),
 
       recordBatchWithOutcomes: (items, additionalClaims) =>
         items.length === 0
           ? Effect.succeed({ autoPaused: [], outcomes: [], recordedCount: 0 })
-          : db
-              .transaction(() =>
-                Effect.gen(function* recordBatchFeedbackWithOutcomes() {
-                  const organization = yield* currentOrganizationId;
+          : Effect.gen(function* recordBatchFeedbackWithOutcomesOuter() {
+              const organization = yield* currentOrganizationId;
 
-                  return yield* recordBatchInTx(
-                    organization,
-                    items,
-                    additionalClaims
-                  );
-                })
-              )
-              .pipe(Effect.orDie),
+              const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+                db,
+                cipher,
+                random,
+                organization
+              );
+
+              return yield* db
+                .transaction(() =>
+                  recordBatchInTx(organization, orgKey, items, additionalClaims)
+                )
+                .pipe(Effect.orDie);
+            }),
 
       recordUnsubscribe: (message, unsubscribe) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordProviderUnsubscribeVoid() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* recordProviderUnsubscribeVoidOuter() {
+          const organization = yield* currentOrganizationId;
 
-              yield* recordUnsubscribeInTx(organization, message, unsubscribe);
-            })
-          )
-          .pipe(Effect.orDie),
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          yield* db
+            .transaction(() =>
+              recordUnsubscribeInTx(organization, orgKey, message, unsubscribe)
+            )
+            .pipe(Effect.orDie);
+        }),
 
       recordUnsubscribeWithOutcome: (message, unsubscribe) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordProviderUnsubscribeOutcome() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* recordProviderUnsubscribeOutcomeOuter() {
+          const organization = yield* currentOrganizationId;
 
-              return yield* recordUnsubscribeInTx(
-                organization,
-                message,
-                unsubscribe
-              );
-            })
-          )
-          .pipe(Effect.orDie),
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          return yield* db
+            .transaction(() =>
+              recordUnsubscribeInTx(organization, orgKey, message, unsubscribe)
+            )
+            .pipe(Effect.orDie);
+        }),
 
       recordWithOutcomes: (message, feedback, additionalClaims) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordSingleFeedbackWithOutcomes() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* recordSingleFeedbackWithOutcomesOuter() {
+          const organization = yield* currentOrganizationId;
 
-              return yield* recordSingleInTx(
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          return yield* db
+            .transaction(() =>
+              recordSingleInTx(
                 organization,
+                orgKey,
                 message,
                 feedback,
                 additionalClaims
-              );
-            })
-          )
-          .pipe(Effect.orDie),
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
 
       releaseMessage: (messageId) =>
         Effect.gen(function* releaseSnsMessage() {

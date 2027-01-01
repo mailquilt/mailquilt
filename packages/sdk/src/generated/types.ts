@@ -3110,13 +3110,15 @@ export type SubscriptionNotPendingEncoded = {
 };
 
 /**
- * Organization-wide email address Suppression record with reason and creation timestamp.
+ * Organization-wide Suppression record with reason, creation timestamp, and either plaintext `email` or GDPR-erased keyed-hash metadata (`email: null`, `erased: true`, truncated `keyedHashPrefix`).
  * @public
  */
 export type SuppressionEncoded = {
   readonly createdAt: string;
-  readonly email: string;
+  readonly email: string | null;
+  readonly erased: boolean;
   readonly id: string;
+  readonly keyedHashPrefix: string | null;
   readonly reason: "hard-bounce" | "soft-bounce" | "complaint" | "unsubscribed" | "manual";
 };
 

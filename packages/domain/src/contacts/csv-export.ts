@@ -126,7 +126,8 @@ export const formatContactCsvRows = (
 
 /** One Suppression row to serialize into a Suppression CSV export. */
 export interface SuppressionCsvRow {
-  readonly email: string;
+  readonly email: string | null;
+  readonly keyedHashPrefix?: string | null;
   readonly reason: SuppressionReason;
   readonly createdAt: DateTime.Utc;
 }
@@ -135,8 +136,22 @@ export interface SuppressionCsvRow {
 export const formatSuppressionCsvHeader = () =>
   formatCsvRow(["email", "reason", "created_at"]);
 
+const formatSuppressionCsvEmail = (row: SuppressionCsvRow) => {
+  if (row.email !== null) {
+    return row.email;
+  }
+
+  return row.keyedHashPrefix === undefined || row.keyedHashPrefix === null
+    ? "[erased]"
+    : `[erased:${row.keyedHashPrefix}]`;
+};
+
 const formatSuppressionCsvRow = (row: SuppressionCsvRow) =>
-  formatCsvRow([row.email, row.reason, DateTime.formatIso(row.createdAt)]);
+  formatCsvRow([
+    formatSuppressionCsvEmail(row),
+    row.reason,
+    DateTime.formatIso(row.createdAt),
+  ]);
 
 /** Formats a batch of Suppression rows into one CSV chunk. */
 export const formatSuppressionCsvRows = (

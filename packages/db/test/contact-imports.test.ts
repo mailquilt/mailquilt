@@ -33,7 +33,7 @@ import { ContactImportsLive } from "../src/repositories/contact-imports.ts";
 import { streamPlatformUpload } from "../src/repositories/contact-imports/upload-stream.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_import_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -86,11 +86,11 @@ const setupContactImportsDatabase = Effect.gen(function* setupDb() {
     pg,
     sessions,
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     ContactImportsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database))

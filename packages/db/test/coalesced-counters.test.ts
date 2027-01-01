@@ -6,7 +6,6 @@ import {
   asSignedIn,
   Automations,
   BillingAccounts,
-  CredentialCipher,
   PublicUrl,
   Sessions,
   SystemMailer,
@@ -51,7 +50,7 @@ import { MembersLive } from "../src/repositories/members.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { TransactionalMessagesLive } from "../src/repositories/transactional-messages.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_coalesce_owner");
 const OWNER_2_ID = UserIdSchema.make("usr_coalesce_owner_2");
@@ -238,7 +237,7 @@ const setupDatabase = Effect.gen(function* setupCoalescedTestDb() {
     ownerSessions
   ).pipe(
     Layer.provide(database),
-    Layer.provide(Layer.mock(CredentialCipher, {})),
+    Layer.provide(testCipherLayer),
     Layer.provide(SecureRandom.layerWebCrypto)
   );
 
@@ -287,7 +286,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             coalesceStepCounts: true,
             flushInterval: Duration.minutes(5),
           }).pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 
@@ -476,7 +475,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             flushInterval: Duration.minutes(5),
             guardCacheTtl: Duration.seconds(30),
           }).pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 
@@ -587,7 +586,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
           const { authSupport, database, pg } = yield* setupDatabase;
 
           const txLayer = TransactionalMessagesLive.pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 
@@ -768,7 +767,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             coalesceStepCounts: true,
             flushInterval: Duration.minutes(5),
           }).pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 
@@ -777,7 +776,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             flushInterval: Duration.minutes(5),
             guardCacheTtl: Duration.seconds(30),
           }).pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 
@@ -981,7 +980,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             coalesceStepCounts: true,
             flushInterval: Duration.millis(40),
           }).pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 
@@ -1154,7 +1153,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             flushInterval: Duration.millis(40),
             guardCacheTtl: Duration.seconds(30),
           }).pipe(
-            Layer.provide(database),
+            Layer.provide(Layer.mergeAll(database, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 

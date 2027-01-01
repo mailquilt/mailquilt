@@ -1,5 +1,5 @@
 import type { ContactFilter } from "@repo/core";
-import { Contacts, currentOrganizationId } from "@repo/core";
+import { Contacts, CredentialCipher, currentOrganizationId } from "@repo/core";
 import type {
   AddressFlag,
   ContactFieldFilterOperator,
@@ -26,11 +26,13 @@ import {
   ListNotFound,
   newContactId,
   newSubscriptionId,
+  newSuppressionId,
   normalizeRecipientLocale,
   PAGE_SIZE,
   PAGE_TOTAL_CAP,
   parseContactFieldFilterValue,
   SubscriptionStatusSchema,
+  SuppressionReasonSchema,
   TagNotFound,
   validateContactFieldValue,
 } from "@repo/domain";
@@ -53,7 +55,11 @@ import {
 } from "../helpers/newest-first-page.ts";
 import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
 import { requireLists } from "../helpers/require-lists.ts";
-import { upsertSuppression } from "../helpers/suppression-rules.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../helpers/suppression-hash.ts";
+import { SUPPRESSION_REASON_RANK } from "../helpers/suppression-rules.ts";
 import {
   campaigns,
   consentArtifacts,
@@ -222,7 +228,8 @@ const buildContactRowUpdates = (
     readonly email?: string | undefined;
     readonly locale?: string | null | undefined;
     readonly openPixelAllowed?: boolean | null | undefined;
-  }
+  },
+  emailHash?: string
 ) => {
   const emailChanged =
     changes.email !== undefined && changes.email !== locked.email;
@@ -258,6 +265,10 @@ const buildContactRowUpdates = (
 
   if (emailChanged && changes.email !== undefined) {
     contactUpdates.email = changes.email;
+
+    if (emailHash !== undefined) {
+      contactUpdates.emailHash = emailHash;
+    }
   }
 
   if (emailAddressChanged) {
@@ -284,6 +295,7 @@ interface ContactUpdateValues {
   addressVerifiedAt?: null;
   clickProfilingAllowed?: boolean | null;
   email?: string;
+  emailHash?: string;
   locale?: string | null;
   openPixelAllowed?: boolean | null;
   updatedAt: ReturnType<typeof sql>;
@@ -457,7 +469,7 @@ const selectHydratedContacts = (
       suppressions,
       and(
         eq(suppressions.organizationId, contacts.organizationId),
-        sql`lower(${suppressions.email}) = lower(${contacts.email})`
+        sql`(lower(${suppressions.email}) = lower(${contacts.email}) or (${suppressions.emailHash} is not null and ${contacts.emailHash} is not null and ${suppressions.emailHash} = ${contacts.emailHash}))`
       )
     );
 
@@ -1020,6 +1032,7 @@ const loadFirstContactsPage = (
           select
             ${contacts.id} as id,
             ${contacts.email} as email,
+            ${contacts.emailHash} as email_hash,
             ${contacts.locale} as locale,
             ${contacts.openPixelAllowed} as open_pixel_allowed,
             ${contacts.clickProfilingAllowed} as click_profiling_allowed,
@@ -1182,7 +1195,14 @@ const loadFirstContactsPage = (
          and ce.contact_id = pr.id
         left join ${suppressions} as sup
           on sup.organization_id = ${organization}
-         and lower(sup.email) = lower(pr.email)
+         and (
+           lower(sup.email) = lower(pr.email)
+           or (
+             sup.email_hash is not null
+             and pr.email_hash is not null
+             and sup.email_hash = pr.email_hash
+           )
+         )
         order by pr.id desc
       `)
       .pipe(Effect.orDie);
@@ -1286,6 +1306,7 @@ export const ContactsLive = Layer.effect(
   Contacts,
   Effect.gen(function* contactsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
@@ -1600,6 +1621,15 @@ export const ContactsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const uniqueListIds = [...new Set<ListId>(listIds)].toSorted();
 
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          const emailHash = computeSuppressionEmailHash(orgKey, email);
+
           const id = yield* withRandom(newContactId);
 
           const subscriptionIds = yield* Effect.all(
@@ -1646,6 +1676,7 @@ export const ContactsLive = Layer.effect(
                     clickProfilingAllowed:
                       tracking?.clickProfilingAllowed ?? null,
                     email,
+                    emailHash,
                     id,
                     locale: locale ?? null,
                     openPixelAllowed: tracking?.openPixelAllowed ?? null,
@@ -1767,7 +1798,7 @@ export const ContactsLive = Layer.effect(
                   .where(
                     and(
                       eq(suppressions.organizationId, organization),
-                      sql`lower(${suppressions.email}) = lower(${created.email})`
+                      sql`(lower(${suppressions.email}) = lower(${created.email}) or (${suppressions.emailHash} is not null and ${suppressions.emailHash} = ${emailHash}))`
                     )
                   )
                   .pipe(Effect.orDie);
@@ -1886,10 +1917,18 @@ export const ContactsLive = Layer.effect(
         Effect.gen(function* identifyContact() {
           const organization = yield* currentOrganizationId;
 
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
           return yield* executeIdentifyContact(
             db,
             random,
             organization,
+            orgKey,
             input,
             loadOneContact
           );
@@ -2025,6 +2064,14 @@ export const ContactsLive = Layer.effect(
         Effect.gen(function* removeContact() {
           const organization = yield* currentOrganizationId;
 
+          // WARNING: provision/open the Organization key before opening the transaction so we never lock `organizations` after `contacts` FOR UPDATE.
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
           yield* db
             .transaction(() =>
               Effect.gen(function* deleteContactInTransaction() {
@@ -2049,6 +2096,11 @@ export const ContactsLive = Layer.effect(
                   return yield* new ContactNotFound();
                 }
 
+                const emailHash = computeSuppressionEmailHash(
+                  orgKey,
+                  locked.email
+                );
+
                 let preserveSuppression = locked.optedOutAt !== null;
 
                 if (!preserveSuppression) {
@@ -2068,12 +2120,104 @@ export const ContactsLive = Layer.effect(
                   preserveSuppression = unsubscribedRow !== undefined;
                 }
 
-                if (preserveSuppression) {
-                  // WARNING: upgrade a removable `manual` Suppression to non-removable `unsubscribed` so opt-out/unsubscribe consent cannot be undone after deletion, while leaving existing bounce/complaint Suppressions untouched.
-                  yield* upsertSuppression(db, random, organization, {
-                    email: locked.email,
-                    reason: "unsubscribed",
-                  }).pipe(Effect.orDie);
+                // WARNING: erase plaintext email from any matching Suppression row and retain a non-removable keyed-hash Suppression (ADR 0049). Consolidate legacy plaintext + hashed duplicates onto the highest-ranked reason.
+                const matchingSuppressions = yield* db
+                  .select({
+                    id: suppressions.id,
+                    reason: suppressions.reason,
+                  })
+                  .from(suppressions)
+                  .where(
+                    and(
+                      eq(suppressions.organizationId, organization),
+                      sql`(lower(${suppressions.email}) = lower(${locked.email}) or ${suppressions.emailHash} = ${emailHash})`
+                    )
+                  )
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (matchingSuppressions.length > 0 || preserveSuppression) {
+                  let winningReason: keyof typeof SUPPRESSION_REASON_RANK =
+                    preserveSuppression ? "unsubscribed" : "manual";
+
+                  for (const row of matchingSuppressions) {
+                    const candidateReason = Schema.decodeUnknownSync(
+                      SuppressionReasonSchema
+                    )(row.reason);
+
+                    if (
+                      SUPPRESSION_REASON_RANK[candidateReason] >
+                      SUPPRESSION_REASON_RANK[winningReason]
+                    ) {
+                      winningReason = candidateReason;
+                    }
+                  }
+
+                  const [keeper, ...duplicates] = matchingSuppressions;
+
+                  if (keeper === undefined) {
+                    const newId = yield* withRandom(newSuppressionId);
+
+                    yield* db
+                      .execute(sql`
+                        insert into suppressions (id, organization_id, email, email_hash, reason)
+                        values (${newId}, ${organization}, null, ${emailHash}, ${winningReason})
+                        on conflict (organization_id, email_hash) where email_hash is not null do update
+                          set
+                            email = null,
+                            reason = case
+                              when (
+                                case excluded.reason
+                                  when 'complaint' then 4
+                                  when 'hard-bounce' then 3
+                                  when 'soft-bounce' then 2
+                                  when 'unsubscribed' then 1
+                                  else 0
+                                end
+                              ) > (
+                                case suppressions.reason
+                                  when 'complaint' then 4
+                                  when 'hard-bounce' then 3
+                                  when 'soft-bounce' then 2
+                                  when 'unsubscribed' then 1
+                                  else 0
+                                end
+                              ) then excluded.reason
+                              else suppressions.reason
+                            end
+                      `)
+                      .pipe(Effect.orDie);
+                  } else {
+                    if (duplicates.length > 0) {
+                      yield* db
+                        .delete(suppressions)
+                        .where(
+                          and(
+                            eq(suppressions.organizationId, organization),
+                            inArray(
+                              suppressions.id,
+                              duplicates.map((row) => row.id)
+                            )
+                          )
+                        )
+                        .pipe(Effect.orDie);
+                    }
+
+                    yield* db
+                      .update(suppressions)
+                      .set({
+                        email: null,
+                        emailHash,
+                        reason: winningReason,
+                      })
+                      .where(
+                        and(
+                          eq(suppressions.organizationId, organization),
+                          eq(suppressions.id, keeper.id)
+                        )
+                      )
+                      .pipe(Effect.orDie);
+                  }
                 }
 
                 yield* db
@@ -2083,6 +2227,16 @@ export const ContactsLive = Layer.effect(
                     where organization_id = ${organization}
                       and contact_id = ${id}
                       and email is not null
+                  `)
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .execute(sql`
+                    update contact_import_skipped_rows
+                    set email = null
+                    where organization_id = ${organization}
+                      and email is not null
+                      and lower(email) = lower(${locked.email})
                   `)
                   .pipe(Effect.orDie);
 
@@ -2177,134 +2331,153 @@ export const ContactsLive = Layer.effect(
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       update: (id, changes, onFieldsChanged) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* updateContact() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* updateContactOuter() {
+          const organization = yield* currentOrganizationId;
 
-              const [locked] = yield* db
-                .select({
-                  clickProfilingAllowed: contacts.clickProfilingAllowed,
-                  email: contacts.email,
-                  id: contacts.id,
-                  locale: contacts.locale,
-                  openPixelAllowed: contacts.openPixelAllowed,
-                })
-                .from(contacts)
-                .where(
-                  and(
-                    eq(contacts.organizationId, organization),
-                    eq(contacts.id, id)
-                  )
-                )
-                .for("no key update")
-                .pipe(Effect.orDie);
+          const nextEmailHash =
+            changes.email === undefined
+              ? undefined
+              : computeSuppressionEmailHash(
+                  yield* getOrCreateOrganizationSuppressionHashKey(
+                    db,
+                    cipher,
+                    random,
+                    organization
+                  ),
+                  changes.email
+                );
 
-              if (locked === undefined) {
-                return yield* new ContactNotFound();
-              }
-
-              const writes =
-                changes.fields === undefined
-                  ? {
-                      deletedKeysById: new Map<string, string>(),
-                      toDeleteFieldIds: [],
-                      toUpsert: [],
-                    }
-                  : yield* resolveFieldWrites(organization, changes.fields);
-
-              const fieldsChanged =
-                writes.toDeleteFieldIds.length > 0 ||
-                writes.toUpsert.length > 0;
-
-              const contactUpdates = buildContactRowUpdates(locked, changes);
-
-              if (contactUpdates !== null) {
-                yield* db
-                  .update(contacts)
-                  .set(contactUpdates)
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateContact() {
+                const [locked] = yield* db
+                  .select({
+                    clickProfilingAllowed: contacts.clickProfilingAllowed,
+                    email: contacts.email,
+                    id: contacts.id,
+                    locale: contacts.locale,
+                    openPixelAllowed: contacts.openPixelAllowed,
+                  })
+                  .from(contacts)
                   .where(
                     and(
                       eq(contacts.organizationId, organization),
                       eq(contacts.id, id)
                     )
                   )
-                  .pipe(
-                    Effect.catch((error) =>
-                      isUniqueConstraintViolation(
-                        error,
-                        "contacts_organization_id_email_key"
-                      )
-                        ? Effect.fail(new ContactAlreadyExists())
-                        : Effect.die(error)
-                    )
-                  );
+                  .for("no key update")
+                  .pipe(Effect.orDie);
 
-                const nextOpenPixel =
-                  changes.openPixelAllowed === undefined
-                    ? locked.openPixelAllowed
-                    : changes.openPixelAllowed;
-
-                const nextClickProfiling =
-                  changes.clickProfilingAllowed === undefined
-                    ? locked.clickProfilingAllowed
-                    : changes.clickProfilingAllowed;
-
-                if (
-                  nextOpenPixel !== locked.openPixelAllowed ||
-                  nextClickProfiling !== locked.clickProfilingAllowed
-                ) {
-                  yield* db
-                    .insert(contactConsentEvents)
-                    .values({
-                      action: "tracking_consent_updated",
-                      contactId: id,
-                      ipAddress: null,
-                      listId: null,
-                      metadata: {
-                        clickProfilingAllowed: nextClickProfiling,
-                        openPixelAllowed: nextOpenPixel,
-                        previousClickProfilingAllowed:
-                          locked.clickProfilingAllowed,
-                        previousOpenPixelAllowed: locked.openPixelAllowed,
-                      },
-                      organizationId: organization,
-                      source: changes.source ?? "member",
-                      userAgent: null,
-                    })
-                    .pipe(Effect.orDie);
+                if (locked === undefined) {
+                  return yield* new ContactNotFound();
                 }
-              }
 
-              if (fieldsChanged) {
-                const changed = yield* applyFieldWrites(
-                  organization,
-                  id,
-                  writes
+                const writes =
+                  changes.fields === undefined
+                    ? {
+                        deletedKeysById: new Map<string, string>(),
+                        toDeleteFieldIds: [],
+                        toUpsert: [],
+                      }
+                    : yield* resolveFieldWrites(organization, changes.fields);
+
+                const fieldsChanged =
+                  writes.toDeleteFieldIds.length > 0 ||
+                  writes.toUpsert.length > 0;
+
+                const contactUpdates = buildContactRowUpdates(
+                  locked,
+                  changes,
+                  nextEmailHash
                 );
 
-                if (onFieldsChanged !== undefined && changed.length > 0) {
-                  yield* onFieldsChanged(changed);
-                }
-
-                if (contactUpdates === null) {
+                if (contactUpdates !== null) {
                   yield* db
                     .update(contacts)
-                    .set({ updatedAt: sql`now()` })
+                    .set(contactUpdates)
                     .where(
                       and(
                         eq(contacts.organizationId, organization),
                         eq(contacts.id, id)
                       )
                     )
-                    .pipe(Effect.orDie);
-                }
-              }
+                    .pipe(
+                      Effect.catch((error) =>
+                        isUniqueConstraintViolation(
+                          error,
+                          "contacts_organization_id_email_key"
+                        )
+                          ? Effect.fail(new ContactAlreadyExists())
+                          : Effect.die(error)
+                      )
+                    );
 
-              return yield* loadOneContact(organization, id);
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+                  const nextOpenPixel =
+                    changes.openPixelAllowed === undefined
+                      ? locked.openPixelAllowed
+                      : changes.openPixelAllowed;
+
+                  const nextClickProfiling =
+                    changes.clickProfilingAllowed === undefined
+                      ? locked.clickProfilingAllowed
+                      : changes.clickProfilingAllowed;
+
+                  if (
+                    nextOpenPixel !== locked.openPixelAllowed ||
+                    nextClickProfiling !== locked.clickProfilingAllowed
+                  ) {
+                    yield* db
+                      .insert(contactConsentEvents)
+                      .values({
+                        action: "tracking_consent_updated",
+                        contactId: id,
+                        ipAddress: null,
+                        listId: null,
+                        metadata: {
+                          clickProfilingAllowed: nextClickProfiling,
+                          openPixelAllowed: nextOpenPixel,
+                          previousClickProfilingAllowed:
+                            locked.clickProfilingAllowed,
+                          previousOpenPixelAllowed: locked.openPixelAllowed,
+                        },
+                        organizationId: organization,
+                        source: changes.source ?? "member",
+                        userAgent: null,
+                      })
+                      .pipe(Effect.orDie);
+                  }
+                }
+
+                if (fieldsChanged) {
+                  const changed = yield* applyFieldWrites(
+                    organization,
+                    id,
+                    writes
+                  );
+
+                  if (onFieldsChanged !== undefined && changed.length > 0) {
+                    yield* onFieldsChanged(changed);
+                  }
+
+                  if (contactUpdates === null) {
+                    yield* db
+                      .update(contacts)
+                      .set({ updatedAt: sql`now()` })
+                      .where(
+                        and(
+                          eq(contacts.organizationId, organization),
+                          eq(contacts.id, id)
+                        )
+                      )
+                      .pipe(Effect.orDie);
+                  }
+                }
+
+                return yield* loadOneContact(organization, id);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
     };
   })
 );

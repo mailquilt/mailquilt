@@ -569,7 +569,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               params,
               query: {},
             })).suppressions.map((entry) => [
-              entry.email.toLowerCase(),
+              entry.email?.toLowerCase() ?? "",
               entry.reason,
             ])
           );
@@ -616,7 +616,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               params,
               query: {},
             })).suppressions.map((entry) => [
-              entry.email.toLowerCase(),
+              entry.email?.toLowerCase() ?? "",
               entry.reason,
             ])
           );
@@ -638,7 +638,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               params,
               query: {},
             })).suppressions.map((entry) => [
-              entry.email.toLowerCase(),
+              entry.email?.toLowerCase() ?? "",
               entry.reason,
             ])
           );

@@ -1,4 +1,4 @@
-import { ContactImports } from "@repo/core";
+import { ContactImports, CredentialCipher } from "@repo/core";
 import { Effect, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -15,8 +15,9 @@ export const ContactImportsLive = Layer.effect(
   ContactImports,
   Effect.gen(function* contactImportsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
-    const deps = { db, random };
+    const deps = { cipher, db, random };
 
     return {
       ...makeCrudMethods(deps),

@@ -2,6 +2,7 @@ import type {
   AutoPausedCampaign,
   CampaignBatchVariantContent,
   Campaigns,
+  CredentialCipher,
   RecipientClaim,
   RecipientOutcome,
 } from "@repo/core";
@@ -50,6 +51,7 @@ import type { SecureRandom } from "effect/crypto";
 import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
 import { campaignRecipientsSql } from "../../helpers/segment-compiler.ts";
 import type { ResolvedSegmentField } from "../../helpers/segment-compiler.ts";
+import { getOrCreateOrganizationSuppressionHashKey } from "../../helpers/suppression-hash.ts";
 import { suppressAddressesForFeedbackBatch } from "../../helpers/suppression-rules.ts";
 import {
   campaignIspTotals,
@@ -570,11 +572,12 @@ const isWaitingOnAbEvaluation = (locked: {
   locked.abEvaluateAt !== null;
 
 export const makeCampaignDispatchMethods = (deps: {
+  readonly cipher: CredentialCipher["Service"];
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
   readonly random: SecureRandom.SecureRandom["Service"];
 }) => {
-  const { db, lookups, random } = deps;
+  const { cipher, db, lookups, random } = deps;
 
   // WARNING: once a Campaign is `sending`, its `campaign_lists` and `campaign_segments` rows can never be modified (`update` requires `draft`); list-only Campaigns cache indefinitely while Segment Campaigns cache for 5s so live Segment edits still propagate while eliminating 3 metadata SELECTs + AST recompile per micro-batch.
   const sendingTargetCache = new Map<string, CachedTargetConfig>();
@@ -771,9 +774,20 @@ export const makeCampaignDispatchMethods = (deps: {
           and not exists (
             select 1
             from claimed c
+            left join ${contacts} ct
+              on ct.organization_id = ${organization}
+              and ct.id = c.contact_id
             join ${suppressions} s
               on s.organization_id = ${organization}
-              and lower(s.email) = lower(c.email)
+              and (
+                lower(s.email) = lower(c.email)
+                or (
+                  s.email_hash is not null
+                  and ct.email_hash is not null
+                  and lower(ct.email) = lower(c.email)
+                  and s.email_hash = ct.email_hash
+                )
+              )
             where c.contact_id = req.contact_id
               and c.email is not null
           )
@@ -1126,66 +1140,76 @@ export const makeCampaignDispatchMethods = (deps: {
     left join totals t on true
   `);
 
-    return db.transaction(() =>
-      Effect.gen(function* recordBatchInTx() {
-        yield* lockContactsForEngagement;
+    return Effect.gen(function* recordBatchOuter() {
+      const orgKey = hasSyncBounce
+        ? yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          )
+        : null;
 
-        const { rows } = yield* executeBulkWrite;
-        const [row] = rows;
-        const recordedSent = row?.delta_sent ?? 0;
-        const totals = toTotalsRow(row);
+      return yield* db.transaction(() =>
+        Effect.gen(function* recordBatchInTx() {
+          yield* lockContactsForEngagement;
 
-        const ispOutcomes = row?.isp_outcomes ?? [];
+          const { rows } = yield* executeBulkWrite;
+          const [row] = rows;
+          const recordedSent = row?.delta_sent ?? 0;
+          const totals = toTotalsRow(row);
 
-        if (ispOutcomes.length > 0) {
-          const ispDeltas = new Map<
-            MailboxProvider,
-            {
-              bounced: number;
-              hard_bounced: number;
-              mailbox_provider: MailboxProvider;
-              sent: number;
-              soft_bounced: number;
-              sync_bounced: number;
+          const ispOutcomes = row?.isp_outcomes ?? [];
+
+          if (ispOutcomes.length > 0) {
+            const ispDeltas = new Map<
+              MailboxProvider,
+              {
+                bounced: number;
+                hard_bounced: number;
+                mailbox_provider: MailboxProvider;
+                sent: number;
+                soft_bounced: number;
+                sync_bounced: number;
+              }
+            >();
+
+            for (const item of ispOutcomes) {
+              const provider = classifyMailboxProvider(item.email);
+              let entry = ispDeltas.get(provider);
+
+              if (entry === undefined) {
+                entry = {
+                  bounced: 0,
+                  hard_bounced: 0,
+                  mailbox_provider: provider,
+                  sent: 0,
+                  soft_bounced: 0,
+                  sync_bounced: 0,
+                };
+                ispDeltas.set(provider, entry);
+              }
+
+              if (item.status === "sent") {
+                entry.sent += 1;
+              }
+
+              if (item.syncBounce === "hard-bounce") {
+                entry.bounced += 1;
+                entry.sync_bounced += 1;
+                entry.hard_bounced += 1;
+              } else if (item.syncBounce === "soft-bounce") {
+                entry.bounced += 1;
+                entry.sync_bounced += 1;
+                entry.soft_bounced += 1;
+              }
             }
-          >();
 
-          for (const item of ispOutcomes) {
-            const provider = classifyMailboxProvider(item.email);
-            let entry = ispDeltas.get(provider);
+            const sortedIspDeltas = [...ispDeltas.values()].toSorted((a, b) =>
+              a.mailbox_provider < b.mailbox_provider ? -1 : 1
+            );
 
-            if (entry === undefined) {
-              entry = {
-                bounced: 0,
-                hard_bounced: 0,
-                mailbox_provider: provider,
-                sent: 0,
-                soft_bounced: 0,
-                sync_bounced: 0,
-              };
-              ispDeltas.set(provider, entry);
-            }
-
-            if (item.status === "sent") {
-              entry.sent += 1;
-            }
-
-            if (item.syncBounce === "hard-bounce") {
-              entry.bounced += 1;
-              entry.sync_bounced += 1;
-              entry.hard_bounced += 1;
-            } else if (item.syncBounce === "soft-bounce") {
-              entry.bounced += 1;
-              entry.sync_bounced += 1;
-              entry.soft_bounced += 1;
-            }
-          }
-
-          const sortedIspDeltas = [...ispDeltas.values()].toSorted((a, b) =>
-            a.mailbox_provider < b.mailbox_provider ? -1 : 1
-          );
-
-          yield* db.execute(sql`
+            yield* db.execute(sql`
             insert into ${campaignIspTotals} (
               organization_id,
               campaign_id,
@@ -1222,46 +1246,49 @@ export const makeCampaignDispatchMethods = (deps: {
                 soft_bounced = ${campaignIspTotals}.soft_bounced + excluded.soft_bounced,
                 updated_at = now()
           `);
-        }
+          }
 
-        let hasHardBounce = false;
+          let hasHardBounce = false;
 
-        if (hasSyncBounce) {
-          const syncBounces = row?.sync_bounces ?? [];
+          if (hasSyncBounce) {
+            const syncBounces = row?.sync_bounces ?? [];
 
-          hasHardBounce = syncBounces.some(
-            (bounce) => bounce.syncBounce === "hard-bounce"
-          );
+            hasHardBounce = syncBounces.some(
+              (bounce) => bounce.syncBounce === "hard-bounce"
+            );
 
-          yield* suppressAddressesForFeedbackBatch(
-            db,
-            random,
-            organization,
-            syncBounces.map((bounce) => ({
-              email: bounce.email,
-              kind: bounce.syncBounce,
-            }))
-          );
-        }
+            yield* suppressAddressesForFeedbackBatch(
+              db,
+              orgKey ??
+                (yield* Effect.die(new Error("Missing suppression orgKey"))),
+              random,
+              organization,
+              syncBounces.map((bounce) => ({
+                email: bounce.email,
+                kind: bounce.syncBounce,
+              }))
+            );
+          }
 
-        if (
-          totals === undefined ||
-          (!hasHardBounce &&
-            totals.hard_bounced === 0 &&
-            totals.complained === 0)
-        ) {
+          if (
+            totals === undefined ||
+            (!hasHardBounce &&
+              totals.hard_bounced === 0 &&
+              totals.complained === 0)
+          ) {
+            return {
+              autoPaused: Option.none<AutoPausedCampaign>(),
+              recordedSent,
+            };
+          }
+
           return {
-            autoPaused: Option.none<AutoPausedCampaign>(),
+            autoPaused: yield* tryAutoPauseCampaign(organization, id, totals),
             recordedSent,
           };
-        }
-
-        return {
-          autoPaused: yield* tryAutoPauseCampaign(organization, id, totals),
-          recordedSent,
-        };
-      })
-    );
+        })
+      );
+    });
   };
 
   const putBackBatchInOrg = (

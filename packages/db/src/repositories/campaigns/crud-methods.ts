@@ -2438,7 +2438,14 @@ export const makeCampaignCrudMethods = (deps: {
                   suppressed: sql<boolean>`exists (
                       select 1 from ${suppressions}
                       where ${suppressions.organizationId} = ${campaignRecipients.organizationId}
-                        and lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))
+                        and (
+                          lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))
+                          or (
+                            ${suppressions.emailHash} is not null
+                            and ${contacts.emailHash} is not null
+                            and ${suppressions.emailHash} = ${contacts.emailHash}
+                          )
+                        )
                     )`,
                 })
                 .from(campaignRecipients)

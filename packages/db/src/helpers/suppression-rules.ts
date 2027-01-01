@@ -7,12 +7,20 @@ import { Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { compareAscii } from "./compare-ascii.ts";
+import {
+  computeSuppressionEmailHash,
+  normalizeSuppressionEmail,
+} from "./suppression-hash.ts";
 
 const SOFT_BOUNCES_TO_SUPPRESS = 3;
 
 const SOFT_BOUNCE_DAYS = 7;
 
-const SUPPRESSION_REASON_RANK: Record<SuppressionReason, number> = {
+/**
+ * Monotonic precedence order for Suppression reasons. Exported so GDPR
+ * Contact deletion (`ContactsLive.remove`) shares the exact same ranking.
+ */
+export const SUPPRESSION_REASON_RANK: Record<SuppressionReason, number> = {
   complaint: 4,
   "hard-bounce": 3,
   manual: 0,
@@ -22,18 +30,20 @@ const SUPPRESSION_REASON_RANK: Record<SuppressionReason, number> = {
 
 /**
  * Inserts or monotonically upgrades Suppressions for a batch of addresses,
- * ordered by lowercase email to prevent lock-order deadlocks on the unique
- * `(organization_id, lower(email))` index.
+ * ordered by `email_hash` to prevent lock-order deadlocks on the partial
+ * unique `(organization_id, email_hash) WHERE email_hash IS NOT NULL` index.
  *
- * - Every reason upgrades strictly lower-ranked reasons according to
- *   `SUPPRESSION_REASON_RANK`:
- *   `complaint` (4) > `hard-bounce` (3) > `soft-bounce` (2) >
- *   `unsubscribed` (1) > `manual` (0).
+ * Callers must resolve `orgKey` OUTSIDE any child-table transaction so
+ * `organizations` is never locked after child rows (ADR 0049).
  *
- * Returns the IDs of rows inserted or upgraded.
+ * Legacy plaintext rows (`email_hash IS NULL`) are backfilled first in a
+ * separate statement so `RETURNING id` only fires for newly inserted rows or
+ * actual reason upgrades, and `suppressions.email` is never overwritten on
+ * conflict (keeping erased rows `email = NULL` and plaintext rows intact).
  */
 export const upsertSuppressionsBatch = (
   db: EffectPgDatabase,
+  orgKey: Uint8Array,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
   entries: readonly {
@@ -48,60 +58,81 @@ export const upsertSuppressionsBatch = (
       return emptyIds;
     }
 
-    const byLower = new Map<
+    const byNormalized = new Map<
       string,
       { readonly email: string; readonly reason: SuppressionReason }
     >();
 
     for (const entry of entries) {
-      const lower = entry.email.toLowerCase();
-      const existing = byLower.get(lower);
+      const normalized = normalizeSuppressionEmail(entry.email);
+      const existing = byNormalized.get(normalized);
 
       if (
         existing === undefined ||
         SUPPRESSION_REASON_RANK[entry.reason] >
           SUPPRESSION_REASON_RANK[existing.reason]
       ) {
-        byLower.set(lower, entry);
+        byNormalized.set(normalized, entry);
       }
     }
 
-    const ordered = [...byLower.entries()].toSorted(([a], [b]) =>
-      compareAscii(a, b)
-    );
-
     const rows: {
       readonly email: string;
+      readonly emailHash: string;
       readonly id: string;
       readonly reason: SuppressionReason;
     }[] = [];
 
-    for (const [, entry] of ordered) {
+    for (const [, entry] of byNormalized) {
       const id = yield* newSuppressionId.pipe(
         Effect.provideService(SecureRandom.SecureRandom, random)
       );
 
       rows.push({
         email: entry.email,
+        emailHash: computeSuppressionEmailHash(orgKey, entry.email),
         id,
         reason: entry.reason,
       });
     }
 
+    const orderedRows = rows.toSorted((a, b) =>
+      compareAscii(a.emailHash, b.emailHash)
+    );
+
+    const payloadJson = JSON.stringify(orderedRows);
+
+    // WARNING: backfill `email_hash` on legacy pre-migration plaintext rows before `ON CONFLICT (organization_id, email_hash) WHERE email_hash IS NOT NULL` so conflicts match atomically and `RETURNING id` only reports inserts or real reason upgrades.
+    yield* db.execute(sql`
+      update suppressions as s
+      set email_hash = u."emailHash"
+      from jsonb_to_recordset(${payloadJson}::jsonb) as u(
+        id text,
+        email text,
+        "emailHash" text,
+        reason text
+      )
+      where s.organization_id = ${organization}
+        and s.email_hash is null
+        and lower(s.email) = lower(u.email)
+    `);
+
     const { rows: upserted } = yield* db.execute<{ readonly id: string }>(sql`
-      insert into suppressions (id, organization_id, email, reason)
+      insert into suppressions (id, organization_id, email, email_hash, reason)
       select
         u.id,
         ${organization},
         u.email,
+        u."emailHash",
         u.reason
-      from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as u(
+      from jsonb_to_recordset(${payloadJson}::jsonb) as u(
         id text,
         email text,
+        "emailHash" text,
         reason text
       )
-      order by lower(u.email) asc
-      on conflict (organization_id, lower(email)) do update
+      order by u."emailHash" asc
+      on conflict (organization_id, email_hash) where email_hash is not null do update
         set reason = excluded.reason
         where (
           case excluded.reason
@@ -129,13 +160,14 @@ export const upsertSuppressionsBatch = (
 /** Inserts or monotonically upgrades one Suppression using `upsertSuppressionsBatch`. */
 export const upsertSuppression = (
   db: EffectPgDatabase,
+  orgKey: Uint8Array,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
   entry: {
     readonly email: string;
     readonly reason: SuppressionReason;
   }
-) => upsertSuppressionsBatch(db, random, organization, [entry]);
+) => upsertSuppressionsBatch(db, orgKey, random, organization, [entry]);
 
 /**
  * Applies bounce and complaint Suppression rules for an address: hard bounces
@@ -146,23 +178,27 @@ export const upsertSuppression = (
  */
 export const suppressAddressForFeedback = (
   db: EffectPgDatabase,
+  orgKey: Uint8Array,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
   email: string,
   kind: ProviderFeedbackKind
 ) =>
-  suppressAddressesForFeedbackBatch(db, random, organization, [
+  suppressAddressesForFeedbackBatch(db, orgKey, random, organization, [
     { email, kind },
   ]);
 
 /**
  * Applies bounce and complaint Suppression rules for a batch of addresses in
- * up to two bulk statements (immediate hard-bounce/complaint upserts and
- * 7-day soft-bounce threshold checks), ordered by lowercase email to avoid
- * lock-order deadlocks on the unique `(organization_id, lower(email))` index.
+ * bounded bulk statements (immediate hard-bounce/complaint upserts and 7-day
+ * soft-bounce threshold checks), ordered by `email_hash` to avoid lock-order
+ * deadlocks on the partial unique `(organization_id, email_hash)` index.
+ *
+ * Callers must resolve `orgKey` OUTSIDE any child-table transaction (ADR 0049).
  */
 export const suppressAddressesForFeedbackBatch = (
   db: EffectPgDatabase,
+  orgKey: Uint8Array,
   random: SecureRandom.SecureRandom["Service"],
   organization: OrganizationId,
   entries: readonly {
@@ -180,18 +216,18 @@ export const suppressAddressesForFeedbackBatch = (
       readonly reason: "hard-bounce" | "complaint";
     }[] = [];
 
-    const immediateLower = new Set<string>();
-    const softByLower = new Map<string, string>();
+    const immediateNormalized = new Set<string>();
+    const softByNormalized = new Map<string, string>();
 
     for (const entry of entries) {
-      const lower = entry.email.toLowerCase();
+      const normalized = normalizeSuppressionEmail(entry.email);
 
       if (entry.kind === "soft-bounce") {
-        if (!softByLower.has(lower)) {
-          softByLower.set(lower, entry.email);
+        if (!softByNormalized.has(normalized)) {
+          softByNormalized.set(normalized, entry.email);
         }
       } else {
-        immediateLower.add(lower);
+        immediateNormalized.add(normalized);
         immediateEntries.push({ email: entry.email, reason: entry.kind });
       }
     }
@@ -199,15 +235,16 @@ export const suppressAddressesForFeedbackBatch = (
     if (immediateEntries.length > 0) {
       yield* upsertSuppressionsBatch(
         db,
+        orgKey,
         random,
         organization,
         immediateEntries
       );
     }
 
-    const softList = [...softByLower.entries()]
-      .filter(([lower]) => !immediateLower.has(lower))
-      .toSorted(([a], [b]) => compareAscii(a, b));
+    const softList = [...softByNormalized.entries()].filter(
+      ([normalized]) => !immediateNormalized.has(normalized)
+    );
 
     if (softList.length === 0) {
       return;
@@ -215,6 +252,7 @@ export const suppressAddressesForFeedbackBatch = (
 
     const softRows: {
       readonly email: string;
+      readonly emailHash: string;
       readonly id: string;
     }[] = [];
 
@@ -223,19 +261,31 @@ export const suppressAddressesForFeedbackBatch = (
         Effect.provideService(SecureRandom.SecureRandom, random)
       );
 
-      softRows.push({ email, id });
+      softRows.push({
+        email,
+        emailHash: computeSuppressionEmailHash(orgKey, email),
+        id,
+      });
     }
 
+    const orderedSoftRows = softRows.toSorted((a, b) =>
+      compareAscii(a.emailHash, b.emailHash)
+    );
+
     // WARNING: counted by the address each bounced email went to, not the Contact, since a Suppression blocks an address.
-    yield* db.execute(sql`
+    const { rows: reachedThreshold } = yield* db.execute<{
+      readonly email_hash: string;
+    }>(sql`
       with candidates as (
         select
           u.id,
           u.email,
+          u."emailHash" as email_hash,
           lower(u.email) as email_lower
-        from jsonb_to_recordset(${JSON.stringify(softRows)}::jsonb) as u(
+        from jsonb_to_recordset(${JSON.stringify(orderedSoftRows)}::jsonb) as u(
           id text,
-          email text
+          email text,
+          "emailHash" text
         )
       ),
       counts as (
@@ -293,14 +343,55 @@ export const suppressAddressesForFeedbackBatch = (
         ) as all_soft
         group by email_lower
       )
-      insert into suppressions (id, organization_id, email, reason)
-      select c.id, ${organization}, c.email, 'soft-bounce'
+      select c.email_hash
       from candidates as c
       inner join counts as cnt
         on cnt.email_lower = c.email_lower
       where cnt.cnt >= ${SOFT_BOUNCES_TO_SUPPRESS}
-      order by c.email_lower asc
-      on conflict (organization_id, lower(email)) do update
+    `);
+
+    if (reachedThreshold.length === 0) {
+      return;
+    }
+
+    const thresholdHashes = new Set(
+      reachedThreshold.map((row) => row.email_hash)
+    );
+
+    const toUpsert = orderedSoftRows.filter((row) =>
+      thresholdHashes.has(row.emailHash)
+    );
+
+    const upsertJson = JSON.stringify(toUpsert);
+
+    yield* db.execute(sql`
+      update suppressions as s
+      set email_hash = u."emailHash"
+      from jsonb_to_recordset(${upsertJson}::jsonb) as u(
+        id text,
+        email text,
+        "emailHash" text
+      )
+      where s.organization_id = ${organization}
+        and s.email_hash is null
+        and lower(s.email) = lower(u.email)
+    `);
+
+    yield* db.execute(sql`
+      insert into suppressions (id, organization_id, email, email_hash, reason)
+      select
+        u.id,
+        ${organization},
+        u.email,
+        u."emailHash",
+        'soft-bounce'
+      from jsonb_to_recordset(${upsertJson}::jsonb) as u(
+        id text,
+        email text,
+        "emailHash" text
+      )
+      order by u."emailHash" asc
+      on conflict (organization_id, email_hash) where email_hash is not null do update
         set reason = excluded.reason
         where suppressions.reason in ('manual', 'unsubscribed')
     `);

@@ -92,10 +92,11 @@ const setupLayer = () =>
     const repos = Layer.mergeAll(
       pg,
       database,
+      cipher,
       sessions,
       SecureRandom.layerWebCrypto,
       OrganizationsLive.pipe(
-        Layer.provide(database),
+        Layer.provide(Layer.mergeAll(database, cipher)),
         Layer.provide(SecureRandom.layerWebCrypto)
       ),
       RateLimiterLive.pipe(Layer.provide(database)),
@@ -110,14 +111,17 @@ const setupLayer = () =>
       ),
       CampaignsLive.pipe(
         Layer.provide(database),
+        Layer.provide(cipher),
         Layer.provide(SecureRandom.layerWebCrypto)
       ),
       ConfirmationsLive.pipe(
         Layer.provide(database),
+        Layer.provide(cipher),
         Layer.provide(SecureRandom.layerWebCrypto)
       ),
       DeliveryFeedbackLive.pipe(
         Layer.provide(database),
+        Layer.provide(cipher),
         Layer.provide(SecureRandom.layerWebCrypto)
       )
     );
@@ -966,14 +970,19 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const sql = yield* SqlClient.SqlClient;
             const db = yield* Database;
             const random = yield* SecureRandom.SecureRandom;
+            const orgKey = new Uint8Array(32).fill(0x55);
             const confirmations = yield* Confirmations;
             const feedback = yield* DeliveryFeedback;
 
             const rankedEmail = "rank-test@example.test";
 
-            const first = yield* upsertSuppressionsBatch(db, random, ORG_ID, [
-              { email: rankedEmail, reason: "manual" },
-            ]);
+            const first = yield* upsertSuppressionsBatch(
+              db,
+              orgKey,
+              random,
+              ORG_ID,
+              [{ email: rankedEmail, reason: "manual" }]
+            );
 
             assert.lengthOf(first, 1);
 
@@ -987,6 +996,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             for (const reason of progression) {
               const upgraded = yield* upsertSuppressionsBatch(
                 db,
+                orgKey,
                 random,
                 ORG_ID,
                 [{ email: rankedEmail, reason }]
@@ -1014,6 +1024,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             for (const reason of downgrades) {
               const ignored = yield* upsertSuppressionsBatch(
                 db,
+                orgKey,
                 random,
                 ORG_ID,
                 [{ email: rankedEmail, reason }]

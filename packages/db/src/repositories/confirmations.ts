@@ -1,4 +1,8 @@
-import { Confirmations, currentOrganizationId } from "@repo/core";
+import {
+  Confirmations,
+  CredentialCipher,
+  currentOrganizationId,
+} from "@repo/core";
 import {
   ContactFieldTypeSchema,
   EMPTY_CONSENT_PROOF,
@@ -19,6 +23,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
 import { recordConsentArtifact } from "../helpers/consent-artifacts.ts";
+import { getOrCreateOrganizationSuppressionHashKey } from "../helpers/suppression-hash.ts";
 import { suppressAddressForFeedback } from "../helpers/suppression-rules.ts";
 import {
   contactConsentEvents,
@@ -62,6 +67,7 @@ export const ConfirmationsLive = Layer.effect(
   Confirmations,
   Effect.gen(function* confirmationsRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
 
     return {
@@ -397,7 +403,14 @@ export const ConfirmationsLive = Layer.effect(
               and not exists (
                 select 1 from suppressions x
                 where x.organization_id = c.organization_id
-                  and lower(x.email) = lower(c.email)
+                  and (
+                    lower(x.email) = lower(c.email)
+                    or (
+                      x.email_hash is not null
+                      and c.email_hash is not null
+                      and x.email_hash = c.email_hash
+                    )
+                  )
               )
           `);
 
@@ -488,14 +501,22 @@ export const ConfirmationsLive = Layer.effect(
           .pipe(Effect.orDie),
 
       recordSyncBounce: ({ contactId, email, kind }) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* recordConfirmationSyncBounce() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* recordConfirmationSyncBounceOuter() {
+          const organization = yield* currentOrganizationId;
 
-              const { rows: lockedContacts } = yield* db.execute<{
-                readonly id: string;
-              }>(sql`
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* recordConfirmationSyncBounce() {
+                const { rows: lockedContacts } = yield* db.execute<{
+                  readonly id: string;
+                }>(sql`
                 select id
                 from contacts
                 where organization_id = ${organization}
@@ -503,32 +524,33 @@ export const ConfirmationsLive = Layer.effect(
                 for key share
               `);
 
-              if (lockedContacts.length === 0) {
-                if (kind === "hard-bounce") {
-                  yield* suppressAddressForFeedback(
-                    db,
-                    random,
-                    organization,
-                    email,
-                    kind
-                  );
+                if (lockedContacts.length === 0) {
+                  if (kind === "hard-bounce") {
+                    yield* suppressAddressForFeedback(
+                      db,
+                      orgKey,
+                      random,
+                      organization,
+                      email,
+                      kind
+                    );
+                  }
+
+                  return;
                 }
 
-                return;
-              }
+                const suffix = yield* newSuppressionId.pipe(
+                  Effect.provideService(SecureRandom.SecureRandom, random)
+                );
 
-              const suffix = yield* newSuppressionId.pipe(
-                Effect.provideService(SecureRandom.SecureRandom, random)
-              );
+                const syntheticMessageId = `sync-bounce:${suffix}`;
+                const isHardBounce = kind === "hard-bounce";
+                const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
+                const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
 
-              const syntheticMessageId = `sync-bounce:${suffix}`;
-              const isHardBounce = kind === "hard-bounce";
-              const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
-              const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
-
-              const { rows } = yield* db.execute<{
-                readonly email: string;
-              }>(sql`
+                const { rows } = yield* db.execute<{
+                  readonly email: string;
+                }>(sql`
                 insert into confirmation_deliveries (
                   organization_id,
                   provider_message_id,
@@ -548,20 +570,22 @@ export const ConfirmationsLive = Layer.effect(
                 returning email
               `);
 
-              const [row] = rows;
+                const [row] = rows;
 
-              if (row !== undefined || kind === "hard-bounce") {
-                yield* suppressAddressForFeedback(
-                  db,
-                  random,
-                  organization,
-                  row?.email ?? email,
-                  kind
-                );
-              }
-            })
-          )
-          .pipe(Effect.orDie),
+                if (row !== undefined || kind === "hard-bounce") {
+                  yield* suppressAddressForFeedback(
+                    db,
+                    orgKey,
+                    random,
+                    organization,
+                    row?.email ?? email,
+                    kind
+                  );
+                }
+              })
+            )
+            .pipe(Effect.orDie);
+        }),
     };
   })
 );

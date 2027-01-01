@@ -1,4 +1,4 @@
-import { Automations } from "@repo/core";
+import { Automations, CredentialCipher } from "@repo/core";
 import type { Duration } from "effect";
 import { Effect, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -34,6 +34,7 @@ export const makeAutomationsLive = (config?: {
     Automations,
     Effect.gen(function* automationsRepository() {
       const db = yield* Database;
+      const cipher = yield* CredentialCipher;
       const random = yield* SecureRandom.SecureRandom;
 
       const withRandom = Effect.provideService(
@@ -80,6 +81,7 @@ export const makeAutomationsLive = (config?: {
         }),
         ...makeSendMethods({
           applyStepCountDelta,
+          cipher,
           coalesceStepCounts,
           db,
           random,

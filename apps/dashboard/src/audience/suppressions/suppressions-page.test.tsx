@@ -22,7 +22,9 @@ const SUPPRESSIONS = "*/api/organizations/:organizationId/suppressions";
 const suppression = (id: string, email: string, reason: string) => ({
   createdAt: "2026-11-21T09:00:00.000Z",
   email,
+  erased: false,
   id: `sup_01h455vb4pex5vsknk084sn0${id}`,
+  keyedHashPrefix: null,
   reason,
 });
 
@@ -631,7 +633,7 @@ describe("suppressions page", () => {
 
     await expect(screen.findByRole("alert")).resolves.toHaveProperty(
       "textContent",
-      "This suppression came from a bounce, spam complaint, or unsubscribed contact and can’t be removed."
+      "This suppression came from a bounce, spam complaint, unsubscribed contact, or erased contact and can’t be removed."
     );
   });
 
@@ -813,5 +815,66 @@ describe("suppressions page", () => {
     await expect(
       screen.findByText("Too many requests. Wait 42 seconds and try again.")
     ).resolves.toBeTruthy();
+  });
+
+  it("renders GDPR-erased keyed-hash rows as non-removable with the explanatory footer note", async () => {
+    const erasedUnsub = {
+      createdAt: "2026-04-01T14:22:00.000Z",
+      email: null,
+      erased: true,
+      id: "sup_01h455vb4pex5vsknk084sn02s",
+      keyedHashPrefix: "hmac:9f2a4c…8b1e",
+      reason: "unsubscribed",
+    };
+
+    withSuppressions(() => [erasedUnsub, ADA]);
+    renderPage();
+
+    const erasedRow = await screen.findByRole("row", {
+      name: /hmac:9f2a4c…8b1e/u,
+    });
+
+    expect(erasedRow.textContent).toContain("Erased contact");
+    expect(erasedRow.textContent).toContain("Keyed hash");
+    expect(erasedRow.textContent).toContain("Can’t be removed");
+    expect(within(erasedRow).queryByRole("button")).toBeNull();
+    expect(
+      screen.getByText(
+        "Erased contacts store no plaintext email address. Future imports, API upserts, and sends match the organization’s keyed hash and block automatically."
+      )
+    ).toBeTruthy();
+  });
+
+  it("keeps an erased manual suppression row locked with no Remove button", async () => {
+    const erasedManual = {
+      createdAt: "2026-03-28T09:15:00.000Z",
+      email: null,
+      erased: true,
+      id: "sup_01h455vb4pex5vsknk084sn02r",
+      keyedHashPrefix: "hmac:3d71e0…c4a9",
+      reason: "manual",
+    };
+
+    withSuppressions(() => [erasedManual]);
+    renderPage();
+
+    const erasedManualRow = await screen.findByRole("row", {
+      name: /hmac:3d71e0…c4a9/u,
+    });
+
+    expect(erasedManualRow.textContent).toContain("Added by hand");
+    expect(erasedManualRow.textContent).toContain("Can’t be removed");
+    expect(within(erasedManualRow).queryByRole("button")).toBeNull();
+  });
+
+  it("hides the erased-contact footer note when all rows have plaintext emails", async () => {
+    withSuppressions(() => [ADA, BOUNCED]);
+    renderPage();
+
+    await screen.findByRole("row", { name: /ada@/u });
+
+    expect(
+      screen.queryByText(/Erased contacts store no plaintext email address/u)
+    ).toBeNull();
   });
 });

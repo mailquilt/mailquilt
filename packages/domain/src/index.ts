@@ -1480,8 +1480,10 @@ export {
 } from "./suppressions/suppression-errors.ts";
 
 export {
+  formatKeyedHashDisplayPrefix,
   MAX_SUPPRESSIONS_ADDED_AT_ONCE,
   Suppression,
+  SuppressionKeyedHashPrefix,
   SuppressionPage,
   SuppressionsAdded,
 } from "./suppressions/suppression.ts";

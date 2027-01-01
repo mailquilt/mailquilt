@@ -55,7 +55,11 @@ import { ListsLive } from "../src/repositories/lists.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { contacts } from "../src/schema.ts";
-import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
+import {
+  openMigratedDatabase,
+  PostgresLive,
+  testCipherLayer,
+} from "./postgres.ts";
 
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn64a");
 const ORG_B = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn64b");
@@ -89,6 +93,7 @@ const makeFreshDb = Effect.gen(function* createFreshDb() {
     sessionsLayer
   ).pipe(
     Layer.provideMerge(dbLayer),
+    Layer.provide(testCipherLayer),
     Layer.provide(SecureRandom.layerWebCrypto)
   );
 

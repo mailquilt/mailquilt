@@ -958,6 +958,14 @@ const traceSimulationSteps = (input: {
   return traced;
 };
 
+const contactSuppressionMatchSql = (contact: {
+  readonly email: string;
+  readonly emailHash: string | null;
+}) =>
+  contact.emailHash === null
+    ? sql`lower(${suppressions.email}) = lower(${contact.email})`
+    : sql`(lower(${suppressions.email}) = lower(${contact.email}) or ${suppressions.emailHash} = ${contact.emailHash})`;
+
 export const makeSimulateMethod = (db: EffectPgDatabase) =>
   (
     ({
@@ -1000,6 +1008,7 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                 const [contact] = yield* db
                   .select({
                     email: contacts.email,
+                    emailHash: contacts.emailHash,
                     id: contacts.id,
                     optedOutAt: contacts.optedOutAt,
                   })
@@ -1022,7 +1031,7 @@ export const makeSimulateMethod = (db: EffectPgDatabase) =>
                   .where(
                     and(
                       eq(suppressions.organizationId, organization),
-                      sql`lower(${suppressions.email}) = lower(${contact.email})`
+                      contactSuppressionMatchSql(contact)
                     )
                   )
                   .limit(1)

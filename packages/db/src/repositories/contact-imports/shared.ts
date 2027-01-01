@@ -1,4 +1,7 @@
-import type { ImportEmailVerificationResult } from "@repo/core";
+import type {
+  CredentialCipher,
+  ImportEmailVerificationResult,
+} from "@repo/core";
 import type {
   AddressFlag,
   ContactFieldType,
@@ -34,6 +37,7 @@ import { contactImports } from "../../schema.ts";
 export type ContactImportDb = typeof Database.Service;
 
 export interface ContactImportDeps {
+  readonly cipher: CredentialCipher["Service"];
   readonly db: ContactImportDb;
   readonly random: typeof SecureRandom.SecureRandom.Service;
 }

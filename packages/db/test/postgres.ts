@@ -1,6 +1,7 @@
 import { threadId } from "node:worker_threads";
 
 import { PgClient } from "@effect/sql-pg";
+import { credentialCipherLayer } from "@repo/core";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { Context, Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
@@ -13,6 +14,11 @@ import {
   POSTGRES_TEST_COMMAND,
   prepareMigratedTemplate,
 } from "./global-setup.ts";
+
+/** Deterministic AES-256-GCM cipher layer for Postgres repository tests (ADR 0009, ADR 0049). */
+export const testCipherLayer = credentialCipherLayer(
+  Redacted.make(`1:${Buffer.alloc(32, 0x42).toString("base64")}`)
+);
 
 /** The connection URL of a real Postgres from Testcontainers, as its superuser. */
 export class PostgresUrl extends Context.Service<PostgresUrl, string>()(

@@ -45,7 +45,7 @@ import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { SegmentsLive } from "../src/repositories/segments.ts";
 import { contacts } from "../src/schema.ts";
-import { migratedPgLayer, PostgresLive } from "./postgres.ts";
+import { migratedPgLayer, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -77,7 +77,7 @@ const DbOptimizationTestLive = Layer.mergeAll(
   DatabaseLive,
   FakeSessions
 ).pipe(
-  Layer.provide(DatabaseLive),
+  Layer.provide(Layer.mergeAll(DatabaseLive, testCipherLayer)),
   Layer.provide(SecureRandom.layerWebCrypto),
   Layer.provideMerge(migratedPgLayer),
   Layer.provide(PostgresLive)
@@ -1058,7 +1058,7 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
             Layer.fresh(SegmentsLive),
             hydSessions
           ).pipe(
-            Layer.provide(countingDbLayer),
+            Layer.provide(Layer.mergeAll(countingDbLayer, testCipherLayer)),
             Layer.provide(SecureRandom.layerWebCrypto)
           );
 

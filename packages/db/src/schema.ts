@@ -429,6 +429,10 @@ export const organizations = pgTable(
     monthlyHardSendQuota: bigint("monthly_hard_send_quota", {
       mode: "number",
     }),
+    /** Random 32-byte per-Organization HMAC-SHA256 key sealed under `CredentialCipher` (ADR 0009, ADR 0049) for keyed-hash Suppressions. */
+    suppressionHashKeyCiphertext: text("suppression_hash_key_ciphertext"),
+    /** Key version in `ENCRYPTION_KEYS` that sealed `suppression_hash_key_ciphertext`. */
+    suppressionHashKeyVersion: integer("suppression_hash_key_version"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -515,6 +519,14 @@ export const organizations = pgTable(
     check(
       "organizations_monthly_send_quota_order_check",
       sql`${table.monthlySoftSendQuota} is null or ${table.monthlyHardSendQuota} is null or ${table.monthlySoftSendQuota} <= ${table.monthlyHardSendQuota}`
+    ),
+    check(
+      "organizations_suppression_hash_key_pair_check",
+      sql`(${table.suppressionHashKeyCiphertext} is null) = (${table.suppressionHashKeyVersion} is null)`
+    ),
+    check(
+      "organizations_suppression_hash_key_version_check",
+      sql`${table.suppressionHashKeyVersion} is null or ${table.suppressionHashKeyVersion} >= 1`
     ),
   ]
 );
@@ -730,6 +742,8 @@ export const contacts = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
+    /** Per-Organization HMAC-SHA256 digest of normalized lowercase email for index-friendly keyed-hash Suppression matching (ADR 0049). */
+    emailHash: text("email_hash"),
     /** Optional Contact preferred BCP-47 locale (e.g. `de`, `fr-CA`, `ar`) used for multilingual Campaign variant selection and Segments. */
     locale: text("locale"),
     /** Nullable per-Contact open-tracking pixel permission (`null` inherits Org profile). */
@@ -779,6 +793,13 @@ export const contacts = pgTable(
     index("contacts_org_locale_idx")
       .on(table.organizationId, sql`lower(${table.locale})`)
       .where(sql`${table.locale} is not null`),
+    index("contacts_org_email_hash_idx")
+      .on(table.organizationId, table.emailHash)
+      .where(sql`${table.emailHash} is not null`),
+    check(
+      "contacts_email_hash_format_check",
+      sql`${table.emailHash} is null or ${table.emailHash} ~ '^[0-9a-f]{64}$'`
+    ),
     check(
       "contacts_locale_check",
       sql`${table.locale} is null or (${table.locale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.locale}) <= 35)`
@@ -1323,7 +1344,9 @@ export const suppressions = pgTable(
     organizationId: text("organization_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
-    email: text("email").notNull(),
+    email: text("email"),
+    /** Per-Organization HMAC-SHA256 digest of normalized lowercase email (ADR 0049). Always set for new and GDPR-erased Suppressions. */
+    emailHash: text("email_hash"),
     reason: text("reason").notNull(),
     createdAt: createdAt(),
   },
@@ -1349,6 +1372,17 @@ export const suppressions = pgTable(
     uniqueIndex("suppressions_organization_id_email_key").on(
       table.organizationId,
       sql`lower(${table.email})`
+    ),
+    uniqueIndex("suppressions_organization_id_email_hash_key")
+      .on(table.organizationId, table.emailHash)
+      .where(sql`${table.emailHash} is not null`),
+    check(
+      "suppressions_email_or_hash_check",
+      sql`${table.email} is not null or ${table.emailHash} is not null`
+    ),
+    check(
+      "suppressions_email_hash_format_check",
+      sql`${table.emailHash} is null or ${table.emailHash} ~ '^[0-9a-f]{64}$'`
     ),
     check(
       "suppressions_reason_check",

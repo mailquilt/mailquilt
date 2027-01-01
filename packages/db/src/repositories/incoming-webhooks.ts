@@ -71,6 +71,10 @@ import { Database } from "../database.ts";
 import { toContactFieldValueRow } from "../helpers/contact-field-values.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../helpers/suppression-hash.ts";
+import {
   contactConsentEvents,
   contactEvents,
   contactFields,
@@ -595,6 +599,7 @@ export const IncomingWebhooksLive = Layer.effect(
     const subscribeContactToMappedList = (input: {
       readonly contactId: string;
       readonly email: string;
+      readonly emailHash: string;
       readonly listId: IncomingWebhookMapping["listId"];
       readonly onPending: (pending: {
         readonly contactId: ReturnType<typeof ContactIdSchema.make>;
@@ -634,7 +639,7 @@ export const IncomingWebhooksLive = Layer.effect(
           .where(
             and(
               eq(suppressions.organizationId, input.organization),
-              sql`lower(${suppressions.email}) = lower(${input.email})`
+              sql`(lower(${suppressions.email}) = lower(${input.email}) or ${suppressions.emailHash} = ${input.emailHash})`
             )
           )
           .pipe(Effect.orDie);
@@ -884,6 +889,18 @@ export const IncomingWebhooksLive = Layer.effect(
         Effect.gen(function* applyWebhookMapping() {
           const organization = yield* currentOrganizationId;
 
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          const contactEmailHash = computeSuppressionEmailHash(
+            orgKey,
+            input.email
+          );
+
           const deliveryId =
             input.delivery === undefined
               ? undefined
@@ -973,6 +990,7 @@ export const IncomingWebhooksLive = Layer.effect(
                     .insert(contacts)
                     .values({
                       email: input.email,
+                      emailHash: contactEmailHash,
                       id: candidateContactId,
                       organizationId: organization,
                     })
@@ -1014,6 +1032,7 @@ export const IncomingWebhooksLive = Layer.effect(
                 const joinedListId = yield* subscribeContactToMappedList({
                   contactId: contact.id,
                   email: input.email,
+                  emailHash: contactEmailHash,
                   listId: input.listId,
                   onPending: input.onPending,
                   optedOutAt: contact.optedOutAt,

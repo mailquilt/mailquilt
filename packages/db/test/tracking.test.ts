@@ -28,7 +28,7 @@ import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { TrackingEventsLive } from "../src/repositories/tracking.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_tracking_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -118,13 +118,14 @@ const setupTrackingDatabase = Effect.gen(function* setupDb() {
     database,
     SessionLive,
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database)),
     TrackingEventsLive.pipe(Layer.provide(database)),
     CampaignsLive.pipe(
       Layer.provide(database),
+      Layer.provide(testCipherLayer),
       Layer.provide(SecureRandom.layerWebCrypto)
     )
   );

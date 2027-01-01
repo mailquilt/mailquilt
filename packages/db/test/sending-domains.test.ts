@@ -20,7 +20,11 @@ import { MembersLive } from "../src/repositories/members.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { SendingDomainsLive } from "../src/repositories/sending-domains.ts";
-import { openMigratedDatabase, PostgresLive } from "./postgres.ts";
+import {
+  openMigratedDatabase,
+  PostgresLive,
+  testCipherLayer,
+} from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_sdm_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -111,7 +115,7 @@ const setupDatabase = Effect.gen(function* setupSendingDomainsDatabase() {
     sessions,
     MembersLive.pipe(Layer.provide(database)),
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     RateLimiterLive.pipe(Layer.provide(database)),

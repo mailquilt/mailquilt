@@ -905,25 +905,33 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts", (test) => {
           query: {},
         });
 
-        const byEmail = new Map(
-          suppressionsPage.suppressions.map((item) => [item.email, item])
+        assert.strictEqual(suppressionsPage.suppressions.length, 4);
+
+        for (const item of suppressionsPage.suppressions) {
+          assert.isNull(item.email);
+          assert.isTrue(item.erased);
+          assert.match(
+            item.keyedHashPrefix ?? "",
+            /^hmac:[0-9a-f]{6}…[0-9a-f]{4}$/u
+          );
+        }
+
+        const unsubscribedRows = suppressionsPage.suppressions.filter(
+          (item) => item.reason === "unsubscribed"
         );
 
-        const unsubSuppression = byEmail.get("unsub@example.com");
-        const optOutSuppression = byEmail.get("optout@example.com");
-        const bouncedSuppression = byEmail.get("bounced@example.com");
-        const upgradedSuppression = byEmail.get("manual-optout@example.com");
+        const hardBounceRows = suppressionsPage.suppressions.filter(
+          (item) => item.reason === "hard-bounce"
+        );
 
-        assert.strictEqual(unsubSuppression?.reason, "unsubscribed");
-        assert.strictEqual(optOutSuppression?.reason, "unsubscribed");
-        assert.strictEqual(bouncedSuppression?.reason, "hard-bounce");
-        assert.strictEqual(upgradedSuppression?.reason, "unsubscribed");
+        assert.strictEqual(unsubscribedRows.length, 3);
+        assert.strictEqual(hardBounceRows.length, 1);
 
         const removeAttempt = yield* client.suppressions
           .remove({
             params: {
               ...params,
-              suppressionId: unsubSuppression?.id ?? assert.fail(),
+              suppressionId: unsubscribedRows[0]?.id ?? assert.fail(),
             },
           })
           .pipe(Effect.flip);

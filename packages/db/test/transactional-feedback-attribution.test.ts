@@ -3,7 +3,6 @@ import { assert, layer } from "@effect/vitest";
 import {
   asMemberOf,
   asSignedIn,
-  CredentialCipher,
   DeliveryFeedback,
   Sessions,
   TransactionalMessages,
@@ -27,7 +26,7 @@ import { MembersLive } from "../src/repositories/members.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { TransactionalMessagesLive } from "../src/repositories/transactional-messages.ts";
-import { migratedDatabase, PostgresLive } from "./postgres.ts";
+import { migratedDatabase, PostgresLive, testCipherLayer } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_tx_feedback_owner");
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -63,7 +62,7 @@ const setupLayer = () =>
       ownerSessions
     ).pipe(
       Layer.provide(database),
-      Layer.provide(Layer.mock(CredentialCipher, {})),
+      Layer.provide(testCipherLayer),
       Layer.provide(SecureRandom.layerWebCrypto)
     );
 
@@ -73,6 +72,7 @@ const setupLayer = () =>
       authSupport
     ).pipe(
       Layer.provideMerge(database),
+      Layer.provide(testCipherLayer),
       Layer.provide(SecureRandom.layerWebCrypto)
     );
 

@@ -441,7 +441,7 @@ export const SuppressionNotFoundError = SuppressionNotFound.pipe(
   HttpApiSchema.status(404)
 );
 
-/** Only a Suppression a member added (`manual`) can be removed, not one from a bounce, complaint, or deleted unsubscribed Contact. */
+/** Only a non-erased Suppression a member added (`manual`) can be removed, not one from a bounce, complaint, deleted unsubscribed Contact, or GDPR-erased keyed-hash record. */
 export const SuppressionNotRemovableError = SuppressionNotRemovable.pipe(
   HttpApiSchema.status(409)
 );

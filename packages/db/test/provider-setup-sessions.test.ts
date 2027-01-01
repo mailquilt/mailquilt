@@ -26,7 +26,7 @@ const setupProviderSetupSessionsDatabase = Effect.gen(function* setupDb() {
   const repos = Layer.mergeAll(
     pg,
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, cipher)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     ProviderSetupSessionsLive.pipe(

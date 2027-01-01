@@ -1,4 +1,8 @@
-import { currentOrganizationId, TransactionalMessages } from "@repo/core";
+import {
+  CredentialCipher,
+  currentOrganizationId,
+  TransactionalMessages,
+} from "@repo/core";
 import type {
   NewTransactionalMessageRecord,
   QueuedTransactionalMessage,
@@ -47,6 +51,11 @@ import { Database } from "../database.ts";
 import { compareAscii } from "../helpers/compare-ascii.ts";
 import { escapeLikePattern } from "../helpers/like-pattern.ts";
 import { newestFirstPage } from "../helpers/newest-first-page.ts";
+import {
+  computeSuppressionEmailHashes,
+  getOrCreateOrganizationSuppressionHashKey,
+  getOrganizationSuppressionHashKeyIfPresent,
+} from "../helpers/suppression-hash.ts";
 import { suppressAddressesForFeedbackBatch } from "../helpers/suppression-rules.ts";
 import { transactionalMessages } from "../schema.ts";
 
@@ -467,7 +476,30 @@ export const TransactionalMessagesLive = Layer.effect(
   TransactionalMessages,
   Effect.gen(function* transactionalMessagesRepository() {
     const db = yield* Database;
+    const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
+
+    const suppressionHashesForEmails = (
+      organization: OrganizationId,
+      loweredEmails: readonly string[]
+    ) =>
+      Effect.gen(function* computeRecipientHashes() {
+        if (loweredEmails.length === 0) {
+          return [] as const;
+        }
+
+        const orgKey = yield* getOrganizationSuppressionHashKeyIfPresent(
+          db,
+          cipher,
+          organization
+        );
+
+        if (orgKey === null) {
+          return [] as const;
+        }
+
+        return computeSuppressionEmailHashes(orgKey, loweredEmails);
+      });
 
     const findBlockingSuppressionInOrg = (
       organization: OrganizationId,
@@ -482,11 +514,18 @@ export const TransactionalMessagesLive = Layer.effect(
           ...new Set(emails.map((email) => email.toLowerCase())),
         ];
 
+        const hashes = yield* suppressionHashesForEmails(organization, lowered);
+
+        const hashClause =
+          hashes.length === 0
+            ? sql`false`
+            : sql`(email_hash is not null and email_hash = any(${sqlTextArray(hashes)}))`;
+
         const { rows } = yield* db.execute<{ readonly reason: string }>(sql`
           select reason
           from suppressions
           where organization_id = ${organization}
-            and lower(email) = any(${sqlTextArray(lowered)})
+            and (lower(email) = any(${sqlTextArray(lowered)}) or ${hashClause})
             and reason in ('hard-bounce', 'soft-bounce', 'complaint')
           limit 1
         `);
@@ -674,6 +713,32 @@ export const TransactionalMessagesLive = Layer.effect(
         const onlyIfSending = options?.onlyIfSending === true;
         const includePayload = options?.includePayload === true;
 
+        const [claimRecipients] = yield* db
+          .select({
+            bccEmails: transactionalMessages.bccEmails,
+            ccEmails: transactionalMessages.ccEmails,
+            toEmail: transactionalMessages.toEmail,
+          })
+          .from(transactionalMessages)
+          .where(inOrganization(organization, id))
+          .pipe(Effect.orDie);
+
+        const claimHashes =
+          claimRecipients === undefined
+            ? ([] as const)
+            : yield* suppressionHashesForEmails(organization, [
+                claimRecipients.toEmail.toLowerCase(),
+                ...claimRecipients.ccEmails.map((email) => email.toLowerCase()),
+                ...claimRecipients.bccEmails.map((email) =>
+                  email.toLowerCase()
+                ),
+              ]);
+
+        const claimHashClause =
+          claimHashes.length === 0
+            ? sql`false`
+            : sql`(s.email_hash is not null and s.email_hash = any(${sqlTextArray(claimHashes)}))`;
+
         // WARNING: `target` locks the row `for no key update` so concurrent deliveries serialize and EvalPlanQual re-evaluates the committed status, collapsing status, schedule-timestamp, org, and suppression checks (across to/cc/bcc) into one atomic statement while applying 0-day immediate redaction or scheduling retention redaction on terminal failure.
         const { rows } = yield* db.execute<{
           readonly attachments: unknown;
@@ -727,9 +792,12 @@ export const TransactionalMessagesLive = Layer.effect(
                 select s.reason
                 from suppressions s
                 where s.organization_id = ${organization}
-                  and lower(s.email) = any(
-                    select lower(addr)
-                    from unnest(array_prepend(t.to_email, t.cc_emails || t.bcc_emails)) as addr
+                  and (
+                    lower(s.email) = any(
+                      select lower(addr)
+                      from unnest(array_prepend(t.to_email, t.cc_emails || t.bcc_emails)) as addr
+                    )
+                    or ${claimHashClause}
                   )
                   and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                 limit 1
@@ -954,6 +1022,16 @@ export const TransactionalMessagesLive = Layer.effect(
               ];
 
               // WARNING: locks organizations -> provider_connections -> templates in deterministic order with `for key share` while checking suppressions across to/cc/bcc in one round-trip.
+              const guardHashes = yield* suppressionHashesForEmails(
+                organization,
+                loweredRecipients
+              );
+
+              const guardHashClause =
+                guardHashes.length === 0
+                  ? sql`false`
+                  : sql`(s.email_hash is not null and s.email_hash = any(${sqlTextArray(guardHashes)}))`;
+
               const { rows: guardRows } = yield* db
                 .execute<{
                   readonly has_connection: boolean;
@@ -989,7 +1067,7 @@ export const TransactionalMessagesLive = Layer.effect(
                       select s.reason
                       from suppressions s
                       where s.organization_id = ${organization}
-                        and lower(s.email) = any(${sqlTextArray(loweredRecipients)})
+                        and (lower(s.email) = any(${sqlTextArray(loweredRecipients)}) or ${guardHashClause})
                         and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       limit 1
                     ) as suppression_reason,
@@ -1066,6 +1144,16 @@ export const TransactionalMessagesLive = Layer.effect(
               ];
 
               // WARNING: locks organizations -> provider_connections -> templates -> source transactional_messages row `for update` so concurrent failed-job replay clicks serialize and never send duplicate emails.
+              const guardHashes = yield* suppressionHashesForEmails(
+                organization,
+                loweredRecipients
+              );
+
+              const guardHashClause =
+                guardHashes.length === 0
+                  ? sql`false`
+                  : sql`(s.email_hash is not null and s.email_hash = any(${sqlTextArray(guardHashes)}))`;
+
               const { rows: guardRows } = yield* db
                 .execute<{
                   readonly has_connection: boolean;
@@ -1101,7 +1189,7 @@ export const TransactionalMessagesLive = Layer.effect(
                       select s.reason
                       from suppressions s
                       where s.organization_id = ${organization}
-                        and lower(s.email) = any(${sqlTextArray(loweredRecipients)})
+                        and (lower(s.email) = any(${sqlTextArray(loweredRecipients)}) or ${guardHashClause})
                         and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       limit 1
                     ) as suppression_reason,
@@ -1241,6 +1329,16 @@ export const TransactionalMessagesLive = Layer.effect(
                 ),
               ];
 
+              const guardHashes = yield* suppressionHashesForEmails(
+                organization,
+                loweredRecipients
+              );
+
+              const guardHashClause =
+                guardHashes.length === 0
+                  ? sql`false`
+                  : sql`(s.email_hash is not null and s.email_hash = any(${sqlTextArray(guardHashes)}))`;
+
               const { rows: guardRows } = yield* db
                 .execute<{
                   readonly found_connections: number;
@@ -1278,7 +1376,7 @@ export const TransactionalMessagesLive = Layer.effect(
                       select s.reason
                       from suppressions s
                       where s.organization_id = ${organization}
-                        and lower(s.email) = any(${sqlTextArray(loweredRecipients)})
+                        and (lower(s.email) = any(${sqlTextArray(loweredRecipients)}) or ${guardHashClause})
                         and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
                       limit 1
                     ) as suppression_reason,
@@ -1703,87 +1801,100 @@ export const TransactionalMessagesLive = Layer.effect(
 
         const rejectedBounces = toBouncedEntries(rejectedRecipients);
 
-        return db
-          .transaction(() =>
-            Effect.gen(function* recordTransactionalSyncBounce() {
-              const organization = yield* currentOrganizationId;
+        return Effect.gen(function* recordTransactionalSyncBounceOuter() {
+          const organization = yield* currentOrganizationId;
 
-              const hasHardBounce =
-                syncBounce === "hard-bounce" ||
-                rejectedBounces.some((entry) => entry.kind === "hard-bounce");
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
 
-              const hasSoftBounce =
-                syncBounce === "soft-bounce" ||
-                rejectedBounces.some((entry) => entry.kind === "soft-bounce");
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* recordTransactionalSyncBounce() {
+                const hasHardBounce =
+                  syncBounce === "hard-bounce" ||
+                  rejectedBounces.some((entry) => entry.kind === "hard-bounce");
 
-              const [updated] = yield* db
-                .update(transactionalMessages)
-                .set({
-                  ...bodyRetentionSet,
-                  claimedAt: null,
-                  failedAt: atDate,
-                  failureDetail: failure.detail,
-                  failureReason: failure.reason,
-                  hardBouncedAt: hasHardBounce
-                    ? atDate
-                    : transactionalMessages.hardBouncedAt,
-                  softBouncedAt: hasSoftBounce
-                    ? atDate
-                    : transactionalMessages.softBouncedAt,
-                  status: "failed",
-                  updatedAt: atDate,
-                })
-                .where(
-                  and(
-                    inOrganization(organization, id),
-                    eq(transactionalMessages.status, "sending")
+                const hasSoftBounce =
+                  syncBounce === "soft-bounce" ||
+                  rejectedBounces.some((entry) => entry.kind === "soft-bounce");
+
+                const [updated] = yield* db
+                  .update(transactionalMessages)
+                  .set({
+                    ...bodyRetentionSet,
+                    claimedAt: null,
+                    failedAt: atDate,
+                    failureDetail: failure.detail,
+                    failureReason: failure.reason,
+                    hardBouncedAt: hasHardBounce
+                      ? atDate
+                      : transactionalMessages.hardBouncedAt,
+                    softBouncedAt: hasSoftBounce
+                      ? atDate
+                      : transactionalMessages.softBouncedAt,
+                    status: "failed",
+                    updatedAt: atDate,
+                  })
+                  .where(
+                    and(
+                      inOrganization(organization, id),
+                      eq(transactionalMessages.status, "sending")
+                    )
                   )
-                )
-                .returning({
-                  bccEmails: transactionalMessages.bccEmails,
-                  ccEmails: transactionalMessages.ccEmails,
-                  toEmail: transactionalMessages.toEmail,
-                });
+                  .returning({
+                    bccEmails: transactionalMessages.bccEmails,
+                    ccEmails: transactionalMessages.ccEmails,
+                    toEmail: transactionalMessages.toEmail,
+                  });
 
-              if (updated === undefined) {
-                return false;
-              }
+                if (updated === undefined) {
+                  return false;
+                }
 
-              const isSingleRecipient =
-                updated.ccEmails.length === 0 && updated.bccEmails.length === 0;
+                const isSingleRecipient =
+                  updated.ccEmails.length === 0 &&
+                  updated.bccEmails.length === 0;
 
-              let targetEntries: readonly {
-                readonly email: string;
-                readonly kind: SyncBounceKind;
-              }[] = [];
+                let targetEntries: readonly {
+                  readonly email: string;
+                  readonly kind: SyncBounceKind;
+                }[] = [];
 
-              if (rejectedBounces.length > 0) {
-                targetEntries = rejectedBounces;
-              } else if (isSingleRecipient) {
-                targetEntries = [{ email: updated.toEmail, kind: syncBounce }];
-              }
+                if (rejectedBounces.length > 0) {
+                  targetEntries = rejectedBounces;
+                } else if (isSingleRecipient) {
+                  targetEntries = [
+                    { email: updated.toEmail, kind: syncBounce },
+                  ];
+                }
 
-              if (targetEntries.length > 0) {
-                yield* upsertTransactionalRecipientBounces(
-                  db,
-                  organization,
-                  id,
-                  atDate,
-                  targetEntries
-                );
+                if (targetEntries.length > 0) {
+                  yield* upsertTransactionalRecipientBounces(
+                    db,
+                    organization,
+                    id,
+                    atDate,
+                    targetEntries
+                  );
 
-                yield* suppressAddressesForFeedbackBatch(
-                  db,
-                  random,
-                  organization,
-                  targetEntries
-                );
-              }
+                  yield* suppressAddressesForFeedbackBatch(
+                    db,
+                    orgKey,
+                    random,
+                    organization,
+                    targetEntries
+                  );
+                }
 
-              return true;
-            })
-          )
-          .pipe(Effect.orDie);
+                return true;
+              })
+            )
+            .pipe(Effect.orDie);
+        });
       },
 
       recordSent: (id, providerMessageId, at, rejectedRecipients) => {
@@ -1832,53 +1943,63 @@ export const TransactionalMessagesLive = Layer.effect(
           (entry) => entry.kind === "soft-bounce"
         );
 
-        return db
-          .transaction(() =>
-            Effect.gen(function* recordTransactionalSentWithBounces() {
-              const organization = yield* currentOrganizationId;
+        return Effect.gen(function* recordTransactionalSentWithBouncesOuter() {
+          const organization = yield* currentOrganizationId;
 
-              const [updated] = yield* db
-                .update(transactionalMessages)
-                .set({
-                  ...baseSet,
-                  hardBouncedAt: hasHardBounce
-                    ? atDate
-                    : transactionalMessages.hardBouncedAt,
-                  softBouncedAt: hasSoftBounce
-                    ? atDate
-                    : transactionalMessages.softBouncedAt,
-                })
-                .where(
-                  and(
-                    inOrganization(organization, id),
-                    eq(transactionalMessages.status, "sending")
+          const orgKey = yield* getOrCreateOrganizationSuppressionHashKey(
+            db,
+            cipher,
+            random,
+            organization
+          );
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* recordTransactionalSentWithBounces() {
+                const [updated] = yield* db
+                  .update(transactionalMessages)
+                  .set({
+                    ...baseSet,
+                    hardBouncedAt: hasHardBounce
+                      ? atDate
+                      : transactionalMessages.hardBouncedAt,
+                    softBouncedAt: hasSoftBounce
+                      ? atDate
+                      : transactionalMessages.softBouncedAt,
+                  })
+                  .where(
+                    and(
+                      inOrganization(organization, id),
+                      eq(transactionalMessages.status, "sending")
+                    )
                   )
-                )
-                .returning({ id: transactionalMessages.id });
+                  .returning({ id: transactionalMessages.id });
 
-              if (updated === undefined) {
-                return false;
-              }
+                if (updated === undefined) {
+                  return false;
+                }
 
-              yield* upsertTransactionalRecipientBounces(
-                db,
-                organization,
-                id,
-                atDate,
-                bouncedEntries
-              );
+                yield* upsertTransactionalRecipientBounces(
+                  db,
+                  organization,
+                  id,
+                  atDate,
+                  bouncedEntries
+                );
 
-              yield* suppressAddressesForFeedbackBatch(
-                db,
-                random,
-                organization,
-                bouncedEntries
-              );
+                yield* suppressAddressesForFeedbackBatch(
+                  db,
+                  orgKey,
+                  random,
+                  organization,
+                  bouncedEntries
+                );
 
-              return true;
-            })
-          )
-          .pipe(Effect.orDie);
+                return true;
+              })
+            )
+            .pipe(Effect.orDie);
+        });
       },
 
       redactExpiredBodies: (now) =>

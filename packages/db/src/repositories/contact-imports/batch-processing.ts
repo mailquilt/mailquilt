@@ -21,11 +21,25 @@ import {
   newSubscriptionId,
   newTagId,
 } from "@repo/domain";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { toContactFieldValueRow } from "../../helpers/contact-field-values.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrCreateOrganizationSuppressionHashKey,
+} from "../../helpers/suppression-hash.ts";
 import { upsertSuppressionsBatch } from "../../helpers/suppression-rules.ts";
 import {
   contactConsentEvents,
@@ -327,6 +341,7 @@ const insertTrackingEventsForNewContacts = (
   });
 
 export const makeBatchProcessingMethods = ({
+  cipher,
   db,
   random,
 }: ContactImportDeps) => {
@@ -334,6 +349,7 @@ export const makeBatchProcessingMethods = ({
 
   const resolveBatchContacts = (
     organization: OrganizationId,
+    orgKey: Uint8Array,
     mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
   ) =>
     Effect.gen(function* upsertContacts() {
@@ -541,6 +557,10 @@ export const makeBatchProcessingMethods = ({
 
       const insertEmails = toInsert.map((entry) => entry.email);
 
+      const insertEmailHashes = toInsert.map((entry) =>
+        computeSuppressionEmailHash(orgKey, entry.email)
+      );
+
       const insertLocales = toInsert.map((entry) => entry.locale ?? null);
 
       const insertOpenPixelAllowed = toInsert.map(
@@ -571,6 +591,7 @@ export const makeBatchProcessingMethods = ({
             id,
             organization_id,
             email,
+            email_hash,
             locale,
             open_pixel_allowed,
             click_profiling_allowed,
@@ -582,6 +603,7 @@ export const makeBatchProcessingMethods = ({
             u.id,
             ${organization},
             u.email,
+            u.email_hash,
             u.locale,
             u.open_pixel_allowed,
             u.click_profiling_allowed,
@@ -591,13 +613,14 @@ export const makeBatchProcessingMethods = ({
           from unnest(
             ${sql.param(newIds)}::text[],
             ${sql.param(insertEmails)}::text[],
+            ${sql.param(insertEmailHashes)}::text[],
             ${sql.param(insertLocales)}::text[],
             ${sql.param(insertOpenPixelAllowed)}::boolean[],
             ${sql.param(insertClickProfilingAllowed)}::boolean[],
             ${sql.param(insertFlagsJson)}::jsonb[],
             ${sql.param(insertStatuses)}::text[],
             ${sql.param(insertVerifiedAts)}::timestamptz[]
-          ) as u(id, email, locale, open_pixel_allowed, click_profiling_allowed, flags_json, status, verified_at)
+          ) as u(id, email, email_hash, locale, open_pixel_allowed, click_profiling_allowed, flags_json, status, verified_at)
           on conflict do nothing
           returning id, lower(email) as "lowerEmail"
         `)
@@ -775,6 +798,7 @@ export const makeBatchProcessingMethods = ({
 
   const insertBatchSuppressions = (
     organization: OrganizationId,
+    orgKey: Uint8Array,
     suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>
   ) =>
     Effect.gen(function* insertSuppressions() {
@@ -804,6 +828,7 @@ export const makeBatchProcessingMethods = ({
       )) {
         const upserted = yield* upsertSuppressionsBatch(
           db,
+          orgKey,
           random,
           organization,
           chunk
@@ -1293,6 +1318,7 @@ export const makeBatchProcessingMethods = ({
 
   const resolveEligibleSubscribedContactIds = (
     organization: OrganizationId,
+    orgKey: Uint8Array,
     importId: ContactImportId,
     mapping: ContactImportMapping,
     mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
@@ -1324,23 +1350,48 @@ export const makeBatchProcessingMethods = ({
         return [];
       }
 
-      // WARNING: enforce cross-batch monotonic precedence so Contacts with any persisted suppression (including manual) are never re-subscribed or queued for confirmation emails.
+      // WARNING: enforce cross-batch monotonic precedence so Contacts with any persisted suppression (including manual and GDPR-erased keyed-hash rows) are never re-subscribed or queued for confirmation emails.
+      const lowerByHash = new Map<string, string>();
+      const candidateHashes: string[] = [];
+
+      for (const lowerEmail of candidateLowerEmails) {
+        const hash = computeSuppressionEmailHash(orgKey, lowerEmail);
+        lowerByHash.set(hash, lowerEmail);
+        candidateHashes.push(hash);
+      }
+
       const persistedSuppressions = yield* db
         .select({
-          lowerEmail: sql<string>`lower(${suppressions.email})`,
+          emailHash: suppressions.emailHash,
+          lowerEmail: sql<string | null>`lower(${suppressions.email})`,
         })
         .from(suppressions)
         .where(
           and(
             eq(suppressions.organizationId, organization),
-            inArray(sql`lower(${suppressions.email})`, candidateLowerEmails)
+            or(
+              inArray(sql`lower(${suppressions.email})`, candidateLowerEmails),
+              inArray(suppressions.emailHash, candidateHashes)
+            )
           )
         )
         .pipe(Effect.orDie);
 
-      const suppressedLowerEmails = new Set(
-        persistedSuppressions.map((row) => row.lowerEmail)
-      );
+      const suppressedLowerEmails = new Set<string>();
+
+      for (const row of persistedSuppressions) {
+        if (row.lowerEmail !== null) {
+          suppressedLowerEmails.add(row.lowerEmail);
+        }
+
+        if (row.emailHash !== null) {
+          const matchedLower = lowerByHash.get(row.emailHash);
+
+          if (matchedLower !== undefined) {
+            suppressedLowerEmails.add(matchedLower);
+          }
+        }
+      }
 
       const { rows: priorDisqualifiedRows } = yield* db
         .execute<{ readonly lowerEmail: string }>(sql`
@@ -1379,6 +1430,7 @@ export const makeBatchProcessingMethods = ({
 
   const subscribeBatchContacts = (
     organization: OrganizationId,
+    orgKey: Uint8Array,
     importId: ContactImportId,
     mapping: ContactImportMapping,
     targetLists: readonly {
@@ -1402,6 +1454,7 @@ export const makeBatchProcessingMethods = ({
       // WARNING: Opted-out Contacts, non-subscribed/unsubscribed/suppressed rows are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
       const eligibleContactIds = yield* resolveEligibleSubscribedContactIds(
         organization,
+        orgKey,
         importId,
         mapping,
         mergedByLowerEmail,
@@ -1645,7 +1698,14 @@ export const makeBatchProcessingMethods = ({
                 and not exists (
                   select 1 from suppressions as x
                   where x.organization_id = ${organization}
-                    and lower(x.email) = lower(c.email)
+                    and (
+                      lower(x.email) = lower(c.email)
+                      or (
+                        x.email_hash is not null
+                        and c.email_hash is not null
+                        and x.email_hash = c.email_hash
+                      )
+                    )
                 )
             )
             select
@@ -2007,6 +2067,14 @@ export const makeBatchProcessingMethods = ({
             }
           }
 
+          const preloadedOrgKey =
+            yield* getOrCreateOrganizationSuppressionHashKey(
+              db,
+              cipher,
+              random,
+              organization
+            );
+
           const attempt = yield* db
             .transaction(() =>
               Effect.gen(function* runBatch() {
@@ -2120,6 +2188,7 @@ export const makeBatchProcessingMethods = ({
 
                 const batchSuppressed = yield* insertBatchSuppressions(
                   organization,
+                  preloadedOrgKey,
                   suppressionsByLowerEmail
                 );
 
@@ -2140,6 +2209,7 @@ export const makeBatchProcessingMethods = ({
                   const { batchCreated: created, contactByLowerEmail } =
                     yield* resolveBatchContacts(
                       organization,
+                      preloadedOrgKey,
                       mergedByLowerEmail
                     );
 
@@ -2176,6 +2246,7 @@ export const makeBatchProcessingMethods = ({
 
                   const subscribed = yield* subscribeBatchContacts(
                     organization,
+                    preloadedOrgKey,
                     id,
                     mapping,
                     targetLists,

@@ -158,7 +158,7 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     OrganizationsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, cipher)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     ApiKeysLive.pipe(
@@ -187,7 +187,7 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
     PreferencesLive.pipe(Layer.provide(database)),
     RateLimiterLive.pipe(Layer.provide(database)),
     CampaignsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, cipher)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     SendingDomainsLive.pipe(
@@ -195,16 +195,16 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     SignupFormsLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, cipher)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     TransactionalMessagesLive.pipe(
-      Layer.provide(database),
+      Layer.provide(Layer.mergeAll(database, cipher)),
       Layer.provide(SecureRandom.layerWebCrypto)
     )
   );
 
-  return { repos, url };
+  return { cipher, repos, url };
 });
 
 layer(PostgresLive, { timeout: "2 minutes" })(
@@ -1416,7 +1416,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
       "serializes concurrent role demotion/removal against in-flight privileged mutations without deadlock",
       () =>
         Effect.gen(function* serializesRoleRevocationAndPrivilegedMutations() {
-          const { url } = yield* setupDatabase;
+          const { cipher, url } = yield* setupDatabase;
           const secondOwnerId = UserIdSchema.make("usr_lock_owner_2");
           const connA = PgClient.layer({ url: Redacted.make(url) });
           const connB = PgClient.layer({ url: Redacted.make(url) });
@@ -1440,7 +1440,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               pg,
               sessions,
               OrganizationsLive.pipe(
-                Layer.provide(database),
+                Layer.provide(Layer.mergeAll(database, cipher)),
                 Layer.provide(SecureRandom.layerWebCrypto)
               ),
               InvitationsLive.pipe(
@@ -1914,7 +1914,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
       "AutomationsLive.enrollMatching takes zero locks on organizations when an Organization has no matching active Automations and avoids FOR SHARE on organizations when enrolling",
       () =>
         Effect.gen(function* enrollMatchingAvoidsOrgShareLocks() {
-          const { url } = yield* setupDatabase;
+          const { cipher, url } = yield* setupDatabase;
 
           const contactId = ContactIdSchema.make(
             "cnt_01h455vb4pex5vsknk084sn09z"
@@ -1939,12 +1939,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             connB,
             sessions,
             OrganizationsLive.pipe(
-              Layer.provide(databaseB),
+              Layer.provide(Layer.mergeAll(databaseB, cipher)),
               Layer.provide(SecureRandom.layerWebCrypto)
             ),
             RateLimiterLive.pipe(Layer.provide(databaseB)),
             AutomationsLive.pipe(
-              Layer.provide(databaseB),
+              Layer.provide(Layer.mergeAll(databaseB, cipher)),
               Layer.provide(SecureRandom.layerWebCrypto)
             )
           );
@@ -2122,7 +2122,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
       "recordSendStepFailed persists in-flight synchronous bounce Suppressions and transitions paused runs to failed without double-counting exited archived runs",
       () =>
         Effect.gen(function* recordSendStepFailedAcrossPauseAndArchive() {
-          const { url } = yield* setupDatabase;
+          const { cipher, url } = yield* setupDatabase;
           const pg = PgClient.layer({ url: Redacted.make(url) });
           const database = DatabaseLive.pipe(Layer.provideMerge(pg));
 
@@ -2141,12 +2141,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             pg,
             sessions,
             OrganizationsLive.pipe(
-              Layer.provide(database),
+              Layer.provide(Layer.mergeAll(database, cipher)),
               Layer.provide(SecureRandom.layerWebCrypto)
             ),
             RateLimiterLive.pipe(Layer.provide(database)),
             AutomationsLive.pipe(
-              Layer.provide(database),
+              Layer.provide(Layer.mergeAll(database, cipher)),
               Layer.provide(SecureRandom.layerWebCrypto)
             )
           );
