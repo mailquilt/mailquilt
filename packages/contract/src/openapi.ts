@@ -365,6 +365,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updateTrackingDomain",
   "organizations.updateTransactionalSettings",
   "organizations.updateTwoFactorPolicy",
+  "organizations.updateTrackingPrivacyProfile",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
   "providerConnections.configurePostmarkWebhooks",
@@ -1010,6 +1011,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Enables or disables Organization-required two-factor authentication for browser sessions and MCP OAuth grants (API keys remain exempt). Requires owner or admin role, a sign-in within the last 10 minutes, and enrolled 2FA on the caller's own account when enabling.",
       summary: "Update two-factor authentication policy",
+    },
+  ],
+  [
+    "organizations.updateTrackingPrivacyProfile",
+    {
+      description:
+        "Updates the Organization's default tracking privacy profile (`standard` or `strict_default_off` for Quebec Law 25 and French CNIL compliance). Under `strict_default_off`, open-tracking pixels and individualized click redirects stay off unless a Contact explicitly opts in. Requires owner or admin role.",
+      summary: "Update tracking privacy profile",
     },
   ],
   [

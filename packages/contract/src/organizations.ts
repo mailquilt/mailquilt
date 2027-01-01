@@ -18,6 +18,7 @@ import {
   SidebarCounts,
   TrackingDomainCloudflareDnsResult,
   TrackingDomainConnectCompleteResult,
+  TrackingPrivacyProfileSchema,
   TransactionalBodyRetentionDays,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -439,6 +440,27 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           requireTwoFactor: Schema.Boolean,
         }),
         success: OrganizationTwoFactorPolicy,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateTrackingPrivacyProfile",
+      "/organizations/:organizationId/tracking-privacy",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          trackingPrivacyProfile: TrackingPrivacyProfileSchema,
+        }),
+        success: Organization,
       }
     )
   )

@@ -701,6 +701,15 @@ export {
   TransactionalBodyRetentionDays,
 } from "./organizations/organization.ts";
 
+export {
+  parseCsvTrackingConsentValue,
+  resolveEffectiveTrackingConsent,
+  TrackingConsentEventMetadataSchema,
+  TrackingPrivacyProfileSchema,
+} from "./organizations/tracking-privacy.ts";
+
+export type { TrackingPrivacyProfile } from "./organizations/tracking-privacy.ts";
+
 export type { OnboardingGoal, Role } from "./organizations/organization.ts";
 
 export {

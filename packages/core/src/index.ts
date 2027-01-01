@@ -521,6 +521,7 @@ export {
   updatePublicArchiveSettings,
   updateRecipientSettings,
   updateTrackingDomain,
+  updateTrackingPrivacyProfile,
   updateTransactionalSettings,
 } from "./organizations/organizations.ts";
 
@@ -657,6 +658,7 @@ export {
   stopAllFromPreferences,
   subscribeToList,
   unsubscribeFromList,
+  updateTrackingFromPreferences,
 } from "./lists/preferences.ts";
 
 export type {

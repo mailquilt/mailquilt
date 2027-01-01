@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { ConsentArtifactIdSchema, ListIdSchema } from "../ids.ts";
 import { ListName } from "../lists/list.ts";
+import { TrackingConsentEventMetadataSchema } from "../organizations/tracking-privacy.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import { ConsentUtmSchema } from "./consent-artifact.ts";
 import type { ConsentUtm } from "./consent-artifact.ts";
@@ -134,6 +135,7 @@ export const ConsentEventActionSchema = Schema.Literals([
   "unsubscribed",
   "opted_out",
   "opt_out_lifted",
+  "tracking_consent_updated",
 ]);
 
 export type ConsentEventAction = typeof ConsentEventActionSchema.Type;
@@ -182,6 +184,7 @@ export class ConsentEvent extends Schema.Class<ConsentEvent>("ConsentEvent")({
   ipAddress: Schema.NullOr(ConsentIpAddress),
   listId: Schema.NullOr(ListIdSchema),
   listName: Schema.NullOr(ListName),
+  metadata: Schema.NullOr(TrackingConsentEventMetadataSchema),
   occurredAt: Schema.DateTimeUtc,
   source: ConsentEventSourceSchema,
   userAgent: Schema.NullOr(ConsentUserAgent),

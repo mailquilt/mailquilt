@@ -67,6 +67,7 @@ const makeOrganization = () =>
     onboardingGoal: null,
     ownBillingAccount: true,
     requireTwoFactor: false,
+    trackingPrivacyProfile: "standard",
     postalAddress: null,
     publicArchiveDescription: null,
     publicArchiveEnabled: false,

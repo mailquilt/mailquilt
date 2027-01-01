@@ -1065,6 +1065,78 @@ const buildDuplicatedAbTestJson = (
     return yield* encodeAbTestSummaryJson(updatedAb).pipe(Effect.orDie);
   });
 
+const loadTrackingDeliveryCounts = (
+  db: EffectPgDatabase,
+  input: {
+    readonly campaignId: CampaignId;
+    readonly delivered: number;
+    readonly organization: OrganizationId;
+    readonly recipientsPrunedAt: Date | null;
+    readonly trackClicks: boolean;
+    readonly trackOpens: boolean;
+  }
+) =>
+  Effect.gen(function* countTrackingDeliveryStats() {
+    if (
+      input.delivered <= 0 ||
+      input.recipientsPrunedAt !== null ||
+      !(input.trackOpens || input.trackClicks)
+    ) {
+      return {
+        trackedDeliveredCount: input.delivered,
+        untrackedDeliveredCount: 0,
+      };
+    }
+
+    const { rows } = yield* db
+      .execute<{
+        readonly click_untracked_delivered: number;
+        readonly untracked_delivered: number;
+      }>(sql`
+        select
+          count(*) filter (
+            where status = 'sent'
+              and hard_bounced_at is null
+              and soft_bounced_at is null
+              and (
+                (${input.trackOpens} and not open_tracking_enabled)
+                or (${input.trackClicks} and not click_tracking_enabled)
+              )
+          )::int as untracked_delivered,
+          count(*) filter (
+            where status = 'sent'
+              and hard_bounced_at is null
+              and soft_bounced_at is null
+              and (${input.trackClicks} and not click_tracking_enabled)
+          )::int as click_untracked_delivered
+        from campaign_recipients
+        where organization_id = ${input.organization}
+          and campaign_id = ${input.campaignId}
+      `)
+      .pipe(Effect.orDie);
+
+    const untrackedDeliveredCount = Math.min(
+      input.delivered,
+      rows[0]?.untracked_delivered ?? 0
+    );
+
+    const clickUntrackedDelivered = Math.min(
+      input.delivered,
+      rows[0]?.click_untracked_delivered ?? 0
+    );
+
+    const trackedDeliveredCount = Math.max(
+      0,
+      input.delivered -
+        (input.trackClicks ? clickUntrackedDelivered : untrackedDeliveredCount)
+    );
+
+    return {
+      trackedDeliveredCount,
+      untrackedDeliveredCount,
+    };
+  });
+
 const buildCampaignAbReport = (options: {
   readonly db: EffectPgDatabase;
   readonly id: CampaignId;
@@ -2166,6 +2238,8 @@ export const makeCampaignCrudMethods = (deps: {
             softBounced: campaignTotals.softBounced,
             status: campaigns.status,
             syncBounced: campaignTotals.syncBounced,
+            trackClicks: campaigns.trackClicks,
+            trackOpens: campaigns.trackOpens,
             unsubscribed: campaignTotals.unsubscribed,
           })
           .from(campaigns)
@@ -2269,6 +2343,17 @@ export const makeCampaignCrudMethods = (deps: {
         const syncBounced = row.syncBounced ?? 0;
         const complained = row.complained ?? 0;
         const asyncBounced = Math.max(0, bounced - syncBounced);
+        const delivered = Math.max(0, sent - asyncBounced);
+
+        const { trackedDeliveredCount, untrackedDeliveredCount } =
+          yield* loadTrackingDeliveryCounts(db, {
+            campaignId: id,
+            delivered,
+            organization,
+            recipientsPrunedAt: row.recipientsPrunedAt,
+            trackClicks: row.trackClicks,
+            trackOpens: row.trackOpens,
+          });
 
         const currentConnectionCapable =
           row.connectionProvider !== null &&
@@ -2297,7 +2382,7 @@ export const makeCampaignCrudMethods = (deps: {
           bounced,
           clicked: row.clicked ?? 0,
           complained,
-          delivered: Math.max(0, sent - asyncBounced),
+          delivered,
           failed: row.recipientsFailed,
           feedbackTracked,
           hardBounced: row.hardBounced ?? 0,
@@ -2309,7 +2394,9 @@ export const makeCampaignCrudMethods = (deps: {
           reviewClicks: row.reviewClicks ?? 0,
           sent,
           softBounced: row.softBounced ?? 0,
+          trackedDeliveredCount,
           unsubscribed: row.unsubscribed ?? 0,
+          untrackedDeliveredCount,
         }).pipe(Effect.orDie);
       }),
 

@@ -138,6 +138,26 @@ const OptedOutSegmentPredicateSchema = Schema.Struct({
   value: Schema.Boolean,
 }).annotate({ identifier: "OptedOutSegmentPredicate" });
 
+const OpenPixelAllowedSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("open_pixel_allowed"),
+  operator: Schema.Literal("eq"),
+  value: Schema.Boolean,
+}).annotate({
+  description:
+    "Matches Contacts by effective open-tracking pixel permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`.",
+  identifier: "OpenPixelAllowedSegmentPredicate",
+});
+
+const ClickProfilingAllowedSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("click_profiling_allowed"),
+  operator: Schema.Literal("eq"),
+  value: Schema.Boolean,
+}).annotate({
+  description:
+    "Matches Contacts by effective click-profiling permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`.",
+  identifier: "ClickProfilingAllowedSegmentPredicate",
+});
+
 const EngagementCountMetricSchema = Schema.Literals([
   "sent_count",
   "opened_count",
@@ -359,6 +379,8 @@ export const SegmentPredicateSchema = Schema.Union([
   TagSegmentPredicateSchema,
   ListSubscriptionSegmentPredicateSchema,
   OptedOutSegmentPredicateSchema,
+  OpenPixelAllowedSegmentPredicateSchema,
+  ClickProfilingAllowedSegmentPredicateSchema,
   EngagementSegmentPredicateSchema,
 ]).annotate({ identifier: "SegmentPredicate" });
 

@@ -62,6 +62,8 @@ const ADA = {
   fields: { plan: "pro" },
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   optedOutAt: null,
+  openPixelAllowed: null,
+  clickProfilingAllowed: null,
   subscriptions: [
     {
       consentSource: "member",

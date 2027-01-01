@@ -707,6 +707,8 @@ describe("MCP contacts:read scope enforcement", () => {
                 links: [],
                 opened: 0,
                 opensInflatedByPrivacyProtection: false,
+                trackedDeliveredCount: 0,
+                untrackedDeliveredCount: 0,
                 reviewClicks: 0,
                 sent: 10,
                 softBounced: 0,

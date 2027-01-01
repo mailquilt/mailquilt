@@ -40,6 +40,8 @@ const makeReport = (overrides?: Partial<typeof CampaignReport.Type>) =>
     links: [],
     opened: 0,
     opensInflatedByPrivacyProtection: false,
+    trackedDeliveredCount: 0,
+    untrackedDeliveredCount: 0,
     reviewClicks: 0,
     sent: 100,
     softBounced: 0,

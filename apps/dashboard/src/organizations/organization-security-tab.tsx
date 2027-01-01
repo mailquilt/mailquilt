@@ -1,6 +1,10 @@
 import { Banner, LinkButton, Switch } from "@cloudflare/kumo";
 import { hasRole } from "@repo/domain";
-import type { Organization, SecurityEventId } from "@repo/domain";
+import type {
+  Organization,
+  SecurityEventId,
+  TrackingPrivacyProfile,
+} from "@repo/domain";
 import { useId } from "react";
 
 import {
@@ -11,9 +15,12 @@ import {
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { RecentSignInErrorBanner } from "../auth/recent-sign-in-notice.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useSyncedDraft } from "../forms/use-synced-draft.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -22,6 +29,7 @@ import type { SecurityEventsFilter } from "./security-events-api.ts";
 import {
   useOrganizationTwoFactorPolicy,
   useUpdateOrganizationTwoFactorPolicy,
+  useUpdateTrackingPrivacyProfile,
 } from "./two-factor-policy-api.ts";
 
 const accountTwoFactorHref = (returnPath = "/settings?tab=security") =>
@@ -262,10 +270,140 @@ const OrganizationTwoFactorSection = ({
   );
 };
 
+const trackingPrivacyErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t update the tracking privacy profile. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can change the tracking privacy profile.",
+    },
+  });
+
+const TrackingPrivacySection = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const canManage = hasRole(organization.role, "admin");
+  const toasts = useConfirmationToast();
+  const update = useUpdateTrackingPrivacyProfile(organization.id);
+
+  const synced = useSyncedDraft<TrackingPrivacyProfile>(
+    organization.trackingPrivacyProfile,
+    { resetKey: organization.id }
+  );
+
+  if (!canManage) {
+    return (
+      <SettingsSection
+        about="Default open-pixel and click-link measurement policy when a contact has no explicit tracking preference."
+        title="Tracking privacy"
+      >
+        <div className="flex flex-col gap-4">
+          <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <dt className="text-kumo-subtle">Tracking privacy profile</dt>
+              <dd className="font-medium text-kumo-strong">
+                {organization.trackingPrivacyProfile === "strict_default_off"
+                  ? "Strict default-off"
+                  : "Standard"}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-sm text-kumo-subtle">
+            Only organization owners and admins can change this profile.
+          </p>
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (update.isPending || !synced.isDirty) {
+      return;
+    }
+
+    update.reset();
+    update.mutate(synced.draft, {
+      onSuccess: (saved) => {
+        synced.markSaved(saved.trackingPrivacyProfile);
+        toasts.add({
+          title:
+            saved.trackingPrivacyProfile === "strict_default_off"
+              ? "Set tracking privacy to strict default-off"
+              : "Set tracking privacy to standard",
+        });
+      },
+    });
+  };
+
+  return (
+    <SettingsSection
+      about="Default open-pixel and click-link measurement policy when a contact has no explicit tracking preference."
+      title="Tracking privacy"
+    >
+      <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+        <CardRadioGroup<TrackingPrivacyProfile>
+          legend="Tracking privacy profile"
+          onValueChange={(next) => {
+            if (next === "standard" || next === "strict_default_off") {
+              synced.setDraft(next);
+
+              if (update.isError) {
+                update.reset();
+              }
+            }
+          }}
+          orientation="vertical"
+          value={synced.draft}
+        >
+          <Radio.Item
+            description="Open pixels and click links follow each campaign’s tracking settings unless a contact opts out."
+            label="Standard"
+            value="standard"
+          />
+          <Radio.Item
+            description="Open pixels and personalized click redirects stay off by default unless a contact explicitly opts in. Unsubscribe and preference links always work."
+            label={
+              <span className="flex flex-wrap items-center gap-2">
+                <span>Strict default-off</span>
+                <SquareChip>Quebec Law 25 / CNIL</SquareChip>
+              </span>
+            }
+            value="strict_default_off"
+          />
+        </CardRadioGroup>
+        {update.isError ? (
+          <Banner
+            role="alert"
+            title={trackingPrivacyErrorMessage(update.error)}
+            variant="error"
+          />
+        ) : null}
+        <div className="mq-form-end">
+          <BusyButton
+            busy={update.isPending}
+            busyLabel="Saving changes…"
+            disabled={!synced.isDirty}
+            type="submit"
+            variant="primary"
+          >
+            Save changes
+          </BusyButton>
+        </div>
+      </form>
+    </SettingsSection>
+  );
+};
+
 /**
- * Organization Security tab: two-factor authentication policy for all roles
- * (read-only for members, toggle for admins/owners) plus the owner-only
- * 90-day Security event log directly underneath.
+ * Organization Security tab: two-factor authentication policy and tracking
+ * privacy profile for all roles (read-only for members, editable for
+ * admins/owners) plus the owner-only 90-day Security event log directly
+ * underneath.
  */
 export const OrganizationSecurityTab = ({
   filter,
@@ -283,6 +421,9 @@ export const OrganizationSecurityTab = ({
   return (
     <div className="flex flex-col gap-8">
       <OrganizationTwoFactorSection organization={organization} />
+      <div className="border-t border-kumo-hairline pt-8">
+        <TrackingPrivacySection organization={organization} />
+      </div>
       {isOwner ? (
         <div className="flex flex-col gap-4 border-t border-kumo-hairline pt-8">
           <h2 className="font-display text-display-xs font-semibold text-kumo-strong">

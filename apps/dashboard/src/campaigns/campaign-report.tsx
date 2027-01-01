@@ -1036,18 +1036,27 @@ const EngagementClickMetrics = ({
 
   const hasNonHumanClicks = report.botClicks > 0 || report.reviewClicks > 0;
   const showRawClicksRow = report.clicked > 0 || hasNonHumanClicks;
+  const hasPrivacyUntracked = report.untrackedDeliveredCount > 0;
 
-  const verifiedHumanDetail =
+  const clickDenominator = hasPrivacyUntracked
+    ? report.trackedDeliveredCount
+    : report.delivered;
+
+  const baseVerifiedHumanDetail =
     hasNonHumanClicks || report.clicked === 0
       ? "Excludes automated scanner and prefetch clicks"
       : "No automated bot clicks detected";
+
+  const verifiedHumanDetail = hasPrivacyUntracked
+    ? `${formatCount(report.humanClicked)} of ${formatCount(clickDenominator)} tracked deliveries`
+    : baseVerifiedHumanDetail;
 
   return (
     <>
       <LedgerRow
         detail={verifiedHumanDetail}
         label="Verified human clicks"
-        rate={pct(report.humanClicked, report.delivered)}
+        rate={pct(report.humanClicked, clickDenominator)}
         tone="ink"
         value={report.humanClicked}
       />
@@ -1058,7 +1067,7 @@ const EngagementClickMetrics = ({
             report.reviewClicks
           )}
           label="Raw clicks"
-          rate={pct(report.clicked, report.delivered)}
+          rate={pct(report.clicked, clickDenominator)}
           tone="grey"
           value={report.clicked}
         />
@@ -1240,6 +1249,15 @@ const ReportLedger = ({
                 report={report}
                 trackClicks={campaign.trackClicks}
               />
+              {report.untrackedDeliveredCount > 0 ? (
+                <LedgerRow
+                  detail="Delivered without tracking pixels or personalized click links"
+                  label="Privacy-protected (untracked)"
+                  rate={pct(report.untrackedDeliveredCount, report.delivered)}
+                  tone="pale"
+                  value={report.untrackedDeliveredCount}
+                />
+              ) : null}
             </>
           ) : (
             <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-3">
@@ -1261,6 +1279,27 @@ const ReportLedger = ({
           connection={connection}
         />
       )}
+
+      {report.untrackedDeliveredCount > 0 ? (
+        <div
+          className="rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-3 text-sm text-kumo-default"
+          role="status"
+        >
+          <span className="font-medium text-kumo-strong">
+            {formatCount(report.untrackedDeliveredCount)}{" "}
+            {report.untrackedDeliveredCount === 1
+              ? "recipient received"
+              : "recipients received"}{" "}
+            this campaign without tracking
+          </span>{" "}
+          due to organization privacy defaults or individual tracking consent.
+          Verified human CTR uses{" "}
+          <span className="tabular-nums">
+            {formatCount(report.trackedDeliveredCount)}
+          </span>{" "}
+          tracked deliveries as its denominator.
+        </div>
+      ) : null}
 
       {report.abTest === null ? null : (
         <>

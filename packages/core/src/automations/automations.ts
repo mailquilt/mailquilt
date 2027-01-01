@@ -36,6 +36,7 @@ import {
   renderMergeTagsHtml,
   renderMergeTagsSubject,
   renderMergeTagsText,
+  resolveEffectiveTrackingConsent,
   SendFailed,
   TemplateDocument,
   templateContentBytes,
@@ -1183,16 +1184,24 @@ const buildAutomationStepEmail = (
       utmConfig: step.utmConfig ?? null,
     });
 
+    const effectiveTracking = resolveEffectiveTrackingConsent({
+      clickProfilingAllowed: claim.clickProfilingAllowed,
+      openPixelAllowed: claim.openPixelAllowed,
+      trackingPrivacyProfile: claim.trackingPrivacyProfile,
+    });
+
     const rendered = yield* renderCompiledAutomationEmail(compiledTemplate, {
       addressLine,
       automationRunId: run.runId,
       automationStepId: step.id,
+      clickAllowed: effectiveTracking.clickAllowed,
       contactId: run.contactId,
       email: claim.contactEmail,
       event: run.triggerContext.eventProperties,
       fields: claim.contactFields,
       legalFooter: claim.legalFooter,
       locale: claim.recipientLocale,
+      openAllowed: effectiveTracking.openAllowed,
       organizationId,
       preferencesUrl: preferences,
       unsubscribeUrl: unsubscribe,

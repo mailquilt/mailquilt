@@ -76,6 +76,62 @@ import {
   streamPlatformUpload,
 } from "./upload-stream.ts";
 
+const validateTrackingColumnsRange = (
+  mapping: ContactImportMapping,
+  headerCount: number
+) => {
+  if (
+    isOutOfRangeOptionalColumn(
+      mapping.openPixelAllowedColumn ?? null,
+      headerCount
+    )
+  ) {
+    return `Open tracking column index ${mapping.openPixelAllowedColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
+  if (
+    isOutOfRangeOptionalColumn(
+      mapping.clickProfilingAllowedColumn ?? null,
+      headerCount
+    )
+  ) {
+    return `Click tracking column index ${mapping.clickProfilingAllowedColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
+  return null;
+};
+
+const validateNormalizedImportMapping = (
+  normalizedMapping: ContactImportMapping,
+  headerCount: number
+) => {
+  if (normalizedMapping.emailColumn >= headerCount) {
+    return `Email column index ${normalizedMapping.emailColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
+  if (isOutOfRangeOptionalColumn(normalizedMapping.localeColumn, headerCount)) {
+    return `Locale column index ${normalizedMapping.localeColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
+  const trackingRangeError = validateTrackingColumnsRange(
+    normalizedMapping,
+    headerCount
+  );
+
+  if (trackingRangeError !== null) {
+    return trackingRangeError;
+  }
+
+  if (
+    normalizedMapping.tagsColumn !== null &&
+    normalizedMapping.tagsColumn >= headerCount
+  ) {
+    return `Tags column index ${normalizedMapping.tagsColumn} is out of range for ${headerCount} CSV columns.`;
+  }
+
+  return null;
+};
+
 const isOutOfRangeOptionalColumn = (
   column: number | null | undefined,
   headerCount: number
@@ -965,35 +1021,24 @@ export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
 
             const normalizedMapping: ContactImportMapping = {
               attributesColumn: mappingInput.attributesColumn ?? null,
+              clickProfilingAllowedColumn:
+                mappingInput.clickProfilingAllowedColumn ?? null,
               emailColumn: mappingInput.emailColumn,
               fields: mappingInput.fields,
               localeColumn: mappingInput.localeColumn ?? null,
+              openPixelAllowedColumn:
+                mappingInput.openPixelAllowedColumn ?? null,
               tagsColumn: mappingInput.tagsColumn ?? null,
             };
 
-            if (normalizedMapping.emailColumn >= headers.length) {
-              return yield* new InvalidContactImportMapping({
-                detail: `Email column index ${normalizedMapping.emailColumn} is out of range for ${headers.length} CSV columns.`,
-              });
-            }
+            const mappingRangeError = validateNormalizedImportMapping(
+              normalizedMapping,
+              headers.length
+            );
 
-            if (
-              isOutOfRangeOptionalColumn(
-                normalizedMapping.localeColumn,
-                headers.length
-              )
-            ) {
+            if (mappingRangeError !== null) {
               return yield* new InvalidContactImportMapping({
-                detail: `Locale column index ${normalizedMapping.localeColumn} is out of range for ${headers.length} CSV columns.`,
-              });
-            }
-
-            if (
-              normalizedMapping.tagsColumn !== null &&
-              normalizedMapping.tagsColumn >= headers.length
-            ) {
-              return yield* new InvalidContactImportMapping({
-                detail: `Tags column index ${normalizedMapping.tagsColumn} is out of range for ${headers.length} CSV columns.`,
+                detail: mappingRangeError,
               });
             }
 

@@ -7,6 +7,7 @@ import {
   stopAllFromPreferences,
   subscribeToList,
   unsubscribeFromList,
+  updateTrackingFromPreferences,
 } from "@repo/core";
 import type {
   InvalidToken,
@@ -62,9 +63,12 @@ const SUBSCRIBE = "/preferences/subscribe";
 
 const UNSUBSCRIBE = "/preferences/unsubscribe";
 
+const TRACKING = "/preferences/tracking";
+
 const actionsFor = (token: string) => ({
   stopAll: withToken(STOP_ALL, token),
   subscribe: withToken(SUBSCRIBE, token),
+  tracking: withToken(TRACKING, token),
   unsubscribe: withToken(UNSUBSCRIBE, token),
 });
 
@@ -73,10 +77,19 @@ const pageOf = (token: string) => withToken("/preferences", token);
 const NoticeParams = Schema.Struct({
   stopped: Schema.optionalKey(Schema.String),
   subscribed: Schema.optionalKey(Schema.String),
+  tracking: Schema.optionalKey(Schema.String),
   unsubscribed: Schema.optionalKey(Schema.String),
 });
 
 const noticeOf = (params: typeof NoticeParams.Type) => {
+  if (params.tracking === "on") {
+    return { change: "tracking_on" } satisfies PreferencesNotice;
+  }
+
+  if (params.tracking === "off") {
+    return { change: "tracking_off" } satisfies PreferencesNotice;
+  }
+
   if (params.stopped === "1") {
     return { change: "stopped" } satisfies PreferencesNotice;
   }
@@ -151,6 +164,14 @@ const showPage = Effect.gen(function* showPreferencesPage() {
 const listField = formFields.pipe(
   Effect.map((fields) =>
     UrlParams.getFirst(fields, "list").pipe(Option.getOrElse(() => ""))
+  )
+);
+
+const allowTrackingField = formFields.pipe(
+  Effect.map(
+    (fields) =>
+      UrlParams.getFirst(fields, "allow").pipe(Option.getOrElse(() => "0")) ===
+      "1"
   )
 );
 
@@ -277,6 +298,74 @@ export const PreferencesRoutes = Layer.mergeAll(
       failed: "stop marketing",
       path: STOP_ALL,
       run: (token, _list, proof) => stopAllFromPreferences(token, proof),
+    })
+  ),
+  HttpRouter.add(
+    "POST",
+    TRACKING,
+    Effect.gen(function* changeTrackingPreference() {
+      const token = yield* tokenParam;
+      const allow = yield* allowTrackingField;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const authConfig = yield* AuthConfig;
+      const footer = yield* publicPageFooter;
+      const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      const ip = Option.getOrNull(
+        clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
+      );
+
+      const limitCheck = Effect.gen(function* checkTrackingRateLimits() {
+        if (ip !== null) {
+          yield* consumeRateLimit(`preferences:ip:${ip}`, PREFERENCES_IP_LIMIT);
+        }
+
+        if (token !== "") {
+          yield* consumeRateLimit(
+            `preferences:token:${hashTokenKey(token)}`,
+            PREFERENCES_TOKEN_LIMIT
+          );
+        }
+      });
+
+      return yield* limitCheck.pipe(
+        Effect.andThen(updateTrackingFromPreferences(token, allow, proof)),
+        Effect.as(
+          seeOther(`${pageOf(token)}&tracking=${allow ? "on" : "off"}`)
+        ),
+        Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-rate-limited",
+              footer,
+              () => rateLimitedPreferencesPage(footer),
+              { retryAfterSeconds, status: 429 }
+            )
+          )
+        ),
+        Effect.catchTag("InvalidToken", () =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-broken-link",
+              footer,
+              () => brokenPreferencesLinkPage(footer),
+              { status: 404 }
+            )
+          )
+        ),
+        Effect.catchDefect((defect) =>
+          logFailure(Cause.die(defect)).pipe(
+            Effect.as(
+              htmlPage(
+                failedPreferencesPage("load", pageOf(token), "", footer),
+                500
+              )
+            )
+          )
+        )
+      );
     })
   )
 );

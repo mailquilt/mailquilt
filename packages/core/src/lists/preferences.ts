@@ -10,6 +10,7 @@ import type {
   ListId,
   RecipientLocale,
   SubscriptionStatus,
+  TrackingPrivacyProfile,
 } from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
@@ -29,12 +30,15 @@ export interface PreferenceList {
 
 /** What the preferences page shows a Contact who opened their link. */
 export interface ContactPreferences {
+  readonly clickProfilingAllowed?: boolean | null | undefined;
   readonly organizationName: string;
   readonly email: string;
+  readonly openPixelAllowed?: boolean | null | undefined;
   readonly optedOut: boolean;
   /** Only the Lists the Contact has a Subscription to, whatever its status, by name. */
   readonly lists: readonly PreferenceList[];
   readonly recipientLocale?: RecipientLocale | undefined;
+  readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
 }
 
 /**
@@ -69,6 +73,12 @@ export class Preferences extends Context.Service<
     readonly unsubscribe: (
       contactId: ContactId,
       listId: ListId,
+      proof?: ConsentProof
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /** Updates the Contact's open-pixel and click-profiling consent overrides from the Preference Center. */
+    readonly updateTrackingConsent?: (
+      contactId: ContactId,
+      allowed: boolean,
       proof?: ConsentProof
     ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
   }
@@ -196,6 +206,31 @@ export const stopAllFromPreferences = (
       .pipe(inOrganizationOf(target));
 
     if (!result.found) {
+      return yield* new InvalidToken();
+    }
+  });
+
+/** Updates open and click tracking consent for the link's Contact from their preferences page. */
+export const updateTrackingFromPreferences = (
+  token: string,
+  allowed: boolean,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* updatePreferencesTracking() {
+    const target = yield* targetOf(token);
+    const preferences = yield* Preferences;
+
+    if (preferences.updateTrackingConsent === undefined) {
+      return yield* Effect.die(
+        new Error("Preferences.updateTrackingConsent is not implemented")
+      );
+    }
+
+    const found = yield* preferences
+      .updateTrackingConsent(target.contactId, allowed, proof)
+      .pipe(inOrganizationOf(target));
+
+    if (!found) {
       return yield* new InvalidToken();
     }
   });

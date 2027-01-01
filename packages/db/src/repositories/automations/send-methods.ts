@@ -38,8 +38,10 @@ const decodeBrandKit = Schema.decodeUnknownEffect(BrandKitSchema);
 
 interface ClaimSendSnapshot {
   readonly automation_status: string | null;
+  readonly contact_click_profiling_allowed: boolean | null;
   readonly contact_email: string | null;
   readonly contact_id: string | null;
+  readonly contact_open_pixel_allowed: boolean | null;
   readonly contact_opted_out_at: Date | null;
   readonly existing_step_executed_at: Date | null;
   readonly existing_step_status: string | null;
@@ -53,6 +55,7 @@ interface ClaimSendSnapshot {
   readonly org_suspended_at: Date | null;
   readonly org_tracking_domain: string | null;
   readonly org_tracking_domain_verified_at: Date | null;
+  readonly org_tracking_privacy_profile: string;
   readonly run_current_step_id: string | null;
   readonly run_status: string | null;
   readonly subscribed_count: number;
@@ -220,7 +223,8 @@ export const makeSendMethods = (deps: {
               recipient_locale,
               suspended_at,
               tracking_domain,
-              tracking_domain_verified_at
+              tracking_domain_verified_at,
+              tracking_privacy_profile
             from organizations
             where id = ${organization}
             for share
@@ -248,6 +252,7 @@ export const makeSendMethods = (deps: {
             o.suspended_at as org_suspended_at,
             o.tracking_domain as org_tracking_domain,
             o.tracking_domain_verified_at as org_tracking_domain_verified_at,
+            o.tracking_privacy_profile as org_tracking_privacy_profile,
             r.status as run_status,
             r.current_step_id as run_current_step_id,
             r.automation_status,
@@ -255,6 +260,8 @@ export const makeSendMethods = (deps: {
             rs.executed_at as existing_step_executed_at,
             c.id as contact_id,
             c.email as contact_email,
+            c.open_pixel_allowed as contact_open_pixel_allowed,
+            c.click_profiling_allowed as contact_click_profiling_allowed,
             c.opted_out_at as contact_opted_out_at,
             case
               when c.id is null or c.opted_out_at is not null then false
@@ -528,9 +535,13 @@ export const makeSendMethods = (deps: {
               return {
                 _tag: "claimed",
                 brandKit,
+                clickProfilingAllowed:
+                  readySnapshot.contact_click_profiling_allowed ?? null,
                 contactEmail,
                 contactFields: contactFieldsMap.get(input.contactId) ?? {},
                 legalFooter: readySnapshot.org_legal_footer,
+                openPixelAllowed:
+                  readySnapshot.contact_open_pixel_allowed ?? null,
                 organizationName: readySnapshot.org_name,
                 postalAddress: readySnapshot.org_postal_address,
                 recipientLocale: resolveRecipientLocale(
@@ -540,6 +551,11 @@ export const makeSendMethods = (deps: {
                 trackingDomainVerifiedAt: toNullableUtc(
                   readySnapshot.org_tracking_domain_verified_at
                 ),
+                trackingPrivacyProfile:
+                  readySnapshot.org_tracking_privacy_profile ===
+                  "strict_default_off"
+                    ? "strict_default_off"
+                    : "standard",
               } satisfies SendStepClaimResult;
             })
           )

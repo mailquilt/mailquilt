@@ -22,6 +22,7 @@ import {
   updatePublicArchiveSettings,
   updateRecipientSettings,
   updateTrackingDomain,
+  updateTrackingPrivacyProfile,
   updateTransactionalSettings,
   verifyTrackingDomain,
 } from "@repo/core";
@@ -215,6 +216,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateTwoFactorPolicy", ({ params, payload }) =>
         updateOrganizationTwoFactorPolicy(payload.requireTwoFactor).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateTrackingPrivacyProfile", ({ params, payload }) =>
+        updateTrackingPrivacyProfile(payload.trackingPrivacyProfile).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

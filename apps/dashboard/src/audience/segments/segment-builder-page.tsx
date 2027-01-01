@@ -128,6 +128,11 @@ const OPTED_OUT_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "true", label: "Opted out" },
 ];
 
+const TRACKING_ALLOWED_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "true", label: "Allowed" },
+  { id: "false", label: "Blocked" },
+];
+
 const BOOLEAN_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "true", label: "True" },
   { id: "false", label: "False" },
@@ -386,6 +391,77 @@ const CampaignRuleValuePicker = ({
   );
 };
 
+const STATIC_PICKER_CONFIGS = {
+  address_flag: {
+    defaultEmpty: true,
+    fallbackLabel: "Choose flag",
+    label: "Address flag value",
+    options: ADDRESS_FLAG_OPTIONS,
+    searchPlaceholder: "Search flags…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[9.5rem] text-base",
+  },
+  boolean: {
+    defaultEmpty: false,
+    fallbackLabel: "True",
+    label: "Boolean value",
+    options: BOOLEAN_OPTIONS,
+    searchPlaceholder: "Search…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[7rem] text-base",
+  },
+  opted_out: {
+    defaultEmpty: false,
+    fallbackLabel: "Not opted out",
+    label: "Opt-out value",
+    options: OPTED_OUT_OPTIONS,
+    searchPlaceholder: "Search…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[9rem] text-base",
+  },
+  tracking_allowed: {
+    defaultEmpty: false,
+    fallbackLabel: "Allowed",
+    label: "Tracking consent value",
+    options: TRACKING_ALLOWED_OPTIONS,
+    searchPlaceholder: "Search…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[8rem] text-base",
+  },
+} as const;
+
+const StaticPickerRuleControl = ({
+  ariaDescribedBy,
+  invalid,
+  kind,
+  onChange,
+  value,
+}: {
+  ariaDescribedBy: string | undefined;
+  invalid: boolean;
+  kind: keyof typeof STATIC_PICKER_CONFIGS;
+  onChange: (value: string) => void;
+  value: string;
+}) => {
+  const config = STATIC_PICKER_CONFIGS[kind];
+
+  const label =
+    config.options.find((item) => item.id === value)?.label ??
+    config.fallbackLabel;
+
+  return (
+    <SearchablePicker
+      aria-describedby={ariaDescribedBy}
+      invalid={invalid}
+      label={config.label}
+      mode="single"
+      onSelect={onChange}
+      options={config.options}
+      searchPlaceholder={config.searchPlaceholder}
+      triggerClassName={config.triggerClassName}
+      triggerDataEmpty={config.defaultEmpty ? value === "" : undefined}
+      triggerValue={label}
+      value={config.defaultEmpty && value === "" ? undefined : value}
+    />
+  );
+};
+
 const PickerRuleValueControl = ({
   context,
   errorId,
@@ -397,7 +473,14 @@ const PickerRuleValueControl = ({
   context: SegmentContextData;
   errorId?: string;
   invalid: boolean;
-  kind: "address_flag" | "campaign" | "list" | "tag" | "opted_out" | "boolean";
+  kind:
+    | "address_flag"
+    | "campaign"
+    | "list"
+    | "tag"
+    | "opted_out"
+    | "tracking_allowed"
+    | "boolean";
   onChange: (value: string) => void;
   value: string;
 }) => {
@@ -481,63 +564,12 @@ const PickerRuleValueControl = ({
     );
   }
 
-  if (kind === "opted_out") {
-    const label =
-      OPTED_OUT_OPTIONS.find((item) => item.id === value)?.label ??
-      "Not opted out";
-
-    return (
-      <SearchablePicker
-        aria-describedby={ariaDescribedBy}
-        invalid={invalid}
-        label="Opt-out value"
-        mode="single"
-        onSelect={onChange}
-        options={OPTED_OUT_OPTIONS}
-        searchPlaceholder="Search…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[9rem] text-base"
-        triggerValue={label}
-        value={value}
-      />
-    );
-  }
-
-  if (kind === "address_flag") {
-    const label =
-      ADDRESS_FLAG_OPTIONS.find((item) => item.id === value)?.label ??
-      "Choose flag";
-
-    return (
-      <SearchablePicker
-        aria-describedby={ariaDescribedBy}
-        invalid={invalid}
-        label="Address flag value"
-        mode="single"
-        onSelect={onChange}
-        options={ADDRESS_FLAG_OPTIONS}
-        searchPlaceholder="Search flags…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
-        triggerDataEmpty={value === ""}
-        triggerValue={label}
-        value={value === "" ? undefined : value}
-      />
-    );
-  }
-
-  const label =
-    BOOLEAN_OPTIONS.find((item) => item.id === value)?.label ?? "True";
-
   return (
-    <SearchablePicker
-      aria-describedby={ariaDescribedBy}
+    <StaticPickerRuleControl
+      ariaDescribedBy={ariaDescribedBy}
       invalid={invalid}
-      label="Boolean value"
-      mode="single"
-      onSelect={onChange}
-      options={BOOLEAN_OPTIONS}
-      searchPlaceholder="Search…"
-      triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-base"
-      triggerValue={label}
+      kind={kind}
+      onChange={onChange}
       value={value}
     />
   );
@@ -550,6 +582,7 @@ const PICKER_VALUE_KINDS = new Set([
   "list",
   "opted_out",
   "tag",
+  "tracking_allowed",
 ]);
 
 const isPickerValueKind = (
@@ -560,7 +593,8 @@ const isPickerValueKind = (
   | "campaign"
   | "list"
   | "opted_out"
-  | "tag" => PICKER_VALUE_KINDS.has(kind);
+  | "tag"
+  | "tracking_allowed" => PICKER_VALUE_KINDS.has(kind);
 
 const LOCALE_TRIGGER_PREVIEW_LIMIT = 3;
 const TOTAL_RECIPIENT_LOCALES = RECIPIENT_LOCALE_CATALOG.length;
@@ -1765,6 +1799,8 @@ const RuleRow = ({
         nextValue = "true";
       } else if (nextKind === "opted_out") {
         nextValue = "false";
+      } else if (nextKind === "tracking_allowed") {
+        nextValue = "true";
       } else if (nextKind === "address_flag") {
         nextValue = "disposable";
       } else if (prevKind === "locale_single" && nextKind === "locale_multi") {

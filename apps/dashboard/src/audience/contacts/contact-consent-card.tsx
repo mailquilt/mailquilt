@@ -83,9 +83,15 @@ const sourceLabelFor = (
   action: ConsentEventAction
 ) => {
   if (source === "member") {
-    return action === "unsubscribed"
-      ? "Unsubscribed by member"
-      : "Added by member";
+    if (action === "unsubscribed") {
+      return "Unsubscribed by member";
+    }
+
+    if (action === "tracking_consent_updated") {
+      return "Updated by member";
+    }
+
+    return "Added by member";
   }
 
   const labels: Record<Exclude<ConsentEventSource, "member">, string> = {
@@ -104,8 +110,18 @@ const sourceLabelFor = (
 };
 
 const listLabelFor = (event: ConsentEvent) => {
-  if (event.action === "opted_out" || event.action === "opt_out_lifted") {
-    return { muted: false, text: "All marketing" };
+  if (
+    event.action === "opted_out" ||
+    event.action === "opt_out_lifted" ||
+    event.action === "tracking_consent_updated"
+  ) {
+    return {
+      muted: false,
+      text:
+        event.action === "tracking_consent_updated"
+          ? "Tracking privacy"
+          : "All marketing",
+    };
   }
 
   if (event.listName !== null) {
@@ -135,6 +151,13 @@ const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
 
   if (event.action === "opt_out_lifted") {
     return { indicator: "subscribed" as const, label: "Opt-out lifted" };
+  }
+
+  if (event.action === "tracking_consent_updated") {
+    return {
+      indicator: "subscribed" as const,
+      label: "Tracking consent updated",
+    };
   }
 
   return { indicator: "warning" as const, label: "Opted out" };

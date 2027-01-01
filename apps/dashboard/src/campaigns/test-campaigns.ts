@@ -215,6 +215,8 @@ export const EMPTY_CAMPAIGN_REPORT = {
   links: [],
   opened: 0,
   opensInflatedByPrivacyProtection: true,
+  trackedDeliveredCount: 0,
+  untrackedDeliveredCount: 0,
   reviewClicks: 0,
   sent: 0,
   softBounced: 0,

@@ -80,6 +80,7 @@ import {
   useUpdateContact,
 } from "../audience-api.ts";
 import { formatCount, formatDay, wrappableAddress } from "../format.ts";
+import { LabeledSelect } from "../labeled-select.tsx";
 import { AddToListDialog } from "../lists/add-to-list-dialog.tsx";
 import {
   SubscriptionStatusLabel,
@@ -1242,6 +1243,194 @@ const PreferredLanguageSection = ({
   );
 };
 
+type TrackingConsentChoice = "inherit" | "opt_in" | "opt_out";
+
+const trackingChoiceOf = (value: boolean | null) => {
+  if (value === true) {
+    return "opt_in" as const;
+  }
+
+  if (value === false) {
+    return "opt_out" as const;
+  }
+
+  return "inherit" as const;
+};
+
+const trackingValueFromChoice = (choice: TrackingConsentChoice) => {
+  if (choice === "opt_in") {
+    return true;
+  }
+
+  if (choice === "opt_out") {
+    return false;
+  }
+
+  return null;
+};
+
+const isTrackingConsentChoice = (
+  value: unknown
+): value is TrackingConsentChoice =>
+  value === "inherit" || value === "opt_in" || value === "opt_out";
+
+const TrackingConsentSection = ({
+  contact,
+  organization,
+}: {
+  readonly contact: Contact;
+  readonly organization: Organization;
+}) => {
+  const headingId = useId();
+  const opensId = useId();
+  const clicksId = useId();
+  const update = useUpdateContact(organization.id);
+  const toasts = useConfirmationToast();
+
+  const problemToast = useProblemToast(
+    `contact-tracking-consent-${contact.id}`,
+    contact.id
+  );
+
+  const defaultLabel =
+    organization.trackingPrivacyProfile === "strict_default_off"
+      ? "Org default (Off)"
+      : "Org default (On)";
+
+  const options = {
+    inherit: defaultLabel,
+    opt_in: "Opted in",
+    opt_out: "Opted out",
+  };
+
+  const saveOverride = (
+    field: "openPixelAllowed" | "clickProfilingAllowed",
+    choice: TrackingConsentChoice
+  ) => {
+    const nextValue = trackingValueFromChoice(choice);
+    const currentValue = contact[field];
+
+    if (update.isPending || nextValue === currentValue) {
+      return;
+    }
+
+    problemToast.clear();
+    update.mutate(
+      field === "openPixelAllowed"
+        ? { contactId: contact.id, openPixelAllowed: nextValue }
+        : { clickProfilingAllowed: nextValue, contactId: contact.id },
+      {
+        onError: (error) => {
+          problemToast.show({
+            title: matchApiError(error, {
+              fallback: "Mailquilt couldn’t save tracking consent. Try again.",
+              overrides: PREFERRED_LANGUAGE_FAILURE_OVERRIDES,
+            }),
+          });
+        },
+        onSuccess: () => {
+          toasts.add({
+            title:
+              field === "openPixelAllowed"
+                ? "Updated open-tracking preference"
+                : "Updated click-tracking preference",
+          });
+        },
+      }
+    );
+  };
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-3 border-t border-kumo-hairline pt-6 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+    >
+      <div className="min-w-0 flex-1">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id={headingId}
+        >
+          Tracking consent
+        </h2>
+        <p className="mt-0.5 text-sm text-kumo-subtle">
+          Override open-pixel and click-link measurement for this contact. Unset
+          inherits your organization profile.
+        </p>
+      </div>
+
+      <div className="flex w-full flex-col gap-3 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2 sm:shrink-0">
+          <label
+            className="shrink-0 text-sm font-medium whitespace-nowrap text-kumo-subtle"
+            htmlFor={opensId}
+          >
+            Opens
+          </label>
+          <div className="min-w-[172px] flex-1 sm:flex-initial">
+            <LabeledSelect
+              className="w-full"
+              disabled={update.isPending}
+              id={opensId}
+              items={options}
+              onValueChange={(value) => {
+                if (isTrackingConsentChoice(value)) {
+                  saveOverride("openPixelAllowed", value);
+                }
+              }}
+              touchTall
+              value={trackingChoiceOf(contact.openPixelAllowed)}
+            >
+              <LabeledSelect.Option value="inherit">
+                {defaultLabel}
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="opt_in">
+                Opted in
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="opt_out">
+                Opted out
+              </LabeledSelect.Option>
+            </LabeledSelect>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 sm:shrink-0">
+          <label
+            className="shrink-0 text-sm font-medium whitespace-nowrap text-kumo-subtle"
+            htmlFor={clicksId}
+          >
+            Clicks
+          </label>
+          <div className="min-w-[172px] flex-1 sm:flex-initial">
+            <LabeledSelect
+              className="w-full"
+              disabled={update.isPending}
+              id={clicksId}
+              items={options}
+              onValueChange={(value) => {
+                if (isTrackingConsentChoice(value)) {
+                  saveOverride("clickProfilingAllowed", value);
+                }
+              }}
+              touchTall
+              value={trackingChoiceOf(contact.clickProfilingAllowed)}
+            >
+              <LabeledSelect.Option value="inherit">
+                {defaultLabel}
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="opt_in">
+                Opted in
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="opt_out">
+                Opted out
+              </LabeledSelect.Option>
+            </LabeledSelect>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
 const ContactDetailContent = ({
   consentEvents,
   contact,
@@ -1467,6 +1656,7 @@ const ContactDetailContent = ({
           contact={contact}
           organization={organization}
         />
+        <TrackingConsentSection contact={contact} organization={organization} />
         <ContactTagsCard
           contact={contact}
           organization={organization}

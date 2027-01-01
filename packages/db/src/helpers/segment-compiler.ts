@@ -315,6 +315,24 @@ const compileOptedOutPredicate: PredicateCompiler<"opted_out"> = (
     ? sql`${contactAlias}.opted_out_at is not null`
     : sql`${contactAlias}.opted_out_at is null`;
 
+const compileOpenPixelAllowedPredicate: PredicateCompiler<
+  "open_pixel_allowed"
+> = (predicate, { contactAlias, organizationId }) =>
+  sql`exists (
+    select 1 from organizations o_tp
+    where o_tp.id = ${organizationId}
+      and coalesce(${contactAlias}.open_pixel_allowed, o_tp.tracking_privacy_profile <> 'strict_default_off') = ${predicate.value}
+  )`;
+
+const compileClickProfilingAllowedPredicate: PredicateCompiler<
+  "click_profiling_allowed"
+> = (predicate, { contactAlias, organizationId }) =>
+  sql`exists (
+    select 1 from organizations o_tp
+    where o_tp.id = ${organizationId}
+      and coalesce(${contactAlias}.click_profiling_allowed, o_tp.tracking_privacy_profile <> 'strict_default_off') = ${predicate.value}
+  )`;
+
 const compileEngagementCountCondition = (
   column: SQL,
   operator: "eq" | "neq" | "gt" | "gte" | "lt" | "lte",
@@ -837,6 +855,8 @@ const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   field: compileFieldPredicate,
   list_subscription: compileListSubscriptionPredicate,
   locale: compileLocalePredicate,
+  click_profiling_allowed: compileClickProfilingAllowedPredicate,
+  open_pixel_allowed: compileOpenPixelAllowedPredicate,
   opted_out: compileOptedOutPredicate,
   tag: compileTagPredicate,
 };

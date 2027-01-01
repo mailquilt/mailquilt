@@ -1089,7 +1089,9 @@ export type CampaignReportEncoded = {
   readonly reviewClicks: number;
   readonly sent: number;
   readonly softBounced: number;
+  readonly trackedDeliveredCount: number;
   readonly unsubscribed: number;
+  readonly untrackedDeliveredCount: number;
 };
 
 /**
@@ -1186,6 +1188,16 @@ export type CampaignWarmupRampEncoded = {
 };
 
 /**
+ * Matches Contacts by effective click-profiling permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`.
+ * @public
+ */
+export type ClickProfilingAllowedSegmentPredicate = {
+  readonly kind: "click_profiling_allowed";
+  readonly operator: "eq";
+  readonly value: boolean;
+};
+
+/**
  * Clicked Step Branch Condition schema.
  * @public
  */
@@ -1236,6 +1248,7 @@ export type ConsentArtifactEncoded = {
     readonly listId: string;
     readonly listName: string;
     readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+    readonly trackingOptIn?: boolean | undefined;
     readonly version: 1;
   };
   readonly sha256: string;
@@ -1246,12 +1259,18 @@ export type ConsentArtifactEncoded = {
  * @public
  */
 export type ConsentEventEncoded = {
-  readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted";
+  readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
   readonly consentArtifactId: string | null;
   readonly id: number;
   readonly ipAddress: string | null;
   readonly listId: string | null;
   readonly listName: string | null;
+  readonly metadata: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly openPixelAllowed: boolean | null;
+    readonly previousClickProfilingAllowed: boolean | null;
+    readonly previousOpenPixelAllowed: boolean | null;
+  } | null;
   readonly occurredAt: string;
   readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation";
   readonly userAgent: string | null;
@@ -1324,12 +1343,14 @@ export type ContactEncoded = {
   readonly addressFlags: readonly ("disposable" | "no_mx" | "role" | "vendor-invalid" | "vendor-catch-all" | "vendor-unknown")[];
   readonly addressVerificationStatus: "valid" | "invalid" | "catch-all" | "unknown" | null;
   readonly addressVerifiedAt: string | null;
+  readonly clickProfilingAllowed: boolean | null;
   readonly createdAt: string;
   readonly email: string;
   readonly engagement: ContactEngagementEncoded;
   readonly fields: Readonly<Record<string, string | number | boolean>>;
   readonly id: string;
   readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null;
+  readonly openPixelAllowed: boolean | null;
   readonly optedOutAt: string | null;
   readonly subscriptions: readonly (SubscriptionEncoded)[];
   readonly suppression: ContactSuppressionEncoded | null;
@@ -1443,9 +1464,11 @@ export type ContactImportEncoded = {
   readonly listIds: readonly (string)[];
   readonly mapping: {
     readonly attributesColumn: number | null;
+    readonly clickProfilingAllowedColumn?: number | null | undefined;
     readonly emailColumn: number;
     readonly fields: Readonly<Record<string, number>>;
     readonly localeColumn?: number | null | undefined;
+    readonly openPixelAllowedColumn?: number | null | undefined;
     readonly tagsColumn: number | null;
   } | null;
   readonly optOutUnsubscribed: boolean;
@@ -1545,9 +1568,11 @@ export type ContactImportSummaryEncoded = {
   readonly listIds: readonly (string)[];
   readonly mapping: {
     readonly attributesColumn: number | null;
+    readonly clickProfilingAllowedColumn?: number | null | undefined;
     readonly emailColumn: number;
     readonly fields: Readonly<Record<string, number>>;
     readonly localeColumn?: number | null | undefined;
+    readonly openPixelAllowedColumn?: number | null | undefined;
     readonly tagsColumn: number | null;
   } | null;
   readonly optOutUnsubscribed: boolean;
@@ -1730,7 +1755,7 @@ export type ContactTimelinePageEncoded = {
     readonly summary: string | null;
     readonly title: string;
   } | {
-    readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted";
+    readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
     readonly consentArtifactId: string | null;
     readonly id: string;
     readonly kind: "consent_event";
@@ -2458,6 +2483,16 @@ export type NoSubscribedContactsEncoded = {
 };
 
 /**
+ * Matches Contacts by effective open-tracking pixel permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`.
+ * @public
+ */
+export type OpenPixelAllowedSegmentPredicate = {
+  readonly kind: "open_pixel_allowed";
+  readonly operator: "eq";
+  readonly value: boolean;
+};
+
+/**
  * Opened Step Branch Condition schema.
  * @public
  */
@@ -2874,7 +2909,7 @@ export type SegmentNotFoundEncoded = {
  * Segment Predicate schema.
  * @public
  */
-export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | EngagementSegmentPredicate;
+export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | OpenPixelAllowedSegmentPredicate | ClickProfilingAllowedSegmentPredicate | EngagementSegmentPredicate;
 
 /**
  * Request payload for live-evaluating an unsaved Segment rule tree.
@@ -2997,6 +3032,7 @@ export type SignupFormEncoded = {
   readonly hostedUrl: string | null;
   readonly listId: string;
   readonly redirectUrl: string | null;
+  readonly showTrackingOptIn: boolean;
   readonly slug: string | null;
   readonly spamProtection: "none" | "altcha" | "turnstile" | "hcaptcha" | "honeypot";
   readonly successMessage: string | null;
@@ -4621,9 +4657,11 @@ export interface MailquiltOperations {
       readonly listIds?: readonly (string)[] | undefined;
       readonly mapping: {
         readonly attributesColumn?: number | null | undefined;
+        readonly clickProfilingAllowedColumn?: number | null | undefined;
         readonly emailColumn: number;
         readonly fields: Readonly<Record<string, number>>;
         readonly localeColumn?: number | null | undefined;
+        readonly openPixelAllowedColumn?: number | null | undefined;
         readonly tagsColumn?: number | null | undefined;
       };
       readonly optOutUnsubscribed?: boolean | undefined;
@@ -4701,10 +4739,12 @@ export interface MailquiltOperations {
     readonly params: {
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly clickProfilingAllowed?: boolean | null | undefined;
       readonly email: string;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
       readonly listIds?: readonly (string)[] | undefined;
       readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;
+      readonly openPixelAllowed?: boolean | null | undefined;
       readonly testContact?: boolean | undefined;
     };
   };
@@ -4828,9 +4868,11 @@ export interface MailquiltOperations {
     readonly contactId: string;
     readonly organizationId?: string | undefined;
     readonly body: {
+      readonly clickProfilingAllowed?: boolean | null | undefined;
       readonly email?: string | undefined;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
       readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;
+      readonly openPixelAllowed?: boolean | null | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/contacts/{contactId}";
@@ -5132,6 +5174,7 @@ export interface MailquiltOperations {
       })[] | undefined;
       readonly heading?: string | null | undefined;
       readonly redirectUrl?: string | null | undefined;
+      readonly showTrackingOptIn?: boolean | undefined;
       readonly slug: string | null;
       readonly spamProtection?: "none" | "altcha" | "turnstile" | "hcaptcha" | "honeypot" | undefined;
       readonly successMessage?: string | null | undefined;

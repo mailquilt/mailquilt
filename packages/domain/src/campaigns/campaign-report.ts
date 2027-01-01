@@ -119,6 +119,10 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   sent: Count,
   failed: Count,
   delivered: Count,
+  /** Delivered recipients eligible for tracking in this Campaign (click-tracked deliveries when `trackClicks` is enabled so split per-channel consent never skews CTR). */
+  trackedDeliveredCount: Count,
+  /** Delivered recipients whose open or click tracking was withheld for privacy (Quebec Law 25 / CNIL default-off or explicit opt-out). */
+  untrackedDeliveredCount: Count,
   bounced: Count,
   hardBounced: Count,
   softBounced: Count,

@@ -991,6 +991,7 @@ describe("advanceAutomationRun retry semantics", () => {
               onboardingGoal: null,
               ownBillingAccount: false,
               requireTwoFactor: false,
+              trackingPrivacyProfile: "standard",
               postalAddress: "123 Main St",
               publicArchiveDescription: null,
               publicArchiveEnabled: false,

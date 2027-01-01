@@ -1056,16 +1056,15 @@ const renderSinglePassHtml = (
     readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
   },
-  trackingTarget: OpenTrackingTarget
+  trackingTarget: OpenTrackingTarget,
+  effectiveTrackClicks: boolean
 ) =>
   Effect.gen(function* renderSinglePass() {
     const { html } = compiled;
     const { tags } = compiled.compiledHtmlMerge;
 
     const links =
-      compiled.canTrack &&
-      compiled.trackClicks &&
-      compiled.prescannedLinks !== null
+      effectiveTrackClicks && compiled.prescannedLinks !== null
         ? compiled.prescannedLinks
         : [];
 
@@ -1165,9 +1164,13 @@ const renderRecipientHtmlBody = (
     readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
   },
-  trackingTarget: OpenTrackingTarget
+  trackingTarget: OpenTrackingTarget,
+  clickAllowed: boolean
 ) =>
   Effect.gen(function* renderBody() {
+    const effectiveTrackClicks =
+      compiled.canTrack && compiled.trackClicks && clickAllowed;
+
     const utmNeedsRuntime =
       compiled.utmConfig !== null &&
       compiled.utmConfig.enabled &&
@@ -1176,14 +1179,14 @@ const renderRecipientHtmlBody = (
     const canSinglePass =
       !utmNeedsRuntime &&
       compiled.compiledHtmlMerge.stateInvariant &&
-      (!(compiled.canTrack && compiled.trackClicks) ||
-        compiled.prescannedLinks !== null);
+      (!effectiveTrackClicks || compiled.prescannedLinks !== null);
 
     if (canSinglePass) {
       const rendered = yield* renderSinglePassHtml(
         compiled,
         mergeContext,
-        trackingTarget
+        trackingTarget,
+        effectiveTrackClicks
       );
 
       const mergedHtml: string | null = null;
@@ -1207,13 +1210,12 @@ const renderRecipientHtmlBody = (
       });
     }
 
-    const bodyHtml =
-      compiled.canTrack && compiled.trackClicks
-        ? yield* rewriteLinksForTracking(mergedHtml, {
-            ...trackingTarget,
-            trackingDomain: compiled.trackingDomain,
-          })
-        : mergedHtml;
+    const bodyHtml = effectiveTrackClicks
+      ? yield* rewriteLinksForTracking(mergedHtml, {
+          ...trackingTarget,
+          trackingDomain: compiled.trackingDomain,
+        })
+      : mergedHtml;
 
     return {
       bodyHtml,
@@ -1226,17 +1228,22 @@ const renderCompiledEmailForTarget = (
   compiled: CompiledCampaignTemplate,
   input: {
     readonly addressLine: string | null;
+    readonly clickAllowed?: boolean | undefined;
     readonly email: string;
     readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
     readonly legalFooter?: string | null | undefined;
     readonly locale?: RecipientLocale | undefined;
+    readonly openAllowed?: boolean | undefined;
     readonly preferencesUrl: string;
     readonly trackingTarget: OpenTrackingTarget;
     readonly unsubscribeUrl: string;
   }
 ) =>
   Effect.gen(function* renderRecipientEmail() {
+    const openAllowed = input.openAllowed ?? true;
+    const clickAllowed = input.clickAllowed ?? true;
+
     const mergeContext = {
       email: input.email,
       event: input.event,
@@ -1255,7 +1262,8 @@ const renderCompiledEmailForTarget = (
       yield* renderRecipientHtmlBody(
         compiled,
         mergeContext,
-        input.trackingTarget
+        input.trackingTarget,
+        clickAllowed
       );
 
     let plainBody: string;
@@ -1313,7 +1321,7 @@ const renderCompiledEmailForTarget = (
 
     let pixelHtml = "";
 
-    if (compiled.canTrack && compiled.trackOpens) {
+    if (compiled.canTrack && compiled.trackOpens && openAllowed) {
       const openUrl = yield* openTrackingUrl(
         input.trackingTarget,
         compiled.trackingDomain
@@ -1353,11 +1361,13 @@ export const renderCompiledCampaignEmail = (
   input: {
     readonly addressLine: string | null;
     readonly campaignId: CampaignId;
+    readonly clickAllowed?: boolean | undefined;
     readonly contactId: ContactId;
     readonly email: string;
     readonly fields: ContactFields;
     readonly legalFooter?: string | null | undefined;
     readonly locale?: RecipientLocale | undefined;
+    readonly openAllowed?: boolean | undefined;
     readonly organizationId: OrganizationId;
     readonly preferencesUrl: string;
     readonly unsubscribeUrl: string;
@@ -1365,10 +1375,12 @@ export const renderCompiledCampaignEmail = (
 ) =>
   renderCompiledEmailForTarget(compiled, {
     addressLine: input.addressLine,
+    clickAllowed: input.clickAllowed,
     email: input.email,
     fields: input.fields,
     legalFooter: input.legalFooter,
     locale: input.locale,
+    openAllowed: input.openAllowed,
     preferencesUrl: input.preferencesUrl,
     trackingTarget: {
       campaignId: input.campaignId,
@@ -1389,12 +1401,14 @@ export const renderCompiledAutomationEmail = (
     readonly addressLine: string | null;
     readonly automationRunId: AutomationRunId;
     readonly automationStepId: StepId;
+    readonly clickAllowed?: boolean | undefined;
     readonly contactId: ContactId;
     readonly email: string;
     readonly event?: MergeTagEventData | null | undefined;
     readonly fields: ContactFields;
     readonly legalFooter?: string | null | undefined;
     readonly locale?: RecipientLocale | undefined;
+    readonly openAllowed?: boolean | undefined;
     readonly organizationId: OrganizationId;
     readonly preferencesUrl: string;
     readonly unsubscribeUrl: string;
@@ -1402,11 +1416,13 @@ export const renderCompiledAutomationEmail = (
 ) =>
   renderCompiledEmailForTarget(compiled, {
     addressLine: input.addressLine,
+    clickAllowed: input.clickAllowed,
     email: input.email,
     event: input.event,
     fields: input.fields,
     legalFooter: input.legalFooter,
     locale: input.locale,
+    openAllowed: input.openAllowed,
     preferencesUrl: input.preferencesUrl,
     trackingTarget: {
       automationRunId: input.automationRunId,

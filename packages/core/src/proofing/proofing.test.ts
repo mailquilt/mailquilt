@@ -520,6 +520,8 @@ describe("client proofing and live report signed tokens", () => {
           ],
           opened: 50,
           opensInflatedByPrivacyProtection: true,
+          trackedDeliveredCount: 0,
+          untrackedDeliveredCount: 0,
           reviewClicks: 1,
           sent: 100,
           softBounced: 0,

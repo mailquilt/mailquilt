@@ -86,6 +86,8 @@ export const makeContactFixture = (
   id: "cnt_01h455vb4pex5vsknk084sn02q",
   locale: null,
   optedOutAt: null,
+  openPixelAllowed: null,
+  clickProfilingAllowed: null,
   subscriptions: [],
   suppression: null,
   tags: [],

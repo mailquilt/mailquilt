@@ -197,6 +197,7 @@ interface SignupFormDraft {
   readonly fields: readonly SignupFormFieldConfig[];
   readonly heading: string;
   readonly redirectUrl: string;
+  readonly showTrackingOptIn: boolean;
   readonly slug: string;
   readonly spamProtection: SignupFormSpamProtection;
   readonly successMessage: string;
@@ -232,6 +233,7 @@ const signupFormsEqual = (left: SignupFormDraft, right: SignupFormDraft) =>
   left.redirectUrl === right.redirectUrl &&
   left.consentText === right.consentText &&
   left.captureUtm === right.captureUtm &&
+  left.showTrackingOptIn === right.showTrackingOptIn &&
   left.spamProtection === right.spamProtection &&
   fieldsEqual(left.fields, right.fields) &&
   listIdsEqual(left.additionalListIds, right.additionalListIds);
@@ -321,6 +323,7 @@ const submitSignupFormValues = (
       fields: decodedFields.success,
       heading: decoded.heading === "" ? null : decoded.heading,
       redirectUrl: decoded.redirectUrl === "" ? null : decoded.redirectUrl,
+      showTrackingOptIn: draft.showTrackingOptIn,
       slug: decoded.slug === "" ? null : decoded.slug,
       spamProtection: draft.spamProtection,
       successMessage:
@@ -353,6 +356,7 @@ const submitSignupFormValues = (
           fields: updated.fields,
           heading: updated.heading ?? "",
           redirectUrl: updated.redirectUrl ?? "",
+          showTrackingOptIn: updated.showTrackingOptIn,
           slug: updated.slug ?? "",
           spamProtection: updated.spamProtection,
           successMessage: updated.successMessage ?? "",
@@ -644,6 +648,9 @@ const SignupFormEditor = ({
   const utmSwitchId = useId();
   const utmSwitchLabelId = useId();
   const utmSwitchDescId = useId();
+  const trackingOptInSwitchId = useId();
+  const trackingOptInSwitchLabelId = useId();
+  const trackingOptInSwitchDescId = useId();
   const [fieldError, setFieldError] = useState<string | undefined>();
 
   const [fieldLabelErrors, setFieldLabelErrors] = useState<
@@ -665,6 +672,7 @@ const SignupFormEditor = ({
       fields: signupForm.fields,
       heading: signupForm.heading ?? "",
       redirectUrl: signupForm.redirectUrl ?? "",
+      showTrackingOptIn: signupForm.showTrackingOptIn,
       slug: signupForm.slug ?? "",
       spamProtection: signupForm.spamProtection,
       successMessage: signupForm.successMessage ?? "",
@@ -679,6 +687,7 @@ const SignupFormEditor = ({
       signupForm.fields,
       signupForm.heading,
       signupForm.redirectUrl,
+      signupForm.showTrackingOptIn,
       signupForm.slug,
       signupForm.spamProtection,
       signupForm.successMessage,
@@ -695,6 +704,7 @@ const SignupFormEditor = ({
     captureUtm,
     enabled,
     fields: selectedFields,
+    showTrackingOptIn,
     spamProtection,
   } = synced.draft;
 
@@ -1137,6 +1147,41 @@ const SignupFormEditor = ({
                     synced.setDraft((current) => ({
                       ...current,
                       captureUtm: checked,
+                    }));
+                    clearUpdateError();
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-start justify-between gap-6 border-t border-kumo-hairline pt-5">
+              <div className="flex flex-col gap-1">
+                <label
+                  className="text-base font-medium text-kumo-strong"
+                  htmlFor={trackingOptInSwitchId}
+                  id={trackingOptInSwitchLabelId}
+                >
+                  Show optional tracking opt-in checkbox
+                </label>
+                <span
+                  className="text-sm text-kumo-subtle"
+                  id={trackingOptInSwitchDescId}
+                >
+                  Add an unchecked checkbox letting subscribers opt in to open
+                  and link click measurement. Recorded in immutable consent
+                  artifacts.
+                </span>
+              </div>
+              <div className="pt-0.5">
+                <Switch
+                  aria-describedby={trackingOptInSwitchDescId}
+                  aria-label="Show optional tracking opt-in checkbox"
+                  checked={showTrackingOptIn}
+                  id={trackingOptInSwitchId}
+                  onCheckedChange={(checked) => {
+                    synced.setDraft((current) => ({
+                      ...current,
+                      showTrackingOptIn: checked,
                     }));
                     clearUpdateError();
                   }}

@@ -87,7 +87,12 @@ export const ContactsHandlers = HttpApiBuilder.group(
           payload.email,
           payload.listIds ?? [],
           payload.fields ?? {},
-          { locale: payload.locale, testContact: payload.testContact }
+          {
+            clickProfilingAllowed: payload.clickProfilingAllowed,
+            locale: payload.locale,
+            openPixelAllowed: payload.openPixelAllowed,
+            testContact: payload.testContact,
+          }
         ).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             extraScopes: requireListScopes("write", payload),
@@ -155,9 +160,11 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateContact(params.contactId, {
+          clickProfilingAllowed: payload.clickProfilingAllowed,
           email: payload.email,
           fields: payload.fields,
           locale: payload.locale,
+          openPixelAllowed: payload.openPixelAllowed,
         }).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",

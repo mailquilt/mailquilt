@@ -72,6 +72,7 @@ interface SignupFormUpdateValues {
   signupFormFields?: readonly SignupFormFieldConfig[];
   signupFormHeading?: string | null;
   signupFormRedirectUrl?: string | null;
+  signupFormShowTrackingOptIn?: boolean;
   signupFormSlug: string | null;
   signupFormSpamProtection?: SignupFormSpamProtection;
   signupFormSuccessMessage?: string | null;
@@ -89,6 +90,7 @@ const signupFormColumns = {
   heading: lists.signupFormHeading,
   listId: lists.id,
   redirectUrl: lists.signupFormRedirectUrl,
+  showTrackingOptIn: lists.signupFormShowTrackingOptIn,
   slug: lists.signupFormSlug,
   spamProtection: lists.signupFormSpamProtection,
   successMessage: lists.signupFormSuccessMessage,
@@ -230,6 +232,7 @@ const toSavedSignupForm = (
     readonly heading: string | null;
     readonly listId: string;
     readonly redirectUrl: string | null;
+    readonly showTrackingOptIn: boolean;
     readonly slug: string | null;
     readonly spamProtection: string;
     readonly successMessage: string | null;
@@ -254,6 +257,7 @@ const toSavedSignupForm = (
     redirectUrl: row.redirectUrl,
     resolvedAdditionalLists: resolved.resolvedAdditionalLists,
     resolvedFields: resolved.resolvedFields,
+    showTrackingOptIn: row.showTrackingOptIn,
     slug: row.slug,
     spamProtection: Option.getOrElse(
       decodeSpamProtectionOption(row.spamProtection),
@@ -318,6 +322,7 @@ const buildSignupArtifactPayload = (params: {
   readonly recipientLocale: string;
   readonly resolvedAdditionalLists: readonly PublicSignupFormAdditionalList[];
   readonly resolvedFields: readonly PublicSignupFormField[];
+  readonly trackingOptIn?: boolean | undefined;
 }) => {
   const locale = resolveRecipientLocale(params.recipientLocale);
 
@@ -347,7 +352,7 @@ const buildSignupArtifactPayload = (params: {
       )
     : null;
 
-  return {
+  const payload: ConsentArtifactPayload = {
     additionalLists: params.resolvedAdditionalLists.map((item) => ({
       id: item.id,
       name: item.name,
@@ -361,7 +366,13 @@ const buildSignupArtifactPayload = (params: {
     listName: params.listName,
     locale,
     version: 1,
-  } satisfies ConsentArtifactPayload;
+  };
+
+  if (params.trackingOptIn === true) {
+    return { ...payload, trackingOptIn: true } satisfies ConsentArtifactPayload;
+  }
+
+  return payload;
 };
 
 const validateSignupFormChanges = (
@@ -493,8 +504,107 @@ const buildSignupFormUpdateValues = (changes: SignupFormChanges) => {
     values.signupFormConsentText = changes.consentText;
   }
 
+  if (changes.showTrackingOptIn !== undefined) {
+    values.signupFormShowTrackingOptIn = changes.showTrackingOptIn;
+  }
+
   return values;
 };
+
+const applySignupTrackingOptIn = (input: {
+  readonly artifactIdByListId: ReadonlyMap<string, string>;
+  readonly contact: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly id: string;
+    readonly openPixelAllowed: boolean | null;
+  };
+  readonly db: EffectPgDatabase;
+  readonly insertedListIds: readonly ListId[];
+  readonly isNewContact: boolean;
+  readonly listId: ListId;
+  readonly optedInToTracking: boolean;
+  readonly organizationId: OrganizationId;
+  readonly resolvedProof: ConsentProof;
+  readonly targetLists: readonly {
+    readonly doubleOptIn: boolean;
+    readonly id: ListId;
+  }[];
+}) =>
+  Effect.gen(function* recordSignupTrackingOptIn() {
+    if (!input.optedInToTracking) {
+      return;
+    }
+
+    const targetDoubleOptInById = new Map<string, boolean>(
+      input.targetLists.map((target) => [target.id, target.doubleOptIn])
+    );
+
+    const singleOptInInserted = input.insertedListIds.some(
+      (id) => targetDoubleOptInById.get(id) === false
+    );
+
+    // WARNING: never overwrite an existing explicit false opt-out from unauthenticated /subscribe/:slug, and only apply opt-in for newly created Contacts or confirmed single opt-in insertions so strangers cannot mutate existing subscribers' tracking preferences.
+    if (!input.isNewContact && !singleOptInInserted) {
+      return;
+    }
+
+    const nextOpenPixelAllowed =
+      input.contact.openPixelAllowed === null
+        ? true
+        : input.contact.openPixelAllowed;
+
+    const nextClickProfilingAllowed =
+      input.contact.clickProfilingAllowed === null
+        ? true
+        : input.contact.clickProfilingAllowed;
+
+    if (
+      nextOpenPixelAllowed === input.contact.openPixelAllowed &&
+      nextClickProfilingAllowed === input.contact.clickProfilingAllowed
+    ) {
+      return;
+    }
+
+    const primaryArtifactId =
+      input.artifactIdByListId.get(input.listId) ??
+      input.artifactIdByListId.values().next().value ??
+      null;
+
+    yield* input.db
+      .update(contacts)
+      .set({
+        clickProfilingAllowed: nextClickProfilingAllowed,
+        openPixelAllowed: nextOpenPixelAllowed,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(contacts.organizationId, input.organizationId),
+          eq(contacts.id, input.contact.id)
+        )
+      )
+      .pipe(Effect.orDie);
+
+    yield* input.db
+      .insert(contactConsentEvents)
+      .values({
+        action: "tracking_consent_updated",
+        consentArtifactId: primaryArtifactId,
+        contactId: input.contact.id,
+        ipAddress: input.resolvedProof.ipAddress,
+        listId: input.listId,
+        metadata: {
+          clickProfilingAllowed: nextClickProfilingAllowed,
+          openPixelAllowed: nextOpenPixelAllowed,
+          previousClickProfilingAllowed: input.contact.clickProfilingAllowed,
+          previousOpenPixelAllowed: input.contact.openPixelAllowed,
+        },
+        organizationId: input.organizationId,
+        source: "signup-form",
+        userAgent: input.resolvedProof.userAgent,
+      })
+      .pipe(Effect.orDie);
+  });
 
 const subscribeTargetsWithArtifact = (input: {
   readonly artifactPayloadByListId: ReadonlyMap<string, ConsentArtifactPayload>;
@@ -595,7 +705,7 @@ const subscribeTargetsWithArtifact = (input: {
       }
     }
 
-    return { insertedAny, insertedListIds };
+    return { artifactIdByListId, insertedAny, insertedListIds };
   });
 
 const recordSignupFieldsAndNotify = (input: {
@@ -766,6 +876,7 @@ export const SignupFormsLive = Layer.effect(
               organizationName: organizations.name,
               recipientLocale: organizations.recipientLocale,
               redirectUrl: lists.signupFormRedirectUrl,
+              showTrackingOptIn: lists.signupFormShowTrackingOptIn,
               slug: lists.signupFormSlug,
               spamProtection: lists.signupFormSpamProtection,
               successMessage: lists.signupFormSuccessMessage,
@@ -823,6 +934,7 @@ export const SignupFormsLive = Layer.effect(
             organizationName: row.organizationName,
             recipientLocale: resolveRecipientLocale(row.recipientLocale),
             redirectUrl: row.redirectUrl,
+            showTrackingOptIn: row.showTrackingOptIn,
             slug: row.slug,
             spamProtection: Option.getOrElse(
               decodeSpamProtectionOption(row.spamProtection),
@@ -895,6 +1007,7 @@ export const SignupFormsLive = Layer.effect(
                   organizationId: lists.organizationId,
                   recipientLocale: organizations.recipientLocale,
                   redirectUrl: lists.signupFormRedirectUrl,
+                  showTrackingOptIn: lists.signupFormShowTrackingOptIn,
                   slug: lists.signupFormSlug,
                 })
                 .from(lists)
@@ -960,9 +1073,11 @@ export const SignupFormsLive = Layer.effect(
 
               const [contact] = yield* db
                 .select({
+                  clickProfilingAllowed: contacts.clickProfilingAllowed,
                   email: contacts.email,
                   id: contacts.id,
                   locale: contacts.locale,
+                  openPixelAllowed: contacts.openPixelAllowed,
                   optedOutAt: contacts.optedOutAt,
                 })
                 .from(contacts)
@@ -991,6 +1106,9 @@ export const SignupFormsLive = Layer.effect(
                 extras?.locale
               );
 
+              const optedInToTracking =
+                list.showTrackingOptIn && extras?.trackingOptIn === true;
+
               const resolved = yield* resolveConfiguredFieldsAndLists(
                 db,
                 organizationId,
@@ -1017,6 +1135,7 @@ export const SignupFormsLive = Layer.effect(
                 recipientLocale: list.recipientLocale,
                 resolvedAdditionalLists: resolved.resolvedAdditionalLists,
                 resolvedFields: resolved.resolvedFields,
+                trackingOptIn: optedInToTracking,
               });
 
               const selectedAdditionalSet = new Set(
@@ -1055,6 +1174,7 @@ export const SignupFormsLive = Layer.effect(
                     recipientLocale: list.recipientLocale,
                     resolvedAdditionalLists: resolved.resolvedAdditionalLists,
                     resolvedFields: resolved.resolvedFields,
+                    trackingOptIn: optedInToTracking,
                   })
                 );
               }
@@ -1067,7 +1187,7 @@ export const SignupFormsLive = Layer.effect(
                 })),
               ];
 
-              const { insertedAny, insertedListIds } =
+              const { artifactIdByListId, insertedAny, insertedListIds } =
                 yield* subscribeTargetsWithArtifact({
                   artifactPayloadByListId,
                   contactId: contact.id,
@@ -1080,6 +1200,19 @@ export const SignupFormsLive = Layer.effect(
                   resolvedProof,
                   targetLists,
                 });
+
+              yield* applySignupTrackingOptIn({
+                artifactIdByListId,
+                contact,
+                db,
+                insertedListIds,
+                isNewContact,
+                listId,
+                optedInToTracking,
+                organizationId,
+                resolvedProof,
+                targetLists,
+              });
 
               yield* recordSignupFieldsAndNotify({
                 contactId: contact.id,

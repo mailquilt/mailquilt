@@ -134,9 +134,15 @@ const ContactImportMappingFieldsSchema = contactFieldRecordSchema(
 
 const ContactImportMappingInputSchema = Schema.Struct({
   attributesColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
+  clickProfilingAllowedColumn: Schema.optionalKey(
+    Schema.NullOr(ContactImportColumnIndex)
+  ),
   emailColumn: ContactImportColumnIndex,
   fields: ContactImportMappingFieldsSchema,
   localeColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
+  openPixelAllowedColumn: Schema.optionalKey(
+    Schema.NullOr(ContactImportColumnIndex)
+  ),
   tagsColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
 });
 
@@ -153,9 +159,15 @@ export type ContactImportMappingInput =
  */
 export const ContactImportMappingSchema = Schema.Struct({
   attributesColumn: Schema.NullOr(ContactImportColumnIndex),
+  clickProfilingAllowedColumn: Schema.optionalKey(
+    Schema.NullOr(ContactImportColumnIndex)
+  ),
   emailColumn: ContactImportColumnIndex,
   fields: ContactImportMappingFieldsSchema,
   localeColumn: Schema.optionalKey(Schema.NullOr(ContactImportColumnIndex)),
+  openPixelAllowedColumn: Schema.optionalKey(
+    Schema.NullOr(ContactImportColumnIndex)
+  ),
   tagsColumn: Schema.NullOr(ContactImportColumnIndex),
 });
 

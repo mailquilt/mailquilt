@@ -407,6 +407,10 @@ export const organizations = pgTable(
     trackingDomainLastCheck: jsonb("tracking_domain_last_check"),
     /** Whether browser sessions and MCP OAuth grants require enrolled two-factor authentication. */
     requireTwoFactor: boolean("require_two_factor").notNull().default(false),
+    /** Organization default tracking privacy profile (`standard` or `strict_default_off`). */
+    trackingPrivacyProfile: text("tracking_privacy_profile")
+      .notNull()
+      .default("standard"),
     /** When an instance admin suspended sending for this Organization, or `null` when active. */
     suspendedAt: timestamp("suspended_at", { withTimezone: true }),
     /** Why an instance admin suspended this Organization, or `null` when active. */
@@ -441,6 +445,10 @@ export const organizations = pgTable(
     check(
       "organizations_onboarding_goal_check",
       sql`${table.onboardingGoal} is null or ${table.onboardingGoal} in ('migrate_list', 'start_newsletter', 'client_brands', 'transactional_api')`
+    ),
+    check(
+      "organizations_tracking_privacy_profile_check",
+      sql`${table.trackingPrivacyProfile} in ('standard', 'strict_default_off')`
     ),
     check(
       "organizations_recipient_locale_check",
@@ -724,6 +732,10 @@ export const contacts = pgTable(
     email: text("email").notNull(),
     /** Optional Contact preferred BCP-47 locale (e.g. `de`, `fr-CA`, `ar`) used for multilingual Campaign variant selection and Segments. */
     locale: text("locale"),
+    /** Nullable per-Contact open-tracking pixel permission (`null` inherits Org profile). */
+    openPixelAllowed: boolean("open_pixel_allowed"),
+    /** Nullable per-Contact click-profiling permission (`null` inherits Org profile). */
+    clickProfilingAllowed: boolean("click_profiling_allowed"),
     /** Address hygiene and third-party verification flags recorded for this Contact. */
     addressFlags: text("address_flags")
       .array()
@@ -957,6 +969,9 @@ export const lists = pgTable(
     signupFormCaptureUtm: boolean("signup_form_capture_utm")
       .notNull()
       .default(true),
+    signupFormShowTrackingOptIn: boolean("signup_form_show_tracking_opt_in")
+      .notNull()
+      .default(false),
     signupFormSpamProtection: text("signup_form_spam_protection")
       .notNull()
       .default("none"),
@@ -1163,6 +1178,7 @@ export const contactConsentEvents = pgTable(
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
     utm: jsonb("utm"),
+    metadata: jsonb("metadata"),
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1200,7 +1216,7 @@ export const contactConsentEvents = pgTable(
     }).onDelete("restrict"),
     check(
       "contact_consent_events_action_check",
-      sql`${table.action} in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted')`
+      sql`${table.action} in ('subscribed', 'confirmed', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated')`
     ),
     check(
       "contact_consent_events_source_check",
@@ -1209,6 +1225,10 @@ export const contactConsentEvents = pgTable(
     check(
       "contact_consent_events_utm_object_check",
       sql`${table.utm} is null or jsonb_typeof(${table.utm}) = 'object'`
+    ),
+    check(
+      "contact_consent_events_metadata_object_check",
+      sql`${table.metadata} is null or jsonb_typeof(${table.metadata}) = 'object'`
     ),
   ]
 );
@@ -2056,6 +2076,12 @@ export const campaignRecipients = pgTable(
     abPhase: text("ab_phase"),
     abVariantId: text("ab_variant_id"),
     resolvedLocale: text("resolved_locale"),
+    openTrackingEnabled: boolean("open_tracking_enabled")
+      .notNull()
+      .default(true),
+    clickTrackingEnabled: boolean("click_tracking_enabled")
+      .notNull()
+      .default(true),
     status: text("status").notNull().default("queued"),
     providerMessageId: text("provider_message_id"),
     failureReason: text("failure_reason"),

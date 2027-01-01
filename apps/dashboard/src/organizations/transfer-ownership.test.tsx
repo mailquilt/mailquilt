@@ -403,6 +403,7 @@ describe("Accept organization transfer page", () => {
           name: "Northbound Roasters",
           ownBillingAccount: true,
           requireTwoFactor: false,
+          trackingPrivacyProfile: "standard",
           role: "owner",
         });
       })

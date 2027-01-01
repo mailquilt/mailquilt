@@ -25,6 +25,7 @@ import {
   interpolateText,
   publicPagesCopy,
   signupV2Copy,
+  trackingPrivacyCopy,
 } from "../public-pages/i18n.ts";
 import type { SignupV2Copy } from "../public-pages/i18n.ts";
 import { page } from "../public-pages/shell.ts";
@@ -365,6 +366,7 @@ export const signupFormPage = ({
   const locale = form.recipientLocale ?? DEFAULT_RECIPIENT_LOCALE;
   const copy = publicPagesCopy(locale);
   const v2Copy = signupV2Copy(locale);
+  const privacyCopy = trackingPrivacyCopy(locale);
 
   const buttonLabel =
     locale !== DEFAULT_RECIPIENT_LOCALE &&
@@ -449,6 +451,28 @@ export const signupFormPage = ({
           v2Copy.additionalListsLegend
         ),
         renderHiddenUtmInputs(form.captureUtm, utm),
+        form.showTrackingOptIn === true
+          ? h(
+              "div",
+              { className: "mq-signup-field" },
+              h(
+                "label",
+                {
+                  className: "mq-signup-check-row",
+                  htmlFor: "signup-tracking-opt-in",
+                },
+                h("input", {
+                  className: "mq-signup-checkbox",
+                  defaultChecked: false,
+                  id: "signup-tracking-opt-in",
+                  name: "tracking_opt_in",
+                  type: "checkbox",
+                  value: "true",
+                }),
+                h("span", null, privacyCopy.signupCheckboxLabel)
+              )
+            )
+          : null,
         form.consentText === undefined || form.consentText === null
           ? null
           : h("p", { className: "mq-signup-consent" }, form.consentText),

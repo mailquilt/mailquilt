@@ -69,6 +69,7 @@ const PAGE_TWO = {
     {
       action: "confirmed",
       consentArtifactId: "art_01h455vb4pex5vsknk084sn02q",
+      metadata: null,
       id: "ce:12",
       kind: "consent_event",
       listId: "lst_01h455vb4pex5vsknk084sn02q",

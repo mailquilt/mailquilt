@@ -13,6 +13,7 @@ import type {
   Role,
   SidebarCounts,
   TrackingDomainCheck,
+  TrackingPrivacyProfile,
   TwoFactorEnrollmentRequired,
   UserId,
   ArchiveSlugTaken,
@@ -245,6 +246,14 @@ export class Organizations extends Context.Service<
         readonly policy: OrganizationTwoFactorPolicy;
       },
       OrganizationNotFound | InsufficientRole | TwoFactorEnrollmentRequired,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Updates the current Organization's default tracking privacy profile. */
+    readonly updateTrackingPrivacyProfile?: (
+      profile: TrackingPrivacyProfile
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
     /**
@@ -1148,3 +1157,19 @@ export const deleteOrganization = Effect.gen(
     );
   }
 );
+
+/** Updates the current Organization's default tracking privacy profile (Owner/Admin only). */
+export const updateTrackingPrivacyProfile = (profile: TrackingPrivacyProfile) =>
+  Effect.gen(function* saveTrackingPrivacyProfile() {
+    const organizations = yield* Organizations;
+
+    if (organizations.updateTrackingPrivacyProfile === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "Organizations.updateTrackingPrivacyProfile is not implemented"
+        )
+      );
+    }
+
+    return yield* organizations.updateTrackingPrivacyProfile(profile);
+  });

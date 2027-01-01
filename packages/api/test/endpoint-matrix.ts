@@ -2317,6 +2317,15 @@ export const ENDPOINT_MATRIX = {
         payload: { requireTwoFactor: false },
       }),
   },
+  "PUT /api/organizations/:organizationId/tracking-privacy": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updateTrackingPrivacyProfile({
+        params: { organizationId },
+        payload: { trackingPrivacyProfile: "strict_default_off" },
+      }),
+  },
   "PUT /api/organizations/:organizationId/transactional-settings": {
     access: "session-only",
     role: "admin",

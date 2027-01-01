@@ -183,6 +183,7 @@ export const ConsentArtifactPayloadSchema = Schema.Struct({
   listId: ListIdSchema,
   listName: Schema.String,
   locale: RecipientLocaleSchema,
+  trackingOptIn: Schema.optionalKey(Schema.Boolean),
   version: Schema.Literal(1),
 });
 
@@ -210,8 +211,8 @@ export class ConsentArtifact extends Schema.Class<ConsentArtifact>(
  */
 export const canonicalizeConsentArtifactPayload = (
   payload: ConsentArtifactPayload
-) =>
-  JSON.stringify({
+) => {
+  const base = {
     additionalLists: payload.additionalLists.map((item) => ({
       id: item.id,
       name: item.name,
@@ -237,4 +238,23 @@ export const canonicalizeConsentArtifactPayload = (
     listName: payload.listName,
     locale: payload.locale,
     version: payload.version,
+  };
+
+  if (payload.trackingOptIn === undefined) {
+    return JSON.stringify(base);
+  }
+
+  return JSON.stringify({
+    additionalLists: base.additionalLists,
+    collectedFields: base.collectedFields,
+    confirmationEmail: base.confirmationEmail,
+    consentText: base.consentText,
+    kind: base.kind,
+    legalFooter: base.legalFooter,
+    listId: base.listId,
+    listName: base.listName,
+    locale: base.locale,
+    trackingOptIn: payload.trackingOptIn,
+    version: base.version,
   });
+};

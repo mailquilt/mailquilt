@@ -187,6 +187,7 @@ layer(TestApp, { timeout: 90_000 })(
             payload: {
               additionalListIds: [extraListA.id, extraListB.id],
               captureUtm: true,
+              showTrackingOptIn: false,
               consentText:
                 "I agree to receive Weekly Briefing emails and understand I can unsubscribe at any time.",
               enabled: true,

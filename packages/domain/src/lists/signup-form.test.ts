@@ -112,5 +112,22 @@ describe("Signup Form v2 domain schemas", () => {
       'data-challenge-url="https://pages.mailquilt.test/subscribe/weekly/challenge"'
     );
     assert.notInclude(html, "challenges.cloudflare.com");
+    assert.notInclude(html, 'name="tracking_opt_in"');
+
+    const withTrackingOptIn = signupFormEmbedHtml({
+      actionUrl: "https://pages.mailquilt.test/subscribe/weekly",
+      buttonLabel: "Join",
+      challenge: {
+        fieldName: "website",
+        kind: "honeypot",
+      },
+      showTrackingOptIn: true,
+    });
+
+    assert.include(
+      withTrackingOptIn,
+      '<input id="mailquilt-tracking-opt-in" type="checkbox" name="tracking_opt_in" value="true">'
+    );
+    assert.notInclude(withTrackingOptIn, " checked");
   });
 });

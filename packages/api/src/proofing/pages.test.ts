@@ -36,6 +36,8 @@ const SAMPLE_REPORT = new CampaignReport({
   links: [],
   opened: 6200,
   opensInflatedByPrivacyProtection: true,
+  trackedDeliveredCount: 0,
+  untrackedDeliveredCount: 0,
   reviewClicks: 0,
   sent: 14_820,
   softBounced: 65,

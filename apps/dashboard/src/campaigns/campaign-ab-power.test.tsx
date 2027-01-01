@@ -81,6 +81,8 @@ const makeWinnerReport = (
   links: [],
   opened: 94,
   opensInflatedByPrivacyProtection: true,
+  trackedDeliveredCount: 0,
+  untrackedDeliveredCount: 0,
   reviewClicks: 0,
   sent: 1000,
   softBounced: 1,
