@@ -29,6 +29,7 @@ import {
   CONNECTIONS_API,
   makeSesConnection,
   makeSmtpConnection,
+  API_CONNECTION_DEFAULTS,
 } from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -685,10 +686,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("requires re-entering the Mailgun API key when changing the sending domain on edit", async () => {
     const mailgun = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@mg.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {
@@ -766,10 +766,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("requires re-entering the Postmark Server API token when changing the Message stream ID on edit", async () => {
     const postmark = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@pm.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02r",
       name: "Postmark Broadcast",
@@ -859,10 +858,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("shows a webhook setup warning banner with a bounces link when creating a Mailgun connection returns webhookConfigured false", async () => {
     const createdMailgun = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@mg.acme.example", name: null },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {
@@ -912,10 +910,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("shows a webhook setup warning banner with a bounces link when saving a SendGrid connection returns webhookConfigured false", async () => {
     const sendgrid = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@sg.acme.example", name: null },
       id: "pcn_01h455vb4pex5vsknk084sn02y",
       name: "SendGrid Primary",
@@ -951,10 +948,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("warns while editing Mailgun when region or domain changes that webhook registration resets", async () => {
     const mailgun = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@mg.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {
@@ -1010,10 +1006,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("warns while editing Postmark when Message stream ID changes that webhook registration resets", async () => {
     const postmark = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@pm.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02r",
       name: "Postmark Broadcast",
@@ -1122,10 +1117,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("shows Mailgun live verification on edit when entering a new API key", async () => {
     const mailgun = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@mg.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {
@@ -1181,10 +1175,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("shows Postmark live verification on edit when entering a new Server API token", async () => {
     const postmark = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@pm.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02r",
       name: "Postmark Broadcast",
@@ -1217,10 +1210,9 @@ describe("connecting and editing an SMTP server", () => {
 
   it("shows SendGrid live verification on edit when entering a new API key", async () => {
     const sendgrid = {
-      createdAt: "2026-12-20T09:00:00.000Z",
+      ...API_CONNECTION_DEFAULTS,
       defaultForCampaigns: true,
       defaultForTransactional: true,
-      emailsPerMinute: null,
       from: { email: "news@sg.acme.example", name: "Acme" },
       id: "pcn_01h455vb4pex5vsknk084sn02y",
       name: "SendGrid Primary",
@@ -1657,10 +1649,9 @@ describe("Also use these credentials for Account emails", () => {
         if (body.provider === "mailgun") {
           return HttpResponse.json(
             {
-              createdAt: "2026-12-20T09:00:00.000Z",
+              ...API_CONNECTION_DEFAULTS,
               defaultForCampaigns: true,
               defaultForTransactional: true,
-              emailsPerMinute: null,
               from: { email: "news@mg.acme.example", name: null },
               id: "pcn_01h455vb4pex5vsknk084sn02x",
               mailgun: {
@@ -1678,10 +1669,9 @@ describe("Also use these credentials for Account emails", () => {
         if (body.provider === "sendgrid") {
           return HttpResponse.json(
             {
-              createdAt: "2026-12-20T09:00:00.000Z",
+              ...API_CONNECTION_DEFAULTS,
               defaultForCampaigns: true,
               defaultForTransactional: true,
-              emailsPerMinute: null,
               from: { email: "news@acme.example", name: null },
               id: "pcn_01h455vb4pex5vsknk084sn02y",
               name: "SendGrid Main",
@@ -1694,10 +1684,8 @@ describe("Also use these credentials for Account emails", () => {
 
         return HttpResponse.json(
           {
-            createdAt: "2026-12-20T09:00:00.000Z",
-            defaultForCampaigns: false,
+            ...API_CONNECTION_DEFAULTS,
             defaultForTransactional: true,
-            emailsPerMinute: null,
             from: { email: "news@acme.example", name: null },
             id: "pcn_01h455vb4pex5vsknk084sn02z",
             name: "Postmark Transactional",

@@ -1111,13 +1111,17 @@ export {
   AwsRoleArn,
   awsRoleArnAccountId,
   EmailsPerMinute,
+  isSuppressionSyncSupportedProvider,
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
   MAX_EMAILS_PER_MINUTE,
+  MAX_SUPPRESSION_SYNC_ERROR_LENGTH,
   MIN_EMAILS_PER_MINUTE,
   normalizeSender,
   normalizeSenderName,
   ProviderConnectionName,
+  ProviderSuppressionSync,
+  ProviderSuppressionSyncInput,
   Sender,
   SenderInput,
   SenderNameInput,
@@ -1135,6 +1139,7 @@ export {
   SmtpSecuritySchema,
   SmtpServer,
   StoredSesCredentials,
+  UnsupportedProviderSuppressionSyncInput,
 } from "./providers/provider-connection.ts";
 
 export type {

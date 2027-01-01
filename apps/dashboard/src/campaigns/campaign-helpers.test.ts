@@ -23,6 +23,7 @@ import {
 } from "../billing/test-billing.ts";
 import { ACME } from "../organizations/test-organizations.tsx";
 import { isSesSandboxConnection } from "../providers/ses-sandbox.ts";
+import { DEFAULT_SUPPRESSION_SYNC } from "../providers/test-providers.ts";
 import { saveFailureMessage } from "./campaign-form-pages.tsx";
 import { resolveTrialCap } from "./campaign-preflight.tsx";
 import {
@@ -119,6 +120,7 @@ const sesConnection = (overrides: SesOverrides = {}) =>
     id: ProviderConnectionIdSchema.make("pcn_01h455vb4pex5vsknk084sn02r"),
     name: "Amazon SES",
     provider: "ses",
+    suppressionSync: DEFAULT_SUPPRESSION_SYNC,
     ses: {
       authMode: "access-key",
       bouncePreflight: null,
@@ -150,6 +152,7 @@ const mailgunConnection = (webhookConfigured: boolean) =>
     mailgun: { domain: "mg.acme.example", region: "us", webhookConfigured },
     name: "Mailgun",
     provider: "mailgun",
+    suppressionSync: DEFAULT_SUPPRESSION_SYNC,
   });
 
 describe(bounceDenominatorOf, () => {

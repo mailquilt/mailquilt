@@ -10,6 +10,7 @@ import {
   PostmarkMessageStreamId,
   PostmarkStreamTypeSchema,
   ProviderConnectionName,
+  ProviderSuppressionSync,
   SenderNameInput,
   SesConfigurationSetName,
   SesTenantName,
@@ -92,6 +93,8 @@ export const ConnectionFormValues = Schema.Struct({
   sendGridApiKey: Schema.String,
   sendGridApiKeyChoice: AccessKeySchema,
   signIn: SignInSchema,
+  suppressionSyncEnabled: Schema.Boolean,
+  suppressionSyncIncludeUnsubscribes: Schema.Boolean,
   tenantName: Schema.String,
   username: Schema.String,
 });
@@ -414,6 +417,20 @@ export const isSes = (
   connection: SavedConnection | undefined
 ): connection is SavedSesAccount =>
   connection !== undefined && "ses" in connection;
+
+const isSuppressionSync = Schema.is(ProviderSuppressionSync);
+
+export const readSuppressionSync = (
+  connection: SavedConnection | undefined
+) => {
+  if (connection === undefined || !("suppressionSync" in connection)) {
+    return null;
+  }
+
+  return isSuppressionSync(connection.suppressionSync)
+    ? connection.suppressionSync
+    : null;
+};
 
 export const isMailgun = (
   connection: SavedConnection | undefined

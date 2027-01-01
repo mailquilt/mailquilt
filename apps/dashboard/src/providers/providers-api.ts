@@ -64,6 +64,11 @@ interface ConnectionBasics {
   readonly emailsPerMinute: number | null;
 }
 
+interface SuppressionSyncPayload {
+  readonly enabled: boolean;
+  readonly includeUnsubscribes: boolean;
+}
+
 /**
  * A connection to save: its settings and credentials. Left out, the saved
  * credentials are kept; `null` removes an SMTP server's.
@@ -79,28 +84,33 @@ export type ConnectionToSave =
       readonly ses: SesAccessKeyAccountPayload;
       readonly credentials?: typeof SesCredentials.Type;
       readonly setupSessionId?: ProviderSetupSessionId;
+      readonly suppressionSync?: SuppressionSyncPayload;
     })
   | (ConnectionBasics & {
       readonly provider: "ses";
       readonly ses: SesRoleAccountPayload;
       readonly setupSessionId?: ProviderSetupSessionId;
+      readonly suppressionSync?: SuppressionSyncPayload;
     })
   | (ConnectionBasics & {
       readonly provider: "mailgun";
       readonly mailgun: MailgunAccountPayload;
       readonly credentials?: typeof MailgunCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
+      readonly suppressionSync?: SuppressionSyncPayload;
     })
   | (ConnectionBasics & {
       readonly provider: "postmark";
       readonly postmark: PostmarkAccountPayload;
       readonly credentials?: typeof PostmarkCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
+      readonly suppressionSync?: SuppressionSyncPayload;
     })
   | (ConnectionBasics & {
       readonly provider: "sendgrid";
       readonly credentials?: typeof SendGridCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
+      readonly suppressionSync?: SuppressionSyncPayload;
     })
   | (ConnectionBasics & {
       readonly provider: "lettermint";
@@ -194,6 +204,12 @@ interface SesAccessKeyConnectionPayload {
   setupSessionId?: ProviderSetupSessionId;
 }
 
+const withSuppressionSync = <T extends object>(
+  payload: T,
+  suppressionSync: SuppressionSyncPayload | undefined
+) =>
+  suppressionSync === undefined ? payload : { ...payload, suppressionSync };
+
 const newSesConnectionPayload = (
   connection: Extract<ConnectionToSave, { readonly provider: "ses" }>
 ) => {
@@ -216,14 +232,17 @@ const newSesConnectionPayload = (
       ses.tenantName = connection.ses.tenantName;
     }
 
-    return {
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      name: connection.name,
-      provider: "ses" as const,
-      ses,
-      setupSessionId: connection.setupSessionId,
-    };
+    return withSuppressionSync(
+      {
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        provider: "ses" as const,
+        ses,
+        setupSessionId: connection.setupSessionId,
+      },
+      connection.suppressionSync
+    );
   }
 
   if (!("credentials" in connection) || connection.credentials === undefined) {
@@ -243,7 +262,7 @@ const newSesConnectionPayload = (
     payload.setupSessionId = connection.setupSessionId;
   }
 
-  return payload;
+  return withSuppressionSync(payload, connection.suppressionSync);
 };
 
 // WARNING: SES always needs its access key, and a new SMTP server without a sign-in leaves `credentials` out rather than sending `null`, which create refuses.
@@ -257,14 +276,17 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       return;
     }
 
-    const base = {
-      credentials: connection.credentials,
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      mailgun: connection.mailgun,
-      name: connection.name,
-      provider: "mailgun" as const,
-    };
+    const base = withSuppressionSync(
+      {
+        credentials: connection.credentials,
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        mailgun: connection.mailgun,
+        name: connection.name,
+        provider: "mailgun" as const,
+      },
+      connection.suppressionSync
+    );
 
     return connection.autoConfigureWebhook === undefined
       ? base
@@ -276,14 +298,17 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       return;
     }
 
-    const base = {
-      credentials: connection.credentials,
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      name: connection.name,
-      postmark: connection.postmark,
-      provider: "postmark" as const,
-    };
+    const base = withSuppressionSync(
+      {
+        credentials: connection.credentials,
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        postmark: connection.postmark,
+        provider: "postmark" as const,
+      },
+      connection.suppressionSync
+    );
 
     return connection.autoConfigureWebhook === undefined
       ? base
@@ -295,13 +320,16 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       return;
     }
 
-    const base = {
-      credentials: connection.credentials,
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      name: connection.name,
-      provider: "sendgrid" as const,
-    };
+    const base = withSuppressionSync(
+      {
+        credentials: connection.credentials,
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        provider: "sendgrid" as const,
+      },
+      connection.suppressionSync
+    );
 
     return connection.autoConfigureWebhook === undefined
       ? base
@@ -336,13 +364,16 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
 
 const updateConnectionPayload = (connection: ConnectionToSave) => {
   if (connection.provider === "mailgun") {
-    const base = {
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      mailgun: connection.mailgun,
-      name: connection.name,
-      provider: "mailgun" as const,
-    };
+    const base = withSuppressionSync(
+      {
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        mailgun: connection.mailgun,
+        name: connection.name,
+        provider: "mailgun" as const,
+      },
+      connection.suppressionSync
+    );
 
     return connection.credentials === undefined
       ? base
@@ -350,13 +381,16 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
   }
 
   if (connection.provider === "postmark") {
-    const base = {
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      name: connection.name,
-      postmark: connection.postmark,
-      provider: "postmark" as const,
-    };
+    const base = withSuppressionSync(
+      {
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        postmark: connection.postmark,
+        provider: "postmark" as const,
+      },
+      connection.suppressionSync
+    );
 
     return connection.credentials === undefined
       ? base
@@ -364,12 +398,15 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
   }
 
   if (connection.provider === "sendgrid") {
-    const base = {
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      name: connection.name,
-      provider: "sendgrid" as const,
-    };
+    const base = withSuppressionSync(
+      {
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        provider: "sendgrid" as const,
+      },
+      connection.suppressionSync
+    );
 
     return connection.credentials === undefined
       ? base
@@ -395,22 +432,28 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
   }
 
   if (connection.ses.authMode === "iam-role") {
-    return {
+    return withSuppressionSync(
+      {
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        provider: "ses" as const,
+        ses: connection.ses,
+      },
+      connection.suppressionSync
+    );
+  }
+
+  const base = withSuppressionSync(
+    {
       emailsPerMinute: connection.emailsPerMinute,
       from: connection.from,
       name: connection.name,
       provider: "ses" as const,
       ses: connection.ses,
-    };
-  }
-
-  const base = {
-    emailsPerMinute: connection.emailsPerMinute,
-    from: connection.from,
-    name: connection.name,
-    provider: "ses" as const,
-    ses: connection.ses,
-  };
+    },
+    connection.suppressionSync
+  );
 
   return "credentials" in connection && connection.credentials !== undefined
     ? { ...base, credentials: connection.credentials }

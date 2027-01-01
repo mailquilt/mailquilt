@@ -19762,6 +19762,19 @@
                         },
                         "required": ["username", "password"],
                         "additionalProperties": false
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["name", "from", "smtp"],
@@ -19862,6 +19875,19 @@
                       "setupSessionId": {
                         "type": "string",
                         "pattern": "^pss_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -19958,6 +19984,19 @@
                       "setupSessionId": {
                         "type": "string",
                         "pattern": "^pss_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -20037,6 +20076,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["mailgun"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -20116,6 +20168,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["postmark"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -20181,6 +20246,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["sendgrid"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["credentials", "name", "from", "provider"],
@@ -20267,6 +20345,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["lettermint"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       },
                       "webhookSecret": {
                         "type": "string"
@@ -20544,6 +20635,19 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["name", "from", "smtp"],
@@ -20640,6 +20744,19 @@
                         },
                         "required": ["accessKeyId", "secretAccessKey"],
                         "additionalProperties": false
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["provider", "name", "from", "ses"],
@@ -20726,6 +20843,19 @@
                       },
                       "credentials": {
                         "not": {}
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["provider", "name", "from", "ses"],
@@ -20796,6 +20926,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["mailgun"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["name", "from", "mailgun", "provider"],
@@ -20866,6 +21009,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["postmark"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["name", "from", "postmark", "provider"],
@@ -20922,6 +21078,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["sendgrid"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["name", "from", "provider"],
@@ -21008,6 +21177,19 @@
                       "provider": {
                         "type": "string",
                         "enum": ["lettermint"]
+                      },
+                      "suppressionSync": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "includeUnsubscribes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["enabled"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["name", "from", "lettermint", "provider"],
@@ -62902,6 +63084,50 @@
             },
             "required": ["webhookConfigured", "webhookId"],
             "additionalProperties": false
+          },
+          "suppressionSync": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "includeUnsubscribes": {
+                "type": "boolean"
+              },
+              "lastError": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastErrorAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "retryingCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "enabled",
+              "includeUnsubscribes",
+              "lastError",
+              "lastErrorAt",
+              "retryingCount"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -62913,7 +63139,8 @@
           "defaultForTransactional",
           "createdAt",
           "provider",
-          "sendgrid"
+          "sendgrid",
+          "suppressionSync"
         ],
         "additionalProperties": false,
         "description": "SendGrid Provider Connection configuration without stored API keys or ECDSA verification keys."
@@ -63000,6 +63227,50 @@
             },
             "required": ["messageStream", "streamType", "webhookConfigured"],
             "additionalProperties": false
+          },
+          "suppressionSync": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "includeUnsubscribes": {
+                "type": "boolean"
+              },
+              "lastError": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastErrorAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "retryingCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "enabled",
+              "includeUnsubscribes",
+              "lastError",
+              "lastErrorAt",
+              "retryingCount"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -63011,7 +63282,8 @@
           "defaultForTransactional",
           "createdAt",
           "provider",
-          "postmark"
+          "postmark",
+          "suppressionSync"
         ],
         "additionalProperties": false,
         "description": "Postmark Provider Connection configuration without stored Server API tokens or webhook secrets."
@@ -63098,6 +63370,50 @@
             },
             "required": ["domain", "region", "webhookConfigured"],
             "additionalProperties": false
+          },
+          "suppressionSync": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "includeUnsubscribes": {
+                "type": "boolean"
+              },
+              "lastError": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastErrorAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "retryingCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "enabled",
+              "includeUnsubscribes",
+              "lastError",
+              "lastErrorAt",
+              "retryingCount"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -63109,7 +63425,8 @@
           "defaultForTransactional",
           "createdAt",
           "provider",
-          "mailgun"
+          "mailgun",
+          "suppressionSync"
         ],
         "additionalProperties": false,
         "description": "Mailgun Provider Connection configuration without stored API keys or webhook signing secrets."
@@ -63388,6 +63705,50 @@
               "tenantStatusUpdatedAt"
             ],
             "additionalProperties": false
+          },
+          "suppressionSync": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "includeUnsubscribes": {
+                "type": "boolean"
+              },
+              "lastError": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lastErrorAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "retryingCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "enabled",
+              "includeUnsubscribes",
+              "lastError",
+              "lastErrorAt",
+              "retryingCount"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -63399,7 +63760,8 @@
           "defaultForTransactional",
           "createdAt",
           "provider",
-          "ses"
+          "ses",
+          "suppressionSync"
         ],
         "additionalProperties": false,
         "description": "Amazon SES Provider Connection configuration without stored AWS credentials."

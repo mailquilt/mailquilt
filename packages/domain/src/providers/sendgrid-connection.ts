@@ -5,6 +5,7 @@ import {
   AccessKeyPart,
   MAX_CREDENTIAL_LENGTH,
   providerConnectionFields,
+  providerSuppressionSyncResponseField,
 } from "./provider-connection.ts";
 
 /** How many SendGrid webhook setup requests a user may run in one window across Organizations. */
@@ -240,6 +241,7 @@ export class SendGridConnection extends Schema.Class<SendGridConnection>(
   ...providerConnectionFields,
   provider: Schema.Literal("sendgrid"),
   sendgrid: SendGridAccount,
+  suppressionSync: providerSuppressionSyncResponseField,
 }) {}
 
 /**

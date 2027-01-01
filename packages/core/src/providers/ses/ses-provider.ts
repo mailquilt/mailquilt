@@ -16,6 +16,10 @@ import { Context } from "effect";
 import type { DateTime, Effect, Option } from "effect";
 
 import type { Provider } from "../provider-port.ts";
+import type {
+  ProviderSuppressionSyncError,
+  PushProviderSuppressionInput,
+} from "../suppression-sync.ts";
 
 /** Account-level health snapshot read from SESv2 `GetAccount`. */
 export interface SesAccountHealthSnapshot {
@@ -118,6 +122,15 @@ export class SesProvider extends Context.Service<
       settings: SesSettings,
       emailAddress: string
     ) => Effect.Effect<void, SendFailed>;
+    /**
+     * Pushes a suppression or opt-out to the SES suppression list, scoped to
+     * `settings.account.tenantName` when configured, preserving retryable vs
+     * permanent error classification and `Retry-After` headers.
+     */
+    readonly pushSuppression?: (
+      settings: SesSettings,
+      input: PushProviderSuppressionInput
+    ) => Effect.Effect<void, ProviderSuppressionSyncError>;
     /**
      * Lists suppressed destinations from SES, scoped to
      * `settings.account.tenantName` when configured.

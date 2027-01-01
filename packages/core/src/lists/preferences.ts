@@ -18,6 +18,7 @@ import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { Unsubscribes } from "../campaigns/unsubscribe.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import type { PreferencesTarget } from "./preferences-link.ts";
 
@@ -209,6 +210,14 @@ export const stopAllFromPreferences = (
 
     if (!result.found) {
       return yield* new InvalidToken();
+    }
+
+    if (result.changed && result.email !== undefined) {
+      yield* enqueueProviderSuppressionSync(
+        target.organizationId,
+        "unsubscribe",
+        [result.email]
+      ).pipe(inOrganizationOf(target));
     }
   });
 

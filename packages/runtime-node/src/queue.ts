@@ -58,6 +58,7 @@ import {
   OutboundWebhookDeliveryDeferred,
   OutboundWebhooks,
   OutboundWebhookSender,
+  ProviderSuppressionSyncDeferred,
   pruneAbandonedContactImports,
   pruneExpiredCampaignRecipients,
   pruneExpiredContactEventIdempotencyKeys,
@@ -142,6 +143,8 @@ export const WEBHOOK_FEEDBACK_QUEUE = "webhook-feedback";
 
 export const OUTBOUND_WEBHOOKS_QUEUE = "outbound-webhooks";
 
+export const PROVIDER_SUPPRESSION_SYNC_QUEUE = "provider-suppression-sync";
+
 export const POLL_SES_HEALTH_QUEUE = "poll-ses-health";
 
 export const SES_HEALTH_SCHEDULER_QUEUE = "schedule-ses-health-polls";
@@ -197,6 +200,10 @@ export const WEBHOOK_FEEDBACK_QUEUE_GROUP_CONCURRENCY = 4;
 export const OUTBOUND_WEBHOOKS_QUEUE_CONCURRENCY = 8;
 
 export const OUTBOUND_WEBHOOKS_QUEUE_GROUP_CONCURRENCY = 4;
+
+export const PROVIDER_SUPPRESSION_SYNC_QUEUE_CONCURRENCY = 4;
+
+export const PROVIDER_SUPPRESSION_SYNC_QUEUE_GROUP_CONCURRENCY = 2;
 
 export const POLL_SES_HEALTH_QUEUE_CONCURRENCY = 2;
 
@@ -333,6 +340,16 @@ export const OUTBOUND_WEBHOOKS_QUEUE_OPTIONS = {
   retryLimit: MAX_OUTBOUND_WEBHOOK_ATTEMPTS - 1,
 };
 
+export const PROVIDER_SUPPRESSION_SYNC_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
 export const POLL_SES_HEALTH_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
@@ -380,7 +397,8 @@ const isDeferred = (cause: Cause.Cause<unknown>) => {
   return (
     error instanceof BatchDeferred ||
     error instanceof BatchStillSending ||
-    error instanceof OutboundWebhookDeliveryDeferred
+    error instanceof OutboundWebhookDeliveryDeferred ||
+    error instanceof ProviderSuppressionSyncDeferred
   );
 };
 
@@ -961,6 +979,9 @@ const toUpdateQueueOptions = (
     | (typeof CAMPAIGN_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof WEBHOOK_FEEDBACK_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof OUTBOUND_WEBHOOKS_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof PROVIDER_SUPPRESSION_SYNC_QUEUE_OPTIONS & {
+        readonly notify: boolean;
+      })
     | (typeof POLL_SES_HEALTH_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof SES_HEALTH_SCHEDULER_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS & { readonly notify: boolean })
@@ -1049,6 +1070,10 @@ export const acquireBoss = <T extends BossLifecycle>(
         [
           OUTBOUND_WEBHOOKS_QUEUE,
           { ...OUTBOUND_WEBHOOKS_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          PROVIDER_SUPPRESSION_SYNC_QUEUE,
+          { ...PROVIDER_SUPPRESSION_SYNC_QUEUE_OPTIONS, notify: listenNotify },
         ],
         [
           POLL_SES_HEALTH_QUEUE,
@@ -1352,6 +1377,10 @@ const queueFor = (
     return Effect.succeed(OUTBOUND_WEBHOOKS_QUEUE);
   }
 
+  if (message._tag === "SyncProviderSuppression") {
+    return Effect.succeed(PROVIDER_SUPPRESSION_SYNC_QUEUE);
+  }
+
   if (message._tag === "PollSesAccountHealth") {
     return Effect.succeed(POLL_SES_HEALTH_QUEUE);
   }
@@ -1498,6 +1527,7 @@ export const PgBossQueueLive = Layer.effectContext(
           CAMPAIGN_QUEUE,
           WEBHOOK_FEEDBACK_QUEUE,
           OUTBOUND_WEBHOOKS_QUEUE,
+          PROVIDER_SUPPRESSION_SYNC_QUEUE,
           POLL_SES_HEALTH_QUEUE,
           POLL_SMTP_BOUNCES_QUEUE,
         ] as const;
@@ -2519,6 +2549,14 @@ export const makeQueueWorkersLive = (options?: {
         localGroupConcurrency: Math.min(
           OUTBOUND_WEBHOOKS_QUEUE_GROUP_CONCURRENCY,
           OUTBOUND_WEBHOOKS_QUEUE_CONCURRENCY
+        ),
+      });
+      yield* registerMessageWorker(PROVIDER_SUPPRESSION_SYNC_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: PROVIDER_SUPPRESSION_SYNC_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          PROVIDER_SUPPRESSION_SYNC_QUEUE_GROUP_CONCURRENCY,
+          PROVIDER_SUPPRESSION_SYNC_QUEUE_CONCURRENCY
         ),
       });
       yield* registerMessageWorker(POLL_SES_HEALTH_QUEUE, {

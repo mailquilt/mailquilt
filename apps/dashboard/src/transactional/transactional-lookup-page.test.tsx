@@ -14,6 +14,7 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { DEFAULT_SUPPRESSION_SYNC } from "../providers/test-providers.ts";
 import { server } from "../test-setup.ts";
 import { TransactionalLookupPage } from "./transactional-lookup-page.tsx";
 import type { TransactionalSearch } from "./transactional-search.ts";
@@ -44,6 +45,7 @@ const makeProvider = (defaultForTransactional: boolean) => ({
   id: PROVIDER_ID,
   name: "Postmark Transactional",
   provider: "postmark" as const,
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
   postmark: {
     messageStream: "outbound",
     streamType: "transactional" as const,

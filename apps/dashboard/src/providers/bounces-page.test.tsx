@@ -26,6 +26,7 @@ import {
   makeSesConnection,
   makeSmtpConnection,
   ORGANIZATION_API,
+  DEFAULT_SUPPRESSION_SYNC,
 } from "./test-providers.ts";
 import type { SmtpTestMailbox } from "./test-providers.ts";
 
@@ -120,6 +121,7 @@ const POSTMARK_CONFIGURED = {
     webhookConfigured: true,
   },
   provider: "postmark",
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
 };
 
 const POSTMARK_MANUAL = {
@@ -150,6 +152,7 @@ const MAILGUN_CONFIGURED = {
   },
   name: "Mailgun EU",
   provider: "mailgun",
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
 };
 
 const MAILGUN_MANUAL = {
@@ -175,6 +178,7 @@ const SENDGRID_CONFIGURED = {
   id: "pcn_01h455vb4pex5vsknk084sn02x",
   name: "SendGrid Primary",
   provider: "sendgrid",
+  suppressionSync: DEFAULT_SUPPRESSION_SYNC,
   sendgrid: {
     webhookConfigured: true,
     webhookId: "wh_sg_1",
@@ -1529,6 +1533,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       },
       name: "Mailgun",
       provider: "mailgun",
+      suppressionSync: DEFAULT_SUPPRESSION_SYNC,
     };
 
     server.use(

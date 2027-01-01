@@ -29,6 +29,7 @@ import {
   ProviderConnectionName,
   ProviderInspectionResult,
   ProviderSetupSessionIdSchema,
+  ProviderSuppressionSyncInput,
   SenderInput,
   SendGridConnection,
   SendGridCredentials,
@@ -53,6 +54,7 @@ import {
   SmtpServer,
   SmtpWebhookSigningSecretInput,
   TestEmailSent,
+  UnsupportedProviderSuppressionSyncInput,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -85,6 +87,7 @@ const NewSmtpConnection = Schema.Struct({
   ...connectionBasics,
   smtp: SmtpServer,
   credentials: Schema.optionalKey(SmtpCredentials),
+  suppressionSync: Schema.optionalKey(UnsupportedProviderSuppressionSyncInput),
 });
 
 const SesAccessKeyAccountInput = Schema.Struct({
@@ -113,6 +116,7 @@ const NewSesAccessKeyConnection = Schema.Struct({
   ses: SesAccessKeyAccountInput,
   credentials: SesCredentials,
   setupSessionId: Schema.optionalKey(ProviderSetupSessionIdSchema),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const NewSesRoleConnection = Schema.Struct({
@@ -121,6 +125,7 @@ const NewSesRoleConnection = Schema.Struct({
   ses: SesRoleAccountInput,
   credentials: Schema.optionalKey(Schema.Never),
   setupSessionId: ProviderSetupSessionIdSchema,
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const NewSesConnection = Schema.Union([
@@ -133,6 +138,7 @@ const SmtpConnectionChanges = Schema.Struct({
   ...connectionBasics,
   smtp: SmtpServer,
   credentials: Schema.optionalKey(Schema.NullOr(SmtpCredentials)),
+  suppressionSync: Schema.optionalKey(UnsupportedProviderSuppressionSyncInput),
 });
 
 const SesAccessKeyConnectionChanges = Schema.Struct({
@@ -140,6 +146,7 @@ const SesAccessKeyConnectionChanges = Schema.Struct({
   ...connectionBasics,
   ses: SesAccessKeyAccountInput,
   credentials: Schema.optionalKey(SesCredentials),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const SesRoleConnectionChanges = Schema.Struct({
@@ -147,6 +154,7 @@ const SesRoleConnectionChanges = Schema.Struct({
   ...connectionBasics,
   ses: SesRoleAccountInput,
   credentials: Schema.optionalKey(Schema.Never),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const SesConnectionChanges = Schema.Union([
@@ -179,6 +187,7 @@ const NewMailgunConnection = Schema.Struct({
   ...connectionBasics,
   mailgun: MailgunTarget,
   provider: Schema.Literal("mailgun"),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const MailgunConnectionChanges = Schema.Struct({
@@ -186,6 +195,7 @@ const MailgunConnectionChanges = Schema.Struct({
   ...connectionBasics,
   mailgun: MailgunTarget,
   provider: Schema.Literal("mailgun"),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const InspectMailgunConnection = Schema.Struct({
@@ -203,6 +213,7 @@ const NewPostmarkConnection = Schema.Struct({
   ...connectionBasics,
   postmark: PostmarkTarget,
   provider: Schema.Literal("postmark"),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const PostmarkConnectionChanges = Schema.Struct({
@@ -210,6 +221,7 @@ const PostmarkConnectionChanges = Schema.Struct({
   ...connectionBasics,
   postmark: PostmarkTarget,
   provider: Schema.Literal("postmark"),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const InspectPostmarkConnection = Schema.Struct({
@@ -222,12 +234,14 @@ const NewSendGridConnection = Schema.Struct({
   credentials: SendGridCredentials,
   ...connectionBasics,
   provider: Schema.Literal("sendgrid"),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const SendGridConnectionChanges = Schema.Struct({
   credentials: Schema.optionalKey(SendGridCredentials),
   ...connectionBasics,
   provider: Schema.Literal("sendgrid"),
+  suppressionSync: Schema.optionalKey(ProviderSuppressionSyncInput),
 });
 
 const InspectSendGridConnection = Schema.Struct({
@@ -240,6 +254,7 @@ const NewLettermintConnection = Schema.Struct({
   ...connectionBasics,
   lettermint: LettermintTargetInput,
   provider: Schema.Literal("lettermint"),
+  suppressionSync: Schema.optionalKey(UnsupportedProviderSuppressionSyncInput),
   webhookSecret: Schema.optionalKey(
     LettermintWebhookSecretInput.fields.webhookSecret
   ),
@@ -250,6 +265,7 @@ const LettermintConnectionChanges = Schema.Struct({
   ...connectionBasics,
   lettermint: LettermintTargetInput,
   provider: Schema.Literal("lettermint"),
+  suppressionSync: Schema.optionalKey(UnsupportedProviderSuppressionSyncInput),
 });
 
 const InspectLettermintConnection = Schema.Struct({

@@ -24,6 +24,7 @@ import {
   CONNECTIONS_API,
   makeSesConnection,
   makeSmtpConnection,
+  API_CONNECTION_DEFAULTS,
 } from "./test-providers.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -1247,10 +1248,7 @@ describe("providers page", () => {
 
   it("shows provider details, webhook health, and bounces links for Mailgun, Postmark, and SendGrid rows", async () => {
     const mailgunUnconfigured = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: false,
-      defaultForTransactional: false,
-      emailsPerMinute: null,
+      ...API_CONNECTION_DEFAULTS,
       from: { email: "news@mg.acme.example", name: "Acme News" },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {
@@ -1263,10 +1261,7 @@ describe("providers page", () => {
     };
 
     const postmarkConfigured = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: false,
-      defaultForTransactional: false,
-      emailsPerMinute: null,
+      ...API_CONNECTION_DEFAULTS,
       from: { email: "news@pm.acme.example", name: "Acme News" },
       id: "pcn_01h455vb4pex5vsknk084sn02r",
       name: "Postmark Configured",
@@ -1279,10 +1274,7 @@ describe("providers page", () => {
     };
 
     const sendgridUnconfigured = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: false,
-      defaultForTransactional: false,
-      emailsPerMinute: null,
+      ...API_CONNECTION_DEFAULTS,
       from: { email: "news@sg.acme.example", name: "Acme News" },
       id: "pcn_01h455vb4pex5vsknk084sn02y",
       name: "SendGrid Unconfigured",
@@ -1377,10 +1369,7 @@ describe("providers page", () => {
     });
 
     const mailgunUnconfigured = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: false,
-      defaultForTransactional: false,
-      emailsPerMinute: null,
+      ...API_CONNECTION_DEFAULTS,
       from: { email: "news@mg.acme.example", name: "Acme News" },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {
@@ -1412,10 +1401,7 @@ describe("providers page", () => {
 
   it("mentions missing webhook setup instead of only connected when opening a just-connected unconfigured API provider", async () => {
     const mailgunUnconfigured = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: false,
-      defaultForTransactional: false,
-      emailsPerMinute: null,
+      ...API_CONNECTION_DEFAULTS,
       from: { email: "news@mg.acme.example", name: "Acme News" },
       id: "pcn_01h455vb4pex5vsknk084sn02w",
       mailgun: {

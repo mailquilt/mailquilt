@@ -73,6 +73,7 @@ import {
   POLL_SES_HEALTH_QUEUE_OPTIONS,
   POLL_SMTP_BOUNCES_QUEUE,
   POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
+  PROVIDER_SUPPRESSION_SYNC_QUEUE,
   PRUNE_SNS_MESSAGES_QUEUE,
   QueueWorkersLive,
   SES_HEALTH_SCHEDULER_QUEUE,
@@ -550,6 +551,7 @@ describe("Queue routing for webhook feedback, SES health polling, and maintenanc
         for (const queueName of [
           TRANSACTIONAL_QUEUE,
           WEBHOOK_FEEDBACK_QUEUE,
+          PROVIDER_SUPPRESSION_SYNC_QUEUE,
           POLL_SES_HEALTH_QUEUE,
           POLL_SMTP_BOUNCES_QUEUE,
           LEGACY_MESSAGES_QUEUE,

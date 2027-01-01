@@ -1,7 +1,16 @@
-import { OutboundGuard, SendDeferred } from "@repo/core";
+import {
+  OutboundGuard,
+  ProviderSuppressionSyncError,
+  SendDeferred,
+} from "@repo/core";
 import { SendFailed } from "@repo/domain";
-import { Cause, Clock, Deferred, Effect, Exit, Stream } from "effect";
-import type { HttpClientResponse } from "effect/http";
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Stream } from "effect";
+import type {
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
+import { FetchHttpClient } from "effect/http";
 
 import { formatFailureDetail } from "./failure-detail.ts";
 
@@ -335,3 +344,182 @@ export const classifyProviderInspectStatus = (
     reason: "failed",
   });
 };
+
+const MAX_RETRY_AFTER_SECONDS = 3600;
+
+const INTEGER_SECONDS = /^\d+$/u;
+
+const parseRetryAfterSeconds = (header: string | undefined, nowMs: number) => {
+  if (header === undefined) {
+    return null;
+  }
+
+  const trimmed = header.trim();
+
+  if (trimmed === "") {
+    return null;
+  }
+
+  if (INTEGER_SECONDS.test(trimmed)) {
+    const parsed = Math.trunc(Number(trimmed));
+
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return null;
+    }
+
+    return Math.min(parsed, MAX_RETRY_AFTER_SECONDS);
+  }
+
+  const targetMs = Date.parse(trimmed);
+
+  if (Number.isNaN(targetMs)) {
+    return null;
+  }
+
+  const diffSeconds = Math.ceil((targetMs - nowMs) / 1000);
+
+  if (diffSeconds <= 0) {
+    return null;
+  }
+
+  return Math.min(diffSeconds, MAX_RETRY_AFTER_SECONDS);
+};
+
+/**
+ * Classifies a non-2xx HTTP status from a provider's suppression-sync endpoint
+ * into a `ProviderSuppressionSyncError` without exposing raw response bodies,
+ * credentials, or recipient addresses.
+ */
+export const classifySuppressionSyncStatus = (
+  status: number,
+  vendorLabel: string,
+  retryAfterHeader: string | undefined,
+  nowMs: number
+) => {
+  const retryAfterSeconds = parseRetryAfterSeconds(retryAfterHeader, nowMs);
+
+  if (status === 429) {
+    return new ProviderSuppressionSyncError({
+      detail: `${vendorLabel} rate limited suppression sync (HTTP 429).`,
+      retryAfterSeconds,
+      retryable: true,
+      statusCode: status,
+    });
+  }
+
+  if (status >= 500 && status <= 599) {
+    return new ProviderSuppressionSyncError({
+      detail: `${vendorLabel} returned HTTP ${status} while syncing a suppression.`,
+      retryAfterSeconds,
+      retryable: true,
+      statusCode: status,
+    });
+  }
+
+  if (status === 401 || status === 403) {
+    return new ProviderSuppressionSyncError({
+      detail: `${vendorLabel} rejected suppression sync credentials (HTTP ${status}).`,
+      retryAfterSeconds: null,
+      retryable: false,
+      statusCode: status,
+    });
+  }
+
+  return new ProviderSuppressionSyncError({
+    detail: `${vendorLabel} rejected suppression sync (HTTP ${status}).`,
+    retryAfterSeconds: null,
+    retryable: false,
+    statusCode: status,
+  });
+};
+
+/**
+ * Maps an `OutboundGuard` / cached host-check failure into a
+ * `ProviderSuppressionSyncError` (`unreachable` / DNS errors retryable,
+ * `blocked` / `host-not-found` permanent).
+ */
+export const toSuppressionSyncHostError = (
+  error: SendFailed | SendDeferred,
+  vendorLabel: string
+) => {
+  const failed = error._tag === "SendDeferred" ? error.failed : error;
+
+  return new ProviderSuppressionSyncError({
+    detail: `${vendorLabel} host check failed while syncing a suppression.`,
+    retryAfterSeconds: null,
+    retryable:
+      failed.reason === "unreachable" || failed.reason === "unavailable",
+    statusCode: null,
+  });
+};
+
+/**
+ * Executes a suppression-sync HTTP request through `OutboundGuard` with
+ * `redirect: "manual"`, bounded response draining, strict timeout, and
+ * `Retry-After`-aware classification into `ProviderSuppressionSyncError`.
+ */
+export const executeSuppressionSyncRequest = (options: {
+  readonly checkHost: Effect.Effect<void, SendFailed | SendDeferred>;
+  readonly http: HttpClient.HttpClient;
+  readonly onSuccess?: (
+    response: HttpClientResponse.HttpClientResponse
+  ) => Effect.Effect<void, ProviderSuppressionSyncError>;
+  readonly request: HttpClientRequest.HttpClientRequest;
+  readonly timeout: Duration.Duration;
+  readonly vendorLabel: string;
+}) =>
+  Effect.gen(function* runSuppressionSyncRequest() {
+    yield* options.checkHost.pipe(
+      Effect.mapError((error) =>
+        toSuppressionSyncHostError(error, options.vendorLabel)
+      )
+    );
+
+    const response = yield* options.http.execute(options.request).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, {
+        redirect: "manual",
+      }),
+      Effect.mapError(
+        () =>
+          new ProviderSuppressionSyncError({
+            detail: `${options.vendorLabel} could not be reached while syncing a suppression.`,
+            retryAfterSeconds: null,
+            retryable: true,
+            statusCode: null,
+          })
+      )
+    );
+
+    if (response.status >= 200 && response.status < 300) {
+      if (options.onSuccess !== undefined) {
+        return yield* options.onSuccess(response);
+      }
+
+      yield* drainResponse(response);
+
+      return;
+    }
+
+    yield* drainResponse(response);
+
+    const nowMs = yield* Clock.currentTimeMillis;
+
+    return yield* classifySuppressionSyncStatus(
+      response.status,
+      options.vendorLabel,
+      response.headers["retry-after"],
+      nowMs
+    );
+  }).pipe(
+    Effect.timeout(options.timeout),
+    Effect.catchTag("TimeoutError", () =>
+      Effect.fail(
+        new ProviderSuppressionSyncError({
+          detail: `${options.vendorLabel} did not answer within ${Duration.format(options.timeout)} while syncing a suppression.`,
+          retryAfterSeconds: null,
+          retryable: true,
+          statusCode: null,
+        })
+      )
+    )
+  );

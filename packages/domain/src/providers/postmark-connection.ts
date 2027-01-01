@@ -4,6 +4,7 @@ import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import {
   AccessKeyPart,
   providerConnectionFields,
+  providerSuppressionSyncResponseField,
 } from "./provider-connection.ts";
 
 const MAX_STREAM_ID_LENGTH = 64;
@@ -118,6 +119,7 @@ export class PostmarkConnection extends Schema.Class<PostmarkConnection>(
   ...providerConnectionFields,
   provider: Schema.Literal("postmark"),
   postmark: PostmarkAccount,
+  suppressionSync: providerSuppressionSyncResponseField,
 }) {}
 
 /**

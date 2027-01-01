@@ -46,6 +46,7 @@ import {
   classifyProviderInspectStatus,
   classifyProviderSendStatus,
   drainResponse,
+  executeSuppressionSyncRequest,
   makeCachedHostCheck,
 } from "./provider-http.ts";
 import { isConnectFailure } from "./unanswered.ts";
@@ -911,9 +912,36 @@ export const sendGridProviderLayer = Layer.effect(
         )
       );
 
+    const pushSuppression = (
+      settings: SendGridSettings,
+      input: { readonly emailAddress: string }
+    ) => {
+      const request = HttpClientRequest.post(
+        `${SENDGRID_BASE_URL}/v3/asm/suppressions/global`
+      ).pipe(
+        HttpClientRequest.setHeader("accept", "application/json"),
+        HttpClientRequest.setHeader(
+          "authorization",
+          bearerAuthHeader(settings.credentials.apiKey)
+        ),
+        HttpClientRequest.setBody(
+          HttpBody.jsonUnsafe({ recipient_emails: [input.emailAddress] })
+        )
+      );
+
+      return executeSuppressionSyncRequest({
+        checkHost,
+        http,
+        request,
+        timeout: SENDGRID_INSPECT_TIMEOUT,
+        vendorLabel: "SendGrid",
+      });
+    };
+
     return {
       configureWebhooks,
       inspect,
+      pushSuppression,
       send,
       verifyWebhook: verifySendGridWebhook,
     };

@@ -43,6 +43,7 @@ import {
   classifyProviderInspectStatus,
   classifyProviderSendStatus,
   drainResponse,
+  executeSuppressionSyncRequest,
   makeCachedHostCheck,
 } from "./provider-http.ts";
 import { isConnectFailure } from "./unanswered.ts";
@@ -1018,6 +1019,38 @@ export const mailgunProviderLayer = Layer.effect(
             webhookConfigured: true,
           } satisfies MailgunConfiguredWebhooks;
         }),
+
+      pushSuppression: (settings, input) => {
+        const host = MAILGUN_HOSTS[settings.account.region];
+        const encodedDomain = encodeURIComponent(settings.account.domain);
+
+        let endpoint = "bounces";
+
+        if (input.reason === "complaint") {
+          endpoint = "complaints";
+        } else if (input.reason === "unsubscribe") {
+          endpoint = "unsubscribes";
+        }
+
+        const request = HttpClientRequest.post(
+          `https://${host}/v3/${encodedDomain}/${endpoint}`
+        ).pipe(
+          HttpClientRequest.setHeader("accept", "application/json"),
+          HttpClientRequest.setHeader(
+            "authorization",
+            basicAuthHeader(settings.credentials.apiKey)
+          ),
+          HttpClientRequest.bodyUrlParams({ address: input.emailAddress })
+        );
+
+        return executeSuppressionSyncRequest({
+          checkHost: checkHost(settings.account.region).pipe(Effect.asVoid),
+          http,
+          request,
+          timeout: MAILGUN_INSPECT_TIMEOUT,
+          vendorLabel: "Mailgun",
+        });
+      },
 
       verifyWebhook: verifyMailgunWebhook,
     };

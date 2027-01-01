@@ -115,6 +115,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             provider: "ses",
             ses: normalizeSesAccount(payload.ses),
             setupSessionId: payload.setupSessionId,
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -125,6 +126,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials,
             mailgun: payload.mailgun,
             provider: "mailgun",
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -135,6 +137,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials,
             postmark: payload.postmark,
             provider: "postmark",
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -144,6 +147,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             autoConfigureWebhook: payload.autoConfigureWebhook,
             credentials: payload.credentials,
             provider: "sendgrid",
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -180,6 +184,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             provider: "ses",
             ses: normalizeSesAccount(payload.ses),
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -189,6 +194,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             mailgun: payload.mailgun,
             provider: "mailgun",
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -198,6 +204,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             postmark: payload.postmark,
             provider: "postmark",
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -206,6 +213,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             ...basics,
             credentials: payload.credentials ?? "keep",
             provider: "sendgrid",
+            suppressionSync: payload.suppressionSync,
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 

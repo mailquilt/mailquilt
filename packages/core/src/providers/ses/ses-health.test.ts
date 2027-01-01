@@ -42,6 +42,13 @@ const BASE_CONNECTION = {
   id: CONNECTION_ID,
   name: ProviderConnectionName.make("Amazon SES"),
   provider: "ses" as const,
+  suppressionSync: {
+    enabled: false,
+    includeUnsubscribes: false,
+    lastError: null,
+    lastErrorAt: null,
+    retryingCount: 0,
+  },
   ses: {
     authMode: "access-key" as const,
     bouncePreflight: null,

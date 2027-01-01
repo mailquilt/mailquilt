@@ -283,6 +283,7 @@ export const UnsubscribesLive = Layer.effect(
               // WARNING: lock the Contact row first to preserve contacts -> campaign_recipients lock order and verify existence without a redundant pre-read.
               const [contact] = yield* db
                 .select({
+                  email: contacts.email,
                   id: contacts.id,
                   optedOutAt: contacts.optedOutAt,
                 })
@@ -339,7 +340,12 @@ export const UnsubscribesLive = Layer.effect(
                 yield* recordUnsubscribed(organization, campaignId, contactId);
               }
 
-              return { action: "opt-out", changed, found: true } as const;
+              return {
+                action: "opt-out",
+                changed,
+                email: contact.email,
+                found: true,
+              } as const;
             })
           )
           .pipe(Effect.orDie),
@@ -354,7 +360,7 @@ export const UnsubscribesLive = Layer.effect(
 
               // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
               const [contact] = yield* db
-                .select({ id: contacts.id })
+                .select({ email: contacts.email, id: contacts.id })
                 .from(contacts)
                 .where(
                   and(
@@ -462,7 +468,12 @@ export const UnsubscribesLive = Layer.effect(
 
               yield* recordUnsubscribed(organization, campaignId, contactId);
 
-              return { action, changed, found: true } as const;
+              return {
+                action,
+                changed,
+                email: contact.email,
+                found: true,
+              } as const;
             })
           )
           .pipe(Effect.orDie),
@@ -508,7 +519,7 @@ export const UnsubscribesLive = Layer.effect(
 
               // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
               const [contact] = yield* db
-                .select({ id: contacts.id })
+                .select({ email: contacts.email, id: contacts.id })
                 .from(contacts)
                 .where(
                   and(
@@ -605,7 +616,12 @@ export const UnsubscribesLive = Layer.effect(
                 contactId
               );
 
-              return { action, changed, found: true } as const;
+              return {
+                action,
+                changed,
+                email: contact.email,
+                found: true,
+              } as const;
             })
           )
           .pipe(Effect.orDie),
@@ -621,6 +637,7 @@ export const UnsubscribesLive = Layer.effect(
               // WARNING: lock the Contact row first to preserve contacts -> automation_deliveries lock order and verify existence without a redundant pre-read.
               const [contact] = yield* db
                 .select({
+                  email: contacts.email,
                   id: contacts.id,
                   optedOutAt: contacts.optedOutAt,
                 })
@@ -684,7 +701,12 @@ export const UnsubscribesLive = Layer.effect(
                 contactId
               );
 
-              return { action: "opt-out", changed, found: true } as const;
+              return {
+                action: "opt-out",
+                changed,
+                email: contact.email,
+                found: true,
+              } as const;
             })
           )
           .pipe(Effect.orDie),
