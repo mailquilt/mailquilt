@@ -777,6 +777,7 @@ const CommandPaletteOptionRow = ({
 interface PaletteContentProps {
   readonly active: Organization | null;
   readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly liveSearchEnabled: boolean;
   readonly onClose: () => void;
   readonly onCloseForSelection: () => void;
   readonly onOpenShortcuts: () => void;
@@ -990,6 +991,7 @@ const CommandPaletteResultsBody = ({
 const CommandPaletteBody = ({
   active,
   inputRef,
+  liveSearchEnabled,
   onClose,
   onCloseForSelection,
   onOpenShortcuts,
@@ -1013,12 +1015,13 @@ const CommandPaletteBody = ({
   const isDebouncing = trimmedQuery !== "" && debouncedQuery !== trimmedQuery;
 
   const liveSearch = useLiveCommandSearch({
-    enabled: open,
+    enabled: open && liveSearchEnabled,
     organizationId: active?.id ?? null,
     searchQuery: debouncedQuery,
   });
 
   const isLiveSearching =
+    liveSearchEnabled &&
     trimmedQuery !== "" &&
     active !== null &&
     (isDebouncing || liveSearch.isLoading);
@@ -1309,6 +1312,7 @@ const CommandPaletteBody = ({
 interface CommandPaletteProps {
   readonly active: Organization | null;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly liveSearchEnabled?: boolean;
   readonly onExited?: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onOpenShortcuts: () => void;
@@ -1325,6 +1329,7 @@ interface CommandPaletteProps {
 const CommandPalette = ({
   active,
   finalFocus,
+  liveSearchEnabled = true,
   onExited,
   onOpenChange,
   onOpenShortcuts,
@@ -1412,6 +1417,7 @@ const CommandPalette = ({
               <CommandPaletteBody
                 active={active}
                 inputRef={inputRef}
+                liveSearchEnabled={liveSearchEnabled}
                 onClose={handleClose}
                 onCloseForSelection={handleCloseForSelection}
                 onOpenShortcuts={onOpenShortcuts}
@@ -1466,6 +1472,7 @@ const CommandPalette = ({
             <CommandPaletteBody
               active={active}
               inputRef={inputRef}
+              liveSearchEnabled={liveSearchEnabled}
               onClose={handleClose}
               onCloseForSelection={handleCloseForSelection}
               onOpenShortcuts={onOpenShortcuts}

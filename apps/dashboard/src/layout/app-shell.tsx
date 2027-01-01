@@ -725,6 +725,7 @@ const AppShellFrame = ({
             active={active}
             finalFocus={restoreFocusRef}
             key={paletteSession}
+            liveSearchEnabled={tenantQueriesEnabled}
             onExited={() => {
               transferringToShortcutsRef.current = false;
               setPaletteSession((current) => current + 1);

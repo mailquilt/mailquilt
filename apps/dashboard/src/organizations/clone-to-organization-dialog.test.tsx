@@ -614,4 +614,56 @@ describe(CloneToOrganizationDialog, () => {
       );
     });
   });
+
+  it("names the destination organization when cloning fails with OrganizationTwoFactorRequired", async () => {
+    let attempt = 0;
+
+    server.use(
+      http.post(
+        `*/api/organizations/${ACME.id}/templates/${TEMPLATE_ID}/clone`,
+        () => {
+          attempt += 1;
+
+          return HttpResponse.json(
+            {
+              _tag: "OrganizationTwoFactorRequired",
+              detail:
+                attempt === 1
+                  ? "This organization requires two-factor authentication. Set up 2FA on your account to continue."
+                  : "Enroll an authenticator app before cloning.",
+              organizationId: BOLT.id,
+              organizationName: BOLT.name,
+            },
+            { status: 403 }
+          );
+        }
+      )
+    );
+
+    renderDialog(TEMPLATE_ITEM, [ACME, BOLT]);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Clone “Brand newsletter”",
+    });
+
+    const submitButton = within(dialog).getByRole("button", {
+      name: "Clone template",
+    });
+
+    fireEvent.click(submitButton);
+
+    await expect(
+      within(dialog).findByText(
+        `${BOLT.name} requires two-factor authentication. Set up 2FA on your account before cloning here.`
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(submitButton);
+
+    await expect(
+      within(dialog).findByText(
+        `${BOLT.name}: Enroll an authenticator app before cloning.`
+      )
+    ).resolves.toBeDefined();
+  });
 });

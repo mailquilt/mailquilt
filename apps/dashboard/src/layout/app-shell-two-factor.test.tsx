@@ -11,7 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import {
@@ -107,6 +107,7 @@ const setupShellHandlers = (
 
 describe("AppShell two-factor gate", () => {
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     localStorage.clear();
   });
@@ -449,6 +450,124 @@ describe("AppShell two-factor gate", () => {
     await screen.findByText("unlocked");
     await waitFor(() => {
       expect(sidebarCountFetches).toBeGreaterThan(0);
+    });
+  });
+
+  it("skips CommandPalette live tenant search queries while unenrolled on /account with a 2FA-enforced active organization", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    let sessionFetches = 0;
+    let campaignSearches = 0;
+    let contactSearches = 0;
+    let templateSearches = 0;
+    let listSearches = 0;
+
+    server.use(
+      http.get("*/api/auth/get-session", () => {
+        sessionFetches += 1;
+
+        return HttpResponse.json(makeSession(false));
+      }),
+      instanceStatusHandler(),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      organizationsHandler([{ ...ACME, requireTwoFactor: true }]),
+      http.get(`${ORGANIZATION}/campaigns`, () => {
+        campaignSearches += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: "Two-factor authentication is required.",
+            organizationId: ACME.id,
+            organizationName: ACME.name,
+          },
+          { status: 403 }
+        );
+      }),
+      http.get(`${ORGANIZATION}/contacts`, () => {
+        contactSearches += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: "Two-factor authentication is required.",
+            organizationId: ACME.id,
+            organizationName: ACME.name,
+          },
+          { status: 403 }
+        );
+      }),
+      http.get(`${ORGANIZATION}/templates`, () => {
+        templateSearches += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: "Two-factor authentication is required.",
+            organizationId: ACME.id,
+            organizationName: ACME.name,
+          },
+          { status: 403 }
+        );
+      }),
+      http.get(`${ORGANIZATION}/lists`, () => {
+        listSearches += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: "Two-factor authentication is required.",
+            organizationId: ACME.id,
+            organizationName: ACME.name,
+          },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderInAppRouter(
+      <SignedInApp>
+        <AppShell>
+          <p>Account two-factor setup</p>
+        </AppShell>
+      </SignedInApp>,
+      {
+        initialEntries: ["/account"],
+        queryClient: createTestQueryClient({ retry: false }),
+      }
+    );
+
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await screen.findByText("Account two-factor setup");
+    const sessionFetchesBeforeSearch = sessionFetches;
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const combobox = await screen.findByRole("combobox", {
+      name: "Search commands and workspace",
+    });
+
+    fireEvent.change(combobox, { target: { value: "spring" } });
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    await screen.findByText(/No matches for “spring”/u);
+
+    expect({
+      campaignSearches,
+      contactSearches,
+      listSearches,
+      sessionFetchesAfterSearch: sessionFetches - sessionFetchesBeforeSearch,
+      templateSearches,
+    }).toStrictEqual({
+      campaignSearches: 0,
+      contactSearches: 0,
+      listSearches: 0,
+      sessionFetchesAfterSearch: 0,
+      templateSearches: 0,
     });
   });
 });

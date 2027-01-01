@@ -343,6 +343,61 @@ describe(OrganizationSecurityTab, () => {
       screen.findByText("No security events yet")
     ).resolves.toBeDefined();
   });
+
+  it("surfaces server TwoFactorEnrollmentRequired detail when an owner or billing owner lacks 2FA", async () => {
+    const ownerLockoutDetail =
+      "At least one organization owner must enable two-factor authentication before requiring it for everyone.";
+
+    server.use(
+      http.get(POLICY_URL, () =>
+        HttpResponse.json({
+          enrolledMemberCount: 1,
+          requireTwoFactor: false,
+          totalMemberCount: 2,
+          trackingPrivacyProfile: "standard",
+        })
+      ),
+      http.put(POLICY_URL, () =>
+        HttpResponse.json(
+          {
+            _tag: "TwoFactorEnrollmentRequired",
+            detail: ownerLockoutDetail,
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithAccount(
+      <OrganizationSecurityTab
+        filter={{}}
+        onPage={noop}
+        organization={makeOrg(BOLT, {
+          requireTwoFactor: false,
+          role: "admin",
+          trackingPrivacyProfile: "standard",
+        })}
+      />,
+      { account: makeAccount({ twoFactorEnabled: true }) }
+    );
+
+    await screen.findByText(
+      "1 of 2 members currently have two-factor authentication enabled. 1 member will be prompted to enroll."
+    );
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Require two-factor authentication for all members",
+      })
+    );
+
+    await expect(screen.findByText(ownerLockoutDetail)).resolves.toBeDefined();
+    expect(
+      screen.queryByText(
+        "Enable two-factor authentication on your own account before requiring it for everyone."
+      )
+    ).toBeNull();
+  });
 });
 
 describe(OrganizationTwoFactorGate, () => {

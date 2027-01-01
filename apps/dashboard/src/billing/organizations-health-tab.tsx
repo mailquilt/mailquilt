@@ -2,6 +2,7 @@ import { Button, Input } from "@cloudflare/kumo";
 import type { OrganizationHealthRow, OrganizationId } from "@repo/domain";
 import { useContext, useRef, useState } from "react";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
@@ -15,6 +16,7 @@ import { OrganizationPatch } from "../organizations/organization-patch.tsx";
 import { OrganizationsContext } from "../organizations/organizations.tsx";
 import { useBillingOrganizationsHealth } from "./billing-api.ts";
 import { formatBillingDate } from "./billing-plans.ts";
+import { BillingTwoFactorRequiredState } from "./billing-two-factor-required.tsx";
 import {
   bounceRatePercent,
   bounceRateTone,
@@ -374,6 +376,19 @@ export const OrganizationsHealthTab = ({
   }
 
   if (health.isError || health.data === undefined) {
+    if (
+      health.error !== null &&
+      isApiErrorTag(health.error, "OrganizationTwoFactorRequired")
+    ) {
+      return (
+        <div className="mt-6">
+          <TableRegion bordered label="Organizations health">
+            <BillingTwoFactorRequiredState error={health.error} />
+          </TableRegion>
+        </div>
+      );
+    }
+
     return (
       <div className="mt-6">
         <TableRegion bordered label="Organizations health">

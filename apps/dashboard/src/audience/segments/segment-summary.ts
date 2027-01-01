@@ -336,7 +336,7 @@ const fieldKeyFromAttribute = (attribute: AttributeId) =>
 const findField = (attribute: AttributeId, fields: readonly ContactField[]) => {
   const key = fieldKeyFromAttribute(attribute);
 
-  if (key === undefined) {
+  if (key === undefined || key === "") {
     return;
   }
 
@@ -436,7 +436,14 @@ export const buildAttributeOptions = (
       ? undefined
       : fieldKeyFromAttribute(selectedAttribute);
 
-  if (
+  if (missingKey === "") {
+    options.push({
+      detail: "Needs field",
+      group: "Custom fields",
+      id: "field:",
+      label: "Unassigned field",
+    });
+  } else if (
     missingKey !== undefined &&
     !fields.some((field) => field.key === missingKey)
   ) {
@@ -463,6 +470,10 @@ export const labelForAttribute = (
   }
 
   const key = fieldKeyFromAttribute(attribute);
+
+  if (key === "") {
+    return "Unassigned field";
+  }
 
   if (key !== undefined) {
     return key;
@@ -1282,6 +1293,13 @@ const compileFieldRule = (rule: DraftRule, context: SegmentContextData) => {
   if (fieldKey === undefined) {
     return {
       error: "Choose an attribute for each rule.",
+      ok: false,
+    } satisfies CompiledRule;
+  }
+
+  if (fieldKey === "") {
+    return {
+      error: "Choose a custom field for this condition.",
       ok: false,
     } satisfies CompiledRule;
   }

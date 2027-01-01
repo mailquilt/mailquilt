@@ -9,6 +9,7 @@ import {
   definitionToDraft,
   hasInvalidEventRule,
   isActivityCampaignStatus,
+  labelForAttribute,
   operatorOptionsFor,
   summarizeSegmentDefinition,
   validateEventRule,
@@ -667,5 +668,72 @@ describe("segment-summary campaign activity and contact date predicates", () => 
     expect(summarizeSegmentDefinition(definition, CONTEXT)).toBe(
       "List an unassigned list, Pending on an unassigned list, Unsubscribed from an unassigned list, Not on an unassigned list, List a deleted list"
     );
+  });
+
+  it("handles unresolved cloned custom-field predicates with an Unassigned field label, option, and validation prompt", () => {
+    const definition = decodeDefinition({
+      match: "all",
+      rules: [{ fieldKey: null, kind: "field", operator: "is_set" }],
+    });
+
+    const draft = definitionToDraft(definition);
+    const options = buildAttributeOptions(CONTEXT.fields, "field:");
+
+    const deletedOptions = buildAttributeOptions(
+      CONTEXT.fields,
+      "field:removed_key"
+    );
+
+    expect({
+      attribute:
+        draft.rules[0]?.kind === "rule" ? draft.rules[0].attribute : "",
+      compiledUnassigned: compileDraftDefinition(draft, CONTEXT),
+      compiledDeleted: compileDraftDefinition(
+        {
+          match: "all",
+          rules: [
+            {
+              attribute: "field:removed_key",
+              id: "rule_deleted_field",
+              kind: "rule",
+              operator: "is_set",
+              value: "",
+            },
+          ],
+        },
+        CONTEXT
+      ),
+      deletedOption: deletedOptions.find(
+        (option) => option.id === "field:removed_key"
+      ),
+      labelDeleted: labelForAttribute("field:removed_key", CONTEXT.fields),
+      labelUnassigned: labelForAttribute("field:", CONTEXT.fields),
+      unassignedOption: options.find((option) => option.id === "field:"),
+    }).toStrictEqual({
+      attribute: "field:",
+      compiledDeleted: {
+        error:
+          'Custom field "removed_key" no longer exists. Replace or remove this condition.',
+        ok: false,
+      },
+      compiledUnassigned: {
+        error: "Choose a custom field for this condition.",
+        ok: false,
+      },
+      deletedOption: {
+        detail: "Deleted field",
+        group: "Custom fields",
+        id: "field:removed_key",
+        label: "removed_key",
+      },
+      labelDeleted: "removed_key",
+      labelUnassigned: "Unassigned field",
+      unassignedOption: {
+        detail: "Needs field",
+        group: "Custom fields",
+        id: "field:",
+        label: "Unassigned field",
+      },
+    });
   });
 });

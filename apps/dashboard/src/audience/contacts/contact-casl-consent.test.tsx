@@ -10,6 +10,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { updateQueryData } from "../../api.ts";
+import { sidebarCountsKey } from "../../organizations/sidebar-counts-api.ts";
 import {
   ACME,
   renderWithOrganizations,
@@ -317,6 +318,89 @@ describe("Contact Detail CASL consent badges and actions", () => {
         queryClient.getQueryState(segmentsQueryKey)?.isInvalidated
       ).toBeTruthy();
     });
+  });
+
+  it("invalidates audience queries and sidebar counts when re-confirmation fails with SendFailed so sync bounces refresh immediately", async () => {
+    const queryClient = createTestQueryClient();
+
+    const suppressionsQueryKey = [
+      "organizations",
+      organization.id,
+      "audience",
+      "suppressions",
+    ] as const;
+
+    const countsQueryKey = sidebarCountsKey(organization.id);
+    let suppressed = false;
+    let contactFetches = 0;
+
+    await updateQueryData(queryClient, suppressionsQueryKey, []);
+    await updateQueryData(queryClient, countsQueryKey, { suppressions: 0 });
+
+    setupHandlers();
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        () => {
+          contactFetches += 1;
+
+          return HttpResponse.json(
+            suppressed
+              ? {
+                  ...BASE_CONTACT,
+                  suppression: {
+                    createdAt: nowIso,
+                    email: BASE_CONTACT.email,
+                    id: "sup_01h455vb4pex5vsknk084sn02q",
+                    reason: "hard-bounce",
+                  },
+                }
+              : BASE_CONTACT
+          );
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/:contactId/lists/:listId/reconfirm",
+        () => {
+          suppressed = true;
+
+          return HttpResponse.json(
+            {
+              _tag: "SendFailed",
+              detail: "550 5.1.1 User unknown",
+              reason: "rejected",
+            },
+            { status: 502 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactDetailPage contactId={CONTACT_ID} organization={organization} />,
+      { queryClient }
+    );
+
+    const reconfirmButton = await screen.findByRole("button", {
+      name: /Send re-confirmation for Roast Releases/iu,
+    });
+
+    const fetchesBeforeSend = contactFetches;
+
+    fireEvent.click(reconfirmButton);
+
+    await waitFor(() => {
+      expect(contactFetches).toBeGreaterThan(fetchesBeforeSend);
+      expect(
+        queryClient.getQueryState(suppressionsQueryKey)?.isInvalidated
+      ).toBeTruthy();
+      expect(
+        queryClient.getQueryState(countsQueryKey)?.isInvalidated
+      ).toBeTruthy();
+    });
+
+    await expect(screen.findByText("Suppressed")).resolves.toBeDefined();
+    expect(screen.getByText("Hard bounce")).toBeDefined();
   });
 
   it("prefers server SubscriptionNotSubscribed.detail before generic fallback copy", () => {
