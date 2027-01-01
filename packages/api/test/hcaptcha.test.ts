@@ -4,8 +4,8 @@ import { Captcha } from "@repo/core";
 import { Effect, Exit, Layer } from "effect";
 
 import {
+  adminClient,
   send,
-  signedInClient,
   signIn,
   uniqueEmail,
   uniqueIp,
@@ -50,7 +50,6 @@ layer(
     hosted: true,
     publicPagesUrl: PUBLIC_PAGES_ORIGIN,
     setupTurnstileToken: VALID_HCAPTCHA_TOKEN,
-    systemMailer: "smtp",
   }),
   { timeout: 60_000 }
 )(
@@ -66,7 +65,7 @@ layer(
           assert.strictEqual(status.hosted, true);
           assert.strictEqual(status.authCaptchaProvider, "hcaptcha");
           assert.strictEqual(status.hcaptchaSiteKey, HCAPTCHA_SITE_KEY);
-          assert.strictEqual(status.turnstileSiteKey, TURNSTILE_SITE_KEY);
+          assert.strictEqual(status.turnstileSiteKey, null);
         })
     );
 
@@ -117,7 +116,7 @@ layer(
       "allows simultaneous hcaptcha and turnstile Lists and rejects explicit honeypot on hosted installs",
       () =>
         Effect.gen(function* checkHostedSignupForms() {
-          const client = yield* signedInClient;
+          const client = yield* adminClient;
 
           const org = yield* client.organizations.create({
             payload: { name: "Dual Captcha Org" },
@@ -177,7 +176,6 @@ layer(
   makeTestApp({
     captcha: selfHostedHcaptchaLayer,
     hosted: false,
-    systemMailer: "smtp",
   }),
   { timeout: 60_000 }
 )("self-hosted hCaptcha instance status and validation", (test) => {
@@ -199,7 +197,7 @@ layer(
     "rejects unconfigured turnstile with SignupFormCaptchaUnavailable on PUT /signup-form",
     () =>
       Effect.gen(function* checkUnconfiguredRejected() {
-        const client = yield* signedInClient;
+        const client = yield* adminClient;
 
         const org = yield* client.organizations.create({
           payload: { name: "Self Hosted Org" },

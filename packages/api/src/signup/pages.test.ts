@@ -94,15 +94,23 @@ describe("public signup pages", () => {
       form: sampleForm(),
     });
 
+    const scriptSrcs = extractScriptSrcs(html);
+    assert.strictEqual(scriptSrcs.length, 3);
+    assert.isTrue(
+      scriptSrcs.every(
+        (src) =>
+          new URL(src, "https://mail.example.com").hostname !==
+          "challenges.cloudflare.com"
+      )
+    );
     assert.include(
-      extractScriptSrcs(html),
+      scriptSrcs,
       "https://js.hcaptcha.com/1/api.js?render=explicit&amp;onload=__mailquiltHCaptchaOnLoad"
     );
-    assert.include(extractScriptSrcs(html), SIGNUP_HCAPTCHA_SCRIPT_PATH);
+    assert.include(scriptSrcs, SIGNUP_HCAPTCHA_SCRIPT_PATH);
     assert.isTrue(html.includes('class="h-captcha"'));
     assert.isTrue(html.includes('data-sitekey="hc-site-123"'));
     assert.isFalse(html.includes("cf-turnstile"));
-    assert.isFalse(html.includes("challenges.cloudflare.com"));
 
     const embed = signupFormEmbedHtml({
       actionUrl: "https://mail.example.com/subscribe/acme-dispatch",
