@@ -30,6 +30,7 @@ import type {
   PublicUrl,
   QueueMessage,
   SecurityEvents,
+  SecurityLogRetention,
   SendGridProvider,
   SesProvider,
   SignedTokens,
@@ -1612,6 +1613,7 @@ type WorkerPorts =
   | Queue
   | Scheduler
   | SecurityEvents
+  | SecurityLogRetention
   | SendGridProvider
   | SendingDomains
   | SesProvider

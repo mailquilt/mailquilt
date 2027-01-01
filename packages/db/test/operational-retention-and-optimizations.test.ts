@@ -12,12 +12,10 @@ import {
   OPERATIONAL_RETENTION_MAX_CHUNKS,
   pruneOperationalRetention,
   RateLimiter,
+  SecurityLogRetention,
   Sessions,
 } from "@repo/core";
-import type {
-  OperationalRetentionPruneInput,
-  OperationalRetentionPruneResult,
-} from "@repo/core";
+import type { OperationalRetentionPruneResult } from "@repo/core";
 import {
   ContactIdSchema,
   ListIdSchema,
@@ -263,7 +261,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 organization_id, provider_message_id, contact_id, email, created_at
               )
               values
-                (${ORG_A}, 'msg_old_conf', 'cnt_ret_1', 'ret@w64.example', ${oldFixedTs}::timestamptz),
+                (${ORG_A}, 'msg_old_conf', 'cnt_ret_1', 'ret@w64.example', '2025-12-01T00:00:00Z'::timestamptz),
+                (${ORG_A}, 'msg_mid_conf', 'cnt_ret_1', 'ret@w64.example', ${oldFixedTs}::timestamptz),
                 (${ORG_A}, 'msg_recent_conf', 'cnt_ret_1', 'ret@w64.example', ${recentFixedTs}::timestamptz)
             `;
 
@@ -383,6 +382,15 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             assert.strictEqual(drainResult.automationRunSteps, 1);
             assert.strictEqual(drainResult.reachedLimit, false);
 
+            const ninetyDayResult = yield* pruneOperationalRetention().pipe(
+              Effect.provide(
+                Layer.succeed(EventRetention, { window: "forever" })
+              ),
+              Effect.provide(Layer.succeed(SecurityLogRetention, { days: 90 }))
+            );
+
+            assert.strictEqual(ninetyDayResult.confirmationDeliveries, 1);
+
             const [remaining] = yield* pg<{
               readonly automation_deliveries: number;
               readonly automation_run_steps: number;
@@ -420,14 +428,6 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               transactional_messages: 2,
               verifications: 1,
             });
-
-            const sampleInput: OperationalRetentionPruneInput = {
-              eventRetentionCutoff: null,
-              fixedRetentionCutoff: NOW,
-              now: NOW,
-            };
-
-            assert.isNull(sampleInput.eventRetentionCutoff);
           }).pipe(Effect.provide(appLayer));
         })
     );

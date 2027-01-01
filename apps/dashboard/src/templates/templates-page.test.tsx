@@ -112,6 +112,7 @@ const instanceStatusBody = (imageUploadsEnabled: boolean) => ({
   signUp: "invite-only",
   socialProviders: { github: false, google: false },
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: null,
   turnstileSiteKey: null,
 });

@@ -96,6 +96,12 @@ describe("OrganizationSecurityTab tracking privacy", () => {
           totalMemberCount: 1,
         })
       ),
+      http.get(`*/api/organizations/${ACME.id}/consent-manager/secret`, () =>
+        HttpResponse.json({
+          configured: false,
+          prefix: null,
+        })
+      ),
       http.get(SECURITY_EVENTS_URL, () =>
         HttpResponse.json({
           events: [],

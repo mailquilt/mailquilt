@@ -35,6 +35,7 @@ const defaultInstanceStatusBody = {
   signUp: "invite-only",
   socialProviders: { github: false, google: false },
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: null,
   turnstileSiteKey: null,
 };
@@ -63,7 +64,12 @@ const securityPolicyHandler = () =>
 
 describe("Organization settings tabs (Direction A)", () => {
   beforeEach(() => {
-    server.use(instanceStatusHandler({ magicLinkEnabled: true }));
+    server.use(
+      instanceStatusHandler({ magicLinkEnabled: true }),
+      http.get(`*/api/organizations/${BOLT.id}/consent-manager/secret`, () =>
+        HttpResponse.json({ configured: false, prefix: null })
+      )
+    );
   });
 
   it("lists members and invitations, invites a member, and revokes an invitation", async () => {

@@ -257,11 +257,14 @@ export const InvitationsLive = Layer.effect(
                 .select({
                   billingAccountOwnerUserId: billingAccounts.ownerUserId,
                   brandKit: organizations.brandKit,
+                  grievanceOfficerContact:
+                    organizations.grievanceOfficerContact,
                   id: organizations.id,
                   legalFooter: organizations.legalFooter,
                   name: organizations.name,
                   onboardingGoal: organizations.onboardingGoal,
                   postalAddress: organizations.postalAddress,
+                  privacyNoticeUrl: organizations.privacyNoticeUrl,
                   publicArchiveDescription:
                     organizations.publicArchiveDescription,
                   publicArchiveEnabled: organizations.publicArchiveEnabled,
@@ -488,11 +491,14 @@ export const InvitationsLive = Layer.effect(
                 const [organization] = yield* db
                   .select({
                     brandKit: organizations.brandKit,
+                    grievanceOfficerContact:
+                      organizations.grievanceOfficerContact,
                     id: organizations.id,
                     legalFooter: organizations.legalFooter,
                     name: organizations.name,
                     onboardingGoal: organizations.onboardingGoal,
                     postalAddress: organizations.postalAddress,
+                    privacyNoticeUrl: organizations.privacyNoticeUrl,
                     publicArchiveDescription:
                       organizations.publicArchiveDescription,
                     publicArchiveEnabled: organizations.publicArchiveEnabled,

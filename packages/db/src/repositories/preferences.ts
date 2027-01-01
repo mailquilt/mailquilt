@@ -19,6 +19,8 @@ interface PreferencesRow {
   readonly organization_name: string;
   readonly open_pixel_allowed: boolean | null;
   readonly recipient_locale: string;
+  readonly grievance_officer_contact: string | null;
+  readonly privacy_notice_url: string | null;
   readonly tracking_privacy_profile: string;
   readonly email: string;
   readonly opted_out: boolean;
@@ -49,6 +51,8 @@ export const PreferencesLive = Layer.effect(
               o.name as organization_name,
               o.recipient_locale,
               o.tracking_privacy_profile,
+              o.privacy_notice_url,
+              o.grievance_officer_contact,
               c.email,
               c.open_pixel_allowed,
               c.click_profiling_allowed,
@@ -93,10 +97,12 @@ export const PreferencesLive = Layer.effect(
           return Option.some({
             clickProfilingAllowed: row.click_profiling_allowed,
             email: row.email,
+            grievanceOfficerContact: row.grievance_officer_contact,
             lists,
             openPixelAllowed: row.open_pixel_allowed,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
+            privacyNoticeUrl: row.privacy_notice_url,
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             trackingPrivacyProfile:
               row.tracking_privacy_profile === "strict_default_off"

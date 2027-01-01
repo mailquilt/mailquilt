@@ -7,6 +7,7 @@ import {
   ListIdSchema,
   OrganizationIdSchema,
   postalAddressLine,
+  privacyNoticeLabelsFor,
   resolveConfirmationEmailCopy,
 } from "@repo/domain";
 import type {
@@ -94,6 +95,8 @@ export interface PendingConfirmation {
   readonly organizationName: string;
   readonly postalAddress: string | null;
   readonly legalFooter?: string | null | undefined;
+  readonly privacyNoticeUrl?: string | null | undefined;
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly listName: string;
   readonly subject: string;
@@ -587,15 +590,21 @@ export const sendConfirmationEmail = (
       locale
     );
 
+    const noticeLabels = privacyNoticeLabelsFor(locale);
+
     const content = {
       addressLine,
       body: localizedCopy.body,
       buttonLabel: localizedCopy.buttonLabel,
       confirmUrl,
+      grievanceOfficerContact: current.grievanceOfficerContact,
+      grievanceOfficerLabel: noticeLabels.grievanceOfficer,
       legalFooter: current.legalFooter,
       listName: current.listName,
       locale,
       organizationName: current.organizationName,
+      privacyNoticeLabel: noticeLabels.privacyNotice,
+      privacyNoticeUrl: current.privacyNoticeUrl,
     };
 
     const email: Types.Mutable<OutgoingEmail> = {

@@ -4,7 +4,9 @@ import {
   hasRole,
   MAX_TRANSACTIONAL_BODY_RETENTION_DAYS,
   MIN_TRANSACTIONAL_BODY_RETENTION_DAYS,
+  OptionalGrievanceOfficerContact,
   OptionalLegalFooter,
+  OptionalPrivacyNoticeUrl,
   OrganizationName,
   PostalAddress,
   RECENT_SIGN_IN_WINDOW_MINUTES,
@@ -375,7 +377,9 @@ const RECIPIENT_LOCALE_OPTIONS: readonly SearchablePickerOption[] =
   }));
 
 const RecipientSettingsForm = Schema.Struct({
+  grievanceOfficerContact: OptionalGrievanceOfficerContact,
   legalFooter: OptionalLegalFooter,
+  privacyNoticeUrl: OptionalPrivacyNoticeUrl,
   recipientLocale: RecipientLocaleSchema,
 });
 
@@ -404,13 +408,17 @@ const RecipientSettingsSection = ({
 
   const synced = useSyncedDraft(
     {
+      grievanceOfficerContact: organization.grievanceOfficerContact ?? "",
       legalFooter: organization.legalFooter ?? "",
+      privacyNoticeUrl: organization.privacyNoticeUrl ?? "",
       recipientLocale: organization.recipientLocale,
     },
     {
       isEqual: (a, b) =>
         a.recipientLocale === b.recipientLocale &&
-        a.legalFooter === b.legalFooter,
+        a.legalFooter === b.legalFooter &&
+        a.privacyNoticeUrl === b.privacyNoticeUrl &&
+        a.grievanceOfficerContact === b.grievanceOfficerContact,
       resetKey: organization.id,
     }
   );
@@ -427,15 +435,27 @@ const RecipientSettingsSection = ({
       const normalizedLegalFooter =
         decoded.legalFooter === "" ? null : decoded.legalFooter;
 
+      const normalizedPrivacyNoticeUrl =
+        decoded.privacyNoticeUrl === "" ? null : decoded.privacyNoticeUrl;
+
+      const normalizedGrievanceOfficerContact =
+        decoded.grievanceOfficerContact === ""
+          ? null
+          : decoded.grievanceOfficerContact;
+
       update.mutate(
         {
+          grievanceOfficerContact: normalizedGrievanceOfficerContact,
           legalFooter: normalizedLegalFooter,
+          privacyNoticeUrl: normalizedPrivacyNoticeUrl,
           recipientLocale: decoded.recipientLocale,
         },
         {
           onSuccess: (saved) => {
             const next = {
+              grievanceOfficerContact: saved.grievanceOfficerContact ?? "",
               legalFooter: saved.legalFooter ?? "",
+              privacyNoticeUrl: saved.privacyNoticeUrl ?? "",
               recipientLocale: saved.recipientLocale,
             };
 
@@ -458,7 +478,10 @@ const RecipientSettingsSection = ({
 
     if (
       form.state.values.recipientLocale !== synced.draft.recipientLocale ||
-      form.state.values.legalFooter !== synced.draft.legalFooter
+      form.state.values.legalFooter !== synced.draft.legalFooter ||
+      form.state.values.privacyNoticeUrl !== synced.draft.privacyNoticeUrl ||
+      form.state.values.grievanceOfficerContact !==
+        synced.draft.grievanceOfficerContact
     ) {
       form.reset(synced.draft);
     }
@@ -510,6 +533,24 @@ const RecipientSettingsSection = ({
                 {organization.legalFooter}
               </p>
             )}
+          </div>
+          <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-4">
+            <div className="flex flex-col gap-1">
+              <p className="text-xs font-medium text-kumo-subtle">
+                Privacy notice URL
+              </p>
+              <p className="text-sm break-all text-kumo-strong">
+                {organization.privacyNoticeUrl ?? "Not set"}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1">
+              <p className="text-xs font-medium text-kumo-subtle">
+                Grievance officer contact or URL
+              </p>
+              <p className="text-sm break-all text-kumo-strong">
+                {organization.grievanceOfficerContact ?? "Not set"}
+              </p>
+            </div>
           </div>
           <PostalAddressFooterPreview
             caption="Localized campaign footer preview"
@@ -645,6 +686,50 @@ const RecipientSettingsSection = ({
               Insert § 5 DDG Impressum template
             </Button>
           </div>
+        </div>
+
+        <div className="flex flex-col gap-5 border-t border-kumo-hairline pt-4">
+          <form.Field
+            listeners={{
+              onChange: () => {
+                if (update.isError) {
+                  update.reset();
+                }
+              },
+            }}
+            name="privacyNoticeUrl"
+          >
+            {(field) => (
+              <FormField
+                description="Shown on signup forms, confirmation emails, the preference center, and GDPR/DPDPA exports."
+                disabled={update.isPending}
+                field={field}
+                label="Privacy notice URL (optional)"
+                placeholder="https://example.com/privacy"
+                type="url"
+              />
+            )}
+          </form.Field>
+          <form.Field
+            listeners={{
+              onChange: () => {
+                if (update.isError) {
+                  update.reset();
+                }
+              },
+            }}
+            name="grievanceOfficerContact"
+          >
+            {(field) => (
+              <FormField
+                description="Optional https:// portal URL, mailto: address, or contact details for privacy complaints and DPDPA Rule 3 notices."
+                disabled={update.isPending}
+                field={field}
+                label="Grievance officer contact or URL (optional)"
+                placeholder="grievance@example.com or https://example.com/grievance"
+              />
+            )}
+          </form.Field>
         </div>
 
         <PostalAddressFooterPreview

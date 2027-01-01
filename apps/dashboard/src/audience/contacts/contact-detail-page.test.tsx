@@ -14,19 +14,20 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../../test-query-client.ts";
 import { server } from "../../test-setup.ts";
 import { ContactDetailPage } from "./contact-detail-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const ContactUpdatePayload = Schema.Struct({
-  email: Schema.optionalKey(Schema.String),
-  fields: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.NullOr(Schema.String))
-  ),
-});
-
-const decodeContactUpdate = Schema.decodeUnknownSync(ContactUpdatePayload);
+const decodeContactUpdate = Schema.decodeUnknownSync(
+  Schema.Struct({
+    email: Schema.optionalKey(Schema.String),
+    fields: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.NullOr(Schema.String))
+    ),
+  })
+);
 
 const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q");
 
@@ -169,10 +170,7 @@ const EMPTY_CONTACT = {
 
 const BLOCKED_CONTACT = {
   ...ACTIVE_CONTACT,
-  engagement: {
-    ...ACTIVE_CONTACT.engagement,
-    bounced: 1,
-  },
+  engagement: { ...ACTIVE_CONTACT.engagement, bounced: 1 },
   optedOutAt: "2026-10-14T09:00:00.000Z",
   suppression: {
     createdAt: "2026-11-02T09:00:00.000Z",
@@ -242,7 +240,14 @@ const CONSENT_EVENTS = [
     source: "unsubscribe-link",
     userAgent: "Apple Mail on iOS",
   },
-].map((e) => ({ consentArtifactId: null, metadata: null, utm: null, ...e }));
+].map((e) => ({
+  consentArtifactId: null,
+  consentManagerId: null,
+  externalRef: null,
+  metadata: null,
+  utm: null,
+  ...e,
+}));
 
 const setupHandlers = ({
   consentEvents = CONSENT_EVENTS,
@@ -1390,9 +1395,6 @@ describe("Contact detail page", () => {
   });
 
   it("resyncs EditContactEmailDialog to the updated contact email when opened after a background refetch", async () => {
-    const { createTestQueryClient } =
-      await import("../../test-query-client.ts");
-
     const queryClient = createTestQueryClient();
     let currentEmail = ACTIVE_CONTACT.email;
 

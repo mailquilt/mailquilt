@@ -65,6 +65,10 @@ const ROUTE_POLICY = new Map<
     { kind: "rate-limited", marker: "consumeRateLimit" },
   ],
   [
+    "webhooks/consent-manager.ts",
+    { kind: "rate-limited", marker: "consumeRateLimit" },
+  ],
+  [
     "webhooks/creem.ts",
     {
       kind: "exempt",

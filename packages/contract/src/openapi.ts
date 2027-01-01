@@ -349,10 +349,12 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.delete",
   "organizations.get",
   "organizations.getAddressCheckSettings",
+  "organizations.getConsentManagerSecret",
   "organizations.getTrackingDomainConnect",
   "organizations.getTwoFactorPolicy",
   "organizations.list",
   "organizations.publishTrackingDomainCloudflareDns",
+  "organizations.rotateConsentManagerSecret",
   "organizations.sidebarCounts",
   "organizations.startTrackingDomainConnect",
   "organizations.updateAddressCheckSettings",
@@ -995,6 +997,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Updates the Organization's built-in email address check policy (`block`, `flag`, or `off` per check; syntax is always enforced and recipient SMTP servers on port 25 are never probed). Requires admin or owner role.",
       summary: "Update address check settings",
+    },
+  ],
+  [
+    "organizations.getConsentManagerSecret",
+    {
+      description:
+        "Returns write-only status (`configured` and short non-secret `prefix`) for the Organization's Consent Manager webhook signing secret. Never returns the plaintext secret. Requires admin or owner role.",
+      summary: "Get Consent Manager secret status",
+    },
+  ],
+  [
+    "organizations.rotateConsentManagerSecret",
+    {
+      description:
+        "Generates, seals, and saves a new Consent Manager HMAC-SHA256 webhook signing secret, returning the plaintext secret once. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Rotate Consent Manager webhook secret",
     },
   ],
   [

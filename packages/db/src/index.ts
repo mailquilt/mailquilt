@@ -11,6 +11,7 @@ import { AutomationsLive } from "./repositories/automations.ts";
 import { BillingAccountsLive } from "./repositories/billing-accounts.ts";
 import { CampaignsLive } from "./repositories/campaigns.ts";
 import { ConfirmationsLive } from "./repositories/confirmations.ts";
+import { ConsentManagerLive } from "./repositories/consent-manager.ts";
 import { ContactEventsLive } from "./repositories/contact-events.ts";
 import { ContactFieldsLive } from "./repositories/contact-fields.ts";
 import { ContactImportsLive } from "./repositories/contact-imports.ts";
@@ -81,6 +82,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   BillingAccountsLive,
   CampaignsLive,
   ConfirmationsLive,
+  ConsentManagerLive,
   ContactEventPartitionsLive,
   ContactEventsLive,
   ContactFieldsLive,

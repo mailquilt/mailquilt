@@ -2059,6 +2059,7 @@ layer(
       "PUT /api/organizations/{organizationId}/billing/plan",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preflight",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",
+      "POST /api/organizations/{organizationId}/consent-manager/secret/rotate",
       "POST /api/organizations/{organizationId}/segments/preview",
       "POST /api/organizations/{organizationId}/transactional/{messageId}/cancel",
     ]);

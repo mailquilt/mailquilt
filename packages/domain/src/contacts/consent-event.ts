@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { ConsentArtifactIdSchema, ListIdSchema } from "../ids.ts";
 import { ListName } from "../lists/list.ts";
@@ -12,6 +12,28 @@ export const MAX_CONSENT_IP_LENGTH = 64;
 
 /** Maximum stored length for a scrubbed User-Agent string on a consent event. */
 export const MAX_CONSENT_USER_AGENT_LENGTH = 256;
+
+const MAX_CONSENT_MANAGER_ID_LENGTH = 128;
+
+const MAX_CONSENT_EXTERNAL_REF_LENGTH = 256;
+
+/** Identifier for an external Consent Manager system (DPDPA Rule 4). */
+export const ConsentManagerId = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a consent manager ID." }),
+  Schema.isMaxLength(MAX_CONSENT_MANAGER_ID_LENGTH, {
+    message: `Use at most ${MAX_CONSENT_MANAGER_ID_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
+
+/** Opaque reference linking a Mailquilt consent event to a Consent Manager record (DPDPA Rule 4). */
+export const ConsentExternalRef = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter an external reference." }),
+  Schema.isMaxLength(MAX_CONSENT_EXTERNAL_REF_LENGTH, {
+    message: `Use at most ${MAX_CONSENT_EXTERNAL_REF_LENGTH} characters.`,
+  }),
+  noNulCharacters
+);
 
 const ASCII_CONTROL_MAX = 0x1f;
 const ASCII_DELETE = 0x7f;
@@ -152,6 +174,7 @@ export const ConsentEventSourceSchema = Schema.Literals([
   "api",
   "incoming-webhook",
   "automation",
+  "consent-manager",
 ]);
 
 export type ConsentEventSource = typeof ConsentEventSourceSchema.Type;
@@ -180,6 +203,12 @@ const ConsentUserAgent = Schema.String.check(
 export class ConsentEvent extends Schema.Class<ConsentEvent>("ConsentEvent")({
   action: ConsentEventActionSchema,
   consentArtifactId: Schema.NullOr(ConsentArtifactIdSchema),
+  consentManagerId: Schema.NullOr(ConsentManagerId).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
+  externalRef: Schema.NullOr(ConsentExternalRef).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
   id: AuditEventId,
   ipAddress: Schema.NullOr(ConsentIpAddress),
   listId: Schema.NullOr(ListIdSchema),

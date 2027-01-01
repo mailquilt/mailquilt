@@ -18,6 +18,7 @@ import type {
   UserId,
 } from "@repo/domain";
 import {
+  DEFAULT_SECURITY_LOG_RETENTION_DAYS,
   InstanceAdminRequired,
   InstanceSettings,
   InstanceStatus,
@@ -34,6 +35,7 @@ import {
   Telemetry,
 } from "../observability/telemetry-port.ts";
 import type { TelemetryInstanceState } from "../observability/telemetry-port.ts";
+import { SecurityLogRetention } from "../security/security-log-retention.ts";
 import { InstanceAdmin } from "./instance-admin.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
@@ -297,14 +299,23 @@ export const instanceStatus = Effect.gen(function* instanceStatus() {
   const envMailer = yield* SystemMailerConfig;
   const storage = yield* Storage;
   const telemetry = yield* Effect.serviceOption(Telemetry);
+
+  const securityLogRetention =
+    yield* Effect.serviceOption(SecurityLogRetention);
+
   const status = yield* instance.status;
 
   const telemetryEnvDisabled =
     Option.isSome(telemetry) && telemetry.value.disabledByEnvironment;
 
+  const securityLogRetentionDays = Option.isSome(securityLogRetention)
+    ? securityLogRetention.value.days
+    : DEFAULT_SECURITY_LOG_RETENTION_DAYS;
+
   return new InstanceStatus({
     imageUploadsEnabled: storage.configured,
     magicLinkEnabled: Option.isSome(envMailer) || status.hasSystemMailer,
+    securityLogRetentionDays,
     setUp: status.setUp,
     signUp: status.signUp,
     telemetryEnvDisabled,

@@ -79,6 +79,7 @@ import {
 import { TlsAllowRoutes } from "./tracking/tls-allow.ts";
 import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
+import { ConsentManagerWithdrawalRoutes } from "./webhooks/consent-manager.ts";
 import { CreemWebhookRoutes } from "./webhooks/creem.ts";
 import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
 import { LettermintWebhookRoutes } from "./webhooks/lettermint.ts";
@@ -557,6 +558,7 @@ export const ApiLive = Layer.mergeAll(
     PreferencesRoutes,
     ProofingPublicRoutes,
     CreemWebhookRoutes,
+    ConsentManagerWithdrawalRoutes,
     IncomingWebhookIngestionRoutes,
     LettermintWebhookRoutes,
     MailgunWebhookRoutes,

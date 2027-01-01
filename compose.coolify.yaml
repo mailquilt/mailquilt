@@ -24,6 +24,7 @@
 #   BLOCK_PRIVATE_NETWORKS  true blocks SMTP connections to private networks and loopback
 #   DNS_SERVERS             comma-separated DNS resolvers for Sending Domain checks
 #   EVENT_RETENTION_MONTHS  months of raw delivery events to keep (1-1200 or forever; 13 by default)
+#   SECURITY_LOG_RETENTION_DAYS  days of security and consent logs to keep (90-3650; 365 by default)
 #   DISABLE_UPDATE_CHECK    true turns off the GitHub release update check
 #   DISABLE_TELEMETRY       true turns off anonymous server-side usage telemetry
 #                           (also honors DO_NOT_TRACK=1; see docs/telemetry.md)
@@ -61,6 +62,7 @@ services:
       - BLOCK_PRIVATE_NETWORKS=${BLOCK_PRIVATE_NETWORKS:-}
       - DNS_SERVERS=${DNS_SERVERS:-}
       - EVENT_RETENTION_MONTHS=${EVENT_RETENTION_MONTHS:-}
+      - SECURITY_LOG_RETENTION_DAYS=${SECURITY_LOG_RETENTION_DAYS:-}
       - DISABLE_UPDATE_CHECK=${DISABLE_UPDATE_CHECK:-}
       - DISABLE_TELEMETRY=${DISABLE_TELEMETRY:-}
       - S3_ENDPOINT=${S3_ENDPOINT:-}

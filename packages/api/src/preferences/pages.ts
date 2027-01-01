@@ -252,6 +252,30 @@ const TrackingPrivacySection = ({
   );
 };
 
+const withOrgNotices = (
+  footer: PublicPageFooter | undefined,
+  org: {
+    readonly grievanceOfficerContact?: string | null | undefined;
+    readonly privacyNoticeUrl?: string | null | undefined;
+  }
+) => {
+  if (
+    (org.privacyNoticeUrl === undefined || org.privacyNoticeUrl === null) &&
+    (org.grievanceOfficerContact === undefined ||
+      org.grievanceOfficerContact === null)
+  ) {
+    return footer;
+  }
+
+  return {
+    grievanceOfficerContact: org.grievanceOfficerContact,
+    hosted: footer?.hosted ?? false,
+    privacyNoticeUrl: org.privacyNoticeUrl,
+    showAbuseLink: footer?.showAbuseLink ?? false,
+    stylesheet: footer?.stylesheet,
+  };
+};
+
 /**
  * The Lists the Contact has a Subscription to, each with its own button,
  * which posts at once and comes back here, so it works without JavaScript.
@@ -333,7 +357,7 @@ export const preferencesPage = (
         preferences,
       })
     ),
-    footer,
+    footer: withOrgNotices(footer, preferences),
     lead: h(
       "div",
       { "aria-hidden": true, className: "mq-quilt" },
@@ -409,7 +433,7 @@ export const noListsPage = (
         preferences,
       })
     ),
-    footer,
+    footer: withOrgNotices(footer, preferences),
     locale,
     sender: organizationName,
     tabTitle: notice?.change === "stopped" ? undefined : said,

@@ -26,6 +26,10 @@
         "name": "EVENT_RETENTION_MONTHS"
       },
       {
+        "description": "Days of security and consent processing logs to retain (90-3650; defaults to 365).",
+        "name": "SECURITY_LOG_RETENTION_DAYS"
+      },
+      {
         "description": "Set true to disable the GitHub release update check.",
         "name": "DISABLE_UPDATE_CHECK"
       },

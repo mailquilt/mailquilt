@@ -57,6 +57,7 @@ const renderSignUp = ({
         signUp,
         socialProviders,
         telemetryEnvDisabled: false,
+        securityLogRetentionDays: 365,
         trackingCnameTarget: null,
         turnstileSiteKey,
       })

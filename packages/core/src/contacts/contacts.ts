@@ -122,9 +122,16 @@ type IdentifyContactTarget =
   | { readonly contactId: ContactId; readonly kind: "contactId" }
   | { readonly kind: "userId"; readonly userId: string };
 
+/** Optional external Consent Manager reference recorded on initial consent events (DPDPA Rule 4). */
+export interface ConsentManagerRef {
+  readonly consentManagerId: string;
+  readonly externalRef: string;
+}
+
 /** Repository input for Segment-compatible Contact upsert (`/identify`). */
 export interface IdentifyContactInput {
   readonly addressFlags?: readonly AddressFlag[] | undefined;
+  readonly consentManagerRef?: ConsentManagerRef | null | undefined;
   readonly listIds: readonly ListId[];
   readonly onPending: (
     pending: readonly PendingSubscription[]
@@ -172,7 +179,8 @@ export class Contacts extends Context.Service<
       tracking?: {
         readonly clickProfilingAllowed?: boolean | null | undefined;
         readonly openPixelAllowed?: boolean | null | undefined;
-      }
+      },
+      consentManagerRef?: ConsentManagerRef | null
     ) => Effect.Effect<
       Contact,
       ContactAlreadyExists | ListNotFound | InvalidContactFieldValue,
@@ -346,6 +354,7 @@ export const createContact = (
   fields: ContactFieldsPatch = {},
   options?: {
     readonly clickProfilingAllowed?: boolean | null | undefined;
+    readonly consentManagerRef?: ConsentManagerRef | null | undefined;
     readonly locale?: RecipientLocale | null | undefined;
     readonly openPixelAllowed?: boolean | null | undefined;
     readonly testContact?: boolean | undefined;
@@ -394,7 +403,8 @@ export const createContact = (
       {
         clickProfilingAllowed: options?.clickProfilingAllowed,
         openPixelAllowed: options?.openPixelAllowed,
-      }
+      },
+      options?.consentManagerRef ?? null
     );
 
     for (const subscription of created.subscriptions) {
@@ -473,6 +483,7 @@ export const getContactTimeline = (
  * Opt-out or re-subscribing an unsubscribed Contact.
  */
 export const identifyContact = (input: {
+  readonly consentManagerRef?: ConsentManagerRef | null | undefined;
   readonly email?: string | undefined;
   readonly listIds?: readonly ListId[] | undefined;
   readonly traits?: Readonly<Record<string, JsonValue>> | undefined;
@@ -509,6 +520,7 @@ export const identifyContact = (input: {
 
     const outcome = yield* contacts.identify({
       addressFlags,
+      consentManagerRef: input.consentManagerRef ?? null,
       listIds: input.listIds ?? [],
       onPending: (pending) =>
         Effect.gen(function* enqueueIdentifyConfirmations() {

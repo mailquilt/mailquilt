@@ -1434,15 +1434,13 @@ const settingsResponse = (
     telemetry: { enabled: true, source: "settings" },
   });
 
-const mockSelfHostedInstance = (
-  overrides?: Partial<{
-    hosted: boolean;
-    systemMailer: SystemMailerSettings | null;
-  }>
-) => {
-  const hosted = overrides?.hosted ?? false;
-  const systemMailer = overrides?.systemMailer ?? null;
-
+const mockSelfHostedInstance = ({
+  hosted = false,
+  systemMailer = null,
+}: {
+  hosted?: boolean;
+  systemMailer?: SystemMailerSettings | null;
+} = {}) => {
   server.use(
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
     http.get("*/api/instance", () =>
@@ -1455,6 +1453,7 @@ const mockSelfHostedInstance = (
         signUp: hosted ? "open" : "invite-only",
         socialProviders: { github: hosted, google: hosted },
         telemetryEnvDisabled: false,
+        securityLogRetentionDays: 365,
         trackingCnameTarget: hosted ? "track.mailquilt.app" : null,
         authCaptchaProvider: "none",
         hcaptchaSiteKey: null,

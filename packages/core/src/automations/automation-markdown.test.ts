@@ -473,7 +473,9 @@ describe("Automation Send Step server-side Markdown compilation", () => {
         const orgRecord = new Organization({
           brandKit: brandKitA,
           id: ORG_ID,
+          grievanceOfficerContact: null,
           legalFooter: null,
+          privacyNoticeUrl: null,
           name: "Acme",
           onboardingGoal: null,
           ownBillingAccount: true,
@@ -713,7 +715,9 @@ describe("Automation Send Step server-side Markdown compilation", () => {
         const orgRecord = new Organization({
           brandKit: largeBrandKit,
           id: ORG_ID,
+          grievanceOfficerContact: null,
           legalFooter: null,
+          privacyNoticeUrl: null,
           name: "Acme Roasters",
           onboardingGoal: null,
           ownBillingAccount: true,

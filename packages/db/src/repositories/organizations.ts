@@ -159,12 +159,14 @@ const toNullableUtc = (date: Date | null) =>
 
 const decodeOrganizationRow = (row: {
   readonly brandKit: unknown;
+  readonly grievanceOfficerContact: string | null;
   readonly id: string;
   readonly legalFooter: string | null;
   readonly name: string;
   readonly onboardingGoal: string | null;
   readonly ownBillingAccount: boolean;
   readonly postalAddress: string | null;
+  readonly privacyNoticeUrl: string | null;
   readonly publicArchiveDescription: string | null;
   readonly publicArchiveEnabled: boolean;
   readonly publicArchiveSlug: string | null;
@@ -191,12 +193,14 @@ const decodeOrganizationRow = (row: {
 
     return yield* decodeOrganization({
       brandKit,
+      grievanceOfficerContact: row.grievanceOfficerContact,
       id: row.id,
       legalFooter: row.legalFooter,
       name: row.name,
       onboardingGoal: row.onboardingGoal,
       ownBillingAccount: row.ownBillingAccount,
       postalAddress: row.postalAddress,
+      privacyNoticeUrl: row.privacyNoticeUrl,
       publicArchiveDescription: row.publicArchiveDescription,
       publicArchiveEnabled: row.publicArchiveEnabled,
       publicArchiveSlug: row.publicArchiveSlug,
@@ -217,11 +221,13 @@ const decodeOrganizationRow = (row: {
 const ORGANIZATION_COLUMNS = {
   billingAccountId: organizations.billingAccountId,
   brandKit: organizations.brandKit,
+  grievanceOfficerContact: organizations.grievanceOfficerContact,
   id: organizations.id,
   legalFooter: organizations.legalFooter,
   name: organizations.name,
   onboardingGoal: organizations.onboardingGoal,
   postalAddress: organizations.postalAddress,
+  privacyNoticeUrl: organizations.privacyNoticeUrl,
   publicArchiveDescription: organizations.publicArchiveDescription,
   publicArchiveEnabled: organizations.publicArchiveEnabled,
   publicArchiveSlug: organizations.publicArchiveSlug,
@@ -310,12 +316,14 @@ export const OrganizationsLive = Layer.effect(
 
               const created = yield* decodeOrganization({
                 brandKit: null,
+                grievanceOfficerContact: null,
                 id,
                 legalFooter: null,
                 name,
                 onboardingGoal,
                 ownBillingAccount: false,
                 postalAddress: null,
+                privacyNoticeUrl: null,
                 publicArchiveDescription: null,
                 publicArchiveEnabled: false,
                 publicArchiveSlug: null,
@@ -555,7 +563,12 @@ export const OrganizationsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
-      updateRecipientSettings: ({ legalFooter, recipientLocale }) =>
+      updateRecipientSettings: ({
+        grievanceOfficerContact,
+        legalFooter,
+        privacyNoticeUrl,
+        recipientLocale,
+      }) =>
         Effect.gen(function* updateRecipientSettings() {
           const organizationId = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
@@ -575,7 +588,15 @@ export const OrganizationsLive = Layer.effect(
                 const [row] = yield* db
                   .update(organizations)
                   .set({
+                    grievanceOfficerContact:
+                      grievanceOfficerContact === undefined
+                        ? organizations.grievanceOfficerContact
+                        : grievanceOfficerContact,
                     legalFooter,
+                    privacyNoticeUrl:
+                      privacyNoticeUrl === undefined
+                        ? organizations.privacyNoticeUrl
+                        : privacyNoticeUrl,
                     recipientLocale,
                     updatedAt: sql`now()`,
                   })

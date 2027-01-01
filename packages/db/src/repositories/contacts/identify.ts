@@ -665,12 +665,31 @@ const subscribeIdentifiedContact = (
   listById: ReadonlyMap<string, { readonly doubleOptIn: boolean }>,
   uniqueListIds: readonly ListId[],
   source: NonNullable<IdentifyContactInput["source"]>,
-  onPending: IdentifyContactInput["onPending"]
+  onPending: IdentifyContactInput["onPending"],
+  consentManagerRef: IdentifyContactInput["consentManagerRef"] = null
 ) =>
   Effect.gen(function* subscribeToLists() {
     const joinedListIds: ListId[] = [];
 
-    if (uniqueListIds.length === 0 || contact.optedOutAt !== null) {
+    const recordCmRefLink =
+      consentManagerRef === null
+        ? Effect.void
+        : db
+            .insert(contactConsentEvents)
+            .values({
+              action: "subscribed",
+              consentManagerId: consentManagerRef.consentManagerId,
+              contactId: contact.id,
+              externalRef: consentManagerRef.externalRef,
+              ipAddress: null,
+              listId: null,
+              organizationId: organization,
+              source,
+              userAgent: null,
+            })
+            .pipe(Effect.orDie);
+
+    if (contact.optedOutAt !== null) {
       return joinedListIds;
     }
 
@@ -691,7 +710,14 @@ const subscribeIdentifiedContact = (
       return joinedListIds;
     }
 
+    if (uniqueListIds.length === 0) {
+      yield* recordCmRefLink;
+
+      return joinedListIds;
+    }
+
     const pending: PendingSubscription[] = [];
+    let recordedConsentManagerRef = false;
 
     for (const listId of uniqueListIds) {
       const doubleOptIn = listById.get(listId)?.doubleOptIn ?? false;
@@ -728,7 +754,9 @@ const subscribeIdentifiedContact = (
         .insert(contactConsentEvents)
         .values({
           action: "subscribed",
+          consentManagerId: consentManagerRef?.consentManagerId ?? null,
           contactId: contact.id,
+          externalRef: consentManagerRef?.externalRef ?? null,
           ipAddress: null,
           listId,
           organizationId: organization,
@@ -736,6 +764,10 @@ const subscribeIdentifiedContact = (
           userAgent: null,
         })
         .pipe(Effect.orDie);
+
+      if (consentManagerRef !== null) {
+        recordedConsentManagerRef = true;
+      }
 
       if (doubleOptIn) {
         pending.push({
@@ -745,6 +777,10 @@ const subscribeIdentifiedContact = (
       } else {
         joinedListIds.push(listId);
       }
+    }
+
+    if (!recordedConsentManagerRef) {
+      yield* recordCmRefLink;
     }
 
     if (pending.length > 0) {
@@ -834,7 +870,8 @@ export const executeIdentifyContact = (
           listById,
           uniqueListIds,
           source,
-          input.onPending
+          input.onPending,
+          input.consentManagerRef ?? null
         );
 
         const hydrated = yield* loadContact(organization, resolvedContact.id);

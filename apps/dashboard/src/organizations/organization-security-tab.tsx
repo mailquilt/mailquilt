@@ -24,6 +24,7 @@ import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { ConsentWithdrawalSection } from "./consent-withdrawal-section.tsx";
 import { SecurityLogTab } from "./organization-settings-tabs.tsx";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import {
@@ -297,8 +298,8 @@ const TrackingPrivacySection = ({
   if (!canManage) {
     return (
       <SettingsSection
-        about="Default open-pixel and click-link measurement policy when a contact has no explicit tracking preference."
-        title="Tracking privacy"
+        about="Default open-pixel and click-link measurement policy and Consent Manager withdrawal webhook settings for this organization."
+        title="Tracking privacy & consent withdrawal"
       >
         <div className="flex flex-col gap-4">
           <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
@@ -310,9 +311,16 @@ const TrackingPrivacySection = ({
                   : "Standard"}
               </dd>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <dt className="text-kumo-subtle">Consent Manager webhook</dt>
+              <dd>
+                <SquareChip>Admin managed</SquareChip>
+              </dd>
+            </div>
           </dl>
           <p className="text-sm text-kumo-subtle">
-            Only organization owners and admins can change this profile.
+            Only organization owners and admins can change tracking privacy or
+            view and rotate the Consent Manager signing secret.
           </p>
         </div>
       </SettingsSection>
@@ -342,68 +350,73 @@ const TrackingPrivacySection = ({
 
   return (
     <SettingsSection
-      about="Default open-pixel and click-link measurement policy when a contact has no explicit tracking preference."
-      title="Tracking privacy"
+      about="Default open-pixel and click-link measurement policy when a contact has no explicit tracking preference, plus idempotent Consent Manager withdrawal webhooks."
+      title="Tracking privacy & consent withdrawal"
     >
-      <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-        <CardRadioGroup<TrackingPrivacyProfile>
-          legend="Tracking privacy profile"
-          onValueChange={(next) => {
-            if (next === "standard" || next === "strict_default_off") {
-              synced.setDraft(next);
+      <div className="flex flex-col gap-6">
+        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+          <CardRadioGroup<TrackingPrivacyProfile>
+            legend="Default tracking privacy profile"
+            onValueChange={(next) => {
+              if (next === "standard" || next === "strict_default_off") {
+                synced.setDraft(next);
 
-              if (update.isError) {
-                update.reset();
+                if (update.isError) {
+                  update.reset();
+                }
               }
-            }
-          }}
-          orientation="vertical"
-          value={synced.draft}
-        >
-          <Radio.Item
-            description="Open pixels and click links follow each campaign’s tracking settings unless a contact opts out."
-            label="Standard"
-            value="standard"
-          />
-          <Radio.Item
-            description="Open pixels and personalized click redirects stay off by default unless a contact explicitly opts in. Unsubscribe and preference links always work."
-            label={
-              <span className="flex flex-wrap items-center gap-2">
-                <span>Strict default-off</span>
-                <SquareChip>Quebec Law 25 / CNIL</SquareChip>
-              </span>
-            }
-            value="strict_default_off"
-          />
-        </CardRadioGroup>
-        {update.isError ? (
-          <Banner
-            role="alert"
-            title={trackingPrivacyErrorMessage(update.error)}
-            variant="error"
-          />
-        ) : null}
-        <div className="mq-form-end">
-          <BusyButton
-            busy={update.isPending}
-            busyLabel="Saving changes…"
-            disabled={!synced.isDirty}
-            type="submit"
-            variant="primary"
+            }}
+            orientation="vertical"
+            value={synced.draft}
           >
-            Save changes
-          </BusyButton>
+            <Radio.Item
+              description="Open pixels and click links follow each campaign’s tracking settings unless a contact opts out."
+              label="Standard"
+              value="standard"
+            />
+            <Radio.Item
+              description="Open pixels and personalized click redirects stay off by default unless a contact explicitly opts in. Unsubscribe and preference links always work."
+              label={
+                <span className="flex flex-wrap items-center gap-2">
+                  <span>Strict default-off</span>
+                  <SquareChip>Quebec Law 25 / CNIL</SquareChip>
+                </span>
+              }
+              value="strict_default_off"
+            />
+          </CardRadioGroup>
+          {update.isError ? (
+            <Banner
+              role="alert"
+              title={trackingPrivacyErrorMessage(update.error)}
+              variant="error"
+            />
+          ) : null}
+          <div className="mq-form-end">
+            <BusyButton
+              busy={update.isPending}
+              busyLabel="Saving changes…"
+              disabled={!synced.isDirty}
+              type="submit"
+              variant="primary"
+            >
+              Save changes
+            </BusyButton>
+          </div>
+        </form>
+        <div className="border-t border-kumo-hairline pt-5">
+          <ConsentWithdrawalSection organization={organization} />
         </div>
-      </form>
+      </div>
     </SettingsSection>
   );
 };
 
 /**
- * Organization Security tab: two-factor authentication policy and tracking
- * privacy profile for all roles (read-only for members, editable for
- * admins/owners) plus the owner-only 90-day Security event log directly
- * underneath.
+ * Organization Security tab: two-factor authentication policy, tracking
+ * privacy profile & Consent Manager withdrawal controls for all roles
+ * (read-only for members, editable for admins/owners), plus the owner-only
+ * Security event log directly underneath.
  */
 export const OrganizationSecurityTab = ({
   filter,

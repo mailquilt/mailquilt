@@ -616,6 +616,7 @@ describe("multilingual campaign studio state and UI", () => {
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
           telemetryEnvDisabled: false,
+          securityLogRetentionDays: 365,
           trackingCnameTarget: null,
           authCaptchaProvider: "none",
           hcaptchaSiteKey: null,

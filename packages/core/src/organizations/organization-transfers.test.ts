@@ -62,7 +62,9 @@ const makeOrganization = () =>
   new Organization({
     brandKit: null,
     id: ORG_ID,
+    grievanceOfficerContact: null,
     legalFooter: null,
+    privacyNoticeUrl: null,
     name: OrganizationName.make("Northbound Roasters"),
     onboardingGoal: null,
     ownBillingAccount: true,

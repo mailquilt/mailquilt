@@ -135,6 +135,7 @@ const consentTitleFor = (action: string, listName: string | null) => {
 const CONSENT_SOURCE_TEXT = {
   api: "Via API",
   automation: "Via automation",
+  "consent-manager": "Via Consent Manager",
   "double-opt-in": "Confirmed via double opt-in",
   import: "Via CSV import",
   "incoming-webhook": "Via incoming webhook",

@@ -379,6 +379,14 @@ export const organizations = pgTable(
     recipientLocale: text("recipient_locale").notNull().default("en"),
     /** Optional statutory legal disclosure text appended to marketing and confirmation emails. */
     legalFooter: text("legal_footer"),
+    /** Optional HTTPS privacy notice URL (DPDPA Rule 3). */
+    privacyNoticeUrl: text("privacy_notice_url"),
+    /** Optional Grievance Officer contact or HTTPS/mailto URL (DPDPA Rule 3). */
+    grievanceOfficerContact: text("grievance_officer_contact"),
+    /** Sealed ADR 0009 JSON ciphertext for the Organization's Consent Manager webhook signing secret (`cmsec_…`). */
+    consentManagerSecretCiphertext: text("consent_manager_secret_ciphertext"),
+    /** Short non-secret display prefix (`cmsec_…`) for the Consent Manager webhook signing secret. */
+    consentManagerSecretPrefix: text("consent_manager_secret_prefix"),
     /** Default retention window (`0–365` days) for Transactional Message bodies and attachments (`0` = immediate redact-on-delivery). */
     transactionalBodyRetentionDays: integer("transactional_body_retention_days")
       .notNull()
@@ -461,6 +469,18 @@ export const organizations = pgTable(
     check(
       "organizations_legal_footer_check",
       sql`${table.legalFooter} is null or (char_length(${table.legalFooter}) > 0 and char_length(${table.legalFooter}) <= 2000)`
+    ),
+    check(
+      "organizations_privacy_notice_url_check",
+      sql`${table.privacyNoticeUrl} is null or (char_length(${table.privacyNoticeUrl}) <= 2048 and ${table.privacyNoticeUrl} ~ '^https://' and ${table.privacyNoticeUrl} !~ '[[:space:]\\\\]')`
+    ),
+    check(
+      "organizations_grievance_officer_contact_check",
+      sql`${table.grievanceOfficerContact} is null or (char_length(${table.grievanceOfficerContact}) > 0 and char_length(${table.grievanceOfficerContact}) <= 500)`
+    ),
+    check(
+      "organizations_consent_manager_secret_pair_check",
+      sql`(${table.consentManagerSecretCiphertext} is null) = (${table.consentManagerSecretPrefix} is null)`
     ),
     check(
       "organizations_transactional_body_retention_days_check",
@@ -1194,6 +1214,8 @@ export const contactConsentEvents = pgTable(
     contactId: text("contact_id").notNull(),
     listId: text("list_id"),
     consentArtifactId: text("consent_artifact_id"),
+    consentManagerId: text("consent_manager_id"),
+    externalRef: text("external_ref"),
     action: text("action").notNull(),
     source: text("source").notNull(),
     ipAddress: text("ip_address"),
@@ -1219,6 +1241,11 @@ export const contactConsentEvents = pgTable(
       table.organizationId,
       table.consentArtifactId
     ),
+    index("contact_consent_events_org_cm_external_ref_idx")
+      .on(table.organizationId, table.consentManagerId, table.externalRef)
+      .where(
+        sql`${table.consentManagerId} is not null and ${table.externalRef} is not null`
+      ),
     foreignKey({
       columns: [table.organizationId, table.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -1241,7 +1268,11 @@ export const contactConsentEvents = pgTable(
     ),
     check(
       "contact_consent_events_source_check",
-      sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation')`
+      sql`${table.source} in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager')`
+    ),
+    check(
+      "contact_consent_events_cm_ref_pair_check",
+      sql`(${table.consentManagerId} is null) = (${table.externalRef} is null)`
     ),
     check(
       "contact_consent_events_utm_object_check",
@@ -2750,7 +2781,7 @@ export const securityEvents = pgTable(
     index("security_events_actor_user_id_idx").on(table.actorUserId),
     check(
       "security_events_kind_check",
-      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_two_factor_required_disabled', 'organization_two_factor_required_enabled', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')`
+      sql`${table.kind} in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'consent_manager_secret_rotated', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_two_factor_required_disabled', 'organization_two_factor_required_enabled', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')`
     ),
   ]
 );

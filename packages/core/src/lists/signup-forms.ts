@@ -153,6 +153,8 @@ export interface PublicSignupForm {
   readonly listName: string;
   readonly organizationId: OrganizationId;
   readonly organizationName: string;
+  readonly grievanceOfficerContact?: string | null | undefined;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly redirectUrl?: string | null | undefined;
   readonly showTrackingOptIn?: boolean | undefined;

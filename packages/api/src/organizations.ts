@@ -5,6 +5,7 @@ import {
   createOrganization,
   deleteOrganization,
   getAddressCheckSettings,
+  getConsentManagerSecretStatus,
   getOrganization,
   getOrganizationTwoFactorPolicy,
   getSidebarCounts,
@@ -12,6 +13,7 @@ import {
   listOrganizations,
   publishTrackingDomainToCloudflare,
   requireBillingAccountWritable,
+  rotateConsentManagerSecret,
   startTrackingDomainConnect,
   updateAddressCheckSettings,
   updateBrandKit,
@@ -223,6 +225,18 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       .handle("updateTrackingPrivacyProfile", ({ params, payload }) =>
         updateTrackingPrivacyProfile(payload.trackingPrivacyProfile).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("getConsentManagerSecret", ({ params }) =>
+        getConsentManagerSecretStatus.pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("rotateConsentManagerSecret", ({ params }) =>
+        rotateConsentManagerSecret.pipe(
+          asMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

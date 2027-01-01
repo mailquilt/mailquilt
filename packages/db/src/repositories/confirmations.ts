@@ -50,6 +50,8 @@ interface PendingConfirmationRow {
   readonly organization_name: string;
   readonly postal_address: string | null;
   readonly legal_footer: string | null;
+  readonly privacy_notice_url: string | null;
+  readonly grievance_officer_contact: string | null;
   readonly recipient_locale: string;
   readonly list_name: string;
   readonly subject: string;
@@ -160,8 +162,11 @@ export const ConfirmationsLive = Layer.effect(
                   confirmationSubject: lists.confirmationSubject,
                   consentText: lists.signupFormConsentText,
                   fields: lists.signupFormFields,
+                  grievanceOfficerContact:
+                    organizations.grievanceOfficerContact,
                   legalFooter: organizations.legalFooter,
                   name: lists.name,
+                  privacyNoticeUrl: organizations.privacyNoticeUrl,
                   recipientLocale: organizations.recipientLocale,
                 })
                 .from(lists)
@@ -254,11 +259,13 @@ export const ConfirmationsLive = Layer.effect(
                   collectedFields,
                   confirmationEmail: localizedCopy,
                   consentText: listContext.consentText,
+                  grievanceOfficerContact: listContext.grievanceOfficerContact,
                   kind: "double_opt_in",
                   legalFooter: listContext.legalFooter,
                   listId,
                   listName: listContext.name,
                   locale,
+                  privacyNoticeUrl: listContext.privacyNoticeUrl,
                   version: 1,
                 };
 
@@ -376,6 +383,8 @@ export const ConfirmationsLive = Layer.effect(
               o.name as organization_name,
               o.postal_address,
               o.legal_footer,
+              o.privacy_notice_url,
+              o.grievance_officer_contact,
               o.recipient_locale,
               l.name as list_name,
               l.confirmation_subject as subject,
@@ -418,10 +427,12 @@ export const ConfirmationsLive = Layer.effect(
             body: row.body,
             buttonLabel: row.button_label,
             email: row.email,
+            grievanceOfficerContact: row.grievance_officer_contact,
             legalFooter: row.legal_footer,
             listName: row.list_name,
             organizationName: row.organization_name,
             postalAddress: row.postal_address,
+            privacyNoticeUrl: row.privacy_notice_url,
             providerConnectionId:
               row.provider_connection_id === null
                 ? null

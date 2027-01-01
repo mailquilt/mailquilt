@@ -33,6 +33,7 @@
         "DNS_SERVERS": "",
         "ENCRYPTION_KEYS": "1:${{secret(42, \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\")}}${{secret(1, \"AEIMQUYcgkosw048\")}}=",
         "EVENT_RETENTION_MONTHS": "",
+        "SECURITY_LOG_RETENTION_DAYS": "",
         "GITHUB_CLIENT_ID": "",
         "GITHUB_CLIENT_SECRET": "",
         "GOOGLE_CLIENT_ID": "",

@@ -44,6 +44,7 @@ const hostedInstanceStatusBody = {
   signUp: "open",
   socialProviders: { github: false, google: false },
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: "links.hosted.example",
   turnstileSiteKey: null,
 };
@@ -1324,6 +1325,7 @@ describe("Sending Domains in the dashboard", () => {
           signUp: "closed",
           socialProviders: { github: false, google: false },
           telemetryEnvDisabled: false,
+          securityLogRetentionDays: 365,
           trackingCnameTarget: "links.hosted.example",
           turnstileSiteKey: null,
         })

@@ -1,0 +1,398 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e455b2e5-a54a-464e-afcf-5ac145c495d8",
+  "prevIds": ["d955865c-507d-4ecb-8e18-5362e7122b68"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_consent_events",
+        "consent_manager_id"
+      ],
+      "writes": [
+        "s|col|public.contact_consent_events.consent_manager_id",
+        "n|col|public.contact_consent_events.consent_manager_id",
+        "e|col|public.contact_consent_events.consent_manager_id"
+      ],
+      "reads": ["n|tbl|public.contact_consent_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_consent_events",
+        "external_ref"
+      ],
+      "writes": [
+        "s|col|public.contact_consent_events.external_ref",
+        "n|col|public.contact_consent_events.external_ref",
+        "e|col|public.contact_consent_events.external_ref"
+      ],
+      "reads": ["n|tbl|public.contact_consent_events", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "privacy_notice_url"
+      ],
+      "writes": [
+        "s|col|public.organizations.privacy_notice_url",
+        "n|col|public.organizations.privacy_notice_url",
+        "e|col|public.organizations.privacy_notice_url"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "grievance_officer_contact"
+      ],
+      "writes": [
+        "s|col|public.organizations.grievance_officer_contact",
+        "n|col|public.organizations.grievance_officer_contact",
+        "e|col|public.organizations.grievance_officer_contact"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "consent_manager_secret_ciphertext"
+      ],
+      "writes": [
+        "s|col|public.organizations.consent_manager_secret_ciphertext",
+        "n|col|public.organizations.consent_manager_secret_ciphertext",
+        "e|col|public.organizations.consent_manager_secret_ciphertext"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "consent_manager_secret_prefix"
+      ],
+      "writes": [
+        "s|col|public.organizations.consent_manager_secret_prefix",
+        "n|col|public.organizations.consent_manager_secret_prefix",
+        "e|col|public.organizations.consent_manager_secret_prefix"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_consent_events",
+        "contact_consent_events_org_cm_external_ref_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_consent_events_org_cm_external_ref_idx",
+        "n|idx|public.contact_consent_events_org_cm_external_ref_idx",
+        "e|idx|public.contact_consent_events_org_cm_external_ref_idx",
+        "n|rel|public.contact_consent_events_org_cm_external_ref_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.organization_id",
+        "n|col|public.contact_consent_events.consent_manager_id",
+        "n|col|public.contact_consent_events.external_ref"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_cm_ref_pair_check",
+        "n|ck|public.contact_consent_events.contact_consent_events_cm_ref_pair_check",
+        "e|ck|public.contact_consent_events.contact_consent_events_cm_ref_pair_check",
+        "n|con|public.contact_consent_events.contact_consent_events_cm_ref_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.consent_manager_id",
+        "n|col|public.contact_consent_events.external_ref"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_privacy_notice_url_check",
+        "n|ck|public.organizations.organizations_privacy_notice_url_check",
+        "e|ck|public.organizations.organizations_privacy_notice_url_check",
+        "n|con|public.organizations.organizations_privacy_notice_url_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.privacy_notice_url"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_grievance_officer_contact_check",
+        "n|ck|public.organizations.organizations_grievance_officer_contact_check",
+        "e|ck|public.organizations.organizations_grievance_officer_contact_check",
+        "n|con|public.organizations.organizations_grievance_officer_contact_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.grievance_officer_contact"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_consent_manager_secret_pair_check",
+        "n|ck|public.organizations.organizations_consent_manager_secret_pair_check",
+        "e|ck|public.organizations.organizations_consent_manager_secret_pair_check",
+        "n|con|public.organizations.organizations_consent_manager_secret_pair_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.consent_manager_secret_ciphertext",
+        "n|col|public.organizations.consent_manager_secret_prefix"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "security_events"],
+      "writes": ["s|ck|public.security_events.security_events_kind_check"],
+      "reads": [
+        "n|tbl|public.security_events",
+        "n|sch|public",
+        "n|col|public.security_events.kind",
+        "e|col|public.security_events.kind"
+      ],
+      "sqlHash": "e17ee523b9f4baab"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.source",
+        "e|col|public.contact_consent_events.source"
+      ],
+      "sqlHash": "ce2f0fdb2bdc9e7c"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "consent_manager_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "external_ref",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "privacy_notice_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "grievance_officer_contact",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "consent_manager_secret_ciphertext",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "consent_manager_secret_prefix",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_org_cm_external_ref_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "consent_manager_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "external_ref",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"consent_manager_id\" is not null and \"external_ref\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_consent_events",
+        "name": "contact_consent_events_cm_ref_pair_check",
+        "value": "(\"consent_manager_id\" is null) = (\"external_ref\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_privacy_notice_url_check",
+        "value": "\"privacy_notice_url\" is null or (char_length(\"privacy_notice_url\") <= 2048 and \"privacy_notice_url\" ~ '^https://' and \"privacy_notice_url\" !~ '[[:space:]\\\\]')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_grievance_officer_contact_check",
+        "value": "\"grievance_officer_contact\" is null or (char_length(\"grievance_officer_contact\") > 0 and char_length(\"grievance_officer_contact\") <= 500)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_consent_manager_secret_pair_check",
+        "value": "(\"consent_manager_secret_ciphertext\" is null) = (\"consent_manager_secret_prefix\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"security_events\",\"security_events_kind_check\"]",
+      "set": {
+        "value": "\"kind\" in ('sign_in', 'sign_in_failed', 'two_factor_enabled', 'two_factor_disabled', 'two_factor_backup_codes_generated', 'provider_connection_created', 'provider_connection_updated', 'provider_connection_deleted', 'provider_connection_default_changed', 'sending_domain_dns_published', 'tracking_domain_dns_published', 'api_key_created', 'api_key_revoked', 'consent_manager_secret_rotated', 'mcp_grant_created', 'mcp_grant_revoked', 'mcp_approval_approved', 'mcp_approval_rejected', 'incoming_webhook_created', 'incoming_webhook_secret_rotated', 'incoming_webhook_deleted', 'contacts_exported', 'member_invited', 'member_role_changed', 'member_removed', 'invitation_revoked', 'organization_deleted', 'organization_suspended', 'organization_two_factor_required_disabled', 'organization_two_factor_required_enabled', 'organization_unsuspended', 'organization_transfer_initiated', 'organization_transfer_cancelled', 'organization_transfer_completed')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_consent_events\",\"contact_consent_events_source_check\"]",
+      "set": {
+        "value": "\"source\" in ('signup-form', 'double-opt-in', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager')"
+      }
+    }
+  ]
+}

@@ -67,6 +67,7 @@ const renderAuthRouter = ({
         socialProviders: { github: false, google: false },
         publicPagesOrigin: null,
         telemetryEnvDisabled: false,
+        securityLogRetentionDays: 365,
         trackingCnameTarget: null,
         authCaptchaProvider: "none",
         hcaptchaSiteKey: null,

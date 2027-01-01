@@ -27,6 +27,8 @@ const makeEvent = (
   decodeConsentEvent({
     action: "subscribed",
     consentArtifactId: null,
+    consentManagerId: null,
+    externalRef: null,
     metadata: null,
     id,
     ipAddress: null,

@@ -986,7 +986,9 @@ describe("advanceAutomationRun retry semantics", () => {
             new Organization({
               brandKit: null,
               id: ORG_ID,
+              grievanceOfficerContact: null,
               legalFooter: null,
+              privacyNoticeUrl: null,
               name: "Acme",
               onboardingGoal: null,
               ownBillingAccount: false,
@@ -1109,40 +1111,33 @@ describe("advanceAutomationRun retry semantics", () => {
         let loadCalls = 0;
         let sendCalls = 0;
 
+        const firstStep = {
+          document: null,
+          fromEmail: "news@acme.example",
+          fromName: "Acme",
+          html: "<p>First</p>",
+          id: SEND_STEP_ID,
+          kind: "send" as const,
+          nextStepId,
+          preheader: null,
+          providerConnectionId: CONNECTION_ID,
+          replyTo: null,
+          subject: "First",
+          text: null,
+          trackClicks: false,
+          trackOpens: false,
+        };
+
         const run = {
           ...makeRun(),
           steps: [
+            firstStep,
             {
-              document: null,
-              fromEmail: "news@acme.example",
-              fromName: "Acme",
-              html: "<p>First</p>",
-              id: SEND_STEP_ID,
-              kind: "send" as const,
-              nextStepId,
-              preheader: null,
-              providerConnectionId: CONNECTION_ID,
-              replyTo: null,
-              subject: "First",
-              text: null,
-              trackClicks: false,
-              trackOpens: false,
-            },
-            {
-              document: null,
-              fromEmail: "news@acme.example",
-              fromName: "Acme",
+              ...firstStep,
               html: "<p>Second</p>",
               id: nextStepId,
-              kind: "send" as const,
               nextStepId: null,
-              preheader: null,
-              providerConnectionId: CONNECTION_ID,
-              replyTo: null,
               subject: "Second",
-              text: null,
-              trackClicks: false,
-              trackOpens: false,
             },
           ],
         } satisfies LoadedAutomationRun;

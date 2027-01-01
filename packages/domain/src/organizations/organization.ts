@@ -1,4 +1,5 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
+import { HttpClientRequest } from "effect/http";
 
 import {
   LegalFooter,
@@ -33,6 +34,154 @@ export const OrganizationName = Schema.Trim.check(
 const MAX_POSTAL_ADDRESS_LENGTH = 300;
 
 const MAX_SUSPENSION_REASON_LENGTH = 500;
+
+const MAX_PRIVACY_NOTICE_URL_LENGTH = 2048;
+
+const MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH = 500;
+
+const UNKNOWN_PROTOCOL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//iu;
+
+const DANGEROUS_SCHEME_PATTERN =
+  /(?:^|\s)(?:javascript|vbscript|data|file|http|blob|ftp)\s*:/iu;
+
+const WHITESPACE_OR_BACKSLASH_PATTERN = /[\s\\]/u;
+const MAILTO_PATTERN = /^mailto:[^\s?&#<>\\]+@[^\s?&#<>\\]+\.[^\s?&#<>\\]+$/iu;
+const ASCII_CONTROL_MAX = 0x1f;
+const ASCII_DELETE = 0x7f;
+
+const hasControlCharacter = (raw: string) => {
+  for (const character of raw) {
+    const code = character.codePointAt(0) ?? 0;
+
+    if (code <= ASCII_CONTROL_MAX || code === ASCII_DELETE) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/** Returns `true` when `raw` is a clean `https://` URL with no credentials, whitespace, backslashes, or control characters. */
+export const isValidPrivacyNoticeUrl = (raw: string) => {
+  if (
+    raw === "" ||
+    raw.length > MAX_PRIVACY_NOTICE_URL_LENGTH ||
+    hasControlCharacter(raw) ||
+    WHITESPACE_OR_BACKSLASH_PATTERN.test(raw) ||
+    !raw.startsWith("https://")
+  ) {
+    return false;
+  }
+
+  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(raw));
+
+  if (Option.isNone(parsed)) {
+    return false;
+  }
+
+  return (
+    parsed.value.protocol === "https:" &&
+    parsed.value.username === "" &&
+    parsed.value.password === "" &&
+    parsed.value.hostname !== ""
+  );
+};
+
+const isValidGrievanceOfficerContact = (raw: string) => {
+  if (
+    raw === "" ||
+    raw.length > MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH ||
+    hasControlCharacter(raw)
+  ) {
+    return false;
+  }
+
+  const lower = raw.toLowerCase();
+
+  if (lower.startsWith("https://")) {
+    return isValidPrivacyNoticeUrl(raw);
+  }
+
+  if (lower.startsWith("mailto:")) {
+    return MAILTO_PATTERN.test(raw);
+  }
+
+  if (
+    DANGEROUS_SCHEME_PATTERN.test(raw) ||
+    UNKNOWN_PROTOCOL_PATTERN.test(raw)
+  ) {
+    return false;
+  }
+
+  return !raw.includes("<") && !raw.includes(">");
+};
+
+/** Returns a safe clickable `href` (`https://` or `mailto:`) for a grievance officer contact, or `null` for plain text. */
+export const grievanceOfficerHref = (raw: string) => {
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower.startsWith("https://") && isValidPrivacyNoticeUrl(trimmed)) {
+    return trimmed;
+  }
+
+  if (lower.startsWith("mailto:") && MAILTO_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+};
+
+/** Optional HTTPS privacy notice URL (DPDPA Rule 3). */
+export const PrivacyNoticeUrl = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a privacy notice URL." }),
+  Schema.isMaxLength(MAX_PRIVACY_NOTICE_URL_LENGTH, {
+    message: `Use at most ${MAX_PRIVACY_NOTICE_URL_LENGTH} characters.`,
+  }),
+  noNulCharacters,
+  Schema.makeFilter(isValidPrivacyNoticeUrl, {
+    message: "Privacy notice URL must start with https://.",
+  })
+);
+
+/** Optional Grievance Officer contact (`https://` URL, `mailto:` email, or plain text/email; DPDPA Rule 3). */
+export const GrievanceOfficerContact = Schema.Trim.check(
+  Schema.isNonEmpty({ message: "Enter a grievance officer contact or URL." }),
+  Schema.isMaxLength(MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH, {
+    message: `Use at most ${MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH} characters.`,
+  }),
+  noNulCharacters,
+  Schema.makeFilter(isValidGrievanceOfficerContact, {
+    message:
+      "Enter an https:// URL, mailto: address, or plain contact text without unsafe links.",
+  })
+);
+
+/** Optional privacy notice URL form field accepting empty string to clear. */
+export const OptionalPrivacyNoticeUrl = Schema.Trim.check(
+  Schema.isMaxLength(MAX_PRIVACY_NOTICE_URL_LENGTH, {
+    message: `Use at most ${MAX_PRIVACY_NOTICE_URL_LENGTH} characters.`,
+  }),
+  noNulCharacters,
+  Schema.makeFilter((value) => value === "" || isValidPrivacyNoticeUrl(value), {
+    message: "Privacy notice URL must start with https://.",
+  })
+);
+
+/** Optional grievance officer contact form field accepting empty string to clear. */
+export const OptionalGrievanceOfficerContact = Schema.Trim.check(
+  Schema.isMaxLength(MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH, {
+    message: `Use at most ${MAX_GRIEVANCE_OFFICER_CONTACT_LENGTH} characters.`,
+  }),
+  noNulCharacters,
+  Schema.makeFilter(
+    (value) => value === "" || isValidGrievanceOfficerContact(value),
+    {
+      message:
+        "Enter an https:// URL, mailto: address, or plain contact text without unsafe links.",
+    }
+  )
+);
 
 /** Default number of days Mailquilt retains rendered Transactional Message bodies and attachments before redacting them. */
 export const DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS = 30;
@@ -132,6 +281,10 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   recipientLocale: RecipientLocaleSchema,
   /** Optional statutory legal disclosure lines (such as a German § 5 DDG Impressum) appended to marketing and confirmation emails. */
   legalFooter: Schema.NullOr(LegalFooter),
+  /** Optional HTTPS privacy notice URL surfaced on signup forms, confirmation emails, preference center, and GDPR/DPDPA exports. */
+  privacyNoticeUrl: Schema.NullOr(PrivacyNoticeUrl),
+  /** Optional Grievance Officer contact or HTTPS/mailto URL surfaced on signup forms, confirmation emails, preference center, and GDPR/DPDPA exports. */
+  grievanceOfficerContact: Schema.NullOr(GrievanceOfficerContact),
   /** Default number of days (`0–365`) to retain rendered Transactional Message bodies and attachments before redaction (`0` = immediate redact-on-delivery). */
   transactionalBodyRetentionDays: TransactionalBodyRetentionDays,
   /** Organization-level Brand Kit applied as defaults in Markdown and visual email renderers, or `null` when unset. */
@@ -176,6 +329,22 @@ export class OrganizationTwoFactorPolicy extends Schema.Class<OrganizationTwoFac
   enrolledMemberCount: Count,
   requireTwoFactor: Schema.Boolean,
   totalMemberCount: Count,
+}) {}
+
+/** Write-only status of an Organization's Consent Manager webhook signing secret. */
+export class ConsentManagerSecretStatus extends Schema.Class<ConsentManagerSecretStatus>(
+  "ConsentManagerSecretStatus"
+)({
+  configured: Schema.Boolean,
+  prefix: Schema.NullOr(Schema.String),
+}) {}
+
+/** Returned once when rotating an Organization's Consent Manager webhook signing secret. */
+export class ConsentManagerSecretRotated extends Schema.Class<ConsentManagerSecretRotated>(
+  "ConsentManagerSecretRotated"
+)({
+  prefix: Schema.String,
+  secret: Schema.String,
 }) {}
 
 /**

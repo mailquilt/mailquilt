@@ -52,7 +52,9 @@ const GRANT_ID = McpOAuthGrantIdSchema.make("mpg_01h455vb4pex5vsknk084sn02q");
 const ORG: Organization = {
   brandKit: null,
   id: ORG_ID,
+  grievanceOfficerContact: null,
   legalFooter: null,
+  privacyNoticeUrl: null,
   name: "Fernhill Coffee",
   onboardingGoal: null,
   ownBillingAccount: true,

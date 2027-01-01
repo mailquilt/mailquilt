@@ -238,6 +238,8 @@ export {
 
 export { RECIPIENT_CONFIRMATION_EMAIL_COPY } from "./i18n/confirmation-email-copy.ts";
 
+export { privacyNoticeLabelsFor } from "./i18n/privacy-notice-copy.ts";
+
 export { RECIPIENT_EMAIL_FOOTER_COPY } from "./i18n/email-footer-copy.ts";
 
 export {
@@ -607,10 +609,24 @@ export type {
 
 export {
   ConsentEvent,
+  ConsentExternalRef,
+  ConsentManagerId,
   EMPTY_CONSENT_PROOF,
   normalizeConsentIp,
   scrubConsentUserAgent,
 } from "./contacts/consent-event.ts";
+
+export {
+  CONSENT_MANAGER_REPLAY_WINDOW_SECONDS,
+  CONSENT_MANAGER_SECRET_PREFIX,
+  CONSENT_MANAGER_SIGNATURE_HEADER,
+  CONSENT_MANAGER_TIMESTAMP_HEADER,
+  ConsentManagerWithdrawalReceipt,
+  ConsentManagerWithdrawalRequest,
+  MAX_CONSENT_MANAGER_WITHDRAWAL_BODY_BYTES,
+} from "./contacts/consent-manager.ts";
+
+export type { ConsentManagerWithdrawalRequestValue } from "./contacts/consent-manager.ts";
 
 export type {
   ConsentEventAction,
@@ -685,15 +701,23 @@ export {
 export type { BrandKit } from "./organizations/brand-kit.ts";
 
 export {
+  ConsentManagerSecretRotated,
+  ConsentManagerSecretStatus,
   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
+  GrievanceOfficerContact,
+  grievanceOfficerHref,
   hasRole,
+  isValidPrivacyNoticeUrl,
   MAX_TRANSACTIONAL_BODY_RETENTION_DAYS,
   MIN_TRANSACTIONAL_BODY_RETENTION_DAYS,
   OnboardingGoalSchema,
+  OptionalGrievanceOfficerContact,
+  OptionalPrivacyNoticeUrl,
   Organization,
   OrganizationName,
   OrganizationTwoFactorPolicy,
   PostalAddress,
+  PrivacyNoticeUrl,
   RoleSchema,
   SidebarCounts,
   SuspensionReason,
@@ -1258,7 +1282,9 @@ export {
 export type { ImapSecurity } from "./providers/smtp-bounce-mailbox.ts";
 
 export {
-  SECURITY_EVENT_RETENTION_DAYS,
+  DEFAULT_SECURITY_LOG_RETENTION_DAYS,
+  MAX_SECURITY_LOG_RETENTION_DAYS,
+  MIN_SECURITY_LOG_RETENTION_DAYS,
   SecurityEventKindSchema,
   SecurityEventPage,
 } from "./organizations/security-event.ts";

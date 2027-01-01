@@ -43,6 +43,7 @@ import {
   queueRetryDelaySeconds,
   Scheduler,
   SecurityEvents,
+  SecurityLogRetention,
   SEND_BATCH_SIZE,
   SendCampaignBatch,
   SendGridProvider,
@@ -1959,6 +1960,7 @@ const workerPorts = (overrides?: {
       }),
     Layer.succeed(OperatorPostalAddress, { address: Option.none() }),
     Layer.succeed(EventRetention, { window: 13 }),
+    Layer.succeed(SecurityLogRetention, { days: 365 }),
     overrides?.securityEvents ??
       Layer.mock(SecurityEvents, {
         pruneOlderThan: () => Effect.succeed(0),

@@ -112,7 +112,9 @@ const makeOrg = (postalAddress: string | null) =>
   ({
     brandKit: null,
     id: ORG_ID,
+    grievanceOfficerContact: null,
     legalFooter: null,
+    privacyNoticeUrl: null,
     name: "Alpha",
     onboardingGoal: null,
     ownBillingAccount: true,

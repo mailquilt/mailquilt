@@ -12,7 +12,9 @@ import { ExportContactsDialog } from "./export-contacts-dialog.tsx";
 const ORG = Schema.decodeSync(Organization)({
   brandKit: null,
   id: OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q"),
+  grievanceOfficerContact: null,
   legalFooter: null,
+  privacyNoticeUrl: null,
   name: "Acme Newsletter",
   onboardingGoal: null,
   ownBillingAccount: true,

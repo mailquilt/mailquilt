@@ -354,6 +354,7 @@ describe("writing and editing a campaign", () => {
         signUp: "invite-only",
         socialProviders: { github: false, google: false },
         telemetryEnvDisabled: false,
+        securityLogRetentionDays: 365,
         trackingCnameTarget: "track.mailquilt.test",
         authCaptchaProvider: "none",
         hcaptchaSiteKey: null,
