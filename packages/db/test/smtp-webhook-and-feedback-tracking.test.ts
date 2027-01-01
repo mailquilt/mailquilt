@@ -30,6 +30,10 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { Database, DatabaseLive } from "../src/database.ts";
+import {
+  computeSuppressionEmailHash,
+  getOrganizationSuppressionHashKeyIfPresent,
+} from "../src/helpers/suppression-hash.ts";
 import { upsertSuppressionsBatch } from "../src/helpers/suppression-rules.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { ConfirmationsLive } from "../src/repositories/confirmations.ts";
@@ -1066,15 +1070,31 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               kind: "hard-bounce",
             });
 
+            const persistedOrgKey =
+              yield* getOrganizationSuppressionHashKeyIfPresent(
+                db,
+                yield* CredentialCipher,
+                ORG_ID
+              );
+
+            assert.isNotNull(persistedOrgKey);
+
+            const goneHardHash = persistedOrgKey
+              ? computeSuppressionEmailHash(
+                  persistedOrgKey,
+                  "gone-hard@example.test"
+                )
+              : "";
+
             const [goneHardSuppression] = yield* sql<{
+              readonly email: string | null;
               readonly reason: string;
             }>`
-              select reason
-              from suppressions
-              where organization_id = ${ORG_ID}
-                and lower(email) = 'gone-hard@example.test'
+              select email, reason from suppressions
+              where organization_id = ${ORG_ID} and email_hash = ${goneHardHash}
             `;
 
+            assert.strictEqual(goneHardSuppression?.email, null);
             assert.strictEqual(goneHardSuppression?.reason, "hard-bounce");
 
             yield* confirmations.recordSyncBounce({
