@@ -916,7 +916,9 @@ export const useUpdateRecipientSettings = (organizationId: OrganizationId) => {
 
   return useMutation({
     mutationFn: (settings: {
+      readonly grievanceOfficerContact?: string | null;
       readonly legalFooter: string | null;
+      readonly privacyNoticeUrl?: string | null;
       readonly recipientLocale: RecipientLocale;
     }) =>
       callApi((client) =>

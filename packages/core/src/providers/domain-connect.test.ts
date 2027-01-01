@@ -114,7 +114,9 @@ const makeOrg = (trackingDomain: string | null) =>
   new Organization({
     brandKit: null,
     id: ORG_ID,
+    grievanceOfficerContact: null,
     legalFooter: null,
+    privacyNoticeUrl: null,
     name: "Fernhill Coffee",
     onboardingGoal: null,
     ownBillingAccount: true,

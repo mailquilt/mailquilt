@@ -3,8 +3,14 @@ import { Schema } from "effect";
 import { SecurityEventIdSchema, UserIdSchema } from "../ids.ts";
 import { Count } from "../shared/count.ts";
 
-/** How many days security events are kept before the daily maintenance job prunes them. */
-export const SECURITY_EVENT_RETENTION_DAYS = 90;
+/** Default number of days security events and consent processing logs are kept (DPDPA Rule 6: >= 1 year). */
+export const DEFAULT_SECURITY_LOG_RETENTION_DAYS = 365;
+
+/** Shortest allowed security and consent processing log retention window, in days. */
+export const MIN_SECURITY_LOG_RETENTION_DAYS = 90;
+
+/** Longest allowed security and consent processing log retention window, in days. */
+export const MAX_SECURITY_LOG_RETENTION_DAYS = 3650;
 
 /**
  * The kinds of security events recorded in an Organization's security event
@@ -25,6 +31,7 @@ export const SecurityEventKindSchema = Schema.Literals([
   "tracking_domain_dns_published",
   "api_key_created",
   "api_key_revoked",
+  "consent_manager_secret_rotated",
   "mcp_grant_created",
   "mcp_grant_revoked",
   "mcp_approval_approved",

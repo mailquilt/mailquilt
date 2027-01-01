@@ -87,7 +87,8 @@ const RETENTION_HELPER_DECL_RE = /^const (?<name>[A-Za-z0-9_]+) = \(/gmu;
 const FUNCTION_CALL_RE = /\b(?<name>[A-Za-z0-9_]+)\s*\(/gu;
 
 const RETENTION_EVENT_BLOCK_START = "if (eventCutoff !== null) {";
-const RETENTION_FIXED_BLOCK_START = "const confirmationResult =";
+const RETENTION_CONFIRMATION_BLOCK_START = "const confirmationResult =";
+const RETENTION_FIXED_BLOCK_START = "const skippedRowsResult =";
 const RETENTION_EXPIRY_BLOCK_START = "const sessionsResult =";
 
 const CONTRACT_ERROR_EXPORT_RE = /export const (?<tag>[A-Za-z0-9]+)Error\b/gu;
@@ -104,7 +105,7 @@ const OpenApiSpecSchema = Schema.Struct({
 
 const JsonObjectSchema = Schema.Record(Schema.String, Schema.Json);
 
-type RetentionTier = "13 months" | "90 days" | "Until expiration";
+type RetentionTier = "13 months" | "365 days" | "90 days" | "Until expiration";
 
 interface RetentionTableSpec {
   readonly legalPageLabel: string;
@@ -134,11 +135,11 @@ const DPA_RETENTION_TABLE_SPECS = {
   },
   confirmation_deliveries: {
     legalPageLabel: "double opt-in confirmation delivery logs",
-    tier: "90 days",
+    tier: "365 days",
   },
   confirmation_delivery_claims: {
     legalPageLabel: "deduplication claims",
-    tier: "90 days",
+    tier: "365 days",
   },
   contact_import_skipped_rows: {
     legalPageLabel: "Contact import skipped rows",
@@ -555,12 +556,14 @@ const buildHelperDeletedTables = (helpersSource: string) => {
 
 const extractPrunedRetentionTables = (source: string) => {
   const eventStart = source.indexOf(RETENTION_EVENT_BLOCK_START);
+  const confirmationStart = source.indexOf(RETENTION_CONFIRMATION_BLOCK_START);
   const fixedStart = source.indexOf(RETENTION_FIXED_BLOCK_START);
   const expiryStart = source.indexOf(RETENTION_EXPIRY_BLOCK_START);
 
   if (
     eventStart === -1 ||
-    fixedStart <= eventStart ||
+    confirmationStart <= eventStart ||
+    fixedStart <= confirmationStart ||
     expiryStart <= fixedStart
   ) {
     throw new Error(
@@ -594,7 +597,8 @@ const extractPrunedRetentionTables = (source: string) => {
     }
   };
 
-  collectFromSegment(source.slice(eventStart, fixedStart), "13 months");
+  collectFromSegment(source.slice(eventStart, confirmationStart), "13 months");
+  collectFromSegment(source.slice(confirmationStart, fixedStart), "365 days");
   collectFromSegment(source.slice(fixedStart, expiryStart), "90 days");
   collectFromSegment(source.slice(expiryStart), "Until expiration");
 

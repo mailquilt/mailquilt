@@ -148,6 +148,7 @@ export const ready = ({
       socialProviders: { github: false, google: false },
       publicPagesOrigin: null,
       telemetryEnvDisabled: false,
+      securityLogRetentionDays: 365,
       trackingCnameTarget,
       authCaptchaProvider: "none",
       hcaptchaSiteKey: null,

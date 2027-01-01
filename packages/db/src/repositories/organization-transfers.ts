@@ -220,11 +220,13 @@ const loadOrganizationForOwner = (
     const [org] = yield* db
       .select({
         brandKit: organizations.brandKit,
+        grievanceOfficerContact: organizations.grievanceOfficerContact,
         id: organizations.id,
         legalFooter: organizations.legalFooter,
         name: organizations.name,
         onboardingGoal: organizations.onboardingGoal,
         postalAddress: organizations.postalAddress,
+        privacyNoticeUrl: organizations.privacyNoticeUrl,
         publicArchiveDescription: organizations.publicArchiveDescription,
         publicArchiveEnabled: organizations.publicArchiveEnabled,
         publicArchiveSlug: organizations.publicArchiveSlug,

@@ -111,6 +111,7 @@ layer(
             imageUploadsEnabled: true,
             magicLinkEnabled: false,
             publicPagesOrigin: null,
+            securityLogRetentionDays: 365,
             setUp: false,
             signUp: "invite-only",
             socialProviders: { github: false, google: false },

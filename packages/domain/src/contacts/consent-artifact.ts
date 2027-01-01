@@ -178,11 +178,13 @@ export const ConsentArtifactPayloadSchema = Schema.Struct({
   collectedFields: Schema.Array(ConsentArtifactCollectedFieldSchema),
   confirmationEmail: Schema.NullOr(ConsentArtifactConfirmationEmailSchema),
   consentText: Schema.NullOr(Schema.String),
+  grievanceOfficerContact: Schema.optionalKey(Schema.NullOr(Schema.String)),
   kind: ConsentArtifactKindSchema,
   legalFooter: Schema.NullOr(Schema.String),
   listId: ListIdSchema,
   listName: Schema.String,
   locale: RecipientLocaleSchema,
+  privacyNoticeUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
   trackingOptIn: Schema.optionalKey(Schema.Boolean),
   version: Schema.Literal(1),
 });
@@ -212,25 +214,54 @@ export class ConsentArtifact extends Schema.Class<ConsentArtifact>(
 export const canonicalizeConsentArtifactPayload = (
   payload: ConsentArtifactPayload
 ) => {
-  const base = {
-    additionalLists: payload.additionalLists.map((item) => ({
-      id: item.id,
-      name: item.name,
-    })),
-    collectedFields: payload.collectedFields.map((field) => ({
-      key: field.key,
-      label: field.label,
-      required: field.required,
-      type: field.type,
-    })),
-    confirmationEmail:
-      payload.confirmationEmail === null
-        ? null
-        : {
-            body: payload.confirmationEmail.body,
-            buttonLabel: payload.confirmationEmail.buttonLabel,
-            subject: payload.confirmationEmail.subject,
-          },
+  const confirmationEmail =
+    payload.confirmationEmail === null
+      ? null
+      : {
+          body: payload.confirmationEmail.body,
+          buttonLabel: payload.confirmationEmail.buttonLabel,
+          subject: payload.confirmationEmail.subject,
+        };
+
+  const additionalLists = payload.additionalLists.map((item) => ({
+    id: item.id,
+    name: item.name,
+  }));
+
+  const collectedFields = payload.collectedFields.map((field) => ({
+    key: field.key,
+    label: field.label,
+    required: field.required,
+    type: field.type,
+  }));
+
+  const hasGrievance =
+    payload.grievanceOfficerContact !== undefined &&
+    payload.grievanceOfficerContact !== null;
+
+  const hasPrivacy =
+    payload.privacyNoticeUrl !== undefined && payload.privacyNoticeUrl !== null;
+
+  interface CanonicalArtifactPayload {
+    readonly additionalLists: typeof additionalLists;
+    readonly collectedFields: typeof collectedFields;
+    readonly confirmationEmail: typeof confirmationEmail;
+    readonly consentText: string | null;
+    grievanceOfficerContact?: string;
+    readonly kind: ConsentArtifactPayload["kind"];
+    readonly legalFooter: string | null;
+    readonly listId: ConsentArtifactPayload["listId"];
+    readonly listName: string;
+    readonly locale: ConsentArtifactPayload["locale"];
+    privacyNoticeUrl?: string;
+    trackingOptIn?: boolean;
+    readonly version: 1;
+  }
+
+  const parts: CanonicalArtifactPayload = {
+    additionalLists,
+    collectedFields,
+    confirmationEmail,
     consentText: payload.consentText,
     kind: payload.kind,
     legalFooter: payload.legalFooter,
@@ -240,21 +271,31 @@ export const canonicalizeConsentArtifactPayload = (
     version: payload.version,
   };
 
-  if (payload.trackingOptIn === undefined) {
-    return JSON.stringify(base);
+  if (hasGrievance && payload.grievanceOfficerContact !== null) {
+    parts.grievanceOfficerContact = payload.grievanceOfficerContact;
+  }
+
+  if (hasPrivacy && payload.privacyNoticeUrl !== null) {
+    parts.privacyNoticeUrl = payload.privacyNoticeUrl;
+  }
+
+  if (payload.trackingOptIn !== undefined) {
+    parts.trackingOptIn = payload.trackingOptIn;
   }
 
   return JSON.stringify({
-    additionalLists: base.additionalLists,
-    collectedFields: base.collectedFields,
-    confirmationEmail: base.confirmationEmail,
-    consentText: base.consentText,
-    kind: base.kind,
-    legalFooter: base.legalFooter,
-    listId: base.listId,
-    listName: base.listName,
-    locale: base.locale,
-    trackingOptIn: payload.trackingOptIn,
-    version: base.version,
+    additionalLists: parts.additionalLists,
+    collectedFields: parts.collectedFields,
+    confirmationEmail: parts.confirmationEmail,
+    consentText: parts.consentText,
+    grievanceOfficerContact: parts.grievanceOfficerContact,
+    kind: parts.kind,
+    legalFooter: parts.legalFooter,
+    listId: parts.listId,
+    listName: parts.listName,
+    locale: parts.locale,
+    privacyNoticeUrl: parts.privacyNoticeUrl,
+    trackingOptIn: parts.trackingOptIn,
+    version: parts.version,
   });
 };

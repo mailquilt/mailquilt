@@ -1890,7 +1890,27 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "grievanceOfficerContact": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "legalFooter": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "privacyNoticeUrl": {
                     "anyOf": [
                       {
                         "type": "string"
@@ -4232,6 +4252,239 @@
         },
         "summary": "Update tracking privacy profile",
         "description": "Updates the Organization's default tracking privacy profile (`standard` or `strict_default_off` for Quebec Law 25 and French CNIL compliance). Under `strict_default_off`, open-tracking pixels and individualized click redirects stay off unless a Contact explicitly opts in. Requires owner or admin role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/consent-manager/secret": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "organizations.getConsentManagerSecret",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ConsentManagerSecretStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentManagerSecretStatusEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Consent Manager secret status",
+        "description": "Returns write-only status (`configured` and short non-secret `prefix`) for the Organization's Consent Manager webhook signing secret. Never returns the plaintext secret. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/consent-manager/secret/rotate": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "organizations.rotateConsentManagerSecret",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ConsentManagerSecretRotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentManagerSecretRotatedEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | RecentSignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rotate Consent Manager webhook secret",
+        "description": "Generates, seals, and saves a new Consent Manager HMAC-SHA256 webhook signing secret, returning the plaintext secret once. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/ownership-transfer": {
@@ -11090,7 +11343,13 @@
                       }
                     ]
                   },
+                  "consentManagerId": {
+                    "type": "string"
+                  },
                   "email": {
+                    "type": "string"
+                  },
+                  "externalRef": {
                     "type": "string"
                   },
                   "fields": {
@@ -31259,6 +31518,7 @@
                 "tracking_domain_dns_published",
                 "api_key_created",
                 "api_key_revoked",
+                "consent_manager_secret_rotated",
                 "mcp_grant_created",
                 "mcp_grant_revoked",
                 "mcp_approval_approved",
@@ -51262,6 +51522,11 @@
           "telemetryEnvDisabled": {
             "type": "boolean"
           },
+          "securityLogRetentionDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "domainConnectEnabled": {
             "type": "boolean"
           }
@@ -51278,7 +51543,8 @@
           "imageUploadsEnabled",
           "trackingCnameTarget",
           "publicPagesOrigin",
-          "telemetryEnvDisabled"
+          "telemetryEnvDisabled",
+          "securityLogRetentionDays"
         ],
         "additionalProperties": false,
         "description": "Public instance bootstrap status, sign-up policy, enabled OAuth providers, and Turnstile site key."
@@ -60645,6 +60911,7 @@
               "tracking_domain_dns_published",
               "api_key_created",
               "api_key_revoked",
+              "consent_manager_secret_rotated",
               "mcp_grant_created",
               "mcp_grant_revoked",
               "mcp_approval_approved",
@@ -66178,9 +66445,29 @@
           "exportedAt": {
             "type": "string"
           },
+          "grievanceOfficerContact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "organizationId": {
             "type": "string",
             "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "privacyNoticeUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -66190,7 +66477,9 @@
           "deliveryEvents",
           "events",
           "exportedAt",
-          "organizationId"
+          "grievanceOfficerContact",
+          "organizationId",
+          "privacyNoticeUrl"
         ],
         "additionalProperties": false,
         "description": "Complete single-Contact JSON export containing profile, consent history, delivery events, and retained Events."
@@ -66309,6 +66598,26 @@
               }
             ]
           },
+          "consentManagerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "externalRef": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "minimum": 1,
@@ -66421,7 +66730,8 @@
               "one-click",
               "api",
               "incoming-webhook",
-              "automation"
+              "automation",
+              "consent-manager"
             ]
           },
           "userAgent": {
@@ -66483,6 +66793,8 @@
         "required": [
           "action",
           "consentArtifactId",
+          "consentManagerId",
+          "externalRef",
           "id",
           "ipAddress",
           "listId",
@@ -66586,6 +66898,16 @@
                   }
                 ]
               },
+              "grievanceOfficerContact": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "kind": {
                 "type": "string",
                 "enum": ["signup_form", "double_opt_in"]
@@ -66662,6 +66984,16 @@
                   "af"
                 ]
               },
+              "privacyNoticeUrl": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "trackingOptIn": {
                 "type": "boolean"
               },
@@ -66696,7 +67028,13 @@
       "SegmentIdentifyPayload": {
         "type": "object",
         "properties": {
+          "consentManagerId": {
+            "type": "string"
+          },
           "email": {
+            "type": "string"
+          },
+          "externalRef": {
             "type": "string"
           },
           "listIds": {
@@ -67690,7 +68028,8 @@
                         "one-click",
                         "api",
                         "incoming-webhook",
-                        "automation"
+                        "automation",
+                        "consent-manager"
                       ]
                     }
                   },
@@ -68926,6 +69265,26 @@
               }
             ]
           },
+          "privacyNoticeUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grievanceOfficerContact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "transactionalBodyRetentionDays": {
             "type": "integer",
             "minimum": 0,
@@ -69243,6 +69602,8 @@
           "postalAddress",
           "recipientLocale",
           "legalFooter",
+          "privacyNoticeUrl",
+          "grievanceOfficerContact",
           "transactionalBodyRetentionDays",
           "brandKit",
           "publicArchiveEnabled",
@@ -70748,6 +71109,41 @@
         ],
         "additionalProperties": false,
         "description": "Hosted Organization ownership transfer request metadata visible to the source Billing Account owner."
+      },
+      "ConsentManagerSecretRotatedEncoded": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": ["prefix", "secret"],
+        "additionalProperties": false,
+        "description": "Consent Manager Secret Rotated schema."
+      },
+      "ConsentManagerSecretStatusEncoded": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["configured", "prefix"],
+        "additionalProperties": false,
+        "description": "Consent Manager Secret Status schema."
       },
       "TwoFactorEnrollmentRequiredEncoded": {
         "type": "object",

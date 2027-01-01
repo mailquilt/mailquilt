@@ -62,6 +62,30 @@ const renderWithAccount = (
 
   const active = options.active ?? makeOrg(BOLT);
 
+  server.use(
+    http.get("*/api/instance", () =>
+      HttpResponse.json({
+        authCaptchaProvider: "none",
+        domainConnectEnabled: false,
+        hcaptchaSiteKey: null,
+        hosted: false,
+        imageUploadsEnabled: false,
+        magicLinkEnabled: false,
+        publicPagesOrigin: null,
+        securityLogRetentionDays: 365,
+        setUp: true,
+        signUp: "invite-only",
+        socialProviders: { github: false, google: false },
+        telemetryEnvDisabled: true,
+        trackingCnameTarget: null,
+        turnstileSiteKey: null,
+      })
+    ),
+    http.get("*/api/organizations/:organizationId/consent-manager/secret", () =>
+      HttpResponse.json({ configured: false, prefix: null })
+    )
+  );
+
   const router = createRouter({
     history: createMemoryHistory({
       initialEntries: ["/settings?tab=security"],

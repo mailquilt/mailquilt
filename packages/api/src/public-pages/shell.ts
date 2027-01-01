@@ -2,6 +2,9 @@ import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import {
   DEFAULT_RECIPIENT_LOCALE,
   emailBreakPoints,
+  grievanceOfficerHref,
+  isValidPrivacyNoticeUrl,
+  privacyNoticeLabelsFor,
   textDirectionOf,
 } from "@repo/domain";
 import type { RecipientLocale } from "@repo/domain";
@@ -163,12 +166,85 @@ export const PostButton = ({
     h(Button, { className: "mq-public-action", type: "submit", variant }, label)
   );
 
-/** Controls which operator-specific links and stylesheet path appear on public pages. */
+/** Controls which operator-specific links, Organization privacy/grievance links, and stylesheet path appear on public pages. */
 export interface PublicPageFooter {
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly hosted: boolean;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly showAbuseLink: boolean;
   readonly stylesheet?: string | undefined;
 }
+
+const renderOrgNoticeFooter = (
+  footer: PublicPageFooter | undefined,
+  locale: RecipientLocale
+) => {
+  const privacyUrl = footer?.privacyNoticeUrl?.trim();
+  const grievance = footer?.grievanceOfficerContact?.trim();
+
+  const hasPrivacy =
+    privacyUrl !== undefined &&
+    privacyUrl !== "" &&
+    isValidPrivacyNoticeUrl(privacyUrl);
+
+  const hasGrievance = grievance !== undefined && grievance !== "";
+
+  if (!hasPrivacy && !hasGrievance) {
+    return null;
+  }
+
+  const labels = privacyNoticeLabelsFor(locale);
+  const dir = textDirectionOf(locale);
+  const items: ReactNode[] = [];
+
+  if (hasPrivacy) {
+    items.push(
+      h(
+        "a",
+        {
+          href: privacyUrl,
+          key: "privacy-notice",
+          rel: "noopener noreferrer",
+          target: "_blank",
+        },
+        labels.privacyNotice
+      )
+    );
+  }
+
+  if (hasGrievance) {
+    const href = grievanceOfficerHref(grievance);
+
+    items.push(
+      href === null
+        ? h(
+            "span",
+            { key: "grievance-officer" },
+            `${labels.grievanceOfficer}: ${grievance}`
+          )
+        : h(
+            "a",
+            {
+              href,
+              key: "grievance-officer",
+              rel: href.toLowerCase().startsWith("https://")
+                ? "noopener noreferrer"
+                : undefined,
+              target: href.toLowerCase().startsWith("https://")
+                ? "_blank"
+                : undefined,
+            },
+            labels.grievanceOfficer
+          )
+    );
+  }
+
+  return h(
+    "div",
+    { className: "mq-public-footer mq-public-org-notice", dir, lang: locale },
+    ...items
+  );
+};
 
 /**
  * A whole public page: the shell, a block or another picture (`lead`) at
@@ -231,6 +307,7 @@ export const page = ({
           h("h1", null, title),
           body
         ),
+        renderOrgNoticeFooter(footer, locale),
         h(
           "footer",
           { className: "mq-public-footer", dir: "ltr", lang: "en" },

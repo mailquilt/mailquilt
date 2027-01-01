@@ -38,6 +38,8 @@ export interface ContactPreferences {
   /** Only the Lists the Contact has a Subscription to, whatever its status, by name. */
   readonly lists: readonly PreferenceList[];
   readonly recipientLocale?: RecipientLocale | undefined;
+  readonly grievanceOfficerContact?: string | null | undefined;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
 }
 

@@ -70,7 +70,9 @@ export const createDefaultCaptureFixtures = ({
         textColor: "#18181B",
       },
       id: DEFAULT_ORG_ID,
+      grievanceOfficerContact: null,
       legalFooter: null,
+      privacyNoticeUrl: null,
       name: "Fernhill Coffee",
       onboardingGoal: null,
       ownBillingAccount: true,
@@ -94,7 +96,9 @@ export const createDefaultCaptureFixtures = ({
     {
       brandKit: null,
       id: SECOND_ORG_ID,
+      grievanceOfficerContact: null,
       legalFooter: null,
+      privacyNoticeUrl: null,
       name: "Alder Roasters",
       onboardingGoal: null,
       ownBillingAccount: true,
@@ -1737,6 +1741,7 @@ export const createDefaultCaptureFixtures = ({
       signUp: hosted ? "open" : "invite-only",
       socialProviders: { github: hosted, google: hosted },
       telemetryEnvDisabled: false,
+      securityLogRetentionDays: 365,
       trackingCnameTarget: hosted ? "track.mailquilt.app" : null,
       turnstileSiteKey: null,
     },
@@ -3325,6 +3330,21 @@ export const createDefaultApiHandler = ({ hosted, signedOut }) => {
 
     if (p.endsWith("/security-events")) {
       return json(route, fixtures.securityEvents);
+    }
+
+    if (p.endsWith("/security-policy")) {
+      return json(route, {
+        enrolledMemberCount: 2,
+        requireTwoFactor: false,
+        totalMemberCount: 2,
+      });
+    }
+
+    if (p.endsWith("/consent-manager/secret")) {
+      return json(route, {
+        configured: true,
+        prefix: "cmsec_8f2a9c41",
+      });
     }
 
     if (p.endsWith("/lists")) {

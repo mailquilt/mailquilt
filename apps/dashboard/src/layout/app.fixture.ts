@@ -30,6 +30,7 @@ export const makeInstanceStatus = (
   signUp: "invite-only" as const,
   socialProviders: { github: false, google: false },
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: null,
   authCaptchaProvider: "none",
   hcaptchaSiteKey: null,

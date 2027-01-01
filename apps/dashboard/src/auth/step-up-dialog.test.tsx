@@ -35,6 +35,7 @@ const INSTANCE_STATUS = {
   socialProviders: { github: false, google: true },
   publicPagesOrigin: null,
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: null,
   authCaptchaProvider: "none",
   hcaptchaSiteKey: null,

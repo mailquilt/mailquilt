@@ -257,7 +257,9 @@ describe("createOrganization acquisition attribution", () => {
   const CREATED_ORG = new Organization({
     brandKit: null,
     id: ORG_ID,
+    grievanceOfficerContact: null,
     legalFooter: null,
+    privacyNoticeUrl: null,
     name: "Acme",
     onboardingGoal: null,
     ownBillingAccount: true,

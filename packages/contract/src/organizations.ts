@@ -3,16 +3,20 @@ import {
   AddressCheckSettingsSchema,
   BrandKitSchema,
   CloudflareDnsApiToken,
+  ConsentManagerSecretRotated,
+  ConsentManagerSecretStatus,
   DomainConnectDiscovery,
   DomainConnectStartResult,
   DomainConnectStateToken,
   DomainName,
+  GrievanceOfficerContact,
   LegalFooter,
   OnboardingGoalSchema,
   Organization,
   OrganizationName,
   OrganizationTwoFactorPolicy,
   PostalAddress,
+  PrivacyNoticeUrl,
   PublicArchiveSettingsInput,
   RecipientLocaleSchema,
   SidebarCounts,
@@ -173,7 +177,11 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         ],
         params: organizationParams,
         payload: Schema.Struct({
+          grievanceOfficerContact: Schema.optionalKey(
+            Schema.NullOr(GrievanceOfficerContact)
+          ),
           legalFooter: Schema.NullOr(LegalFooter),
+          privacyNoticeUrl: Schema.optionalKey(Schema.NullOr(PrivacyNoticeUrl)),
           recipientLocale: RecipientLocaleSchema,
         }),
         success: Organization,
@@ -461,6 +469,41 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           trackingPrivacyProfile: TrackingPrivacyProfileSchema,
         }),
         success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getConsentManagerSecret",
+      "/organizations/:organizationId/consent-manager/secret",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: ConsentManagerSecretStatus,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "rotateConsentManagerSecret",
+      "/organizations/:organizationId/consent-manager/secret/rotate",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          RecentSignInRequiredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: ConsentManagerSecretRotated,
       }
     )
   )

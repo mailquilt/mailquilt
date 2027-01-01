@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import {
   BROWSER_EMAIL_INPUT_PATTERN,
@@ -19,6 +19,10 @@ import {
   SuppressionIdSchema,
 } from "../ids.ts";
 import { Subscription } from "../lists/subscription.ts";
+import {
+  GrievanceOfficerContact,
+  PrivacyNoticeUrl,
+} from "../organizations/organization.ts";
 import { Count } from "../shared/count.ts";
 import { SuppressionReasonSchema } from "../suppressions/suppression-reason.ts";
 import { ContactTag } from "../tags/tag.ts";
@@ -158,5 +162,11 @@ export class ContactGdprExport extends Schema.Class<ContactGdprExport>(
   deliveryEvents: Schema.Array(ContactDeliveryEvent),
   events: Schema.Array(ContactEvent),
   exportedAt: Schema.DateTimeUtc,
+  grievanceOfficerContact: Schema.NullOr(GrievanceOfficerContact).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
   organizationId: OrganizationIdSchema,
+  privacyNoticeUrl: Schema.NullOr(PrivacyNoticeUrl).pipe(
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
 }) {}

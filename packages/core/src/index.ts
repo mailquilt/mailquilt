@@ -263,10 +263,7 @@ export {
   pruneOperationalRetention,
 } from "./instance/retention.ts";
 
-export type {
-  OperationalRetentionPruneInput,
-  OperationalRetentionPruneResult,
-} from "./instance/retention.ts";
+export type { OperationalRetentionPruneResult } from "./instance/retention.ts";
 
 export {
   Queue,
@@ -666,7 +663,23 @@ export type {
   PreferenceList,
 } from "./lists/preferences.ts";
 
+export {
+  ConsentManager,
+  consentManagerReceiptId,
+  consentManagerSecretContext,
+  generateConsentManagerSecret,
+  getConsentManagerSecretStatus,
+  processConsentManagerWithdrawal,
+  processSignedConsentManagerWithdrawal,
+  rotateConsentManagerSecret,
+} from "./contacts/consent-manager.ts";
+
 export { parseEncryptionKeys } from "./security/encryption-keys.ts";
+
+export {
+  SecurityLogRetention,
+  SecurityLogRetentionFromEnv,
+} from "./security/security-log-retention.ts";
 
 export {
   classifyAddress,

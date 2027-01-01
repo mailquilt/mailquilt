@@ -2,6 +2,7 @@ import { Option, Predicate, Schema } from "effect";
 
 import { ContactIdSchema, ListIdSchema } from "../ids.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { ConsentExternalRef, ConsentManagerId } from "./consent-event.ts";
 import {
   EventIdempotencyKey,
   EventName,
@@ -287,7 +288,9 @@ export const sanitizeSegmentTrackProperties = (
 
 /** Segment-compatible `/identify` HTTP API payload. */
 export const SegmentIdentifyPayload = Schema.Struct({
+  consentManagerId: Schema.optionalKey(ConsentManagerId),
   email: Schema.optionalKey(ContactEmail),
+  externalRef: Schema.optionalKey(ConsentExternalRef),
   listIds: Schema.optionalKey(
     Schema.Array(ListIdSchema).check(Schema.isMaxLength(MAX_SEGMENT_LIST_IDS))
   ),
@@ -299,7 +302,15 @@ export const SegmentIdentifyPayload = Schema.Struct({
   .check(
     Schema.makeFilter((input) => resolveSegmentIdentifyTarget(input) !== null, {
       message: "Provide email, traits.email, or userId to identify a contact.",
-    })
+    }),
+    Schema.makeFilter(
+      (input) =>
+        (input.consentManagerId === undefined) ===
+        (input.externalRef === undefined),
+      {
+        message: "Provide both consentManagerId and externalRef together.",
+      }
+    )
   )
   .annotate({ identifier: "SegmentIdentifyPayload" });
 

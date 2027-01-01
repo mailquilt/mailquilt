@@ -31,6 +31,7 @@ export const billingInstanceStatus = (hosted: boolean) => ({
   signUp: hosted ? "open" : "invite-only",
   socialProviders: { github: false, google: false },
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: null,
   authCaptchaProvider: "none",
   hcaptchaSiteKey: null,

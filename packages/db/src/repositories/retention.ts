@@ -689,6 +689,11 @@ const pruneExpiredImportSkippedRows = (
     }
   });
 
+const resolveConfirmationCutoff = (
+  confirmationRetentionCutoff: DateTime.Utc | undefined,
+  fixedRetentionCutoff: DateTime.Utc
+) => DateTime.formatIso(confirmationRetentionCutoff ?? fixedRetentionCutoff);
+
 /**
  * Bounded `FOR UPDATE SKIP LOCKED` operational table retention pruner in
  * Postgres. Deletes expired rows in fixed-size chunks with a per-table chunk
@@ -729,6 +734,12 @@ export const OperationalRetentionLive = Layer.effect(
               : DateTime.formatIso(input.eventRetentionCutoff);
 
           const fixedCutoff = DateTime.formatIso(input.fixedRetentionCutoff);
+
+          const confirmationCutoff = resolveConfirmationCutoff(
+            input.confirmationRetentionCutoff,
+            input.fixedRetentionCutoff
+          );
+
           const nowIso = DateTime.formatIso(input.now);
 
           let reachedLimit = false;
@@ -796,7 +807,7 @@ export const OperationalRetentionLive = Layer.effect(
                 with doomed as (
                   select organization_id, provider_message_id
                   from confirmation_deliveries
-                  where created_at < ${fixedCutoff}::timestamptz
+                  where created_at < ${confirmationCutoff}::timestamptz
                   order by created_at asc, organization_id asc, provider_message_id asc
                   limit ${chunkSize}
                   for update skip locked
@@ -822,7 +833,7 @@ export const OperationalRetentionLive = Layer.effect(
                 with doomed as (
                   select organization_id, claim_id
                   from confirmation_delivery_claims
-                  where created_at < ${fixedCutoff}::timestamptz
+                  where created_at < ${confirmationCutoff}::timestamptz
                   order by created_at asc, organization_id asc, claim_id asc
                   limit ${chunkSize}
                   for update skip locked

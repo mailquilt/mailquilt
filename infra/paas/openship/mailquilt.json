@@ -234,6 +234,17 @@
         },
         {
           "advanced": true,
+          "default": "365",
+          "help": "Days of security and consent processing logs to retain (90-3650; defaults to 365).",
+          "key": "SECURITY_LOG_RETENTION_DAYS",
+          "label": "Security log retention (days)",
+          "placeholder": "365",
+          "requiresRedeploy": true,
+          "service": "mailquilt",
+          "type": "text"
+        },
+        {
+          "advanced": true,
           "fullWidth": true,
           "help": "Optional override for key rotation (format: 2:<new-32-byte-base64>,1:<old-32-byte-base64>). Leave blank to derive version 1 from ENCRYPTION_KEY_HEX.",
           "key": "ENCRYPTION_KEYS",

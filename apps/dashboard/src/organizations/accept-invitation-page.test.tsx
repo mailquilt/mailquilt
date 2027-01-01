@@ -35,6 +35,7 @@ const INSTANCE_STATUS = {
   socialProviders: { github: false, google: false },
   publicPagesOrigin: null,
   telemetryEnvDisabled: false,
+  securityLogRetentionDays: 365,
   trackingCnameTarget: null,
   authCaptchaProvider: "none",
   hcaptchaSiteKey: null,
@@ -132,7 +133,9 @@ describe("Accept invitation page", () => {
         return HttpResponse.json({
           brandKit: null,
           id: "org_01h455vb4pex5vsknk084sn02q",
+          grievanceOfficerContact: null,
           legalFooter: null,
+          privacyNoticeUrl: null,
           name: "Fernhill Coffee",
           onboardingGoal: null,
           ownBillingAccount: false,
@@ -210,7 +213,9 @@ describe("Accept invitation page", () => {
           {
             brandKit: null,
             id: "org_01h455vb4pex5vsknk084sn02q",
+            grievanceOfficerContact: null,
             legalFooter: null,
+            privacyNoticeUrl: null,
             name: "Fernhill Coffee",
             onboardingGoal: null,
             ownBillingAccount: false,
@@ -395,7 +400,9 @@ describe("Accept invitation page", () => {
         return HttpResponse.json({
           brandKit: null,
           id: "org_01h455vb4pex5vsknk084sn02q",
+          grievanceOfficerContact: null,
           legalFooter: null,
+          privacyNoticeUrl: null,
           name: "Fernhill Coffee",
           onboardingGoal: null,
           ownBillingAccount: false,
@@ -631,7 +638,9 @@ describe("Accept invitation page", () => {
         return HttpResponse.json({
           brandKit: null,
           id: "org_01h455vb4pex5vsknk084sn02q",
+          grievanceOfficerContact: null,
           legalFooter: null,
+          privacyNoticeUrl: null,
           name: "Fernhill Coffee",
           onboardingGoal: null,
           ownBillingAccount: false,
@@ -686,7 +695,9 @@ describe("Accept invitation page", () => {
     const joinedOrg = {
       brandKit: null,
       id: "org_01h455vb4pex5vsknk084sn02q",
+      grievanceOfficerContact: null,
       legalFooter: null,
+      privacyNoticeUrl: null,
       name: "Fernhill Coffee",
       onboardingGoal: null,
       ownBillingAccount: false,

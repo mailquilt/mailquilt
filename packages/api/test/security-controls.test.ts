@@ -625,7 +625,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "records security events, restricts the log to owners, supports filtering and paging, and prunes events older than 90 days",
+      "records security events, restricts the log to owners, supports filtering and paging, and prunes events older than 365 days",
       () =>
         Effect.gen(function* securityEventLogLifecycle() {
           const owner = yield* signUpAndSignIn(uniqueEmail());
@@ -761,12 +761,12 @@ layer(TestApp, { timeout: "2 minutes" })(
           const sql = yield* SqlClient.SqlClient;
           yield* sql`
             update security_events
-            set occurred_at = now() - interval '91 days'
+            set occurred_at = now() - interval '366 days'
             where id = ${oldest.id}
           `;
           yield* sql`
             update security_events
-            set occurred_at = now() - interval '89 days'
+            set occurred_at = now() - interval '364 days'
             where id = ${secondOldest.id}
           `;
 

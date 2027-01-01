@@ -1,5 +1,7 @@
 import {
   ConsentEvent,
+  ConsentExternalRef,
+  ConsentManagerId,
   Contact,
   ContactEmail,
   ContactFieldFilterOperatorSchema,
@@ -224,7 +226,9 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         clickProfilingAllowed: Schema.optionalKey(
           Schema.NullOr(Schema.Boolean)
         ),
+        consentManagerId: Schema.optionalKey(ConsentManagerId),
         email: ContactEmail,
+        externalRef: Schema.optionalKey(ConsentExternalRef),
         fields: Schema.optionalKey(ContactFieldsInput),
         listIds: Schema.optionalKey(
           Schema.Array(ListIdSchema).check(
@@ -234,7 +238,16 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         locale: Schema.optionalKey(Schema.NullOr(RecipientLocaleSchema)),
         openPixelAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
         testContact: Schema.optionalKey(Schema.Boolean),
-      }),
+      }).check(
+        Schema.makeFilter(
+          (payload) =>
+            (payload.consentManagerId === undefined) ===
+            (payload.externalRef === undefined),
+          {
+            message: "Provide both consentManagerId and externalRef together.",
+          }
+        )
+      ),
       success: Contact.pipe(HttpApiSchema.status(201)),
     })
   )

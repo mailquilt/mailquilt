@@ -112,7 +112,7 @@ All hosted plans run on one horizontally scalable multi-tenant Cloud (high-volum
 | Raw delivery events per recipient (delivered, opened, clicked…) | 13 months, then deleted. Self-hosters set their own window, including "forever" |
 | Transactional message bodies (`html` / `text`) | Configurable `0–365 day` retention per Organization, including `0`-day immediate redact-on-delivery for OTPs and PHI ([ADR 0037](adr/0037-transactional-parity-and-zero-day-body-redaction.md)) |
 | Everything, after a hosted plan is cancelled | 30 days, read-only with export, then permanently deleted |
-| Security event log | 90 days today; expanding to configurable `≥ 1 year` before Cloud GA (India DPDPA Rule 6 readiness) |
+| Security event log | Configurable via `SECURITY_LOG_RETENTION_DAYS` (`90`–`3650`, default `365` days to satisfy India DPDPA Rule 6 minimum one-year retention for both `security_events` and `confirmation_deliveries` consent processing logs) |
 
 - Events reference Contacts by ID, never by email address.
 - Release builds send minimal, anonymous, server-side usage telemetry (no PII, no browser scripts, no IP addresses, no public-page tracking), turned off completely by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1` (see [docs/telemetry.md](telemetry.md) and [ADR 0024](adr/0024-anonymous-usage-telemetry.md)). Prior to Cloud GA, hosted EU Cloud moves telemetry to EU infrastructure (or disables it) to keep the hosted data path 100% EU-resident. The update check is turned off by `DISABLE_UPDATE_CHECK=true`. OpenTelemetry export happens only to an endpoint the admin configures.

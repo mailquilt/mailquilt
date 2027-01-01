@@ -6,6 +6,7 @@ import {
   PostalAddress,
   SuspensionReason,
 } from "../organizations/organization.ts";
+import { DEFAULT_SECURITY_LOG_RETENTION_DAYS } from "../organizations/security-event.ts";
 import { LettermintTarget } from "../providers/lettermint-connection.ts";
 import { MailgunTarget } from "../providers/mailgun-connection.ts";
 import { PostmarkTarget } from "../providers/postmark-connection.ts";
@@ -191,6 +192,12 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
   /** Whether anonymous usage telemetry is disabled by server environment variables (`DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`). */
   telemetryEnvDisabled: Schema.Boolean.pipe(
     Schema.withConstructorDefault(Effect.succeed(false))
+  ),
+  /** Number of days security events and consent processing logs are retained (`SECURITY_LOG_RETENTION_DAYS`, default `365`). */
+  securityLogRetentionDays: Schema.Int.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed(DEFAULT_SECURITY_LOG_RETENTION_DAYS)
+    )
   ),
   /** Whether signed Domain Connect 1-click DNS setup is configured on this deployment. */
   domainConnectEnabled: Schema.Boolean.pipe(

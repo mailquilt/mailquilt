@@ -4,11 +4,12 @@ import type {
   SecurityEventPage,
   UserId,
 } from "@repo/domain";
-import { SECURITY_EVENT_RETENTION_DAYS } from "@repo/domain";
+import { DEFAULT_SECURITY_LOG_RETENTION_DAYS } from "@repo/domain";
 import { Context, DateTime, Effect, Option } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { sendSecurityAlertEmail } from "../instance/system-mailer.ts";
+import { SecurityLogRetention } from "../security/security-log-retention.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { Organizations } from "./organizations.ts";
 
@@ -157,22 +158,27 @@ export const notifyOwnersOfUserOrganizations = (input: {
 
 /**
  * Daily retention maintenance: removes security events older than
- * `SECURITY_EVENT_RETENTION_DAYS` (90 days).
+ * `SECURITY_LOG_RETENTION_DAYS` (default `365` days).
  */
 export const pruneExpiredSecurityEvents = Effect.gen(
   function* pruneSecurityEvents() {
     const events = yield* SecurityEvents;
+    const configured = yield* Effect.serviceOption(SecurityLogRetention);
     const now = yield* DateTime.now;
 
+    const retentionDays = Option.isSome(configured)
+      ? configured.value.days
+      : DEFAULT_SECURITY_LOG_RETENTION_DAYS;
+
     const cutoff = DateTime.subtract(now, {
-      days: SECURITY_EVENT_RETENTION_DAYS,
+      days: retentionDays,
     });
 
     const pruned = yield* events.pruneOlderThan(cutoff);
 
     if (pruned > 0) {
       yield* Effect.logInfo(
-        `Pruned ${pruned} security event${pruned === 1 ? "" : "s"} older than ${SECURITY_EVENT_RETENTION_DAYS} days`
+        `Pruned ${pruned} security event${pruned === 1 ? "" : "s"} older than ${retentionDays} days`
       );
     }
 

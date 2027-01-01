@@ -72,6 +72,7 @@ import {
   contactTags,
   deliveryEvents,
   lists,
+  organizations,
   subscriptions,
   suppressions,
   tags,
@@ -753,6 +754,8 @@ const loadConsentEventsForContact = (
     .select({
       action: contactConsentEvents.action,
       consentArtifactId: contactConsentEvents.consentArtifactId,
+      consentManagerId: contactConsentEvents.consentManagerId,
+      externalRef: contactConsentEvents.externalRef,
       id: contactConsentEvents.id,
       ipAddress: contactConsentEvents.ipAddress,
       listId: contactConsentEvents.listId,
@@ -787,6 +790,8 @@ const loadConsentEventsForContact = (
         rows.map((row) => ({
           action: row.action,
           consentArtifactId: row.consentArtifactId,
+          consentManagerId: row.consentManagerId,
+          externalRef: row.externalRef,
           id: row.id,
           ipAddress: row.ipAddress,
           listId: row.listId,
@@ -1298,6 +1303,49 @@ const loadContactsPageWithWhere = (
     };
   });
 
+const initialConsentEvents = (input: {
+  readonly consentManagerRef: {
+    readonly consentManagerId: string;
+    readonly externalRef: string;
+  } | null;
+  readonly contactId: string;
+  readonly organizationId: string;
+  readonly rows: readonly { readonly listId: string }[];
+  readonly source: string;
+}) => {
+  if (input.rows.length > 0) {
+    return input.rows.map((row) => ({
+      action: "subscribed" as const,
+      consentManagerId: input.consentManagerRef?.consentManagerId ?? null,
+      contactId: input.contactId,
+      externalRef: input.consentManagerRef?.externalRef ?? null,
+      ipAddress: null,
+      listId: row.listId,
+      organizationId: input.organizationId,
+      source: input.source,
+      userAgent: null,
+    }));
+  }
+
+  if (input.consentManagerRef === null) {
+    return [];
+  }
+
+  return [
+    {
+      action: "subscribed" as const,
+      consentManagerId: input.consentManagerRef.consentManagerId,
+      contactId: input.contactId,
+      externalRef: input.consentManagerRef.externalRef,
+      ipAddress: null,
+      listId: null,
+      organizationId: input.organizationId,
+      source: input.source,
+      userAgent: null,
+    },
+  ];
+};
+
 /**
  * An Organization's Contacts in Postgres. Every query is scoped to the
  * request's `CurrentOrganization`. A failed query is a defect.
@@ -1613,7 +1661,8 @@ export const ContactsLive = Layer.effect(
         onPending,
         rawSource,
         rawLocale,
-        tracking
+        tracking,
+        consentManagerRef = null
       ) =>
         Effect.gen(function* createContact() {
           const source = rawSource ?? "member";
@@ -1678,7 +1727,7 @@ export const ContactsLive = Layer.effect(
                     email,
                     emailHash,
                     id,
-                    locale: locale ?? null,
+                    locale,
                     openPixelAllowed: tracking?.openPixelAllowed ?? null,
                     organizationId: organization,
                   })
@@ -1739,20 +1788,18 @@ export const ContactsLive = Layer.effect(
                         })
                         .pipe(Effect.orDie);
 
-                if (rows.length > 0) {
+                const consentEventsToInsert = initialConsentEvents({
+                  consentManagerRef,
+                  contactId: id,
+                  organizationId: organization,
+                  rows,
+                  source,
+                });
+
+                if (consentEventsToInsert.length > 0) {
                   yield* db
                     .insert(contactConsentEvents)
-                    .values(
-                      rows.map((row) => ({
-                        action: "subscribed",
-                        contactId: id,
-                        ipAddress: null,
-                        listId: row.listId,
-                        organizationId: organization,
-                        source,
-                        userAgent: null,
-                      }))
-                    )
+                    .values(consentEventsToInsert)
                     .pipe(Effect.orDie);
                 }
 
@@ -1848,13 +1895,26 @@ export const ContactsLive = Layer.effect(
               consentEvents,
               deliveryEventsRows,
               contactEventsRows,
+              orgNoticeRows,
               exportedAt,
             ] = yield* Effect.all([
               loadConsentEventsForContact(db, organization, id),
               loadDeliveryEventsForContact(db, organization, id),
               loadContactEventsForContact(db, organization, id),
+              db
+                .select({
+                  grievanceOfficerContact:
+                    organizations.grievanceOfficerContact,
+                  privacyNoticeUrl: organizations.privacyNoticeUrl,
+                })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .limit(1)
+                .pipe(Effect.orDie),
               DateTime.now,
             ]);
+
+            const [orgNotice] = orgNoticeRows;
 
             const artifactIds = consentEvents
               .map((event) => event.consentArtifactId)
@@ -1875,7 +1935,10 @@ export const ContactsLive = Layer.effect(
               deliveryEvents: deliveryEventsRows,
               events: contactEventsRows,
               exportedAt,
+              grievanceOfficerContact:
+                orgNotice?.grievanceOfficerContact ?? null,
               organizationId: organization,
+              privacyNoticeUrl: orgNotice?.privacyNoticeUrl ?? null,
             }).pipe(Effect.orDie);
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),

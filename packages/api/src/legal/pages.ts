@@ -308,7 +308,21 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
               h(
                 "td",
                 null,
-                "Organization security event log, double opt-in confirmation delivery logs and deduplication claims, Contact import skipped rows, billing webhook deduplication records, outbound webhook delivery logs, and incoming provider webhook delivery logs"
+                "Organization security event log, double opt-in confirmation delivery logs, and deduplication claims"
+              ),
+              h(
+                "td",
+                null,
+                "365 days by default (configurable 90–3650 days via SECURITY_LOG_RETENTION_DAYS), pruned daily."
+              )
+            ),
+            h(
+              "tr",
+              null,
+              h(
+                "td",
+                null,
+                "Contact import skipped rows, billing webhook deduplication records, outbound webhook delivery logs, and incoming provider webhook delivery logs"
               ),
               h("td", null, "90 days, pruned daily.")
             ),

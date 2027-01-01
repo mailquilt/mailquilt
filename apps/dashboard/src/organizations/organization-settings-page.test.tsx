@@ -745,7 +745,9 @@ describe("Organization settings", () => {
       germanPreviewHasUnsub: true,
       saved: [
         {
+          grievanceOfficerContact: null,
           legalFooter: "Angaben gemäß § 5 DDG\nMusterfirma GmbH",
+          privacyNoticeUrl: null,
           recipientLocale: "de",
         },
       ],
@@ -759,8 +761,10 @@ describe("Organization settings", () => {
         HttpResponse.json([
           {
             ...BOLT,
+            grievanceOfficerContact: "DPO: Priya Rao (dpo@bolt.example)",
             legalFooter: "Angaben gemäß § 5 DDG",
             postalAddress: "1 High Street",
+            privacyNoticeUrl: "https://bolt.example/privacy",
             recipientLocale: "ar",
             role: "member",
           },
@@ -775,21 +779,30 @@ describe("Organization settings", () => {
     });
 
     expect({
+      hasGrievance: within(section).getByText(
+        "DPO: Priya Rao (dpo@bolt.example)"
+      ).textContent,
       hasLegal: within(section).getAllByText("Angaben gemäß § 5 DDG").length,
       hasLocale: within(section).getByText("العربية (Arabic)").textContent,
+      hasPrivacy: within(section).getByText("https://bolt.example/privacy")
+        .textContent,
       hasRoleNote: within(section).getByText(
         "Only an organization owner or admin can change recipient language and legal footer settings."
       ).textContent,
       hasRtl: within(section).getByText("RTL").textContent,
       hasSave: within(section).queryByRole("button", { name: "Save changes" }),
+      hasTextboxes: within(section).queryAllByRole("textbox").length,
       previewFigures: screen.getAllByRole("figure").length,
     }).toStrictEqual({
+      hasGrievance: "DPO: Priya Rao (dpo@bolt.example)",
       hasLegal: 2,
       hasLocale: "العربية (Arabic)",
+      hasPrivacy: "https://bolt.example/privacy",
       hasRoleNote:
         "Only an organization owner or admin can change recipient language and legal footer settings.",
       hasRtl: "RTL",
       hasSave: null,
+      hasTextboxes: 0,
       previewFigures: 1,
     });
   });

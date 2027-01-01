@@ -38,7 +38,9 @@ export const TestOrganizationsProvider = ({
 export const ACME = {
   brandKit: null,
   id: "org_01h455vb4pex5vsknk084sn02q",
+  grievanceOfficerContact: null,
   legalFooter: null,
+  privacyNoticeUrl: null,
   name: "Acme Newsletter",
   onboardingGoal: null,
   ownBillingAccount: true,
@@ -62,7 +64,9 @@ export const ACME = {
 export const BOLT = {
   brandKit: null,
   id: "org_01h455vb4pex5vsknk084sn02r",
+  grievanceOfficerContact: null,
   legalFooter: null,
+  privacyNoticeUrl: null,
   name: "Bolt Weekly",
   onboardingGoal: null,
   ownBillingAccount: true,
@@ -86,7 +90,9 @@ export const BOLT = {
 export const LATE = {
   brandKit: null,
   id: "org_01h455vb4pex5vsknk084sn02s",
+  grievanceOfficerContact: null,
   legalFooter: null,
+  privacyNoticeUrl: null,
   name: "Late Gazette",
   onboardingGoal: null,
   ownBillingAccount: true,

@@ -324,9 +324,11 @@ const buildSignupArtifactPayload = (params: {
   readonly confirmationSubject: string;
   readonly consentText: string | null;
   readonly doubleOptIn: boolean;
+  readonly grievanceOfficerContact: string | null;
   readonly legalFooter: string | null;
   readonly listId: ListId;
   readonly listName: string;
+  readonly privacyNoticeUrl: string | null;
   readonly recipientLocale: string;
   readonly resolvedAdditionalLists: readonly PublicSignupFormAdditionalList[];
   readonly resolvedFields: readonly PublicSignupFormField[];
@@ -368,11 +370,13 @@ const buildSignupArtifactPayload = (params: {
     collectedFields,
     confirmationEmail: localizedConfirmation,
     consentText: params.consentText,
+    grievanceOfficerContact: params.grievanceOfficerContact,
     kind: "signup_form",
     legalFooter: params.legalFooter,
     listId: params.listId,
     listName: params.listName,
     locale,
+    privacyNoticeUrl: params.privacyNoticeUrl,
     version: 1,
   };
 
@@ -878,11 +882,13 @@ export const SignupFormsLive = Layer.effect(
               description: lists.signupFormDescription,
               doubleOptIn: lists.doubleOptIn,
               fields: lists.signupFormFields,
+              grievanceOfficerContact: organizations.grievanceOfficerContact,
               heading: lists.signupFormHeading,
               listId: lists.id,
               listName: lists.name,
               organizationId: lists.organizationId,
               organizationName: organizations.name,
+              privacyNoticeUrl: organizations.privacyNoticeUrl,
               recipientLocale: organizations.recipientLocale,
               redirectUrl: lists.signupFormRedirectUrl,
               showTrackingOptIn: lists.signupFormShowTrackingOptIn,
@@ -936,11 +942,13 @@ export const SignupFormsLive = Layer.effect(
             description: row.description,
             doubleOptIn: row.doubleOptIn,
             fields: resolved.resolvedFields,
+            grievanceOfficerContact: row.grievanceOfficerContact,
             heading: row.heading,
             listId,
             listName: row.listName,
             organizationId,
             organizationName: row.organizationName,
+            privacyNoticeUrl: row.privacyNoticeUrl,
             recipientLocale: resolveRecipientLocale(row.recipientLocale),
             redirectUrl: row.redirectUrl,
             showTrackingOptIn: row.showTrackingOptIn,
@@ -1039,10 +1047,13 @@ export const SignupFormsLive = Layer.effect(
                     consentText: lists.signupFormConsentText,
                     doubleOptIn: lists.doubleOptIn,
                     fields: lists.signupFormFields,
+                    grievanceOfficerContact:
+                      organizations.grievanceOfficerContact,
                     id: lists.id,
                     legalFooter: organizations.legalFooter,
                     name: lists.name,
                     organizationId: lists.organizationId,
+                    privacyNoticeUrl: organizations.privacyNoticeUrl,
                     recipientLocale: organizations.recipientLocale,
                     redirectUrl: lists.signupFormRedirectUrl,
                     showTrackingOptIn: lists.signupFormShowTrackingOptIn,
@@ -1173,9 +1184,11 @@ export const SignupFormsLive = Layer.effect(
                   confirmationSubject: list.confirmationSubject,
                   consentText: list.consentText,
                   doubleOptIn: list.doubleOptIn,
+                  grievanceOfficerContact: list.grievanceOfficerContact,
                   legalFooter: list.legalFooter,
                   listId,
                   listName: list.name,
+                  privacyNoticeUrl: list.privacyNoticeUrl,
                   recipientLocale: list.recipientLocale,
                   resolvedAdditionalLists: resolved.resolvedAdditionalLists,
                   resolvedFields: resolved.resolvedFields,
@@ -1214,9 +1227,11 @@ export const SignupFormsLive = Layer.effect(
                       confirmationSubject: additionalRow.confirmationSubject,
                       consentText: list.consentText,
                       doubleOptIn: additionalRow.doubleOptIn,
+                      grievanceOfficerContact: list.grievanceOfficerContact,
                       legalFooter: list.legalFooter,
                       listId: item.id,
                       listName: additionalRow.name,
+                      privacyNoticeUrl: list.privacyNoticeUrl,
                       recipientLocale: list.recipientLocale,
                       resolvedAdditionalLists: resolved.resolvedAdditionalLists,
                       resolvedFields: resolved.resolvedFields,

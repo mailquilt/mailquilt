@@ -82,13 +82,23 @@ export const ContactsHandlers = HttpApiBuilder.group(
           signedIn
         )
       )
-      .handle("create", ({ params, payload }) =>
-        createContact(
+      .handle("create", ({ params, payload }) => {
+        const consentManagerRef =
+          payload.consentManagerId !== undefined &&
+          payload.externalRef !== undefined
+            ? {
+                consentManagerId: payload.consentManagerId,
+                externalRef: payload.externalRef,
+              }
+            : null;
+
+        return createContact(
           payload.email,
           payload.listIds ?? [],
           payload.fields ?? {},
           {
             clickProfilingAllowed: payload.clickProfilingAllowed,
+            consentManagerRef,
             locale: payload.locale,
             openPixelAllowed: payload.openPixelAllowed,
             testContact: payload.testContact,
@@ -99,8 +109,8 @@ export const ContactsHandlers = HttpApiBuilder.group(
             role: "member",
             scope: "contacts:write",
           })
-        )
-      )
+        );
+      })
       .handle("get", ({ params }) =>
         getContact(params.contactId).pipe(
           authorizeOrganization(params.organizationId, {
@@ -126,8 +136,18 @@ export const ContactsHandlers = HttpApiBuilder.group(
           })
         )
       )
-      .handle("identify", ({ params, payload }) =>
-        identifyContact({
+      .handle("identify", ({ params, payload }) => {
+        const consentManagerRef =
+          payload.consentManagerId !== undefined &&
+          payload.externalRef !== undefined
+            ? {
+                consentManagerId: payload.consentManagerId,
+                externalRef: payload.externalRef,
+              }
+            : null;
+
+        return identifyContact({
+          consentManagerRef,
           email: payload.email,
           listIds: payload.listIds,
           traits: payload.traits,
@@ -138,8 +158,8 @@ export const ContactsHandlers = HttpApiBuilder.group(
             role: "member",
             scope: "contacts:write",
           })
-        )
-      )
+        );
+      })
       .handle("exportContact", ({ params }) =>
         exportContactData(params.contactId).pipe(
           Effect.map((body) =>

@@ -50,6 +50,7 @@ const EVENT_SOURCE_LABELS: Record<ContactEventSource, string> = {
 const CONSENT_SOURCE_LABELS: Record<ConsentEventSource, string> = {
   api: "API key",
   automation: "Automation",
+  "consent-manager": "Consent Manager",
   "double-opt-in": "Double opt-in",
   import: "CSV import",
   "incoming-webhook": "Incoming webhook",

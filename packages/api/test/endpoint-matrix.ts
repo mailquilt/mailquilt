@@ -2302,6 +2302,22 @@ export const ENDPOINT_MATRIX = {
         },
       }),
   },
+  "GET /api/organizations/:organizationId/consent-manager/secret": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.getConsentManagerSecret({
+        params: { organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/consent-manager/secret/rotate": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.rotateConsentManagerSecret({
+        params: { organizationId },
+      }),
+  },
   "GET /api/organizations/:organizationId/security-policy": {
     access: "session-only",
     role: "member",

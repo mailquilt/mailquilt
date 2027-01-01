@@ -2,6 +2,7 @@ import { Banner, Button, Checkbox, LayerCard, Link } from "@cloudflare/kumo";
 import {
   API_KEY_SCOPES,
   ApiKeyName,
+  DEFAULT_SECURITY_LOG_RETENTION_DAYS,
   InvitationEmail,
   RoleSchema,
   SecurityEventKindSchema,
@@ -1966,6 +1967,7 @@ const SECURITY_EVENT_KIND_FILTER_ITEMS: Record<
   all: "All event types",
   api_key_created: "API key created",
   api_key_revoked: "API key revoked",
+  consent_manager_secret_rotated: "Consent Manager secret rotated",
   mcp_approval_approved: "MCP approval approved",
   mcp_approval_rejected: "MCP approval rejected",
   mcp_grant_created: "MCP client authorized",
@@ -2010,7 +2012,7 @@ const isSecurityEventKindFilter = (
   typeof value === "string" &&
   SECURITY_EVENT_KIND_OPTIONS.some((option) => option === value);
 
-/** 90-day Security event log tab (#35). */
+/** Security event log tab (#35, DPDPA Rule 6 retention). */
 export const SecurityLogTab = ({
   filter,
   onKindChange,
@@ -2023,6 +2025,12 @@ export const SecurityLogTab = ({
   readonly onPage: (cursor: PageCursor<SecurityEventId>) => void;
 }) => {
   const isOwner = hasRole(organization.role, "owner");
+  const statusQuery = useInstanceStatus();
+
+  const retentionDays =
+    statusQuery.data?.securityLogRetentionDays ??
+    DEFAULT_SECURITY_LOG_RETENTION_DAYS;
+
   const eventsQuery = useSecurityEvents(organization.id, filter, isOwner);
   const filterTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -2033,7 +2041,7 @@ export const SecurityLogTab = ({
     return (
       <TableRegion label="Security log">
         <EmptyState
-          description="Only organization owners can view the 90-day security event log."
+          description={`Only organization owners can view the ${retentionDays}-day security event log.`}
           icon="slot"
           title="Security log is restricted"
         />
@@ -2065,7 +2073,7 @@ export const SecurityLogTab = ({
   const filterBar = (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm text-kumo-subtle">
-        Append-only 90-day audit trail of sensitive actions in{" "}
+        Append-only {retentionDays}-day audit trail of sensitive actions in{" "}
         {sentenceEnd(organization.name)}
       </p>
       {onKindChange ? (
@@ -2121,7 +2129,7 @@ export const SecurityLogTab = ({
                   </Button>
                 ) : undefined
               }
-              description="No events of this type were recorded in the last 90 days."
+              description={`No events of this type were recorded in the last ${retentionDays} days.`}
               title="No matching security events"
             />
           </TableRegion>
@@ -2134,7 +2142,7 @@ export const SecurityLogTab = ({
         {onKindChange ? filterBar : null}
         <TableRegion label="Security log">
           <EmptyState
-            description="Sensitive actions in this organization appear here and are retained for 90 days."
+            description={`Sensitive actions in this organization appear here and are retained for ${retentionDays} days.`}
             title="No security events yet"
           />
         </TableRegion>

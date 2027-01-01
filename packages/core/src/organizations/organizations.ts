@@ -136,9 +136,11 @@ export class Organizations extends Context.Service<
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
-    /** Saves the recipient-facing locale and optional legal footer for the current Organization, rechecking acting admin/owner under lock. */
+    /** Saves the recipient-facing locale, optional legal footer, privacy notice URL, and grievance officer contact for the current Organization, rechecking acting admin/owner under lock. */
     readonly updateRecipientSettings?: (settings: {
+      readonly grievanceOfficerContact?: string | null | undefined;
       readonly legalFooter: string | null;
+      readonly privacyNoticeUrl?: string | null | undefined;
       readonly recipientLocale: RecipientLocale;
     }) => Effect.Effect<
       Organization,
@@ -944,9 +946,11 @@ export const updatePostalAddress = (postalAddress: string) =>
     return updated;
   });
 
-/** Saves the Organization's recipient-facing locale and optional legal footer (admin or owner). */
+/** Saves the Organization's recipient-facing locale, optional legal footer, privacy notice URL, and grievance officer contact (admin or owner). */
 export const updateRecipientSettings = (settings: {
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly legalFooter: string | null;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly recipientLocale: RecipientLocale;
 }) =>
   Effect.gen(function* saveRecipientSettings() {

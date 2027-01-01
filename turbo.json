@@ -91,6 +91,7 @@
         "RATE_LIMITER_BACKEND",
         "REDIS_URL",
         "S3_*",
+        "SECURITY_LOG_RETENTION_DAYS",
         "SES_CFN_*",
         "SMTP_RELAY_*",
         "STORAGE_LOCAL_DIR",

@@ -32,6 +32,7 @@ import {
   Queue,
   Scheduler,
   SecurityEvents,
+  SecurityLogRetention,
   SendGridProvider,
   SendingDomains,
   SesProvider,
@@ -116,6 +117,7 @@ const minimalWorkerPorts = (overrides?: {
     }),
     Layer.mock(Dns.Dns, {}),
     Layer.succeed(EventRetention, { window: 13 }),
+    Layer.succeed(SecurityLogRetention, { days: 365 }),
     Layer.mock(ImapClient, {}),
     Layer.mock(IncomingWebhooks, {
       pruneExpiredSamples: () => Effect.succeed(0),

@@ -1243,11 +1243,13 @@ export type ConsentArtifactEncoded = {
       readonly subject: string;
     } | null;
     readonly consentText: string | null;
+    readonly grievanceOfficerContact?: string | null | undefined;
     readonly kind: "signup_form" | "double_opt_in";
     readonly legalFooter: string | null;
     readonly listId: string;
     readonly listName: string;
     readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af";
+    readonly privacyNoticeUrl?: string | null | undefined;
     readonly trackingOptIn?: boolean | undefined;
     readonly version: 1;
   };
@@ -1261,6 +1263,8 @@ export type ConsentArtifactEncoded = {
 export type ConsentEventEncoded = {
   readonly action: "subscribed" | "confirmed" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated";
   readonly consentArtifactId: string | null;
+  readonly consentManagerId: string | null;
+  readonly externalRef: string | null;
   readonly id: number;
   readonly ipAddress: string | null;
   readonly listId: string | null;
@@ -1272,7 +1276,7 @@ export type ConsentEventEncoded = {
     readonly previousOpenPixelAllowed: boolean | null;
   } | null;
   readonly occurredAt: string;
-  readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation";
+  readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager";
   readonly userAgent: string | null;
   readonly utm: {
     readonly campaign?: string | undefined;
@@ -1446,7 +1450,9 @@ export type ContactGdprExportEncoded = {
   readonly deliveryEvents: readonly (ContactDeliveryEventEncoded)[];
   readonly events: readonly (ContactEventEncoded)[];
   readonly exportedAt: string;
+  readonly grievanceOfficerContact: string | null;
   readonly organizationId: string;
+  readonly privacyNoticeUrl: string | null;
 };
 
 /**
@@ -1762,7 +1768,7 @@ export type ContactTimelinePageEncoded = {
     readonly listId: string | null;
     readonly listName: string | null;
     readonly occurredAt: string;
-    readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation";
+    readonly source: "signup-form" | "double-opt-in" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager";
     readonly summary: string | null;
     readonly title: string;
   } | {
@@ -2880,7 +2886,9 @@ export type SegmentEncoded = {
  * @public
  */
 export type SegmentIdentifyPayload = {
+  readonly consentManagerId?: string | undefined;
   readonly email?: string | undefined;
+  readonly externalRef?: string | undefined;
   readonly listIds?: readonly (string)[] | undefined;
   readonly messageId?: string | undefined;
   readonly timestamp?: string | undefined;
@@ -4742,7 +4750,9 @@ export interface MailquiltOperations {
     readonly organizationId?: string | undefined;
     readonly body: {
       readonly clickProfilingAllowed?: boolean | null | undefined;
+      readonly consentManagerId?: string | undefined;
       readonly email: string;
+      readonly externalRef?: string | undefined;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
       readonly listIds?: readonly (string)[] | undefined;
       readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;

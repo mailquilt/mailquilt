@@ -42,7 +42,9 @@ const MSG_2 = TransactionalMessageIdSchema.make(
 const ORG = {
   brandKit: null,
   id: ORG_ID,
+  grievanceOfficerContact: null,
   legalFooter: null,
+  privacyNoticeUrl: null,
   name: "Acme",
   onboardingGoal: null,
   ownBillingAccount: true,
