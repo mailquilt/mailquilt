@@ -13,7 +13,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { Predicate } from "effect";
 import { useId, useMemo, useState } from "react";
 
-import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import {
+  detailFromError,
+  isApiErrorTag,
+  matchApiError,
+} from "../api-errors.ts";
 import { useCloneSegment } from "../audience/audience-api.ts";
 import { useCloneAutomation } from "../automations/automations-api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
@@ -114,6 +118,9 @@ const checklistDescription = (
     : `“${item.name}” was saved as a draft template and is ready to edit. No references need attention.`;
 };
 
+const GENERIC_TWO_FACTOR_DETAIL =
+  "This organization requires two-factor authentication. Set up 2FA on your account to continue.";
+
 const cloneErrorMessage = (error: Error, targetName: string) =>
   matchApiError(error, {
     fallback:
@@ -123,6 +130,17 @@ const cloneErrorMessage = (error: Error, targetName: string) =>
       InsufficientRole: `Your role in ${targetName} changed. Admin or owner access is required to clone here.`,
       OrganizationNotFound: `${targetName} is no longer accessible. Choose another organization.`,
       OrganizationSuspended: `${targetName} is suspended and cannot receive cloned items.`,
+      OrganizationTwoFactorRequired: (err) => {
+        const detail = detailFromError(err, "");
+
+        if (detail === "" || detail === GENERIC_TWO_FACTOR_DETAIL) {
+          return `${targetName} requires two-factor authentication. Set up 2FA on your account before cloning here.`;
+        }
+
+        return detail.includes(targetName)
+          ? detail
+          : `${targetName}: ${detail}`;
+      },
       StorageUnavailable:
         "Image storage is temporarily unavailable. Try cloning again shortly.",
     },

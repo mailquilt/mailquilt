@@ -21,6 +21,7 @@ import { DateTime } from "effect";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
@@ -80,6 +81,7 @@ import {
   openBillingPortalUrl,
   planDefinition,
 } from "./billing-plans.ts";
+import { BillingTwoFactorRequiredState } from "./billing-two-factor-required.tsx";
 import {
   formatUsageAlertCopy,
   resolveUsageAlert,
@@ -2573,6 +2575,20 @@ export const OrganizationBillingTab = ({
   }
 
   if (failedWithoutRealData(billingQuery) || billingQuery.data === undefined) {
+    if (
+      billingQuery.error !== null &&
+      isApiErrorTag(billingQuery.error, "OrganizationTwoFactorRequired")
+    ) {
+      return (
+        <>
+          {confirmingBanner}
+          <TableRegion label="Billing">
+            <BillingTwoFactorRequiredState error={billingQuery.error} />
+          </TableRegion>
+        </>
+      );
+    }
+
     return (
       <>
         {confirmingBanner}

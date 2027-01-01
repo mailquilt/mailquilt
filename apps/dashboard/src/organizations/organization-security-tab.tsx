@@ -60,8 +60,6 @@ const twoFactorPolicyErrorMessage = (error: Error) =>
     overrides: {
       InsufficientRole:
         "Only an organization owner or admin can change the two-factor authentication policy.",
-      TwoFactorEnrollmentRequired:
-        "Enable two-factor authentication on your own account before requiring it for everyone.",
     },
   });
 

@@ -4,13 +4,16 @@ import {
   DatabaseUnreachable,
   InsufficientRole,
   ListNotFound,
+  OrganizationIdSchema,
   OrganizationLimitReached,
   OrganizationSuspended,
+  OrganizationTwoFactorRequired,
   PlanVolumeLimitReached,
   RateLimited,
   RecentSignInRequired,
   SignInRequired,
   TrackingDomainRequired,
+  TwoFactorEnrollmentRequired,
 } from "@repo/domain";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -116,6 +119,49 @@ describe("api error mapping", () => {
     expect(
       matchApiError(new SignInRequired({}), { fallback: FALLBACK })
     ).toContain("signed out");
+  });
+
+  it("preserves server detail for TwoFactorEnrollmentRequired and OrganizationTwoFactorRequired and falls back when detail is empty", () => {
+    const orgId = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+
+    expect({
+      enrollmentBlank: matchApiError(
+        new TwoFactorEnrollmentRequired({ detail: "   " }),
+        { fallback: FALLBACK }
+      ),
+      enrollmentServerDetail: matchApiError(
+        new TwoFactorEnrollmentRequired({
+          detail:
+            "At least one organization owner must enable two-factor authentication before requiring it for everyone.",
+        }),
+        { fallback: FALLBACK }
+      ),
+      orgBlank: matchApiError(
+        new OrganizationTwoFactorRequired({
+          detail: "",
+          organizationId: orgId,
+        }),
+        { fallback: FALLBACK }
+      ),
+      orgServerDetail: matchApiError(
+        new OrganizationTwoFactorRequired({
+          detail:
+            "This billing account includes an organization that requires two-factor authentication. Set up 2FA on your account to continue.",
+          organizationId: orgId,
+          organizationName: "Bolt Weekly",
+        }),
+        { fallback: FALLBACK }
+      ),
+    }).toStrictEqual({
+      enrollmentBlank:
+        "Enable two-factor authentication on your own account before requiring it for everyone.",
+      enrollmentServerDetail:
+        "At least one organization owner must enable two-factor authentication before requiring it for everyone.",
+      orgBlank:
+        "This organization requires two-factor authentication. Set up 2FA on your account to continue.",
+      orgServerDetail:
+        "This billing account includes an organization that requires two-factor authentication. Set up 2FA on your account to continue.",
+    });
   });
 
   it.each([

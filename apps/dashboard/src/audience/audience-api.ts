@@ -1418,6 +1418,13 @@ export const useSendReconfirmation = (organizationId: OrganizationId) => {
         void invalidateAllBillingQueries(queryClient);
       }
 
+      if (isApiErrorTag(error, "SendFailed")) {
+        void queryClient.invalidateQueries({
+          queryKey: audienceKey(organizationId),
+        });
+        invalidateSidebarCounts(queryClient, organizationId);
+      }
+
       if (
         isApiErrorTag(error, "SubscriptionNotSubscribed") ||
         isApiErrorTag(error, "SubscriptionNotFound")

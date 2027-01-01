@@ -10,6 +10,14 @@ import {
   OrganizationIdSchema,
 } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -175,8 +183,25 @@ const renderHealthTab = (
   choose: (organizationId: string) => void = vi.fn<
     (organizationId: string) => void
   >()
-) =>
-  render(
+) => {
+  const root = createRootRoute({ component: Outlet });
+
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/billing"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        component: () => (
+          <OrganizationsHealthTab
+            organizationId={OrganizationIdSchema.make(BOLT.id)}
+          />
+        ),
+        getParentRoute: () => root,
+        path: "/billing",
+      }),
+    ]),
+  });
+
+  return render(
     <QueryClientProvider client={createTestQueryClient()}>
       <LinkProvider component={RouterLink}>
         <Toasty>
@@ -194,14 +219,13 @@ const renderHealthTab = (
               suppressFallback: vi.fn<(organizationId: string) => void>(),
             }}
           >
-            <OrganizationsHealthTab
-              organizationId={OrganizationIdSchema.make(BOLT.id)}
-            />
+            <RouterProvider router={router} />
           </OrganizationsContext>
         </Toasty>
       </LinkProvider>
     </QueryClientProvider>
   );
+};
 
 describe("organizations health pure helpers", () => {
   it("maps every Campaign pause reason to plain English without raw enum slugs", () => {
@@ -610,6 +634,42 @@ describe(OrganizationsHealthTab, () => {
       screen.findByText("Organizations health didn’t load")
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
+  it("renders a 2FA-required notice instead of LoadFailed when a sibling organization requires 2FA", async () => {
+    const serverDetail =
+      "This billing account includes an organization that requires two-factor authentication. Set up 2FA on your account to continue.";
+
+    server.use(
+      http.get(HEALTH_URL, () =>
+        HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: serverDetail,
+            organizationId: ACME.id,
+            organizationName: ACME.name,
+          },
+          { status: 403 }
+        )
+      )
+    );
+
+    renderHealthTab();
+
+    await screen.findByRole("heading", {
+      name: "Two-factor authentication required",
+    });
+
+    expect(
+      screen.getByText(`Required by ${ACME.name}. ${serverDetail}`)
+    ).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Set up two-factor authentication" })
+        .getAttribute("href")
+    ).toBe("/account?tab=two-factor&next=%2Fbilling");
+    expect(screen.queryByText("Organizations health didn’t load")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("invalidates active-org organizations-health and sibling billing queries without invalidating the active org summary", async () => {

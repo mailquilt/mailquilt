@@ -152,7 +152,8 @@ const insufficientRoleMessage = (error: Error) => {
   return "Only an organization owner or admin can perform this action.";
 };
 
-const detailFromError = (error: Error, fallback: string) =>
+/** Returns the trimmed `detail` string from a tagged API error, or `fallback`. */
+export const detailFromError = (error: Error, fallback: string) =>
   Predicate.hasProperty(error, "detail") &&
   Predicate.isString(error.detail) &&
   error.detail.trim() !== ""
@@ -211,15 +212,21 @@ const DEFAULT_API_ERROR_MESSAGES: Record<
   OrganizationLimitReached: (error) => organizationLimitReachedMessage(error),
   OrganizationSuspended:
     "Sending for this organization is suspended. Contact your instance administrator before sending.",
-  OrganizationTwoFactorRequired:
-    "This organization requires two-factor authentication. Set up 2FA on your account to continue.",
+  OrganizationTwoFactorRequired: (error) =>
+    detailFromError(
+      error,
+      "This organization requires two-factor authentication. Set up 2FA on your account to continue."
+    ),
   RateLimited: (error) => rateLimitedMessage(error),
   RecentSignInRequired: () => recentSignInMessage(),
   SignInRequired: "You’ve been signed out. Sign in again, then try again.",
   TrackingDomainRequired:
     "Verify a tracking domain in Organization settings or turn off open and click tracking, then try again.",
-  TwoFactorEnrollmentRequired:
-    "Enable two-factor authentication on your own account before requiring it for everyone.",
+  TwoFactorEnrollmentRequired: (error) =>
+    detailFromError(
+      error,
+      "Enable two-factor authentication on your own account before requiring it for everyone."
+    ),
 };
 
 const resolveHandler = (handler: ApiErrorHandler, error: Error) =>

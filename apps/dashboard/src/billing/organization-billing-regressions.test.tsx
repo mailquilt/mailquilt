@@ -1,6 +1,14 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
   cleanup,
   fireEvent,
   render,
@@ -13,21 +21,36 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
+import { BOLT } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { OrganizationBillingTab } from "./organization-billing-tab.tsx";
 import { BILLING_URL, billingPayload, OWNER_ORG } from "./test-billing.ts";
 
-const renderBillingTab = () =>
-  render(
+const renderBillingTab = () => {
+  const root = createRootRoute({ component: Outlet });
+
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/billing"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        component: () => <OrganizationBillingTab organization={OWNER_ORG} />,
+        getParentRoute: () => root,
+        path: "/billing",
+      }),
+    ]),
+  });
+
+  return render(
     <QueryClientProvider client={createTestQueryClient()}>
       <LinkProvider component={RouterLink}>
         <Toasty>
-          <OrganizationBillingTab organization={OWNER_ORG} />
+          <RouterProvider router={router} />
         </Toasty>
       </LinkProvider>
     </QueryClientProvider>
   );
+};
 
 describe("OrganizationBillingTab regressions", () => {
   afterEach(cleanup);
@@ -179,5 +202,41 @@ describe("OrganizationBillingTab regressions", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(addOnAdjustButton);
     });
+  });
+
+  it("renders a 2FA-required notice instead of a retry loop when a sibling organization requires 2FA", async () => {
+    const serverDetail =
+      "This billing account includes an organization that requires two-factor authentication. Set up 2FA on your account to continue.";
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          {
+            _tag: "OrganizationTwoFactorRequired",
+            detail: serverDetail,
+            organizationId: BOLT.id,
+            organizationName: BOLT.name,
+          },
+          { status: 403 }
+        )
+      )
+    );
+
+    renderBillingTab();
+
+    await screen.findByRole("heading", {
+      name: "Two-factor authentication required",
+    });
+
+    expect(
+      screen.getByText(`Required by ${BOLT.name}. ${serverDetail}`)
+    ).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Set up two-factor authentication" })
+        .getAttribute("href")
+    ).toBe("/account?tab=two-factor&next=%2Fbilling");
+    expect(screen.queryByText("Billing details didn’t load")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
