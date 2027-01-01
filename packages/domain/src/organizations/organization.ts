@@ -45,9 +45,37 @@ const DANGEROUS_SCHEME_PATTERN =
   /(?:^|\s)(?:javascript|vbscript|data|file|http|blob|ftp)\s*:/iu;
 
 const WHITESPACE_OR_BACKSLASH_PATTERN = /[\s\\]/u;
-const MAILTO_PATTERN = /^mailto:[^\s?&#<>\\]+@[^\s?&#<>\\]+\.[^\s?&#<>\\]+$/iu;
+const FORBIDDEN_MAILTO_CHARS_PATTERN = /[\s?&#<>\\]/u;
 const ASCII_CONTROL_MAX = 0x1f;
 const ASCII_DELETE = 0x7f;
+
+const isValidMailtoContact = (raw: string) => {
+  if (!raw.toLowerCase().startsWith("mailto:")) {
+    return false;
+  }
+
+  const address = raw.slice("mailto:".length);
+
+  if (address === "" || FORBIDDEN_MAILTO_CHARS_PATTERN.test(address)) {
+    return false;
+  }
+
+  const atIndex = address.indexOf("@");
+
+  if (atIndex <= 0 || atIndex !== address.lastIndexOf("@")) {
+    return false;
+  }
+
+  const domain = address.slice(atIndex + 1);
+  const dotIndex = domain.indexOf(".");
+
+  return (
+    dotIndex > 0 &&
+    dotIndex < domain.length - 1 &&
+    !domain.endsWith(".") &&
+    !domain.includes("..")
+  );
+};
 
 const hasControlCharacter = (raw: string) => {
   for (const character of raw) {
@@ -103,7 +131,7 @@ const isValidGrievanceOfficerContact = (raw: string) => {
   }
 
   if (lower.startsWith("mailto:")) {
-    return MAILTO_PATTERN.test(raw);
+    return isValidMailtoContact(raw);
   }
 
   if (
@@ -125,7 +153,7 @@ export const grievanceOfficerHref = (raw: string) => {
     return trimmed;
   }
 
-  if (lower.startsWith("mailto:") && MAILTO_PATTERN.test(trimmed)) {
+  if (lower.startsWith("mailto:") && isValidMailtoContact(trimmed)) {
     return trimmed;
   }
 

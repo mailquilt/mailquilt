@@ -6,7 +6,11 @@ import {
   currentOrganizationId,
   generateConsentManagerSecret,
 } from "@repo/core";
-import { ContactIdSchema } from "@repo/domain";
+import {
+  ConsentManagerSecretStatus,
+  ConsentManagerWithdrawalReceipt,
+  ContactIdSchema,
+} from "@repo/domain";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -106,10 +110,10 @@ export const ConsentManagerLive = Layer.effect(
 
         const prefix = row?.prefix ?? null;
 
-        return {
+        return new ConsentManagerSecretStatus({
           configured: prefix !== null,
           prefix,
-        };
+        });
       }),
 
       withdraw: (request, occurredAt) =>
@@ -166,7 +170,7 @@ export const ConsentManagerLive = Layer.effect(
               if (sortedIds.length === 0) {
                 return {
                   newlyOptedOut: [],
-                  receipt: {
+                  receipt: new ConsentManagerWithdrawalReceipt({
                     consentManagerId,
                     externalRef,
                     matchedCount: 0,
@@ -177,9 +181,9 @@ export const ConsentManagerLive = Layer.effect(
                       organizationId,
                       withdrawalId: request.withdrawalId,
                     }),
-                    status: "not_found" as const,
+                    status: "not_found",
                     withdrawnAt: null,
-                  },
+                  }),
                 };
               }
 
@@ -204,7 +208,7 @@ export const ConsentManagerLive = Layer.effect(
               if (lockedContacts.length === 0) {
                 return {
                   newlyOptedOut: [],
-                  receipt: {
+                  receipt: new ConsentManagerWithdrawalReceipt({
                     consentManagerId,
                     externalRef,
                     matchedCount: 0,
@@ -215,9 +219,9 @@ export const ConsentManagerLive = Layer.effect(
                       organizationId,
                       withdrawalId: request.withdrawalId,
                     }),
-                    status: "not_found" as const,
+                    status: "not_found",
                     withdrawnAt: null,
-                  },
+                  }),
                 };
               }
 
@@ -286,7 +290,7 @@ export const ConsentManagerLive = Layer.effect(
                   email: contact.email,
                   id: ContactIdSchema.make(contact.id),
                 })),
-                receipt: {
+                receipt: new ConsentManagerWithdrawalReceipt({
                   consentManagerId,
                   externalRef,
                   matchedCount: lockedContacts.length,
@@ -298,11 +302,9 @@ export const ConsentManagerLive = Layer.effect(
                     withdrawalId: request.withdrawalId,
                   }),
                   status:
-                    toOptOut.length > 0
-                      ? ("withdrawn" as const)
-                      : ("already_withdrawn" as const),
+                    toOptOut.length > 0 ? "withdrawn" : "already_withdrawn",
                   withdrawnAt,
-                },
+                }),
               };
             })
           )

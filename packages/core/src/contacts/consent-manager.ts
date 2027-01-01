@@ -5,11 +5,11 @@ import {
   CONSENT_MANAGER_SECRET_PREFIX,
   CONSENT_MANAGER_SIGNATURE_HEADER,
   CONSENT_MANAGER_TIMESTAMP_HEADER,
+  ConsentManagerSecretRotated,
+  ConsentManagerSecretStatus,
   ConsentManagerWithdrawalReceipt,
 } from "@repo/domain";
 import type {
-  ConsentManagerSecretRotated,
-  ConsentManagerSecretStatus,
   ConsentManagerWithdrawalRequestValue,
   ContactId,
   OrganizationId,
@@ -51,7 +51,7 @@ export const generateConsentManagerSecret = Effect.gen(
     const secret = `${CONSENT_MANAGER_SECRET_PREFIX}${body}`;
     const prefix = `${CONSENT_MANAGER_SECRET_PREFIX}${body.slice(0, PREFIX_VISIBLE_CHARS)}`;
 
-    return { prefix, secret } satisfies ConsentManagerSecretRotated;
+    return new ConsentManagerSecretRotated({ prefix, secret });
   }
 );
 
@@ -201,8 +201,9 @@ export class ConsentManager extends Context.Service<
 export const getConsentManagerSecretStatus = Effect.gen(
   function* readConsentManagerSecretStatus() {
     const consentManager = yield* ConsentManager;
+    const status = yield* consentManager.secretStatus;
 
-    return yield* consentManager.secretStatus;
+    return new ConsentManagerSecretStatus(status);
   }
 );
 
@@ -234,7 +235,7 @@ export const rotateConsentManagerSecret = Effect.gen(
       detail: `Signing secret prefix: ${rotated.prefix}…`,
     });
 
-    return rotated;
+    return new ConsentManagerSecretRotated(rotated);
   }
 );
 
