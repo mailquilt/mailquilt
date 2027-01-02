@@ -20,8 +20,13 @@ import {
   updateSubscriptionConsent,
 } from "@repo/core";
 import { SendFailed } from "@repo/domain";
-import type { ApiKeyScope, ContactTimelineCategory } from "@repo/domain";
-import { Effect } from "effect";
+import type {
+  ApiKeyScope,
+  ContactPage,
+  ContactTimelineCategory,
+} from "@repo/domain";
+import { DateTime, Effect } from "effect";
+import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
 import {
@@ -53,6 +58,125 @@ const requireTimelineScopes = (kind: ContactTimelineCategory | undefined) => {
   return ["events:read", "transactional:read"] satisfies readonly ApiKeyScope[];
 };
 
+type AllJsonKeys<T> = T extends DateTime.Utc
+  ? string
+  : T extends readonly (infer U)[]
+    ? readonly AllJsonKeys<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]-?: AllJsonKeys<T[K]> }
+      : T;
+
+type EncodedContactPage = AllJsonKeys<typeof ContactPage.Encoded>;
+
+type EncodedContact = EncodedContactPage["contacts"][number];
+
+type EncodedEngagement = EncodedContact["engagement"];
+
+type EncodedSubscription = EncodedContact["subscriptions"][number];
+
+type EncodedSuppression = NonNullable<EncodedContact["suppression"]>;
+
+type EncodedTag = EncodedContact["tags"][number];
+
+const optionalIso = (value: DateTime.Utc | null) =>
+  value === null ? null : DateTime.formatIso(value);
+
+/**
+ * Direct JSON encoder for `ContactPage` matching `Schema.fromJsonString(ContactPage)`
+ * byte-for-byte without per-field Effect Schema AST interpretation on the hot
+ * `GET /contacts` list path. Every object literal is exhaustively checked against
+ * `AllKeys<Encoded*>` so adding any required or optional field to `ContactPage` or
+ * its nested domain schemas fails type-checking until mapped here.
+ */
+export const encodeContactPageJson = (page: ContactPage) => {
+  const encodedContacts = page.contacts.map(
+    (contact) =>
+      ({
+        addressFlags: contact.addressFlags,
+        addressVerificationStatus: contact.addressVerificationStatus,
+        addressVerifiedAt: optionalIso(contact.addressVerifiedAt),
+        clickProfilingAllowed: contact.clickProfilingAllowed,
+        createdAt: DateTime.formatIso(contact.createdAt),
+        email: contact.email,
+        emailFrequency: contact.emailFrequency,
+        engagement: {
+          bounced: contact.engagement.bounced,
+          clicked: contact.engagement.clicked,
+          complained: contact.engagement.complained,
+          humanClicked: contact.engagement.humanClicked,
+          humanOpened: contact.engagement.humanOpened,
+          lastClickedAt: optionalIso(contact.engagement.lastClickedAt),
+          lastHumanClickedAt: optionalIso(
+            contact.engagement.lastHumanClickedAt
+          ),
+          lastHumanOpenedAt: optionalIso(contact.engagement.lastHumanOpenedAt),
+          lastOpenedAt: optionalIso(contact.engagement.lastOpenedAt),
+          lastSentAt: optionalIso(contact.engagement.lastSentAt),
+          opened: contact.engagement.opened,
+          sent: contact.engagement.sent,
+          unsubscribed: contact.engagement.unsubscribed,
+        } satisfies EncodedEngagement,
+        fields: contact.fields,
+        id: contact.id,
+        locale: contact.locale,
+        openPixelAllowed: contact.openPixelAllowed,
+        optedOutAt: optionalIso(contact.optedOutAt),
+        snoozedUntil: optionalIso(contact.snoozedUntil),
+        subscriptions: contact.subscriptions.map(
+          (subscription) =>
+            ({
+              consentExpiresAt: optionalIso(subscription.consentExpiresAt),
+              consentSource: subscription.consentSource,
+              consentedAt: optionalIso(subscription.consentedAt),
+              createdAt: DateTime.formatIso(subscription.createdAt),
+              legalBasis: subscription.legalBasis,
+              listId: subscription.listId,
+              listName: subscription.listName,
+              status: subscription.status,
+              updatedAt: DateTime.formatIso(subscription.updatedAt),
+            }) satisfies EncodedSubscription
+        ),
+        suppression:
+          contact.suppression === null
+            ? null
+            : ({
+                createdAt: DateTime.formatIso(contact.suppression.createdAt),
+                id: contact.suppression.id,
+                reason: contact.suppression.reason,
+              } satisfies EncodedSuppression),
+        tags: contact.tags.map(
+          (tag) =>
+            ({
+              id: tag.id,
+              name: tag.name,
+            }) satisfies EncodedTag
+        ),
+      }) satisfies EncodedContact
+  );
+
+  const payload: Omit<EncodedContactPage, "totalCapped"> & {
+    readonly totalCapped?: boolean;
+  } =
+    page.totalCapped === undefined
+      ? ({
+          contacts: encodedContacts,
+          next: page.next,
+          previous: page.previous,
+          start: page.start,
+          total: page.total,
+        } satisfies Omit<EncodedContactPage, "totalCapped">)
+      : ({
+          contacts: encodedContacts,
+          next: page.next,
+          previous: page.previous,
+          start: page.start,
+          total: page.total,
+          totalCapped: page.totalCapped,
+        } satisfies EncodedContactPage);
+
+  return JSON.stringify(payload);
+};
+
 /** An Organization's Contacts, for its members or scoped API keys (ADR 0007). */
 export const ContactsHandlers = HttpApiBuilder.group(
   MailquiltApi,
@@ -61,6 +185,11 @@ export const ContactsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", ({ params, query }) =>
         listContacts(query).pipe(
+          Effect.map((page) =>
+            HttpServerResponse.text(encodeContactPageJson(page), {
+              contentType: "application/json",
+            })
+          ),
           authorizeOrganization(params.organizationId, {
             extraScopes: [
               ...requireListScopes("read", query),

@@ -1277,7 +1277,7 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           assert.isTrue(hasNoStandaloneChildQueries(loggedQueries));
           assert.strictEqual(
             loggedQueries.filter((query) =>
-              query.toLowerCase().includes("jsonb_agg")
+              query.toLowerCase().includes("json_agg")
             ).length,
             1
           );
