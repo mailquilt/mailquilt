@@ -14,8 +14,10 @@ A **Tracking Domain** is an Organization-owned custom hostname (such as `track.e
 <Callout type="note" title="Unsubscribe and preference links">
   Tracking Domains serve `/t/o` (open pixel) and `/t/c` (click redirects).
   Unsubscribe (`/unsubscribe`), preference center (`/preferences`), double
-  opt-in confirmation (`/confirm`), and signup pages (`/subscribe/:slug`) are
-  served from `PUBLIC_PAGES_URL`.
+  opt-in confirmation (`/confirm`), re-confirmation (`/reconfirm`), signup pages
+  (`/subscribe/:slug`), and public archives (`/archive/:orgSlug`) are served
+  from `PUBLIC_PAGES_URL` by default—or from an Organization’s verified custom
+  **Public Pages Domain** when configured.
 </Callout>
 
 ## Set up a Tracking Domain (Organization admin/owner)
@@ -58,6 +60,16 @@ A **Tracking Domain** is an Organization-owned custom hostname (such as `track.e
   an old hostname return `404`.
 </Callout>
 
+## Custom Public Pages Domain (`public_pages_domain`)
+
+A **Public Pages Domain** is a separate Organization-owned hostname (such as `mail.example.com` or `pages.example.com`) that serves cookieless public pages under your own brand instead of the shared `PUBLIC_PAGES_URL` origin:
+
+- **Covered routes:** `/subscribe/*`, `/preferences`, `/unsubscribe`, `/confirm`, `/reconfirm`, and `/archive/*`.
+- **Distinct from Tracking Domain:** `public_pages_domain` must be a different hostname from `tracking_domain` (`409 PublicPagesDomainMatchesTrackingDomain` if they match). Keeping click redirects (`/t/o`, `/t/c`) and interactive public pages on separate subdomains prevents click-tracking reputation from mixing with signup or preference pages.
+- **Setup & verification:** Open **Settings → Public pages domain** (or call `GET`/`PUT`/`DELETE /api/organizations/:organizationId/public-pages-domain` and `POST .../public-pages-domain/verify` as an **admin** or **owner**). Point a DNS-only `CNAME` record to the instance’s CNAME target (`TRACKING_CNAME_TARGET`, defaulting to `PUBLIC_PAGES_URL`’s hostname), or publish it in one click with an ephemeral Cloudflare token (`POST .../public-pages-domain/cloudflare-dns`). Mailquilt rejects reserved local/internal TLDs (`.local`, `.internal`, `.localhost`, `.arpa`) and hostnames claimed by another Organization (`409 PublicPagesDomainUnavailable`).
+- **On-demand TLS:** Once verified for an active (non-suspended) Organization, `/api/internal/tls-allow` automatically returns `200 OK` for `public_pages_domain` using the same Caddy `on_demand_tls` block below.
+- **Strict host-header tenant isolation:** Requests arriving on a verified `public_pages_domain` serve only that Organization’s public pages and signed recipient tokens. Tokens for another Organization, dashboard/API paths, `/t/o`, and `/t/c` return a cookie-free `404`. Instance operator legal and abuse links (`/abuse`, `/legal/*`) in page footers remain absolute URLs pointing to the operator’s origin so trust and abuse reporting stay centralized.
+
 ## Operator setup: Caddy `on_demand_tls` and `/api/internal/tls-allow`
 
 When serving custom Tracking Domains over HTTPS—either on Mailquilt Cloud or on a multi-tenant self-hosted install—your reverse proxy needs to issue TLS certificates automatically for each verified Tracking Domain without letting attackers exhaust Let’s Encrypt rate limits for arbitrary hostnames.
@@ -76,8 +88,8 @@ Authorization: Bearer <TLS_ALLOW_SECRET>
 | `TLS_ALLOW_SECRET` is unset | `404 Not Found` (endpoint disabled) |
 | Missing, malformed, or wrong `Authorization: Bearer <secret>` (compared in constant time) | `403 Forbidden` |
 | Missing, empty, duplicate, wildcard, port-suffixed, or unrecognized `domain` | `403 Forbidden` |
-| `domain` matches `APP_URL`, `PUBLIC_PAGES_URL`, or an **active (non-suspended)** Organization’s **verified** Tracking Domain | **`200 OK`** |
-| Organization is suspended, or its Tracking Domain is unverified/cleared | `403 Forbidden` |
+| `domain` matches `APP_URL`, `PUBLIC_PAGES_URL`, or an **active (non-suspended)** Organization’s **verified** Tracking Domain or **verified** Public Pages Domain | **`200 OK`** |
+| Organization is suspended, or its domain is unverified/cleared | `403 Forbidden` |
 
 Every response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex`, and the endpoint is never reachable on `PUBLIC_PAGES_URL` (it answers on `APP_URL` or loopback `http://127.0.0.1:3000`).
 

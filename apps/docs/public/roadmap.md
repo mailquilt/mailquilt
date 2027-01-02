@@ -35,7 +35,7 @@
 ## Phase 2b · Building Next (`v0.14.0` – `v1.0.0`): Retention, Custom Domains & Cloud GA
 
 - **Exit bar:** Mailquilt Cloud general availability (`v1.0.0`). Waves 1–2, Studio UX, Agency Multi-Org, and Global Privacy shipped through `v0.13.0`; remaining Wave 3 milestones (`v0.14.0` – `v1.0.0`) lead into Cloud GA.
-- **Wave 3: Retention & i18n (`v0.14.0`) & Cloud Launch Gate (`v1.0.0`):** Preference Center Snooze, 1-click tag/list Link Triggers, Lead Magnets, automated sunset cleanup, custom public domains & dashboard i18n (`v0.14.0`); template gallery, hosted Cloud trial anti-abuse guardrails, 1–2 week `v1.0.0-rc.1` soak, and full EU Cloud sovereignty (EU object storage + self-hosted ALTCHA) (`v1.0.0`).
+- **Wave 3: Retention & i18n (`v0.14.0`) & Cloud Launch Gate (`v1.0.0`):** Preference Center Snooze, Public Topics & frequency controls, unified UTM-safe Automation Link Triggers, automated sunset cleanup, custom public domains & dashboard i18n (`v0.14.0`); template gallery, hosted Cloud trial anti-abuse guardrails, 1–2 week `v1.0.0-rc.1` soak, and full EU Cloud sovereignty (EU object storage + self-hosted ALTCHA) (`v1.0.0`).
 
 ## Phase 3 · Planned (`v1.1.0` – `v1.3.0`): Forms, Commerce, Deliverability v2 & Inbound
 

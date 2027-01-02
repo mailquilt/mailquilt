@@ -22,7 +22,13 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 **List**: A named group that Contacts can join and leave, representing what they agreed to receive. _Avoid_: Audience, group, mailing list
 
+**Public Topic**: A List opted into appearing in the Organization's Preference Center (`public_topic_enabled`) so Contacts can subscribe or unsubscribe themselves; private Lists appear only for Contacts who already hold a Subscription on them. _Avoid_: Public channel, newsletter category
+
 **Subscription**: A Contact's membership in one List, carrying its own status (pending, subscribed, unsubscribed). _Avoid_: List membership, opt-in
+
+**Snooze**: A Contact-initiated temporary pause on marketing email until `snoozed_until` (chosen in the Preference Center or as a 30-day alternative on `/unsubscribe`) that leaves List Subscriptions intact and never blocks Transactional Messages. _Avoid_: Mute, quiet hours, soft opt-out
+
+**Sunset Policy**: An Organization's automated rule that unsubscribes, opts out, or tags Contacts inactive past a configured threshold based on verified-human engagement, with dry-run previews and an optional win-back warning window. _Avoid_: List pruning, auto-purge, re-engagement rule
 
 **Opt-out**: A Contact's refusal of all marketing email from the Organization, which blocks every Campaign and Automation but not Transactional Messages, and which only the Contact can lift. _Avoid_: Global unsubscribe, unsubscribe all, do-not-email
 
@@ -71,6 +77,8 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 **Sending Domain**: A domain an Organization sends email from, whose DNS authentication (SPF, DKIM, DMARC) Mailquilt checks, with the DKIM selectors its Provider signs under and, optionally, the return path its Provider sends bounces to. A Campaign is sent only from an address at one that passes DKIM and DMARC. _Avoid_: Sender domain, verified domain, identity
 
 **Tracking Domain**: An Organization's custom hostname that serves open-tracking pixels and click-tracking redirects so emails never link to a shared hosted domain. _Avoid_: Click domain, branded link domain
+
+**Public Pages Domain**: An Organization's custom hostname—separate from its Tracking Domain—that serves cookieless public pages (`/subscribe/*`, `/preferences`, `/unsubscribe`, `/confirm`, `/reconfirm`, `/archive/*`) with strict host-header tenant isolation. _Avoid_: White-label domain, branded portal domain
 
 **System Mailer**: The sending setup Mailquilt uses for its own account emails (sign-in links, invitations, receipts), separate from every Organization's Provider Connections. _Avoid_: System SMTP, platform sender, internal mailer
 

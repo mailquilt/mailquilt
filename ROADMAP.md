@@ -201,7 +201,7 @@ P2 Core shipped in three incremental minor releases:
 ### Wave 3 — Retention & i18n (`v0.14.0`) & Cloud GA (`v1.0.0`)
 
 - **Preference retention, custom public domains & dashboard i18n (`v0.14.0`):**
-  - **Preference Center retention:** **Snooze ("Pause emails for 30 days")**, topic/frequency controls, **1-click tag/list Link Triggers**, **Lead Magnet delivery** on DOI confirmation, **custom domains for public pages**, and **Automated Sunset / Inactive Cleanup** (protects senders from Gmail Manage Subscriptions spam spikes)
+  - **Preference Center retention:** **Snooze ("Pause emails for 30 days")**, Public Topics and email frequency controls, **unified UTM-safe Link Triggers in Automations** (email-editor picker and 1-click starter blueprint, with `list_joined` Automations after DOI for welcome resources), **custom domains for public pages**, and **Automated Sunset / Inactive Cleanup** (protects senders from Gmail Manage Subscriptions spam spikes)
   - Dashboard UI internationalization (`apps/dashboard`) and backup/upgrade guides
 - **Cloud GA launch gate, remaining marketing pages & EU Cloud sovereignty (`v1.0.0`):**
   - **Remaining product & gallery pages:** add `/eu` and `/templates` (public `@mailquilt/templates` gallery) plus `/agent-onboarding.md` alongside the marketing, comparison, migration, and free tool surfaces already live on `mailquilt.com` (`/tools/dns-deliverability-check`, `/tools/gmail-clip-checker`, `/tools/email-cost-calculator`, `/changelog`, `/security`, `/about`, and 16 comparisons)
