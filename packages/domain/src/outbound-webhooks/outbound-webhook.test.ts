@@ -71,4 +71,14 @@ describe(CreateOutboundWebhookInput, () => {
       "transactional.sent",
     ]);
   });
+
+  it("accepts Wave 0 v0.14 outbound webhook events", () => {
+    expect(
+      Schema.is(OutboundWebhookEvents)([
+        "contact.snoozed",
+        "contact.sunsetted",
+        "link_trigger.triggered",
+      ])
+    ).toBeTruthy();
+  });
 });

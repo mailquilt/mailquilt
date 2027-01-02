@@ -578,3 +578,66 @@ export const ProofingApprovalIdSchema = Schema.String.check(
 export const newProofingApprovalId = newId("pfa").pipe(
   Effect.map((id) => ProofingApprovalIdSchema.make(id))
 );
+
+/**
+ * A Link Trigger's ID, `ltr_…`.
+ *
+ * @public
+ */
+export const LinkTriggerIdSchema = Schema.String.check(hasPrefix("ltr")).pipe(
+  Schema.brand("LinkTriggerId")
+);
+
+/** @public */
+export type LinkTriggerId = typeof LinkTriggerIdSchema.Type;
+
+/**
+ * A new Link Trigger ID. IDs made later sort after earlier ones.
+ *
+ * @public
+ */
+export const newLinkTriggerId = newId("ltr").pipe(
+  Effect.map((id) => LinkTriggerIdSchema.make(id))
+);
+
+/**
+ * A Sunset Policy's ID, `sun_…`.
+ *
+ * @public
+ */
+export const SunsetPolicyIdSchema = Schema.String.check(hasPrefix("sun")).pipe(
+  Schema.brand("SunsetPolicyId")
+);
+
+/** @public */
+export type SunsetPolicyId = typeof SunsetPolicyIdSchema.Type;
+
+/**
+ * A new Sunset Policy ID. IDs made later sort after earlier ones.
+ *
+ * @public
+ */
+export const newSunsetPolicyId = newId("sun").pipe(
+  Effect.map((id) => SunsetPolicyIdSchema.make(id))
+);
+
+/**
+ * A Sunset Policy Run's ID, `snr_…`.
+ *
+ * @public
+ */
+export const SunsetPolicyRunIdSchema = Schema.String.check(
+  hasPrefix("snr")
+).pipe(Schema.brand("SunsetPolicyRunId"));
+
+/** @public */
+export type SunsetPolicyRunId = typeof SunsetPolicyRunIdSchema.Type;
+
+/**
+ * A new Sunset Policy Run ID. IDs made later sort after earlier ones.
+ *
+ * @public
+ */
+export const newSunsetPolicyRunId = newId("snr").pipe(
+  Effect.map((id) => SunsetPolicyRunIdSchema.make(id))
+);

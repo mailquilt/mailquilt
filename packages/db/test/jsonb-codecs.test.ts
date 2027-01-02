@@ -661,6 +661,27 @@ const JSONB_COLUMN_REGISTRY = {
       assert.strictEqual(legacyDecoded.maxHtmlKilobytes, 102);
     }),
   },
+  "link_triggers.actions": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(Schema.Json), [
+        { tagId: TAG_ID, type: "add_tag" },
+      ])
+    ),
+  },
+  "organizations.public_pages_domain_last_check": {
+    roundTrip: Effect.gen(function* checkPublicPagesDomainLastCheck() {
+      const encoded = yield* roundTripViaJson(
+        encodeTrackingDomainCheck,
+        decodeTrackingDomainCheck,
+        sampleTrackingDomainCheck
+      );
+
+      assert.strictEqual(
+        Schema.is(Schema.Struct({ checkedAt: Schema.String }))(encoded),
+        true
+      );
+    }),
+  },
   "organizations.tracking_domain_last_check": {
     roundTrip: Effect.gen(function* checkTrackingDomainLastCheck() {
       const encoded = yield* roundTripViaJson(
@@ -1006,6 +1027,11 @@ const JSONB_COLUMN_REGISTRY = {
         triggerSummary: "Subscribed to Newsletter",
       }),
     ]).pipe(Effect.asVoid),
+  },
+  "sunset_policies.excluded_list_ids": {
+    roundTrip: Effect.asVoid(
+      roundTripSchema(Schema.Array(ListIdSchema), [LIST_ID])
+    ),
   },
   "templates.required_variables": {
     roundTrip: Effect.asVoid(

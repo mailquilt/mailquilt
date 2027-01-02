@@ -158,9 +158,13 @@ interface EngagementRow {
   readonly unsubscribedCount: number | null;
   readonly openedCount: number | null;
   readonly clickedCount: number | null;
+  readonly humanOpenedCount: number | null;
+  readonly humanClickedCount: number | null;
   readonly lastSentAt: Date | null;
   readonly lastOpenedAt: Date | null;
   readonly lastClickedAt: Date | null;
+  readonly lastHumanOpenedAt: Date | null;
+  readonly lastHumanClickedAt: Date | null;
 }
 
 interface SuppressionColumnsRow {
@@ -174,11 +178,13 @@ interface ContactRow {
   readonly addressVerificationStatus: string | null;
   readonly addressVerifiedAt: Date | null;
   readonly clickProfilingAllowed: boolean | null;
+  readonly emailFrequency: string;
   readonly id: string;
   readonly email: string;
   readonly locale: string | null;
   readonly openPixelAllowed: boolean | null;
   readonly optedOutAt: Date | null;
+  readonly snoozedUntil: Date | null;
   readonly createdAt: Date;
 }
 
@@ -329,7 +335,11 @@ const NO_ENGAGEMENT: EngagementRow = {
   bouncedCount: 0,
   clickedCount: 0,
   complainedCount: 0,
+  humanClickedCount: 0,
+  humanOpenedCount: 0,
   lastClickedAt: null,
+  lastHumanClickedAt: null,
+  lastHumanOpenedAt: null,
   lastOpenedAt: null,
   lastSentAt: null,
   openedCount: 0,
@@ -344,11 +354,13 @@ const contactColumns = {
   clickProfilingAllowed: contacts.clickProfilingAllowed,
   createdAt: contacts.createdAt,
   email: contacts.email,
+  emailFrequency: contacts.emailFrequency,
   emailHash: contacts.emailHash,
   id: contacts.id,
   locale: contacts.locale,
   openPixelAllowed: contacts.openPixelAllowed,
   optedOutAt: contacts.optedOutAt,
+  snoozedUntil: contacts.snoozedUntil,
 };
 
 const hydratedSubscriptionsSql = (organization: OrganizationId) =>
@@ -485,10 +497,14 @@ const selectHydratedContacts = (
       bouncedCount: contactEngagement.bouncedCount,
       clickedCount: contactEngagement.clickedCount,
       complainedCount: contactEngagement.complainedCount,
+      humanClickedCount: contactEngagement.humanClickedCount,
+      humanOpenedCount: contactEngagement.humanOpenedCount,
       hydratedFieldValues: hydratedFieldValuesSql(organization),
       hydratedSubscriptions: hydratedSubscriptionsSql(organization),
       hydratedTags: hydratedTagsSql(organization),
       lastClickedAt: contactEngagement.lastClickedAt,
+      lastHumanClickedAt: contactEngagement.lastHumanClickedAt,
+      lastHumanOpenedAt: contactEngagement.lastHumanOpenedAt,
       lastOpenedAt: contactEngagement.lastOpenedAt,
       lastSentAt: contactEngagement.lastSentAt,
       openedCount: contactEngagement.openedCount,
@@ -564,11 +580,16 @@ const toContact = (
   clickProfilingAllowed: row.clickProfilingAllowed,
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
   email: row.email,
+  emailFrequency: row.emailFrequency,
   engagement: {
     bounced: row.bouncedCount ?? 0,
     clicked: row.clickedCount ?? 0,
     complained: row.complainedCount ?? 0,
+    humanClicked: row.humanClickedCount ?? 0,
+    humanOpened: row.humanOpenedCount ?? 0,
     lastClickedAt: optionalDate(row.lastClickedAt),
+    lastHumanClickedAt: optionalDate(row.lastHumanClickedAt),
+    lastHumanOpenedAt: optionalDate(row.lastHumanOpenedAt),
     lastOpenedAt: optionalDate(row.lastOpenedAt),
     lastSentAt: optionalDate(row.lastSentAt),
     opened: row.openedCount ?? 0,
@@ -580,6 +601,7 @@ const toContact = (
   locale: normalizeRecipientLocale(row.locale),
   openPixelAllowed: row.openPixelAllowed,
   optedOutAt: optionalDate(row.optedOutAt),
+  snoozedUntil: optionalDate(row.snoozedUntil),
   subscriptions: subscriptionRows.map((subscription) => ({
     consentExpiresAt:
       subscription.consentExpiresAt === null
@@ -1216,6 +1238,7 @@ interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
   readonly addressVerifiedAt: Date | null;
   readonly createdAt: Date | null;
   readonly email: string | null;
+  readonly emailFrequency: string | null;
   readonly emailHash: string | null;
   readonly hydratedFieldValues: readonly HydratedFieldValueJson[];
   readonly clickProfilingAllowed: boolean | null;
@@ -1227,6 +1250,7 @@ interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
   readonly optedOutAt: Date | null;
   readonly probeCount: number;
   readonly rawTotal: number;
+  readonly snoozedUntil: Date | null;
 }
 
 const PAGE_SIZE_LITERAL = sql.raw(String(PAGE_SIZE));
@@ -1259,6 +1283,8 @@ const loadFirstContactsPage = (
             ${contacts.addressFlags} as address_flags,
             ${contacts.addressVerificationStatus} as address_verification_status,
             ${contacts.addressVerifiedAt} as address_verified_at,
+            ${contacts.snoozedUntil} as snoozed_until,
+            ${contacts.emailFrequency} as email_frequency,
             ${contacts.optedOutAt} as opted_out_at,
             ${contacts.createdAt} as created_at
           from ${contacts}
@@ -1304,6 +1330,8 @@ const loadFirstContactsPage = (
           pr.address_flags as "addressFlags",
           pr.address_verification_status as "addressVerificationStatus",
           pr.address_verified_at as "addressVerifiedAt",
+          pr.snoozed_until as "snoozedUntil",
+          pr.email_frequency as "emailFrequency",
           pr.opted_out_at as "optedOutAt",
           pr.created_at as "createdAt",
           ce.sent_count as "sentCount",
@@ -1312,9 +1340,13 @@ const loadFirstContactsPage = (
           ce.unsubscribed_count as "unsubscribedCount",
           ce.opened_count as "openedCount",
           ce.clicked_count as "clickedCount",
+          ce.human_opened_count as "humanOpenedCount",
+          ce.human_clicked_count as "humanClickedCount",
           ce.last_sent_at as "lastSentAt",
           ce.last_opened_at as "lastOpenedAt",
           ce.last_clicked_at as "lastClickedAt",
+          ce.last_human_opened_at as "lastHumanOpenedAt",
+          ce.last_human_clicked_at as "lastHumanClickedAt",
           sup.id as "suppressionId",
           sup.reason as "suppressionReason",
           sup.created_at as "suppressionCreatedAt",
@@ -1455,7 +1487,8 @@ const loadFirstContactsPage = (
         row.id === null ||
         row.email === null ||
         row.createdAt === null ||
-        row.addressFlags === null
+        row.addressFlags === null ||
+        row.emailFrequency === null
       ) {
         continue;
       }
@@ -1466,6 +1499,7 @@ const loadFirstContactsPage = (
           addressFlags: row.addressFlags,
           createdAt: row.createdAt,
           email: row.email,
+          emailFrequency: row.emailFrequency,
           id: row.id,
         })
       );

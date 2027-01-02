@@ -38,12 +38,17 @@ describe("custom field keys", () => {
     expect(() => decodeKey(invalid)).toThrow(/./u);
   });
 
-  it.each(["email", "  Email  ", "created_at", "opted_out_at"])(
-    "rejects reserved built-in Contact column key %j",
-    (reserved) => {
-      expect(() => decodeKey(reserved)).toThrow(/reserved/iu);
-    }
-  );
+  it.each([
+    "email",
+    "  Email  ",
+    "created_at",
+    "opted_out_at",
+    "snoozed_until",
+    "email_frequency",
+    "  Email_Frequency  ",
+  ])("rejects reserved built-in Contact column key %j", (reserved) => {
+    expect(() => decodeKey(reserved)).toThrow(/reserved/iu);
+  });
 });
 
 describe("ISO calendar date validation", () => {

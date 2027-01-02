@@ -5,6 +5,7 @@ d1d1e28616d5b4a7acb61f1704efef8f94320079:.agents/skills/playwright-best-practice
 
 # Prose phrase "Argon2id/scrypt" after "tokens," in a vendored agent skill reference.
 824c11e22bba1bc067422d699755a42bcd3b9bfd:.agents/skills/database-deslop/references/access-and-tenancy.md:generic-api-key:155
+416d1c24b1ebebbd42362ec8e4e20b4d43543e20:.agents/skills/database-deslop/references/access-and-tenancy.md:generic-api-key:155
 
 # A made-up DKIM public key fragment in Sending Domain tests (#31); the constants were renamed after.
 79a9db6a69fa7dccc4fea133227b5a31a7805fa7:packages/core/src/sending-domain-check.test.ts:generic-api-key:16

@@ -135,6 +135,15 @@ const EVENT_GROUPS: readonly {
   },
 ];
 
+const RENDERED_OUTBOUND_WEBHOOK_EVENTS = new Set<OutboundWebhookEvent>(
+  EVENT_GROUPS.flatMap((group) => group.events.map((item) => item.event))
+);
+
+const SELECTABLE_EVENTS: readonly OutboundWebhookEvent[] =
+  OUTBOUND_WEBHOOK_EVENTS.filter((event) =>
+    RENDERED_OUTBOUND_WEBHOOK_EVENTS.has(event)
+  );
+
 const DELIVERY_STATUS_LABELS: Record<OutboundWebhookDeliveryStatus, string> = {
   delivered: "Delivered",
   failed: "Failed",
@@ -819,7 +828,7 @@ const OutboundWebhookFormDialog = ({
           }}
           onDescriptionChange={handleDescriptionChange}
           onSelectAllEvents={() => {
-            setSelectedEvents([...OUTBOUND_WEBHOOK_EVENTS]);
+            setSelectedEvents([...SELECTABLE_EVENTS]);
             setErrors((prev) => ({ ...prev, events: undefined }));
           }}
           onSubmit={handleSubmit}

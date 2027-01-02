@@ -30371,6 +30371,8 @@
                           "contact.created",
                           "contact.unsubscribed",
                           "contact.opted_out",
+                          "contact.snoozed",
+                          "contact.sunsetted",
                           "campaign.completed",
                           "campaign.paused",
                           "transactional.sent",
@@ -30380,7 +30382,8 @@
                           "email.bounced",
                           "email.complained",
                           "email.opened",
-                          "email.clicked"
+                          "email.clicked",
+                          "link_trigger.triggered"
                         ]
                       }
                     ],
@@ -30391,6 +30394,8 @@
                         "contact.created",
                         "contact.unsubscribed",
                         "contact.opted_out",
+                        "contact.snoozed",
+                        "contact.sunsetted",
                         "campaign.completed",
                         "campaign.paused",
                         "transactional.sent",
@@ -30400,7 +30405,8 @@
                         "email.bounced",
                         "email.complained",
                         "email.opened",
-                        "email.clicked"
+                        "email.clicked",
+                        "link_trigger.triggered"
                       ]
                     }
                   },
@@ -31037,6 +31043,8 @@
                           "contact.created",
                           "contact.unsubscribed",
                           "contact.opted_out",
+                          "contact.snoozed",
+                          "contact.sunsetted",
                           "campaign.completed",
                           "campaign.paused",
                           "transactional.sent",
@@ -31046,7 +31054,8 @@
                           "email.bounced",
                           "email.complained",
                           "email.opened",
-                          "email.clicked"
+                          "email.clicked",
+                          "link_trigger.triggered"
                         ]
                       }
                     ],
@@ -31057,6 +31066,8 @@
                         "contact.created",
                         "contact.unsubscribed",
                         "contact.opted_out",
+                        "contact.snoozed",
+                        "contact.sunsetted",
                         "campaign.completed",
                         "campaign.paused",
                         "transactional.sent",
@@ -31066,7 +31077,8 @@
                         "email.bounced",
                         "email.complained",
                         "email.opened",
-                        "email.clicked"
+                        "email.clicked",
+                        "link_trigger.triggered"
                       ]
                     }
                   },
@@ -62024,6 +62036,8 @@
               "contact.created",
               "contact.unsubscribed",
               "contact.opted_out",
+              "contact.snoozed",
+              "contact.sunsetted",
               "campaign.completed",
               "campaign.paused",
               "transactional.sent",
@@ -62034,6 +62048,7 @@
               "email.complained",
               "email.opened",
               "email.clicked",
+              "link_trigger.triggered",
               "webhook.test"
             ]
           },
@@ -62166,6 +62181,8 @@
                   "contact.created",
                   "contact.unsubscribed",
                   "contact.opted_out",
+                  "contact.snoozed",
+                  "contact.sunsetted",
                   "campaign.completed",
                   "campaign.paused",
                   "transactional.sent",
@@ -62175,7 +62192,8 @@
                   "email.bounced",
                   "email.complained",
                   "email.opened",
-                  "email.clicked"
+                  "email.clicked",
+                  "link_trigger.triggered"
                 ]
               }
             ],
@@ -62186,6 +62204,8 @@
                 "contact.created",
                 "contact.unsubscribed",
                 "contact.opted_out",
+                "contact.snoozed",
+                "contact.sunsetted",
                 "campaign.completed",
                 "campaign.paused",
                 "transactional.sent",
@@ -62195,7 +62215,8 @@
                 "email.bounced",
                 "email.complained",
                 "email.opened",
-                "email.clicked"
+                "email.clicked",
+                "link_trigger.triggered"
               ]
             }
           },
@@ -65436,6 +65457,10 @@
           "email": {
             "type": "string"
           },
+          "emailFrequency": {
+            "type": "string",
+            "enum": ["all", "weekly", "monthly"]
+          },
           "engagement": {
             "$ref": "#/components/schemas/ContactEngagementEncoded"
           },
@@ -65533,6 +65558,16 @@
             ]
           },
           "optedOutAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snoozedUntil": {
             "anyOf": [
               {
                 "type": "string"
@@ -65743,6 +65778,16 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "humanOpened": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "humanClicked": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "lastSentAt": {
             "anyOf": [
               {
@@ -65764,6 +65809,26 @@
             ]
           },
           "lastClickedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastHumanOpenedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastHumanClickedAt": {
             "anyOf": [
               {
                 "type": "string"

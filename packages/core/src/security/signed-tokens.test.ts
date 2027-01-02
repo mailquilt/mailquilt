@@ -18,6 +18,7 @@ const ALL_PURPOSE_MAP = {
   "domain-connect": true,
   "incoming-webhook": true,
   invitation: true,
+  "lead-magnet-download": true,
   "lettermint-notifications": true,
   "mailgun-notifications": true,
   "onboarding-unsubscribe": true,
@@ -104,7 +105,7 @@ describe("signed tokens", () => {
       Effect.gen(function* wrongPurposeMatrix() {
         const tokens = yield* SignedTokens;
 
-        assert.strictEqual(ALL_PURPOSES.length, 22);
+        assert.strictEqual(ALL_PURPOSES.length, 23);
 
         for (const signPurpose of ALL_PURPOSES) {
           const token = yield* tokens.sign(signPurpose, PAYLOAD);
