@@ -379,6 +379,69 @@ describe("billing use-case rollback and guards", () => {
   );
 
   it.effect(
+    "rejects stale expectedUpdatedAt on updateBillingPlan with BillingPlanChangeNotAllowed before calling the provider",
+    () =>
+      Effect.gen(function* testStaleExpectedUpdatedAt() {
+        const providerUpdates: string[] = [];
+        let dbUpdates = 0;
+
+        const base = makeAccountRecord(true);
+
+        const deps = Layer.mergeAll(
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(CurrentUser, {
+            email: "agency-owner@example.com",
+            id: OWNER_ID,
+            ipAddress: Option.none(),
+            sessionId: "sess_owner",
+            signedInAt: NOW,
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(BillingProvider, {
+            configured: true,
+            provider: "creem",
+            updateSubscription: (input) => {
+              providerUpdates.push(input.plan);
+
+              return Effect.void;
+            },
+          }),
+          Layer.mock(BillingAccounts, {
+            forCurrentOrganization: () => Effect.succeed(Option.some(base)),
+            updateSubscriptionPlan: () => {
+              dbUpdates += 1;
+
+              return Effect.succeed(base.account);
+            },
+          })
+        );
+
+        const staleTimestamp = DateTime.subtractDuration(
+          base.account.updatedAt,
+          Duration.minutes(5)
+        );
+
+        const err = yield* updateBillingPlan({
+          billingInterval: "monthly",
+          expectedUpdatedAt: staleTimestamp,
+          extraBurstBlocks: 0,
+          extraOrganizations: 2,
+          extraVolumeBlocks: 0,
+          plan: "agency",
+        }).pipe(Effect.flip, Effect.provide(deps));
+
+        assert.strictEqual(err._tag, "BillingPlanChangeNotAllowed");
+
+        if (err._tag === "BillingPlanChangeNotAllowed") {
+          assert.strictEqual(err.detail, BILLING_CONCURRENT_UPDATE_DETAIL);
+        }
+
+        assert.deepStrictEqual(providerUpdates, []);
+        assert.strictEqual(dbUpdates, 0);
+      })
+  );
+
+  it.effect(
     "gates getBillingAccountOrganizationsHealth and setOrganizationSendQuota to hosted Billing Account owners",
     () =>
       Effect.gen(function* testHealthAndQuotaGates() {

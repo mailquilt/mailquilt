@@ -56,25 +56,13 @@ export class ContactEngagement extends Schema.Class<ContactEngagement>(
   unsubscribed: Count,
   opened: Count,
   clicked: Count,
-  humanOpened: Count.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(0)),
-    Schema.withConstructorDefault(Effect.succeed(0))
-  ),
-  humanClicked: Count.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(0)),
-    Schema.withConstructorDefault(Effect.succeed(0))
-  ),
+  humanOpened: Count,
+  humanClicked: Count,
   lastSentAt: Schema.NullOr(Schema.DateTimeUtc),
   lastOpenedAt: Schema.NullOr(Schema.DateTimeUtc),
   lastClickedAt: Schema.NullOr(Schema.DateTimeUtc),
-  lastHumanOpenedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
-  lastHumanClickedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
+  lastHumanOpenedAt: Schema.NullOr(Schema.DateTimeUtc),
+  lastHumanClickedAt: Schema.NullOr(Schema.DateTimeUtc),
 }) {}
 
 /**
@@ -138,10 +126,7 @@ export class Contact extends Schema.Class<Contact>("Contact")({
   createdAt: Schema.DateTimeUtc,
   email: ContactEmail,
   /** Recipient-chosen marketing email cadence (`all`, `weekly`, or `monthly`). */
-  emailFrequency: EmailFrequencySchema.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("all" as const)),
-    Schema.withConstructorDefault(Effect.succeed("all" as const))
-  ),
+  emailFrequency: EmailFrequencySchema,
   engagement: ContactEngagement,
   fields: ContactFieldsSchema,
   id: ContactIdSchema,
@@ -150,10 +135,7 @@ export class Contact extends Schema.Class<Contact>("Contact")({
   openPixelAllowed: Schema.NullOr(Schema.Boolean),
   optedOutAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Optional temporary marketing pause deadline (`null` when not snoozed). */
-  snoozedUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
+  snoozedUntil: Schema.NullOr(Schema.DateTimeUtc),
   subscriptions: Schema.Array(Subscription),
   suppression: Schema.NullOr(ContactSuppression),
   tags: Schema.Array(ContactTag),

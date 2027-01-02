@@ -310,6 +310,8 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
             lastImportedAt: null,
             lastSentAt: null,
             name: "Wholesale waitlist",
+            publicTopicDescription: null,
+            publicTopicEnabled: false,
             signupFormUrl: null,
             subscriptions: {
               pending: 0,

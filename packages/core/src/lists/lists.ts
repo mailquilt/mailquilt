@@ -41,10 +41,10 @@ export interface NewList {
   readonly publicTopicEnabled?: boolean | undefined;
 }
 
-/** Settings changed on an existing List. */
+/** Settings changed on an existing List. Omitted fields keep their saved values. */
 export interface ListChanges {
-  readonly name: string;
-  readonly doubleOptIn: boolean;
+  readonly name?: string | undefined;
+  readonly doubleOptIn?: boolean | undefined;
   readonly confirmationEmail?: typeof ConfirmationEmailInput.Type | undefined;
   readonly publicTopicDescription?: string | null | undefined;
   readonly publicTopicEnabled?: boolean | undefined;
@@ -83,8 +83,8 @@ export class Lists extends Context.Service<
       CurrentOrganization
     >;
     /**
-     * Changes a List's name, double opt-in setting and confirmation email
-     * content. Omitted confirmation email fields keep their saved values.
+     * Changes a List's name, double opt-in setting, public topic visibility, or
+     * confirmation email content. Omitted fields keep their saved values.
      */
     readonly update: (
       id: ListId,

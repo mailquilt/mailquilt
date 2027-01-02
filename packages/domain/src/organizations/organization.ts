@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 import {
@@ -369,20 +369,11 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   /** Latest CNAME verification diagnostics for the tracking domain, or `null` before the first check or after a hostname change. */
   trackingDomainLastCheck: Schema.NullOr(TrackingDomainCheck),
   /** Custom hostname used for public pages (`/subscribe/*`, `/preferences`, `/unsubscribe`, `/confirm`, `/reconfirm`, `/archive/*`), or `null` when unset. */
-  publicPagesDomain: Schema.NullOr(DomainName).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
+  publicPagesDomain: Schema.NullOr(DomainName),
   /** When the custom public pages domain last passed CNAME verification, or `null` when unset or unverified. */
-  publicPagesDomainVerifiedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
+  publicPagesDomainVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Latest CNAME verification diagnostics for the public pages domain, or `null` before the first check or after a hostname change. */
-  publicPagesDomainLastCheck: Schema.NullOr(TrackingDomainCheck).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
+  publicPagesDomainLastCheck: Schema.NullOr(TrackingDomainCheck),
   /** When an instance admin suspended sending for this Organization, or `null` when active. */
   suspendedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Why an instance admin suspended this Organization, or `null` when active. */
@@ -392,20 +383,11 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   /** Organization default tracking privacy profile (`standard` or `strict_default_off`). */
   trackingPrivacyProfile: TrackingPrivacyProfileSchema,
   /** Configurable Snooze duration presets (in days) shown on the Preference Center. */
-  snoozePresetsDays: SnoozePresetsDaysSchema.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_SNOOZE_PRESETS_DAYS)),
-    Schema.withConstructorDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS_DAYS))
-  ),
+  snoozePresetsDays: SnoozePresetsDaysSchema,
   /** Whether the Preference Center shows the email frequency cadence selector. */
-  preferenceCenterShowFrequency: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(true)),
-    Schema.withConstructorDefault(Effect.succeed(true))
-  ),
+  preferenceCenterShowFrequency: Schema.Boolean,
   /** Whether the Preference Center displays the Organization's Brand Kit logo. */
-  preferenceCenterShowBrandLogo: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(true)),
-    Schema.withConstructorDefault(Effect.succeed(true))
-  ),
+  preferenceCenterShowBrandLogo: Schema.Boolean,
   /** Whether this Organization belongs to the signed-in person's own hosted Billing Account. */
   ownBillingAccount: Schema.Boolean,
   /** The role of the person asking. */

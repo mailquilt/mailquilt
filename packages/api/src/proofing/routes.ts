@@ -4,6 +4,7 @@ import {
   getPublicLiveReportData,
   getPublicProofingPageData,
   postPublicProofingComment,
+  PublicPagesUrl,
   scrubLogText,
 } from "@repo/core";
 import {
@@ -180,6 +181,7 @@ const renderProofingView = (input: {
 }) =>
   Effect.gen(function* renderView() {
     const footer = yield* publicPageFooter;
+    const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
     const data = yield* getPublicProofingPageData(input.token);
 
     if (data.status === "gone") {
@@ -216,6 +218,10 @@ const renderProofingView = (input: {
       openApproveDialog: input.openApproveDialog,
       organizationName: data.organizationName,
       phonePanel: input.panel ?? "preview",
+      publicPagesOrigin: Option.match(publicPagesUrl, {
+        onNone: () => null,
+        onSome: (url) => url.origin,
+      }),
       selectedTargetId: input.targetId ?? "",
       selectedVersion,
       targetKind: data.targetKind,

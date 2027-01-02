@@ -380,4 +380,24 @@ describe("public web archive domain helpers", () => {
 
     assert.include(scrubbed, 'href="https://example.org/article"');
   });
+
+  it("absolutizes uploaded /images/... src attributes against publicPagesOrigin for sandboxed archive iframes", () => {
+    const html = [
+      '<img src="/images/org_1/logo_1" alt="Logo">',
+      '<img src="https://cdn.example.org/photo.png" alt="Photo">',
+      '<img src="/images/org_1/../secret" alt="Traversal">',
+    ].join("");
+
+    const scrubbed = scrubArchivedEmailHtml(html, {
+      publicPagesOrigin: "https://pages.example.org",
+    });
+
+    assert.include(
+      scrubbed,
+      'src="https://pages.example.org/images/org_1/logo_1"'
+    );
+    assert.include(scrubbed, 'src="https://cdn.example.org/photo.png"');
+    assert.notInclude(scrubbed, 'src="/images/');
+    assert.notInclude(scrubbed, "secret");
+  });
 });

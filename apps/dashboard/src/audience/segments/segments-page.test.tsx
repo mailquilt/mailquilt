@@ -26,6 +26,8 @@ const WEEKLY_LIST = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Weekly Roast",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 42, unsubscribed: 0 },
 };

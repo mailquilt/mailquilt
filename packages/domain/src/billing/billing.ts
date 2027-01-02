@@ -373,6 +373,7 @@ export const CreateBillingCheckoutInput = Schema.Struct({
 /** Request payload for updating an active hosted Plan or add-on quantities. */
 export const UpdateBillingPlanInput = Schema.Struct({
   billingInterval: BillingIntervalSchema,
+  expectedUpdatedAt: Schema.optionalKey(Schema.DateTimeUtc),
   extraBurstBlocks: Schema.optionalKey(ExtraBurstBlocks),
   extraOrganizations: ExtraOrganizations,
   extraVolumeBlocks: ExtraVolumeBlocks,

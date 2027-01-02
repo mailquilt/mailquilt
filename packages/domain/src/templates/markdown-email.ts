@@ -4,14 +4,15 @@ import { Url } from "effect/http";
 import { scanOutputTag } from "../campaigns/liquid-parser.ts";
 import { hasLiquidSyntax } from "../campaigns/merge-tags.ts";
 import type { BrandKit } from "../organizations/brand-kit.ts";
-import { resolveBrandKitStyles } from "../organizations/brand-kit.ts";
+import {
+  absolutizePublicAssetUrl,
+  resolveBrandKitStyles,
+} from "../organizations/brand-kit.ts";
 import { escapeHtml } from "../shared/html-scan.ts";
 
 const ALLOWED_LINK_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 const ALLOWED_IMAGE_SCHEMES = new Set(["http:", "https:"]);
-
-const ORG_IMAGE_PATH_PATTERN = /^\/images\/[a-zA-Z0-9/_-]+$/u;
 
 const LIQUID_PLACEHOLDER_PREFIX = "\uE010LIQ";
 const LIQUID_PLACEHOLDER_SUFFIX = "\uE011";
@@ -223,7 +224,10 @@ const sanitizeMarkdownHref = (rawUrl: string) => {
   return ALLOWED_LINK_SCHEMES.has(parsed.success.protocol) ? trimmed : null;
 };
 
-const sanitizeMarkdownImageSrc = (rawUrl: string) => {
+const sanitizeMarkdownImageSrc = (
+  rawUrl: string,
+  publicPagesOrigin?: string | null
+) => {
   const trimmed = rawUrl.trim();
 
   if (
@@ -235,8 +239,8 @@ const sanitizeMarkdownImageSrc = (rawUrl: string) => {
     return null;
   }
 
-  if (trimmed.startsWith("/images/") && !trimmed.includes("..")) {
-    return ORG_IMAGE_PATH_PATTERN.test(trimmed) ? trimmed : null;
+  if (trimmed.startsWith("/images/")) {
+    return absolutizePublicAssetUrl(trimmed, publicPagesOrigin);
   }
 
   if (isLiquidUrl(trimmed)) {
@@ -395,6 +399,7 @@ const restoreLiquidTags = (
 interface InlineStyleContext {
   readonly accentColor: string;
   readonly primaryColor: string;
+  readonly publicPagesOrigin?: string | null | undefined;
   readonly textColor: string;
 }
 
@@ -492,6 +497,7 @@ const tryRenderImage = (
   text: string,
   cursor: number,
   tags: readonly string[],
+  styles: InlineStyleContext,
   cache: InlineScanCache
 ) => {
   if (text[cursor] !== "!" || text[cursor + 1] !== "[") {
@@ -518,7 +524,7 @@ const tryRenderImage = (
     cache.prefix
   );
 
-  const safeSrc = sanitizeMarkdownImageSrc(rawSrc);
+  const safeSrc = sanitizeMarkdownImageSrc(rawSrc, styles.publicPagesOrigin);
 
   const html =
     safeSrc === null
@@ -783,7 +789,7 @@ const renderInlineProtected = (
 
     const token =
       tryRenderInlineCode(text, cursor, styles, cache) ??
-      tryRenderImage(text, cursor, tags, cache) ??
+      tryRenderImage(text, cursor, tags, styles, cache) ??
       tryRenderCtaButton(
         text,
         cursor,
@@ -1164,13 +1170,17 @@ const parseNextMarkdownBlock = (
  */
 export const renderMarkdownBodyHtml = (
   markdown: string,
-  brandKit?: BrandKit | null
+  brandKit?: BrandKit | null,
+  options?: {
+    readonly publicPagesOrigin?: string | null | undefined;
+  }
 ) => {
   const styles = resolveBrandKitStyles(brandKit);
 
   const inlineContext: InlineStyleContext = {
     accentColor: styles.accentColor,
     primaryColor: styles.primaryColor,
+    publicPagesOrigin: options?.publicPagesOrigin,
     textColor: styles.textColor,
   };
 
@@ -1215,16 +1225,26 @@ export const renderMarkdownEmailHtml = (
   options?: {
     readonly brandKit?: BrandKit | null | undefined;
     readonly organizationName?: string | null | undefined;
+    readonly publicPagesOrigin?: string | null | undefined;
   }
 ) => {
   const styles = resolveBrandKitStyles(options?.brandKit);
-  const bodyHtml = renderMarkdownBodyHtml(markdown, options?.brandKit);
+
+  const bodyHtml = renderMarkdownBodyHtml(markdown, options?.brandKit, {
+    publicPagesOrigin: options?.publicPagesOrigin,
+  });
+
   const safeOrgName = escapeHtml(options?.organizationName?.trim() || "Brand");
 
-  const headerSection =
+  const resolvedLogoUrl =
     styles.logoUrl === null
+      ? null
+      : absolutizePublicAssetUrl(styles.logoUrl, options?.publicPagesOrigin);
+
+  const headerSection =
+    resolvedLogoUrl === null
       ? ""
-      : `<tr><td style="padding:24px 32px 12px 32px;border-bottom:1px solid #f4f4f5"><img src="${escapeHtml(styles.logoUrl)}" alt="${safeOrgName}" style="max-height:40px;max-width:180px;width:auto;height:auto;display:block;border:0" /></td></tr>`;
+      : `<tr><td style="padding:24px 32px 12px 32px;border-bottom:1px solid #f4f4f5"><img src="${escapeHtml(resolvedLogoUrl)}" alt="${safeOrgName}" style="max-height:40px;max-width:180px;width:auto;height:auto;display:block;border:0" /></td></tr>`;
 
   const socialHtml =
     styles.socialLinks.length === 0

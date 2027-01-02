@@ -813,6 +813,7 @@ export const ChangePlanDialog = ({
     update.mutate(
       {
         billingInterval: selectedInterval,
+        expectedUpdatedAt: account.updatedAt,
         extraBurstBlocks: state.nextExtraBurstBlocks,
         extraOrganizations: state.nextExtraOrganizations,
         extraVolumeBlocks: state.nextExtraVolumeBlocks,
@@ -1013,6 +1014,7 @@ export const AdjustExtraOrganizationsDialog = ({
       update.mutate(
         {
           billingInterval: account.billingInterval,
+          expectedUpdatedAt: account.updatedAt,
           extraBurstBlocks: account.extraBurstBlocks,
           extraOrganizations: parsed,
           extraVolumeBlocks: account.extraVolumeBlocks,
@@ -1283,6 +1285,7 @@ export const AdjustBurstBlocksDialog = ({
       update.mutate(
         {
           billingInterval: account.billingInterval,
+          expectedUpdatedAt: account.updatedAt,
           extraBurstBlocks: parsed,
           extraOrganizations: account.extraOrganizations,
           extraVolumeBlocks: account.extraVolumeBlocks,
@@ -1565,6 +1568,7 @@ export const AdjustVolumeBlocksDialog = ({
       update.mutate(
         {
           billingInterval: account.billingInterval,
+          expectedUpdatedAt: account.updatedAt,
           extraBurstBlocks: account.extraBurstBlocks,
           extraOrganizations: account.extraOrganizations,
           extraVolumeBlocks: parsed,

@@ -13,6 +13,7 @@ import {
   scanHtmlOpenTagAt,
 } from "../shared/html-scan.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
+import { absolutizePublicAssetUrl } from "./brand-kit.ts";
 
 const MIN_ARCHIVE_SLUG_LENGTH = 3;
 const MAX_ARCHIVE_SLUG_LENGTH = 63;
@@ -695,12 +696,38 @@ const handleUrlAttr = (
   tagName: string,
   attr: ParsedTagAttr,
   anchor: AnchorSanitizeState,
-  keptAttrs: string[]
+  keptAttrs: string[],
+  publicPagesOrigin?: string | null
 ) => {
   const allowDataImage = tagName === "img" && attr.name === "src";
 
   if (isUnsafeArchiveUrl(attr.value, allowDataImage)) {
     return true;
+  }
+
+  if (
+    tagName === "img" &&
+    attr.name === "src" &&
+    publicPagesOrigin !== undefined
+  ) {
+    const decodedValue = decodeHtmlCharRefs(attr.value).trim();
+
+    if (decodedValue.startsWith("/images/")) {
+      const resolved = absolutizePublicAssetUrl(
+        decodedValue,
+        publicPagesOrigin
+      );
+
+      if (resolved === null) {
+        return true;
+      }
+
+      if (resolved !== decodedValue) {
+        keptAttrs.push(`src="${escapeHtml(resolved)}"`);
+
+        return true;
+      }
+    }
   }
 
   if (attr.name === "href" && isTrackingOrRecipientUrl(attr.value)) {
@@ -722,7 +749,11 @@ const handleUrlAttr = (
   return false;
 };
 
-const sanitizeTagAttrs = (tagName: string, attrs: readonly ParsedTagAttr[]) => {
+const sanitizeTagAttrs = (
+  tagName: string,
+  attrs: readonly ParsedTagAttr[],
+  publicPagesOrigin?: string | null
+) => {
   let modified = false;
   const keptAttrs: string[] = [];
 
@@ -772,7 +803,7 @@ const sanitizeTagAttrs = (tagName: string, attrs: readonly ParsedTagAttr[]) => {
     }
 
     if (URL_ATTR_NAMES.has(attr.name)) {
-      if (handleUrlAttr(tagName, attr, anchor, keptAttrs)) {
+      if (handleUrlAttr(tagName, attr, anchor, keptAttrs, publicPagesOrigin)) {
         modified = true;
       }
 
@@ -956,7 +987,10 @@ const isAsciiLetterAt = (text: string, index: number) => {
   return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 };
 
-const sanitizeSingleArchivePass = (html: string) => {
+const sanitizeSingleArchivePass = (
+  html: string,
+  publicPagesOrigin?: string | null
+) => {
   const parts: string[] = [];
   const lower = html.toLowerCase();
   let cursor = 0;
@@ -1019,7 +1053,11 @@ const sanitizeSingleArchivePass = (html: string) => {
       continue;
     }
 
-    const { keptAttrs, modified } = sanitizeTagAttrs(tagName, attrs);
+    const { keptAttrs, modified } = sanitizeTagAttrs(
+      tagName,
+      attrs,
+      publicPagesOrigin
+    );
 
     if (modified) {
       const attrString = keptAttrs.length > 0 ? ` ${keptAttrs.join(" ")}` : "";
@@ -1049,11 +1087,14 @@ const sanitizeSingleArchivePass = (html: string) => {
  * elements, inline event handlers, dangerous URL schemes, and Mailquilt
  * subscriber tracking/unsubscribe tokens.
  */
-export const scrubArchivedEmailHtml = (html: string) => {
+export const scrubArchivedEmailHtml = (
+  html: string,
+  options?: { readonly publicPagesOrigin?: string | null | undefined }
+) => {
   let current = html;
 
   for (let pass = 0; pass < 5; pass += 1) {
-    const next = sanitizeSingleArchivePass(current);
+    const next = sanitizeSingleArchivePass(current, options?.publicPagesOrigin);
 
     if (next === current) {
       break;
@@ -1148,6 +1189,7 @@ const PUBLIC_ARCHIVE_MERGE_CONTEXT = {
 export const renderArchivedCampaignContent = (input: {
   readonly html: string;
   readonly preheader: string | null;
+  readonly publicPagesOrigin?: string | null | undefined;
   readonly subject: string;
 }) => {
   const renderedSubject = renderMergeTagsSubject(
@@ -1160,7 +1202,9 @@ export const renderArchivedCampaignContent = (input: {
     PUBLIC_ARCHIVE_MERGE_CONTEXT
   );
 
-  const sanitizedHtml = scrubArchivedEmailHtml(renderedHtml);
+  const sanitizedHtml = scrubArchivedEmailHtml(renderedHtml, {
+    publicPagesOrigin: input.publicPagesOrigin,
+  });
 
   const preheaderText =
     input.preheader === null

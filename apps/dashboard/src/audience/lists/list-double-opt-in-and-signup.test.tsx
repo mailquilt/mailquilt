@@ -44,6 +44,8 @@ const NEWS = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Roast of the month",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 1, subscribed: 10, unsubscribed: 0 },
 };
@@ -136,7 +138,6 @@ describe("List double opt-in and signup form pages", () => {
         subject: "Confirm Roast of the month",
       },
       doubleOptIn: true,
-      name: "Roast of the month",
     });
   });
 

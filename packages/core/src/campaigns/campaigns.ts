@@ -1078,6 +1078,14 @@ const loadOptionalOrganizationRecipientLocale = Effect.gen(
   }
 );
 
+const loadOptionalPublicPagesOrigin = Effect.map(
+  Effect.serviceOption(PublicPagesUrl),
+  Option.match({
+    onNone: () => null,
+    onSome: (url) => url.origin,
+  })
+);
+
 const decodeCampaignDocument = Schema.decodeUnknownOption(TemplateDocument);
 
 const ensureCampaignHtmlWithinLimit = (html: string) =>
@@ -1231,11 +1239,13 @@ const prepareContentAbVariant = <R>(
       variant.markdown !== null
     ) {
       const brand = yield* getBrand;
+      const publicPagesOrigin = yield* loadOptionalPublicPagesOrigin;
 
       const html = yield* ensureCampaignHtmlWithinLimit(
         renderMarkdownEmailHtml(variant.markdown, {
           brandKit: brand.brandKit,
           organizationName: brand.name,
+          publicPagesOrigin,
         })
       );
 
@@ -1387,6 +1397,8 @@ const prepareLocaleVariantsDraft = (
     }
 
     let brand: CampaignBrandKitState | undefined;
+    let publicPagesOrigin: string | null = null;
+    let loadedPublicPagesOrigin = false;
     const prepared: CampaignLocaleVariantInputValue[] = [];
 
     for (const variant of rawVariants) {
@@ -1399,10 +1411,16 @@ const prepareLocaleVariantsDraft = (
 
         brand ??= yield* loadOptionalCampaignBrandKit;
 
+        if (!loadedPublicPagesOrigin) {
+          publicPagesOrigin = yield* loadOptionalPublicPagesOrigin;
+          loadedPublicPagesOrigin = true;
+        }
+
         const html = yield* ensureCampaignHtmlWithinLimit(
           renderMarkdownEmailHtml(variant.markdown, {
             brandKit: brand.brandKit,
             organizationName: brand.name,
+            publicPagesOrigin,
           })
         );
 
@@ -1517,11 +1535,13 @@ const prepareCampaignDraft = (draft: typeof CampaignDraft.Type) =>
       syncedDraft.markdown !== undefined
     ) {
       const brand = yield* loadOptionalCampaignBrandKit;
+      const publicPagesOrigin = yield* loadOptionalPublicPagesOrigin;
 
       const html = yield* ensureCampaignHtmlWithinLimit(
         renderMarkdownEmailHtml(syncedDraft.markdown, {
           brandKit: brand.brandKit,
           organizationName: brand.name,
+          publicPagesOrigin,
         })
       );
 
@@ -2147,11 +2167,18 @@ const resolvePreviewHtml = (
   }
 
   if (request.markdown !== undefined && request.markdown !== null) {
-    return ensureCampaignHtmlWithinLimit(
-      renderMarkdownEmailHtml(request.markdown, {
-        brandKit: organization.brandKit,
-        organizationName: organization.name,
-      })
+    const { markdown } = request;
+
+    return loadOptionalPublicPagesOrigin.pipe(
+      Effect.flatMap((publicPagesOrigin) =>
+        ensureCampaignHtmlWithinLimit(
+          renderMarkdownEmailHtml(markdown, {
+            brandKit: organization.brandKit,
+            organizationName: organization.name,
+            publicPagesOrigin,
+          })
+        )
+      )
     );
   }
 

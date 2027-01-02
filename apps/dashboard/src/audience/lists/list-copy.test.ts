@@ -23,6 +23,8 @@ const makeList = (id: string, name: string, doubleOptIn: boolean) =>
     lastImportedAt: null,
     lastSentAt: null,
     name,
+    publicTopicDescription: null,
+    publicTopicEnabled: false,
     signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
   });

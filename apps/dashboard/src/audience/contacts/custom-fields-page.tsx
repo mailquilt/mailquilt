@@ -2,12 +2,12 @@
 import { Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
 import {
   collectSegmentReferences,
-  ContactFieldKey,
   ContactFieldName,
   ContactFieldTypeSchema,
   MAX_CONTACT_FIELD_KEY_LENGTH,
   MAX_CONTACT_FIELD_TEXT_LENGTH,
   MAX_CONTACT_FIELDS,
+  NewContactFieldKey,
 } from "@repo/domain";
 import type {
   ContactField,
@@ -83,7 +83,7 @@ const FIELD_TYPE_HINTS: Partial<Record<ContactFieldType, string>> = {
 };
 
 const NewFieldSchema = Schema.Struct({
-  key: ContactFieldKey,
+  key: NewContactFieldKey,
   name: ContactFieldName,
   type: ContactFieldTypeSchema,
 });

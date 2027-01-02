@@ -1,9 +1,9 @@
 import {
   ContactField,
   ContactFieldIdSchema,
-  ContactFieldKey,
   ContactFieldName,
   ContactFieldTypeSchema,
+  NewContactFieldKey,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -66,7 +66,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
         ],
         params: organizationParams,
         payload: Schema.Struct({
-          key: ContactFieldKey,
+          key: NewContactFieldKey,
           name: ContactFieldName,
           type: ContactFieldTypeSchema,
         }),

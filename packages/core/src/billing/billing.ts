@@ -1012,6 +1012,7 @@ export const createBillingPortal = Effect.gen(function* openBillingPortal() {
 /** Updates an active hosted subscription's Plan, interval, or add-on quantities. */
 export const updateBillingPlan = (input: {
   readonly billingInterval: BillingInterval;
+  readonly expectedUpdatedAt?: DateTime.Utc | undefined;
   readonly extraBurstBlocks?: number | undefined;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
@@ -1038,6 +1039,16 @@ export const updateBillingPlan = (input: {
     yield* requireBillingAccountTwoFactor(record.value, user);
 
     const { account, providerSubscriptionId } = record.value;
+
+    if (
+      input.expectedUpdatedAt !== undefined &&
+      DateTime.toEpochMillis(account.updatedAt) !==
+        DateTime.toEpochMillis(input.expectedUpdatedAt)
+    ) {
+      return yield* new BillingPlanChangeNotAllowed({
+        detail: BILLING_CONCURRENT_UPDATE_DETAIL,
+      });
+    }
 
     if (
       providerSubscriptionId === null ||

@@ -27,6 +27,8 @@ export const LIST_ROAST = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Morning Roast Dispatch",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 120, unsubscribed: 0 },
 };

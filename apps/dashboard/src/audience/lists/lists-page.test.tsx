@@ -194,7 +194,6 @@ describe("lists page", () => {
       screen.findByText("Renamed to Weekly roast notes")
     ).resolves.toBeTruthy();
     expect(renamedPayload).toStrictEqual({
-      doubleOptIn: false,
       name: "Weekly roast notes",
     });
   });

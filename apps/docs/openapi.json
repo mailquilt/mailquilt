@@ -6922,6 +6922,9 @@
                     "type": "string",
                     "enum": ["monthly", "annual"]
                   },
+                  "expectedUpdatedAt": {
+                    "type": "string"
+                  },
                   "extraBurstBlocks": {
                     "type": "integer",
                     "minimum": 0,
@@ -17063,7 +17066,6 @@
                     "type": "boolean"
                   }
                 },
-                "required": ["doubleOptIn", "name"],
                 "additionalProperties": false
               }
             }
@@ -67941,12 +67943,14 @@
           "clickProfilingAllowed",
           "createdAt",
           "email",
+          "emailFrequency",
           "engagement",
           "fields",
           "id",
           "locale",
           "openPixelAllowed",
           "optedOutAt",
+          "snoozedUntil",
           "subscriptions",
           "suppression",
           "tags"
@@ -68180,9 +68184,13 @@
           "unsubscribed",
           "opened",
           "clicked",
+          "humanOpened",
+          "humanClicked",
           "lastSentAt",
           "lastOpenedAt",
-          "lastClickedAt"
+          "lastClickedAt",
+          "lastHumanOpenedAt",
+          "lastHumanClickedAt"
         ],
         "additionalProperties": false,
         "description": "Contact Engagement schema."
@@ -69272,6 +69280,8 @@
           "name",
           "doubleOptIn",
           "confirmationEmail",
+          "publicTopicEnabled",
+          "publicTopicDescription",
           "signupFormUrl",
           "lastImportedAt",
           "lastSentAt",
@@ -73260,10 +73270,16 @@
           "trackingDomain",
           "trackingDomainVerifiedAt",
           "trackingDomainLastCheck",
+          "publicPagesDomain",
+          "publicPagesDomainVerifiedAt",
+          "publicPagesDomainLastCheck",
           "suspendedAt",
           "suspendedReason",
           "requireTwoFactor",
           "trackingPrivacyProfile",
+          "snoozePresetsDays",
+          "preferenceCenterShowFrequency",
+          "preferenceCenterShowBrandLogo",
           "ownBillingAccount",
           "role"
         ],

@@ -28,6 +28,8 @@ const NEWS = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Weekly news",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 2, unsubscribed: 0 },
 };
@@ -44,7 +46,11 @@ const NO_ENGAGEMENT = {
   bounced: 0,
   clicked: 0,
   complained: 0,
+  humanClicked: 0,
+  humanOpened: 0,
   lastClickedAt: null,
+  lastHumanClickedAt: null,
+  lastHumanOpenedAt: null,
   lastOpenedAt: null,
   lastSentAt: null,
   opened: 0,
@@ -55,6 +61,7 @@ const NO_ENGAGEMENT = {
 const ADA = {
   createdAt: "2026-11-21T09:00:00.000Z",
   email: "ada@example.com",
+  emailFrequency: "all",
   engagement: NO_ENGAGEMENT,
   addressFlags: [],
   addressVerificationStatus: null,
@@ -64,6 +71,7 @@ const ADA = {
   optedOutAt: null,
   openPixelAllowed: null,
   clickProfilingAllowed: null,
+  snoozedUntil: null,
   subscriptions: [
     {
       consentExpiresAt: null,

@@ -35,6 +35,7 @@ import {
 import { Route as ContactsRoute } from "../../routes/_app/contacts/index.tsx";
 import { createTestQueryClient } from "../../test-query-client.ts";
 import { server } from "../../test-setup.ts";
+import { makeContactFixture, makeListFixture } from "../audience.fixture.ts";
 import { WRAP_POINT } from "../format.ts";
 import { consistentSearch, decodeContactSearch } from "./contact-search.ts";
 import type { ContactSearch } from "./contact-search.ts";
@@ -52,22 +53,10 @@ const SwitchToBolt = () => {
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
-const NEWS = {
-  confirmationEmail: {
-    body: "Confirm that you want to receive emails from this list. If you didn’t ask to join, you can ignore this email.",
-    buttonLabel: "Confirm subscription",
-    providerConnectionId: null,
-    subject: "Confirm your subscription",
-  },
-  createdAt: "2026-11-02T09:00:00.000Z",
-  doubleOptIn: false,
-  id: "lst_01h455vb4pex5vsknk084sn02q",
-  lastImportedAt: null,
-  lastSentAt: null,
-  name: "Weekly news",
+const NEWS = makeListFixture({
   signupFormUrl: null,
   subscriptions: { pending: 1, subscribed: 1, unsubscribed: 1 },
-};
+});
 
 const UPDATES = {
   ...NEWS,
@@ -88,35 +77,9 @@ const subscribed = (listId: string, status: string) => ({
   updatedAt: "2026-11-20T09:00:00.000Z",
 });
 
-const NO_ENGAGEMENT = {
-  bounced: 0,
-  clicked: 0,
-  complained: 0,
-  lastClickedAt: null,
-  lastOpenedAt: null,
-  lastSentAt: null,
-  opened: 0,
-  sent: 0,
-  unsubscribed: 0,
-};
-
-const ADA = {
-  createdAt: "2026-11-21T09:00:00.000Z",
-  email: "ada@example.com",
-  engagement: NO_ENGAGEMENT,
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
-  fields: {},
-  id: "cnt_01h455vb4pex5vsknk084sn02q",
-  optedOutAt: null,
-  openPixelAllowed: null,
-  clickProfilingAllowed: null,
+const ADA = makeContactFixture({
   subscriptions: [subscribed(NEWS.id, "subscribed")],
-  suppression: null,
-  tags: [],
-  locale: null,
-};
+});
 
 const ALAN = {
   ...ADA,

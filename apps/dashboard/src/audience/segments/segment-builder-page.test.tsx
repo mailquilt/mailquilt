@@ -26,6 +26,8 @@ const WEEKLY_LIST = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Weekly Roast",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 42, unsubscribed: 0 },
 };
@@ -51,11 +53,16 @@ const ADA_CONTACT = {
   addressVerifiedAt: null,
   createdAt: "2026-11-10T09:00:00.000Z",
   email: "ada@lovelace.example",
+  emailFrequency: "all",
   engagement: {
     bounced: 0,
     clicked: 2,
     complained: 0,
+    humanClicked: 2,
+    humanOpened: 5,
     lastClickedAt: "2026-12-15T09:00:00.000Z",
+    lastHumanClickedAt: "2026-12-15T09:00:00.000Z",
+    lastHumanOpenedAt: "2026-12-16T09:00:00.000Z",
     lastOpenedAt: "2026-12-16T09:00:00.000Z",
     lastSentAt: "2026-12-15T08:00:00.000Z",
     opened: 5,
@@ -67,6 +74,7 @@ const ADA_CONTACT = {
   optedOutAt: null,
   openPixelAllowed: null,
   clickProfilingAllowed: null,
+  snoozedUntil: null,
   subscriptions: [
     {
       consentExpiresAt: null,

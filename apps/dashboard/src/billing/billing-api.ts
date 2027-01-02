@@ -10,7 +10,9 @@ import type {
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Query, QueryClient } from "@tanstack/react-query";
+import type { DateTime } from "effect";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, updateQueryData } from "../api.ts";
 
 const billingQueryKey = (organizationId: OrganizationId) =>
@@ -130,6 +132,7 @@ export const useUpdateBillingPlan = (organizationId: OrganizationId) => {
   return useMutation({
     mutationFn: (payload: {
       readonly billingInterval: BillingInterval;
+      readonly expectedUpdatedAt?: DateTime.Utc;
       readonly extraBurstBlocks?: number;
       readonly extraOrganizations: number;
       readonly extraVolumeBlocks: number;
@@ -141,6 +144,11 @@ export const useUpdateBillingPlan = (organizationId: OrganizationId) => {
           payload,
         })
       ),
+    onError: (error) => {
+      if (isApiErrorTag(error, "BillingPlanChangeNotAllowed")) {
+        void invalidateAllBillingQueries(queryClient);
+      }
+    },
     onSuccess: async (updated: OrganizationBilling) => {
       await updateQueryData<OrganizationBilling>(
         queryClient,

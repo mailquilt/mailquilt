@@ -161,8 +161,8 @@ interface ListUpdateValues {
   confirmationButtonLabel?: string;
   confirmationProviderConnectionId?: string | null;
   confirmationSubject?: string;
-  doubleOptIn: boolean;
-  name: string;
+  doubleOptIn?: boolean;
+  name?: string;
   publicTopicDescription?: string | null;
   publicTopicEnabled?: boolean;
   updatedAt: ReturnType<typeof sql>;
@@ -868,10 +868,16 @@ export const ListsLive = Layer.effect(
               );
 
               const values: ListUpdateValues = {
-                doubleOptIn: changes.doubleOptIn,
-                name: changes.name,
                 updatedAt: sql`now()`,
               };
+
+              if (changes.doubleOptIn !== undefined) {
+                values.doubleOptIn = changes.doubleOptIn;
+              }
+
+              if (changes.name !== undefined) {
+                values.name = changes.name;
+              }
 
               if (confirmation?.subject !== undefined) {
                 values.confirmationSubject = confirmation.subject;

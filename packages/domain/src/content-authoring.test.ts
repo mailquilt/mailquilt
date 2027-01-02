@@ -14,6 +14,7 @@ import {
   UtmConfigInputSchema,
 } from "./campaigns/utm-config.ts";
 import {
+  absolutizePublicAssetUrl,
   BRAND_KIT_FONT_FAMILIES,
   BrandKitSchema,
   DEFAULT_BRAND_KIT,
@@ -131,6 +132,85 @@ describe(renderMarkdownEmailHtml, () => {
     assert.include(html, "<th");
     assert.include(html, "<blockquote");
     assert.include(html, "https://docs.example.com");
+  });
+
+  it("resolves uploaded /images/... paths in Brand Kit logo and inline Markdown images against publicPagesOrigin while preserving https URLs and rejecting unsafe schemes", () => {
+    const scriptScheme = ["java", "script:"].join("");
+
+    assert.strictEqual(
+      absolutizePublicAssetUrl(
+        "/images/org_1/img_1",
+        "https://pages.example.com/"
+      ),
+      "https://pages.example.com/images/org_1/img_1"
+    );
+    assert.strictEqual(
+      absolutizePublicAssetUrl("/images/org_1/img_1"),
+      "/images/org_1/img_1"
+    );
+    assert.strictEqual(
+      absolutizePublicAssetUrl(
+        "https://cdn.example.com/logo.png",
+        "https://pages.example.com"
+      ),
+      "https://cdn.example.com/logo.png"
+    );
+    assert.isNull(
+      absolutizePublicAssetUrl(
+        `${scriptScheme}alert(1)`,
+        "https://pages.example.com"
+      )
+    );
+    assert.isNull(
+      absolutizePublicAssetUrl(
+        "/images/org_1/../secret",
+        "https://pages.example.com"
+      )
+    );
+    assert.isNull(
+      absolutizePublicAssetUrl(
+        "data:image/svg+xml,<svg/>",
+        "https://pages.example.com"
+      )
+    );
+
+    const md = [
+      "![Hero](/images/org_1/img_1)",
+      "![External](https://cdn.example.com/photo.png)",
+      `![Bad](${scriptScheme}alert(1))`,
+    ].join("\n\n");
+
+    const deliveredHtml = renderMarkdownEmailHtml(md, {
+      brandKit: {
+        ...DEFAULT_BRAND_KIT,
+        logoUrl: "/images/org_1/logo_1",
+      },
+      organizationName: "Acme Mail",
+      publicPagesOrigin: "https://pages.example.com",
+    });
+
+    assert.include(
+      deliveredHtml,
+      'src="https://pages.example.com/images/org_1/logo_1"'
+    );
+    assert.include(
+      deliveredHtml,
+      'src="https://pages.example.com/images/org_1/img_1"'
+    );
+    assert.include(deliveredHtml, 'src="https://cdn.example.com/photo.png"');
+    assert.notInclude(deliveredHtml, 'src="/images/');
+    assert.notInclude(deliveredHtml, scriptScheme);
+
+    const previewHtml = renderMarkdownEmailHtml(md, {
+      brandKit: {
+        ...DEFAULT_BRAND_KIT,
+        logoUrl: "/images/org_1/logo_1",
+      },
+      organizationName: "Acme Mail",
+    });
+
+    assert.include(previewHtml, 'src="/images/org_1/logo_1"');
+    assert.include(previewHtml, 'src="/images/org_1/img_1"');
   });
 
   it("escapes raw HTML and strips dangerous URL schemes (XSS-safe)", () => {

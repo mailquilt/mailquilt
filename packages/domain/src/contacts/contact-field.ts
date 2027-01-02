@@ -26,10 +26,14 @@ export const MAX_CONTACT_SEARCH_LENGTH = 254;
 // WARNING: Either ASCII case passes the pattern so a typed client can send a key as typed; decoding trims and lowercases it.
 const CONTACT_FIELD_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*$/u;
 
-const RESERVED_CONTACT_FIELD_KEYS = new Set([
+const LEGACY_RESERVED_CONTACT_FIELD_KEYS = new Set([
   "email",
   "created_at",
   "opted_out_at",
+]);
+
+const RESERVED_CONTACT_FIELD_KEYS = new Set([
+  ...LEGACY_RESERVED_CONTACT_FIELD_KEYS,
   "snoozed_until",
   "email_frequency",
 ]);
@@ -56,6 +60,10 @@ export type ContactFieldType = typeof ContactFieldTypeSchema.Type;
  * A custom field's stable key, such as `company` or `plan_tier`. Spaces around
  * it are trimmed, and it's lowercased. Keys start with an ASCII letter and
  * contain only lowercase letters, digits and underscores.
+ *
+ * Allows legacy stored keys (`snoozed_until`, `email_frequency`) created before
+ * v0.14.0 so upgraded Organizations can keep reading, exporting, and deleting
+ * them; use {@link NewContactFieldKey} when creating new custom fields.
  */
 export const ContactFieldKey = Schema.Trim.pipe(
   Schema.decodeTo(
@@ -68,13 +76,24 @@ export const ContactFieldKey = Schema.Trim.pipe(
         message:
           "Start with a letter and use only lowercase letters, numbers and underscores.",
       }),
-      Schema.makeFilter((key) => !RESERVED_CONTACT_FIELD_KEYS.has(key), {
+      Schema.makeFilter((key) => !LEGACY_RESERVED_CONTACT_FIELD_KEYS.has(key), {
         message:
-          "That key is reserved for a built-in Contact column (email, created_at, opted_out_at, snoozed_until, email_frequency).",
+          "That key is reserved for a built-in Contact column (email, created_at, opted_out_at).",
       })
     ),
     SchemaTransformation.toLowerCase()
   )
+);
+
+/**
+ * Write-time validation for creating a new custom field key. Rejects all
+ * built-in Contact columns, including `snoozed_until` and `email_frequency`.
+ */
+export const NewContactFieldKey = ContactFieldKey.check(
+  Schema.makeFilter((key) => !RESERVED_CONTACT_FIELD_KEYS.has(key), {
+    message:
+      "That key is reserved for a built-in Contact column (email, created_at, opted_out_at, snoozed_until, email_frequency).",
+  })
 );
 
 /** What a custom field is called in the UI. Spaces around it are trimmed. */

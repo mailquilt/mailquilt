@@ -16,6 +16,7 @@ import {
 } from "../../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../../test-query-client.ts";
 import { server } from "../../test-setup.ts";
+import { makeContactFixture, makeListFixture } from "../audience.fixture.ts";
 import { ContactDetailPage } from "./contact-detail-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -31,22 +32,12 @@ const decodeContactUpdate = Schema.decodeUnknownSync(
 
 const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q");
 
-const WEEKLY_LIST = {
-  confirmationEmail: {
-    body: "Confirm your subscription.",
-    buttonLabel: "Confirm subscription",
-    providerConnectionId: null,
-    subject: "Confirm your subscription",
-  },
+const WEEKLY_LIST = makeListFixture({
   createdAt: "2026-03-01T09:00:00.000Z",
-  doubleOptIn: false,
-  id: "lst_01h455vb4pex5vsknk084sn02q",
-  lastImportedAt: null,
-  lastSentAt: null,
   name: "Weekly roast notes",
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 12, unsubscribed: 1 },
-};
+});
 
 const WHOLESALE_LIST = {
   ...WEEKLY_LIST,
@@ -91,8 +82,6 @@ const WHOLESALE_TAG = {
   name: "Wholesale",
 };
 
-const EMPTY_TRACKING = { clickProfilingAllowed: null, openPixelAllowed: null };
-
 const makeSub = (
   list: { readonly id: string; readonly name: string },
   status: "pending" | "subscribed" | "unsubscribed",
@@ -110,18 +99,18 @@ const makeSub = (
   updatedAt,
 });
 
-const ACTIVE_CONTACT = {
-  ...EMPTY_TRACKING,
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
+const ACTIVE_CONTACT = makeContactFixture({
   createdAt: "2026-03-18T09:00:00.000Z",
   email: "maya.lin@fernhillcoffee.com",
   engagement: {
     bounced: 0,
     clicked: 6,
     complained: 0,
+    humanClicked: 6,
+    humanOpened: 14,
     lastClickedAt: "2026-11-09T09:00:00.000Z",
+    lastHumanClickedAt: "2026-11-09T09:00:00.000Z",
+    lastHumanOpenedAt: "2026-11-14T09:00:00.000Z",
     lastOpenedAt: "2026-11-14T09:00:00.000Z",
     lastSentAt: "2026-11-14T09:00:00.000Z",
     opened: 14,
@@ -130,7 +119,6 @@ const ACTIVE_CONTACT = {
   },
   fields: { city: "Portland", first_name: "Maya" },
   id: CONTACT_ID,
-  optedOutAt: null,
   subscriptions: [
     makeSub(WEEKLY_LIST, "subscribed", "2026-03-18T09:00:00.000Z"),
     makeSub(WHOLESALE_LIST, "pending", "2026-11-12T09:00:00.000Z"),
@@ -141,30 +129,14 @@ const ACTIVE_CONTACT = {
       "2026-10-14T09:00:00.000Z"
     ),
   ],
-  suppression: null,
   tags: [{ id: VIP_TAG.id, name: VIP_TAG.name }],
-  locale: null,
-};
+});
 
-const EMPTY_CONTACT = {
-  ...ACTIVE_CONTACT,
+const EMPTY_CONTACT = makeContactFixture({
   createdAt: "2026-11-20T09:00:00.000Z",
   email: "new@fernhillcoffee.com",
-  engagement: {
-    bounced: 0,
-    clicked: 0,
-    complained: 0,
-    lastClickedAt: null,
-    lastOpenedAt: null,
-    lastSentAt: null,
-    opened: 0,
-    sent: 0,
-    unsubscribed: 0,
-  },
-  fields: {},
-  subscriptions: [],
-  tags: [],
-};
+  id: CONTACT_ID,
+});
 
 const BLOCKED_CONTACT = {
   ...ACTIVE_CONTACT,

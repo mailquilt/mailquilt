@@ -43,6 +43,8 @@ export const ROAST = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Roast of the month",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 3, unsubscribed: 0 },
 };
@@ -55,6 +57,8 @@ export const OFFERS = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Offers",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 40, unsubscribed: 2 },
 };

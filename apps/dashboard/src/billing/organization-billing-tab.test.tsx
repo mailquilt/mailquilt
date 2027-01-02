@@ -11,7 +11,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,10 @@ import {
   OWNER_ORG,
   TEST_BILLING_USER as TEST_ACCOUNT,
 } from "./test-billing.ts";
+
+const decodeUpdateBillingPlanInput = Schema.decodeUnknownSync(
+  Schema.toCodecJson(UpdateBillingPlanInput)
+);
 
 const AGENCY_BREAKDOWN_10 = (
   [
@@ -267,9 +271,7 @@ describe("Organization Billing tab", () => {
         })
       ),
       http.put(`${BILLING_URL}/plan`, async ({ request }) => {
-        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
-          await request.json()
-        );
+        const body = decodeUpdateBillingPlanInput(await request.json());
 
         saved.resolve(body);
 
@@ -330,6 +332,7 @@ describe("Organization Billing tab", () => {
 
     await expect(saved.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      expectedUpdatedAt: DateTime.makeUnsafe(baseAccount.updatedAt),
       extraBurstBlocks: 0,
       extraOrganizations: 7,
       extraVolumeBlocks: 0,
@@ -353,9 +356,7 @@ describe("Organization Billing tab", () => {
         })
       ),
       http.put(`${BILLING_URL}/plan`, async ({ request }) => {
-        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
-          await request.json()
-        );
+        const body = decodeUpdateBillingPlanInput(await request.json());
 
         saved.resolve(body);
 
@@ -392,6 +393,7 @@ describe("Organization Billing tab", () => {
 
     await expect(saved.promise).resolves.toStrictEqual({
       billingInterval: "annual",
+      expectedUpdatedAt: DateTime.makeUnsafe(baseAccount.updatedAt),
       extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 0,
@@ -420,9 +422,7 @@ describe("Organization Billing tab", () => {
         })
       ),
       http.put(`${BILLING_URL}/plan`, async ({ request }) => {
-        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
-          await request.json()
-        );
+        const body = decodeUpdateBillingPlanInput(await request.json());
 
         saved.resolve(body);
 
@@ -466,6 +466,7 @@ describe("Organization Billing tab", () => {
 
     await expect(saved.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
+      expectedUpdatedAt: DateTime.makeUnsafe(baseAccount.updatedAt),
       extraBurstBlocks: 0,
       extraOrganizations: 0,
       extraVolumeBlocks: 2,
@@ -670,9 +671,7 @@ describe("Organization Billing tab", () => {
         )
       ),
       http.put(`${BILLING_URL}/plan`, async ({ request }) => {
-        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
-          await request.json()
-        );
+        const body = decodeUpdateBillingPlanInput(await request.json());
 
         return HttpResponse.json(
           billingPayload({
