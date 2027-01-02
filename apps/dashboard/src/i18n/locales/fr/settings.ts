@@ -248,7 +248,7 @@ export const frSettings = {
   billingUsageByOrgTitle: "Utilisation par organisation",
   billingViewCampaignReportsAction: "Voir les rapports de campagne",
   billingViewPastInvoicesAction: "Voir les factures passées",
-  billingViewSuppressionsAction: "Voir les suppressions",
+  billingViewSuppressionsAction: "Voir la liste de blocage",
   billingVolumeDesc:
     "Chaque bloc ajoute 10 000 000 e-mails/mois à 150 $/mois (1 500 $/an), au prorata via Creem.",
   billingVolumeErrorFallback:

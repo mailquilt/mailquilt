@@ -196,7 +196,7 @@ export const ptSending = {
     "Fluxos em etapas que respondem a gatilhos e enviam e-mails pelo seu provedor.",
   automationsPageTitle: "Automações",
   automationsPausedNotice:
-    "Novos contatos não entrarão e contatos em espera continuam pausados até você retomar.",
+    "Novos contatos não entrarão e contatos em espera continuam pausados até você retomar. As esperas decorridas são executadas ao retomar.",
   automationsRenameDialogDescription:
     "Escolha um novo nome para esta automação.",
   automationsRenameDialogTitle: "Renomear automação",

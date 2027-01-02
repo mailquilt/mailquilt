@@ -47,7 +47,7 @@ export const frShell = {
   navNewCampaign: "Nouvelle campagne",
   navProviders: "Fournisseurs",
   navSegments: "Segments",
-  navSuppressions: "Suppressions",
+  navSuppressions: "Liste de blocage",
   navTags: "Étiquettes",
   navTemplates: "Modèles",
   navPublicPagesDomain: "Domaine des pages publiques",

@@ -194,7 +194,7 @@ export const esSending = {
     "Flujos multipaso que responden a disparadores y envían correos a través de tu proveedor.",
   automationsPageTitle: "Automatizaciones",
   automationsPausedNotice:
-    "No entrarán nuevos contactos y quienes esperan permanecerán en pausa hasta reanudar.",
+    "No entrarán nuevos contactos y quienes esperan permanecerán en pausa hasta reanudar. Las esperas transcurridas se ejecutarán al reanudar.",
   automationsRenameDialogDescription:
     "Elige un nuevo nombre para esta automatización.",
   automationsRenameDialogTitle: "Renombrar automatización",

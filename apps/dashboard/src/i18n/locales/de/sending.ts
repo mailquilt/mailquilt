@@ -194,7 +194,7 @@ export const deSending = {
     "Mehrstufige Flows, die auf Auslöser reagieren und E-Mails über deinen Anbieter senden.",
   automationsPageTitle: "Automationen",
   automationsPausedNotice:
-    "Neue Kontakte starten nicht, und wartende Kontakte pausieren bis zur Fortsetzung.",
+    "Neue Kontakte starten nicht, und wartende Kontakte pausieren bis zur Fortsetzung. Abgelaufene Wartezeiten werden nach der Fortsetzung ausgeführt.",
   automationsRenameDialogDescription:
     "Wähle einen neuen Namen für diese Automation.",
   automationsRenameDialogTitle: "Automation umbenennen",
