@@ -1,6 +1,7 @@
 import type {
   ContactFieldType,
   ContactId,
+  EmailFrequency,
   ListId,
   OrganizationId,
   SegmentDefinition,
@@ -320,6 +321,22 @@ const compileOptedOutPredicate: PredicateCompiler<"opted_out"> = (
   predicate.value
     ? sql`${contactAlias}.opted_out_at is not null`
     : sql`${contactAlias}.opted_out_at is null`;
+
+const compileSnoozedPredicate: PredicateCompiler<"snoozed"> = (
+  predicate,
+  { contactAlias }
+) =>
+  predicate.value
+    ? sql`(${contactAlias}.snoozed_until is not null and ${contactAlias}.snoozed_until > now())`
+    : sql`(${contactAlias}.snoozed_until is null or ${contactAlias}.snoozed_until <= now())`;
+
+const compileEmailFrequencyPredicate: PredicateCompiler<"email_frequency"> = (
+  predicate,
+  { contactAlias }
+) =>
+  predicate.operator === "eq"
+    ? sql`${contactAlias}.email_frequency = ${predicate.value}`
+    : sql`${contactAlias}.email_frequency <> ${predicate.value}`;
 
 const compileOpenPixelAllowedPredicate: PredicateCompiler<
   "open_pixel_allowed"
@@ -839,6 +856,23 @@ const listSubscriptionStatusCondition = (operator: string) =>
     ? activeSubscriptionCondition()
     : sql`s.status = ${operator}`;
 
+const compilePositivePreferenceSelect = (
+  predicate: SegmentPredicate,
+  organizationId: OrganizationId
+) => {
+  if (predicate.kind === "snoozed" && predicate.value) {
+    return sql`select c_sn.id as contact_id from contacts c_sn where c_sn.organization_id = ${organizationId} and c_sn.snoozed_until is not null and c_sn.snoozed_until > now()`;
+  }
+
+  if (
+    predicate.kind === "email_frequency" &&
+    predicate.operator === "eq" &&
+    predicate.value !== "all"
+  ) {
+    return sql`select c_ef.id as contact_id from contacts c_ef where c_ef.organization_id = ${organizationId} and c_ef.email_frequency = ${predicate.value}`;
+  }
+};
+
 const compilePositiveContactIdSelect = (
   predicate: SegmentPredicate,
   context: SegmentCompileContext
@@ -910,6 +944,8 @@ const compilePositiveContactIdSelect = (
   if (predicate.kind === "address_flag" || predicate.kind === "email") {
     return compilePositiveAddressFlagOrEmailSelect(predicate, context);
   }
+
+  return compilePositivePreferenceSelect(predicate, organizationId);
 };
 
 const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
@@ -918,6 +954,7 @@ const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   consent_expires_within_days: compileConsentExpiresWithinDaysPredicate,
   contact_date: compileContactDatePredicate,
   email: compileEmailPredicate,
+  email_frequency: compileEmailFrequencyPredicate,
   engagement: compileEngagementPredicate,
   event: compileEventPredicate,
   field: compileFieldPredicate,
@@ -927,6 +964,7 @@ const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
   click_profiling_allowed: compileClickProfilingAllowedPredicate,
   open_pixel_allowed: compileOpenPixelAllowedPredicate,
   opted_out: compileOptedOutPredicate,
+  snoozed: compileSnoozedPredicate,
   tag: compileTagPredicate,
 };
 
@@ -1193,15 +1231,19 @@ export const validateSegmentReferences = (
 const notSuppressedContactSql = (orgExpr: SQL, alias: SQL) =>
   sql`and not exists (select 1 from suppressions x where x.organization_id = ${orgExpr} and lower(x.email) = lower(${alias}.email)) and (${alias}.email_hash is null or not exists (select 1 from suppressions x where x.organization_id = ${orgExpr} and x.email_hash is not null and x.email_hash = ${alias}.email_hash))`;
 
+const activeNotSnoozedCondition = (alias: SQL) =>
+  sql`(${alias}.snoozed_until is null or ${alias}.snoozed_until <= now())`;
+
 /**
  * Shared consent & deliverability gate for an emailable Contact: at least one
- * `subscribed` Subscription, no Opt-out, and no Suppression.
+ * `subscribed` Subscription, no Opt-out, not actively snoozed, and no Suppression.
  */
 export const emailableContactCondition = (
   organizationId: OrganizationId,
   contactAlias: SQL
 ) => sql`
   ${contactAlias}.opted_out_at is null
+  and ${activeNotSnoozedCondition(contactAlias)}
   and exists (
     select 1 from subscriptions s
     where s.organization_id = ${organizationId}
@@ -1361,13 +1403,15 @@ const compileCampaignTargetClause = ({
  * recipient counts, recipient snapshots (`startSending` / `schedule`), and
  * pre-send per-recipient consent re-checks (`claim`).
  *
- * Every matched Contact must have no Opt-out and no Suppression. Contacts
- * matched via a Segment must ALSO hold at least one `subscribed` Subscription
- * (even when the Campaign targets zero explicit Lists).
+ * Every matched Contact must have no Opt-out, no active Contact Snooze
+ * (`snoozed_until > now()`), and no Suppression. Contacts matched via a
+ * Segment must ALSO hold at least one `subscribed` Subscription (even when
+ * the Campaign targets zero explicit Lists).
  */
 export const campaignRecipientsSql = ({
   applyExclusions,
   candidateContactIds,
+  emailFrequency,
   excludedListIds,
   excludedSegments,
   fieldsByKey,
@@ -1377,6 +1421,7 @@ export const campaignRecipientsSql = ({
 }: {
   readonly applyExclusions: boolean;
   readonly candidateContactIds?: readonly ContactId[] | undefined;
+  readonly emailFrequency?: EmailFrequency | undefined;
   readonly excludedListIds: readonly ListId[];
   readonly excludedSegments: readonly SegmentDefinition[];
   readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
@@ -1437,14 +1482,21 @@ export const campaignRecipientsSql = ({
       ? sql``
       : sql`and ${sql.join(exclusionClauses, sql` and `)}`;
 
+  const frequencySql =
+    emailFrequency === undefined
+      ? sql``
+      : sql`and c.email_frequency = ${emailFrequency}`;
+
   if (candidateIdsParam === null) {
     return sql`
     select c.id, c.email, c.email_hash
     from contacts c
     where c.organization_id = ${organizationId}
       and c.opted_out_at is null
+      and ${activeNotSnoozedCondition(contactAlias)}
       and ${targetClause}
       ${exclusionSql}
+      ${frequencySql}
       ${notSuppressedContactSql(sql`c.organization_id`, sql`c`)}
   `;
   }
@@ -1456,8 +1508,102 @@ export const campaignRecipientsSql = ({
     where c.id = any(${candidateIdsParam})
       and coalesce(c.organization_id, '') = ${organizationId}
       and c.opted_out_at is null
+      and ${activeNotSnoozedCondition(contactAlias)}
       and ${targetClause}
       ${exclusionSql}
+      ${frequencySql}
+      ${notSuppressedContactSql(sql`c.organization_id`, sql`c`)}
+  `;
+};
+
+/**
+ * Counts eligible Campaign recipients alongside otherwise-eligible Contacts
+ * currently excluded by an active Snooze (`snoozed_until > now()`) in a single
+ * pass using the exact same targeting, exclusion, frequency, and suppression
+ * predicates as `campaignRecipientsSql`.
+ */
+export const campaignRecipientSummarySql = ({
+  applyExclusions,
+  emailFrequency,
+  excludedListIds,
+  excludedSegments,
+  fieldsByKey,
+  listIds,
+  organizationId,
+  targetSegments,
+}: {
+  readonly applyExclusions: boolean;
+  readonly emailFrequency?: EmailFrequency | undefined;
+  readonly excludedListIds: readonly ListId[];
+  readonly excludedSegments: readonly SegmentDefinition[];
+  readonly fieldsByKey: ReadonlyMap<string, ResolvedSegmentField>;
+  readonly listIds: readonly ListId[];
+  readonly organizationId: OrganizationId;
+  readonly targetSegments: readonly SegmentDefinition[];
+}) => {
+  const contactAlias = sql.raw("c");
+
+  const compileContext: SegmentCompileContext = {
+    contactAlias,
+    fieldsByKey,
+    organizationId,
+  };
+
+  const targetClause = compileCampaignTargetClause({
+    candidateIdsParam: null,
+    compileContext,
+    fieldsByKey,
+    listIds,
+    organizationId,
+    targetSegments,
+  });
+
+  const exclusionClauses: SQL[] = [];
+
+  if (applyExclusions && excludedListIds.length > 0) {
+    const excludedListParams = sql.join(
+      excludedListIds.map((id) => sql`${id}`),
+      sql`, `
+    );
+
+    exclusionClauses.push(sql`not exists (
+      select 1 from subscriptions s
+      where s.organization_id = c.organization_id
+        and s.contact_id = c.id
+        and s.list_id in (${excludedListParams})
+    )`);
+  }
+
+  if (applyExclusions && excludedSegments.length > 0) {
+    for (const definition of excludedSegments) {
+      exclusionClauses.push(
+        findUnresolvedSegmentReference(definition) === null
+          ? sql`not coalesce(${compileSegmentDefinition(definition, compileContext)}, false)`
+          : sql`false`
+      );
+    }
+  }
+
+  const exclusionSql =
+    exclusionClauses.length === 0
+      ? sql``
+      : sql`and ${sql.join(exclusionClauses, sql` and `)}`;
+
+  const frequencySql =
+    emailFrequency === undefined
+      ? sql``
+      : sql`and c.email_frequency = ${emailFrequency}`;
+
+  return sql`
+    select
+      (count(*) filter (where ${activeNotSnoozedCondition(contactAlias)}))::int as recipients,
+      (count(*) filter (where c.snoozed_until is not null and c.snoozed_until > now()))::int as snoozed_excluded
+    from contacts c
+    where c.organization_id = ${organizationId}
+      and c.opted_out_at is null
+      and ${targetClause}
+      ${exclusionSql}
+      ${frequencySql}
       ${notSuppressedContactSql(sql`c.organization_id`, sql`c`)}
   `;
 };

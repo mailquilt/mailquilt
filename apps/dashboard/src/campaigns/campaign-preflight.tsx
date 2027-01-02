@@ -779,6 +779,14 @@ const buildAbAudienceCheck = ({
   return null;
 };
 
+const formatSnoozedExcludedNote = (snoozedExcluded: number | undefined) => {
+  if (snoozedExcluded === undefined || snoozedExcluded <= 0) {
+    return null;
+  }
+
+  return `${formatCount(snoozedExcluded)} snoozed ${snoozedExcluded === 1 ? "Contact" : "Contacts"} excluded`;
+};
+
 const buildAudienceCheck = ({
   campaign,
   count,
@@ -788,6 +796,7 @@ const buildAudienceCheck = ({
   lists,
   refusal,
   segments,
+  snoozedExcluded,
 }: {
   readonly campaign: Campaign;
   readonly count: UseQueryResult<number>;
@@ -797,7 +806,10 @@ const buildAudienceCheck = ({
   readonly lists: readonly List[];
   readonly refusal: SendRefusal | undefined;
   readonly segments: readonly Segment[];
+  readonly snoozedExcluded?: number | undefined;
 }) => {
+  const snoozedNote = formatSnoozedExcludedNote(snoozedExcluded);
+
   if (
     (campaign.listIds.length === 0 && campaign.segmentIds.length === 0) ||
     refusal === "audience"
@@ -817,13 +829,18 @@ const buildAudienceCheck = ({
   }
 
   if (counted === 0 || refusal === "nobody") {
+    const baseDescription = nobodyWhy(campaign, lists, segments);
+
     return {
       action: editOrSettingsAction(
         editHref,
         hasSettingsHandler,
         "Choose audience"
       ),
-      description: nobodyWhy(campaign, lists, segments),
+      description:
+        snoozedNote === null
+          ? baseDescription
+          : `${baseDescription} (${snoozedNote}).`,
       id: "audience",
       mark: "fail",
       title: "No one to send to yet",
@@ -854,7 +871,10 @@ const buildAudienceCheck = ({
   }
 
   return {
-    description: `${contacts(counted)} will receive this campaign.`,
+    description:
+      snoozedNote === null
+        ? `${contacts(counted)} will receive this campaign.`
+        : `${contacts(counted)} will receive this campaign (${snoozedNote}).`,
     id: "audience",
     mark: "pass",
     title: "Audience",
@@ -1303,6 +1323,7 @@ const buildPreflightChecks = ({
   publicPagesOrigin,
   refusal,
   segments,
+  snoozedExcluded,
   trackingDomainRequired,
   transactionalDefault,
   trialCap,
@@ -1363,6 +1384,7 @@ const buildPreflightChecks = ({
       lists,
       refusal,
       segments,
+      snoozedExcluded,
     })
   );
 
@@ -1737,6 +1759,7 @@ interface CampaignPreflightProps {
   readonly publicPagesOrigin?: string | null;
   readonly refusal: SendRefusal | undefined;
   readonly segments: readonly Segment[];
+  readonly snoozedExcluded?: number | undefined;
   readonly trackingDomainRequired: boolean;
   readonly transactionalDefault?: ProviderConnection | undefined;
   readonly trialCap?: TrialCapInfo;

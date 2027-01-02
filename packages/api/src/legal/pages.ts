@@ -56,6 +56,7 @@ export const renderAbusePage = (
       )
     ),
     footer,
+    footerVariant: "legal",
     sender: "Mailquilt",
     title: "Report abuse",
   });
@@ -93,6 +94,7 @@ export const renderTermsPage = (footer?: PublicPageFooter) =>
       )
     ),
     footer,
+    footerVariant: "legal",
     sender: "Mailquilt",
     title: "Terms of service",
   });
@@ -155,6 +157,7 @@ export const renderPrivacyPage = (options?: {
           )
     ),
     footer: options?.footer,
+    footerVariant: "legal",
     sender: "Mailquilt",
     title: "Privacy policy",
   });
@@ -213,6 +216,7 @@ export const renderAcceptableUsePage = (footer?: PublicPageFooter) =>
           )
     ),
     footer,
+    footerVariant: "legal",
     sender: "Mailquilt",
     title: "Acceptable use policy",
   });
@@ -401,6 +405,7 @@ export const renderDpaPage = (footer?: PublicPageFooter) =>
       )
     ),
     footer,
+    footerVariant: "legal",
     sender: "Mailquilt",
     title: "Data processing agreement",
   });
@@ -548,6 +553,7 @@ export const renderSubprocessorsPage = (footer?: PublicPageFooter) =>
       )
     ),
     footer,
+    footerVariant: "legal",
     sender: "Mailquilt",
     title: "Subprocessors",
   });

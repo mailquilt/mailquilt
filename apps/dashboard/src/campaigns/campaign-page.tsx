@@ -124,6 +124,7 @@ import {
   useCancelSchedule,
   usePauseCampaign,
   useRecipientCount,
+  useRecipientSnoozedExcluded,
   useRefreshCampaignPages,
   useResumeCampaign,
 } from "./campaigns-api.ts";
@@ -1886,6 +1887,7 @@ const PageBanner = ({
   publicPagesOrigin,
   refusal,
   segments,
+  snoozedExcluded,
   trackingDomainRequired,
   transactionalDefault,
   trialCap,
@@ -1904,6 +1906,7 @@ const PageBanner = ({
   publicPagesOrigin?: string | null;
   refusal: SendRefusal | undefined;
   segments: readonly Segment[];
+  snoozedExcluded?: number | undefined;
   trackingDomainRequired: boolean;
   transactionalDefault?: ProviderConnection | undefined;
   trialCap?: TrialCapInfo;
@@ -1988,6 +1991,7 @@ const PageBanner = ({
         publicPagesOrigin={publicPagesOrigin}
         refusal={refusal}
         segments={segments}
+        snoozedExcluded={snoozedExcluded}
         trackingDomainRequired={trackingDomainRequired}
         transactionalDefault={transactionalDefault}
         trialCap={trialCap}
@@ -2820,6 +2824,7 @@ const CampaignView = ({
   organization,
   publicPagesOrigin,
   segments,
+  snoozedExcluded,
   trackingDomainRequired,
   trialCap,
 }: {
@@ -2836,6 +2841,7 @@ const CampaignView = ({
   organization: Organization;
   publicPagesOrigin?: string | null;
   segments: readonly Segment[];
+  snoozedExcluded?: number | undefined;
   trackingDomainRequired: boolean;
   trialCap?: TrialCapInfo;
 }) => {
@@ -3248,6 +3254,7 @@ const CampaignView = ({
             publicPagesOrigin={publicPagesOrigin}
             refusal={refusal}
             segments={segments}
+            snoozedExcluded={snoozedExcluded}
             trackingDomainRequired={trackingDomainRequired}
             transactionalDefault={connections.find(
               (candidate) => candidate.defaultForTransactional
@@ -3665,10 +3672,13 @@ export const CampaignPage = ({
 
   const hasTargets = hasCampaignTargets(campaign.data);
 
-  const count = useRecipientCount(
+  const audience = audienceOf(campaign.data);
+
+  const count = useRecipientCount(organization.id, audience, unsent);
+
+  const snoozedExcluded = useRecipientSnoozedExcluded(
     organization.id,
-    audienceOf(campaign.data),
-    unsent
+    audience
   );
 
   const toasts = useConfirmationToast();
@@ -3883,6 +3893,7 @@ export const CampaignPage = ({
       organization={organization}
       publicPagesOrigin={instanceStatus.data?.publicPagesOrigin ?? null}
       segments={segments.data}
+      snoozedExcluded={snoozedExcluded.data}
       trackingDomainRequired={instanceStatus.data?.hosted === true}
       trialCap={resolveTrialCap(billing.data)}
     />

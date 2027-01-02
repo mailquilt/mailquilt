@@ -56,6 +56,7 @@ export type AttributeId =
   | "contact_date:created_at"
   | "contact_date:subscribed_at"
   | "email"
+  | "email_frequency"
   | "event"
   | "legal_basis"
   | "list_subscription"
@@ -64,6 +65,7 @@ export type AttributeId =
   | "open_pixel_allowed"
   | "click_profiling_allowed"
   | "opted_out"
+  | "snoozed"
   | "engagement:sent_count"
   | "engagement:opened_count"
   | "engagement:clicked_count"
@@ -284,6 +286,7 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["email", "Email"],
   ["engagement:clicked_count", "Links clicked"],
   ["engagement:last_clicked_at", "Last clicked"],
+  ["email_frequency", "Email frequency"],
   ["engagement:last_human_clicked_at", "Last verified human click"],
   ["engagement:last_human_opened_at", "Last non-machine open"],
   ["engagement:last_opened_at", "Last opened"],
@@ -297,6 +300,7 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["click_profiling_allowed", "Click tracking allowed"],
   ["open_pixel_allowed", "Open pixel allowed"],
   ["opted_out", "Opt-out status"],
+  ["snoozed", "Marketing snooze"],
   ["tag", "Tag"],
 ]);
 
@@ -437,6 +441,18 @@ export const buildAttributeOptions = (
       label: "Consent expires",
       searchText: "casl implied consent expiry expiring days reconfirm",
     },
+    {
+      group: "Preferences",
+      id: "snoozed",
+      label: "Marketing snooze",
+      searchText: "snooze pause snoozed_until temporary break",
+    },
+    {
+      group: "Preferences",
+      id: "email_frequency",
+      label: "Email frequency",
+      searchText: "frequency cadence weekly monthly digest all updates",
+    },
   ];
 
   for (const field of fields) {
@@ -523,13 +539,14 @@ export const operatorOptionsFor = (
 
   if (
     attribute === "opted_out" ||
+    attribute === "snoozed" ||
     attribute === "open_pixel_allowed" ||
     attribute === "click_profiling_allowed"
   ) {
     return OPTED_OUT_OPERATORS;
   }
 
-  if (attribute === "legal_basis") {
+  if (attribute === "legal_basis" || attribute === "email_frequency") {
     return LEGAL_BASIS_OPERATORS;
   }
 
@@ -586,21 +603,25 @@ const DIRECT_VALUE_INPUT_KINDS = new Map<
   string,
   | "address_flag"
   | "campaign"
+  | "email_frequency"
   | "event"
   | "legal_basis"
   | "list"
   | "opted_out"
+  | "snoozed"
   | "tag"
   | "tracking_allowed"
 >([
   ["address_flag", "address_flag"],
   ["campaign_activity", "campaign"],
+  ["email_frequency", "email_frequency"],
   ["event", "event"],
   ["legal_basis", "legal_basis"],
   ["list_subscription", "list"],
   ["click_profiling_allowed", "tracking_allowed"],
   ["open_pixel_allowed", "tracking_allowed"],
   ["opted_out", "opted_out"],
+  ["snoozed", "snoozed"],
   ["tag", "tag"],
 ]);
 
@@ -683,11 +704,13 @@ const STATIC_ATTRIBUTE_DEFAULTS = new Map<
 >([
   ["address_flag", { operator: "clean", value: "" }],
   ["consent_expires_within_days", { operator: "within_days", value: "30" }],
+  ["email_frequency", { operator: "eq", value: "weekly" }],
   ["legal_basis", { operator: "eq", value: "implied_purchase" }],
   ["locale", { operator: "is_one_of", value: "" }],
   ["click_profiling_allowed", { operator: "eq", value: "true" }],
   ["open_pixel_allowed", { operator: "eq", value: "true" }],
   ["opted_out", { operator: "eq", value: "false" }],
+  ["snoozed", { operator: "eq", value: "true" }],
 ]);
 
 const defaultOperatorAndValue = (
@@ -960,7 +983,8 @@ const booleanConsentPredicateToDraftRule = (
       readonly kind:
         | "click_profiling_allowed"
         | "open_pixel_allowed"
-        | "opted_out";
+        | "opted_out"
+        | "snoozed";
     }
   >,
   id: string
@@ -1012,6 +1036,12 @@ const PREDICATE_TO_DRAFT: PredicateToDraftRegistry = {
     operator: predicate.operator,
     value: predicate.value,
   }),
+  email_frequency: (predicate, id) => ({
+    attribute: "email_frequency",
+    id,
+    operator: predicate.operator,
+    value: predicate.value,
+  }),
   engagement: engagementPredicateToDraftRule,
   event: eventPredicateToDraftRule,
   field: (predicate, id) => ({
@@ -1037,6 +1067,7 @@ const PREDICATE_TO_DRAFT: PredicateToDraftRegistry = {
     booleanConsentPredicateToDraftRule(predicate, id),
   opted_out: (predicate, id) =>
     booleanConsentPredicateToDraftRule(predicate, id),
+  snoozed: (predicate, id) => booleanConsentPredicateToDraftRule(predicate, id),
   tag: (predicate, id) => ({
     attribute: "tag",
     id,
@@ -1128,6 +1159,11 @@ type CandidatePredicateInput =
         readonly value: string | number | boolean | null;
       };
       readonly withinDays?: number;
+    }
+  | {
+      readonly kind: "email_frequency";
+      readonly operator: string;
+      readonly value: string;
     }
   | {
       readonly kind: "legal_basis";
@@ -1771,6 +1807,30 @@ const compileConsentBasisRule = (rule: DraftRule) => {
   }
 };
 
+const compilePreferenceRule = (rule: DraftRule) => {
+  if (rule.attribute === "snoozed") {
+    return {
+      ok: true,
+      predicate: {
+        kind: "snoozed",
+        operator: "eq",
+        value: rule.value === "true",
+      },
+    } satisfies CompiledRule;
+  }
+
+  if (rule.attribute === "email_frequency") {
+    return parseCandidatePredicate(
+      {
+        kind: "email_frequency",
+        operator: rule.operator,
+        value: rule.value,
+      },
+      "Choose an email frequency."
+    );
+  }
+};
+
 /** Compiles a single editable draft rule into a `SegmentPredicate` or returns a validation message. */
 export const compileDraftRule = (
   rule: DraftRule,
@@ -1859,6 +1919,12 @@ export const compileDraftRule = (
         value: rule.value === "true",
       },
     } satisfies CompiledRule;
+  }
+
+  const preferenceCompiled = compilePreferenceRule(rule);
+
+  if (preferenceCompiled !== undefined) {
+    return preferenceCompiled;
   }
 
   if (rule.attribute === "open_pixel_allowed") {
@@ -2198,6 +2264,12 @@ type PredicateSummarizerRegistry = {
   ) => string;
 };
 
+const EMAIL_FREQUENCY_SUMMARY_LABELS = {
+  all: "All updates",
+  monthly: "Monthly highlights",
+  weekly: "Weekly digest",
+} as const;
+
 const PREDICATE_SUMMARIZERS: PredicateSummarizerRegistry = {
   address_flag: (predicate) => summarizeAddressFlagPredicate(predicate),
   campaign_activity: summarizeCampaignActivityPredicate,
@@ -2208,6 +2280,13 @@ const PREDICATE_SUMMARIZERS: PredicateSummarizerRegistry = {
   contact_date: (predicate) => summarizeContactDatePredicate(predicate),
   email: (predicate) =>
     `Email ${SUMMARY_OPERATOR_SHORT.get(predicate.operator) ?? predicate.operator} ${predicate.value}`,
+  email_frequency: (predicate) => {
+    const label = EMAIL_FREQUENCY_SUMMARY_LABELS[predicate.value];
+
+    return predicate.operator === "eq"
+      ? `Email frequency is ${label}`
+      : `Email frequency is not ${label}`;
+  },
   engagement: (predicate) => summarizeEngagementPredicate(predicate),
   event: (predicate) => summarizeEventPredicate(predicate),
   field: (predicate, context) =>
@@ -2219,6 +2298,8 @@ const PREDICATE_SUMMARIZERS: PredicateSummarizerRegistry = {
   open_pixel_allowed: (predicate) =>
     predicate.value ? "Open pixel allowed" : "Open pixel blocked",
   opted_out: (predicate) => (predicate.value ? "Opted out" : "Not opted out"),
+  snoozed: (predicate) =>
+    predicate.value ? "Snoozed (paused)" : "Not snoozed",
   tag: (predicate, context) => summarizeTagPredicate(predicate, context.tags),
 };
 

@@ -7,6 +7,7 @@ import {
 } from "../i18n/locale-variants.ts";
 import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import type { RecipientLocale } from "../i18n/recipient-locales.ts";
+import { Count } from "../shared/count.ts";
 import {
   decodeHtmlCharRefs,
   findRawTextElementEnd,
@@ -78,6 +79,7 @@ export class EmailPreflightReport extends Schema.Class<EmailPreflightReport>(
   ),
   localeChecks: Schema.optionalKey(Schema.Array(LocalePreflightReadinessEntry)),
   score: Schema.Int.check(Schema.isBetween({ maximum: 100, minimum: 0 })),
+  snoozedExcluded: Schema.optionalKey(Count),
   size: Schema.Struct({
     estimatedDeliveredBytes: Schema.Int,
     htmlBytes: Schema.Int,

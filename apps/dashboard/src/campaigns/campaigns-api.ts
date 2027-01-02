@@ -417,6 +417,21 @@ export interface TargetedLists {
   readonly segmentIds?: readonly SegmentId[];
 }
 
+const recipientSnoozedKey = (
+  organizationId: OrganizationId,
+  query: {
+    readonly excludedListIds: readonly ListId[];
+    readonly excludedSegmentIds: readonly SegmentId[];
+    readonly listIds: readonly ListId[];
+    readonly segmentIds: readonly SegmentId[];
+  }
+) =>
+  [
+    ...campaignsKey(organizationId),
+    "recipient-snoozed-excluded",
+    query,
+  ] as const;
+
 /**
  * How many Contacts a Campaign to these Lists and Segments would be sent to
  * now. It waits until at least one List or Segment is chosen and `enabled`.
@@ -429,6 +444,8 @@ export const useRecipientCount = (
   audience: TargetedLists,
   enabled = true
 ) => {
+  const queryClient = useQueryClient();
+
   // WARNING: sorted, so the form and the Campaign page, which list them in different orders, share one cached count.
   const listIds = Arr.sort(audience.listIds, Order.String);
   const excludedListIds = Arr.sort(audience.excludedListIds, Order.String);
@@ -467,10 +484,49 @@ export const useRecipientCount = (
         signal
       );
 
+      await updateQueryData(
+        queryClient,
+        recipientSnoozedKey(organizationId, query),
+        count.snoozedExcluded ?? 0
+      );
+
       return count.recipients;
     },
     queryKey: [...campaignsKey(organizationId), "recipient-count", query],
     staleTime: 0,
+  });
+};
+
+/**
+ * Reads the number of otherwise-eligible Contacts excluded due to an active
+ * Snooze (`snoozed_until > now()`) populated alongside `useRecipientCount`
+ * without issuing a duplicate network request.
+ */
+export const useRecipientSnoozedExcluded = (
+  organizationId: OrganizationId,
+  audience: TargetedLists
+) => {
+  const listIds = Arr.sort(audience.listIds, Order.String);
+  const excludedListIds = Arr.sort(audience.excludedListIds, Order.String);
+  const segmentIds = Arr.sort(audience.segmentIds ?? [], Order.String);
+
+  const excludedSegmentIds = Arr.sort(
+    audience.excludedSegmentIds ?? [],
+    Order.String
+  );
+
+  const query = {
+    excludedListIds,
+    excludedSegmentIds,
+    listIds,
+    segmentIds,
+  };
+
+  return useQuery({
+    enabled: false,
+    initialData: 0,
+    queryFn: () => 0,
+    queryKey: recipientSnoozedKey(organizationId, query),
   });
 };
 

@@ -3,6 +3,7 @@ import {
   DEFAULT_RECIPIENT_LOCALE,
   emailBreakPoints,
   grievanceOfficerHref,
+  isSafeBrandLogoUrl,
   isValidPrivacyNoticeUrl,
   privacyNoticeLabelsFor,
   textDirectionOf,
@@ -246,6 +247,73 @@ const renderOrgNoticeFooter = (
   );
 };
 
+const resolveHeaderMark = ({
+  block,
+  brandLogoUrl,
+  lead,
+  sender,
+}: {
+  readonly block?: BlockKind | undefined;
+  readonly brandLogoUrl?: string | null | undefined;
+  readonly lead?: ReactNode;
+  readonly sender?: string | undefined;
+}) => {
+  if (
+    brandLogoUrl !== undefined &&
+    brandLogoUrl !== null &&
+    isSafeBrandLogoUrl(brandLogoUrl)
+  ) {
+    return h("img", {
+      alt: sender ?? "",
+      className: "mq-public-logo",
+      src: brandLogoUrl,
+    });
+  }
+
+  return block === undefined ? lead : h(Block, { kind: block });
+};
+
+const renderPageFooter = (
+  footer: PublicPageFooter | undefined,
+  footerVariant: "legal" | "recipient",
+  locale: RecipientLocale
+) => {
+  const isLegalFooter = footerVariant === "legal";
+  const isHostedLegal = isLegalFooter && footer?.hosted === true;
+
+  return h(
+    "footer",
+    { className: "mq-public-footer", dir: "ltr", lang: "en" },
+    renderOrgNoticeFooter(footer, locale),
+    h(
+      "span",
+      null,
+      "Sent with ",
+      h(
+        "a",
+        {
+          href: "https://mailquilt.com?utm_source=mailquilt_footer&utm_medium=public_page",
+          rel: "noopener noreferrer",
+          target: "_blank",
+        },
+        "Mailquilt"
+      )
+    ),
+    footer?.showAbuseLink === true
+      ? h("a", { href: "/abuse" }, "Report abuse")
+      : null,
+    isLegalFooter ? h("a", { href: "/legal/terms" }, "Terms") : null,
+    h("a", { href: "/legal/privacy" }, "Privacy"),
+    isLegalFooter
+      ? h("a", { href: "/legal/acceptable-use" }, "Acceptable use")
+      : null,
+    isHostedLegal ? h("a", { href: "/legal/dpa" }, "DPA") : null,
+    isHostedLegal
+      ? h("a", { href: "/legal/subprocessors" }, "Subprocessors")
+      : null
+  );
+};
+
 /**
  * A whole public page: the shell, a block or another picture (`lead`) at
  * the top, the sender and title, and the body.
@@ -254,8 +322,10 @@ export const page = ({
   align = "center",
   block,
   body,
+  brandLogoUrl,
   extraHead,
   footer,
+  footerVariant = "recipient",
   lead,
   locale = DEFAULT_RECIPIENT_LOCALE,
   sender,
@@ -267,10 +337,14 @@ export const page = ({
   readonly align?: "center" | "left";
   readonly block?: BlockKind;
   readonly body: ReactNode;
+  /** Optional validated Organization Brand Kit logo URL shown at the top of the page when configured. */
+  readonly brandLogoUrl?: string | null | undefined;
   /** Optional raw `<head>` tags (e.g. Cloudflare Turnstile widget script). */
   readonly extraHead?: string | undefined;
   /** Operator-specific footer flags; defaults to hiding Cloud and abuse links. */
   readonly footer?: PublicPageFooter | undefined;
+  /** `"recipient"` trims B2B legal links (`Terms`, `Acceptable use`, `DPA`, `Subprocessors`); `"legal"` shows the full operator legal footer. */
+  readonly footerVariant?: "recipient" | "legal" | undefined;
   readonly lead?: ReactNode;
   /** Recipient-facing BCP-47 locale controlling `<html lang>` and `dir`. */
   readonly locale?: RecipientLocale | undefined;
@@ -289,6 +363,8 @@ export const page = ({
     titleDir === undefined && titleLang === undefined
       ? null
       : { dir: titleDir, lang: titleLang };
+
+  const headerMark = resolveHeaderMark({ block, brandLogoUrl, lead, sender });
 
   return [
     `<!doctype html><html lang="${locale}" dir="${dir}" data-theme="mailquilt"><head><meta charset="utf-8">`,
@@ -311,44 +387,18 @@ export const page = ({
             className:
               align === "left" ? "mq-public mq-public-left" : "mq-public",
           },
-          block === undefined ? lead : h(Block, { kind: block }),
+          headerMark,
           sender === undefined
             ? null
-            : h("p", { className: "mq-public-sender" }, sender),
+            : h(
+                "p",
+                { className: "mq-public-sender" },
+                h("bdi", { dir: "ltr" }, sender)
+              ),
           h("h1", headingProps, title),
           body
         ),
-        h(
-          "footer",
-          { className: "mq-public-footer", dir: "ltr", lang: "en" },
-          renderOrgNoticeFooter(footer, locale),
-          h(
-            "span",
-            null,
-            "Sent with ",
-            h(
-              "a",
-              {
-                href: "https://mailquilt.com?utm_source=mailquilt_footer&utm_medium=public_page",
-                rel: "noopener noreferrer",
-                target: "_blank",
-              },
-              "Mailquilt"
-            )
-          ),
-          footer?.showAbuseLink === true
-            ? h("a", { href: "/abuse" }, "Report abuse")
-            : null,
-          h("a", { href: "/legal/terms" }, "Terms"),
-          h("a", { href: "/legal/privacy" }, "Privacy"),
-          h("a", { href: "/legal/acceptable-use" }, "Acceptable use"),
-          footer?.hosted === true
-            ? h("a", { href: "/legal/dpa" }, "DPA")
-            : null,
-          footer?.hosted === true
-            ? h("a", { href: "/legal/subprocessors" }, "Subprocessors")
-            : null
-        )
+        renderPageFooter(footer, footerVariant, locale)
       )
     ),
     "</html>",
@@ -357,7 +407,7 @@ export const page = ({
 
 export const Email = ({ address }: { readonly address: string }) =>
   h(
-    "span",
+    "bdi",
     { className: "mq-public-email", dir: "ltr" },
     ...emailBreakPoints(address).flatMap((part, index) =>
       index === 0 ? [part] : [h("wbr", { key: `break-${index}` }), part]
@@ -376,7 +426,7 @@ export const ManagePreferences = ({
 
   const link: ReactNode = h(
     LinkButton,
-    { href, variant: "secondary" },
+    { className: "mq-public-action", href, variant: "secondary" },
     copy.common.managePreferences
   );
 

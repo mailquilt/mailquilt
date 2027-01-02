@@ -3,6 +3,7 @@ import {
   AbuseContact,
   DeploymentMode,
   makeInMemoryRateLimiter,
+  Preferences,
   RateLimiter,
   SignedTokens,
   signedTokensLayer,
@@ -71,6 +72,7 @@ describe("POST /unsubscribe and /unsubscribe/all rate limiting", () => {
             socialProviders: { github: Option.none(), google: Option.none() },
           }),
           Layer.succeed(RateLimiter, limiter),
+          Layer.mock(Preferences, {}),
           Layer.mock(Unsubscribes, {
             optOut: () =>
               Effect.succeed({
@@ -193,6 +195,7 @@ describe("POST /unsubscribe and /unsubscribe/all rate limiting", () => {
             socialProviders: { github: Option.none(), google: Option.none() },
           }),
           Layer.succeed(RateLimiter, limiter),
+          Layer.mock(Preferences, {}),
           Layer.mock(Unsubscribes, {
             optOut: () =>
               Effect.succeed({

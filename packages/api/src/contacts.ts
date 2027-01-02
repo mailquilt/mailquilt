@@ -190,9 +190,11 @@ export const ContactsHandlers = HttpApiBuilder.group(
         updateContact(params.contactId, {
           clickProfilingAllowed: payload.clickProfilingAllowed,
           email: payload.email,
+          emailFrequency: payload.emailFrequency,
           fields: payload.fields,
           locale: payload.locale,
           openPixelAllowed: payload.openPixelAllowed,
+          snoozedUntil: payload.snoozedUntil,
         }).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",

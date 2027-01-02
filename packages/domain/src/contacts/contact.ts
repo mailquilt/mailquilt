@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
 import {
   BROWSER_EMAIL_INPUT_PATTERN,
@@ -30,23 +30,18 @@ import { ConsentArtifact } from "./consent-artifact.ts";
 import { AuditEventId, ConsentEvent } from "./consent-event.ts";
 import { ContactEvent } from "./contact-event.ts";
 import { ContactFieldsSchema } from "./contact-field.ts";
+import { EmailFrequencySchema } from "./email-frequency.ts";
 
 /**
- * Recipient-chosen marketing email cadence.
- *
- * @public
+ * Returns `true` when `contact.snoozedUntil` is set and still in the future
+ * relative to `now`.
  */
-export const EMAIL_FREQUENCIES = ["all", "weekly", "monthly"] as const;
-
-/**
- * Validated marketing email cadence preference for a Contact.
- *
- * @public
- */
-export const EmailFrequencySchema = Schema.Literals(EMAIL_FREQUENCIES);
-
-/** @public */
-export type EmailFrequency = typeof EmailFrequencySchema.Type;
+export const isContactSnoozed = (
+  contact: { readonly snoozedUntil: DateTime.Utc | null },
+  now: DateTime.Utc = DateTime.nowUnsafe()
+) =>
+  contact.snoozedUntil !== null &&
+  DateTime.isGreaterThan(contact.snoozedUntil, now);
 
 /**
  * One Contact's lifetime engagement summary across Campaigns, stored

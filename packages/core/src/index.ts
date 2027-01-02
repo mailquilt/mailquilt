@@ -525,6 +525,7 @@ export {
   updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
+  updatePreferenceCenterSettings,
   updatePublicArchiveSettings,
   updateRecipientSettings,
   updateTrackingDomain,
@@ -662,9 +663,13 @@ export type { UnsubscribePage } from "./campaigns/unsubscribe.ts";
 export {
   Preferences,
   preferencesPage,
+  resumeSnoozeFromPreferences,
+  snoozeFromPreferences,
+  snoozeFromUnsubscribe,
   stopAllFromPreferences,
   subscribeToList,
   unsubscribeFromList,
+  updateFrequencyFromPreferences,
   updateTrackingFromPreferences,
 } from "./lists/preferences.ts";
 

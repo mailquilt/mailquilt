@@ -16,6 +16,7 @@ import type {
   RecipientLocale,
   StepId,
 } from "@repo/domain";
+import type { DateTime } from "effect";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { PublicPagesUrl } from "../instance/instance-config.ts";
@@ -42,6 +43,8 @@ export type UnsubscribeTarget =
 
 /** What the unsubscribe page shows a Contact who opened their link. */
 export interface Unsubscription {
+  readonly brandLogoUrl?: string | null | undefined;
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly organizationName: string;
   readonly email: string;
   /** The Campaign's Lists (or Automation Trigger List) the Contact has a Subscription to; a recipient never sees the others' names. */
@@ -52,6 +55,8 @@ export interface Unsubscription {
    * Unsubscribe records an Organization-wide Opt-out (ADR 0026).
    */
   readonly optOutOnUnsubscribe: boolean;
+  readonly privacyNoticeUrl?: string | null | undefined;
+  readonly snoozedUntil?: DateTime.Utc | null | undefined;
   readonly subscribed: boolean;
   readonly optedOut: boolean;
   readonly recipientLocale?: RecipientLocale | undefined;
@@ -399,4 +404,17 @@ export const stopAllEmail = (
         ? { campaignId: target.campaignId }
         : { automationRunId: target.automationRunId }),
     }).pipe(inOrganizationOf(target));
+  });
+
+/**
+ * Verifies an unsubscribe link token and confirms the referenced Contact and
+ * Campaign or Automation still exist, returning the decoded target.
+ */
+export const verifyUnsubscribeTarget = (token: string) =>
+  Effect.gen(function* verifyTarget() {
+    const target = yield* targetOf(token);
+
+    yield* foundFor(target);
+
+    return target;
   });

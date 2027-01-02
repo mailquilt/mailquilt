@@ -21,6 +21,7 @@ import {
   updateOrganizationName,
   updateOrganizationTwoFactorPolicy,
   updatePostalAddress,
+  updatePreferenceCenterSettings,
   updatePublicArchiveSettings,
   updateRecipientSettings,
   updateTrackingDomain,
@@ -94,6 +95,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateTransactionalSettings", ({ params, payload }) =>
         updateTransactionalSettings(payload).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updatePreferenceCenterSettings", ({ params, payload }) =>
+        updatePreferenceCenterSettings(payload).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

@@ -72,6 +72,7 @@ import {
   PostalAddressFooterPreview,
   postalAddressErrorMessage,
 } from "./postal-address-dialog.tsx";
+import { PreferenceCenterSection } from "./preference-center-section.tsx";
 import { PublicArchiveSection } from "./public-archive-section.tsx";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
@@ -1394,6 +1395,7 @@ const SettingsTabPanel = ({
         />
         <PostalAddressSection organization={organization} />
         <RecipientSettingsSection organization={organization} />
+        <PreferenceCenterSection organization={organization} />
         <TransactionalSettingsSection organization={organization} />
         <TrackingDomainSection
           hosted={hosted}

@@ -6,6 +6,7 @@ import { TrackingConsentEventMetadataSchema } from "../organizations/tracking-pr
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 import { ConsentUtmSchema } from "./consent-artifact.ts";
 import type { ConsentUtm } from "./consent-artifact.ts";
+import { EmailFrequencySchema } from "./email-frequency.ts";
 
 /** Maximum stored length for a recorded client IP address on a consent event. */
 export const MAX_CONSENT_IP_LENGTH = 64;
@@ -163,6 +164,9 @@ export const ConsentEventActionSchema = Schema.Literals([
   "consent_manager_linked",
   "sunset_warned",
   "sunset_tagged",
+  "snoozed",
+  "snooze_resumed",
+  "frequency_updated",
 ]);
 
 export type ConsentEventAction = typeof ConsentEventActionSchema.Type;
@@ -207,9 +211,22 @@ const ConsentWithdrawalEventMetadataSchema = Schema.Struct({
   withdrawalId: Schema.optionalKey(Schema.String),
 });
 
+const SnoozeConsentEventMetadataSchema = Schema.Struct({
+  days: Schema.optionalKey(Schema.Int),
+  previousSnoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  snoozedUntil: Schema.NullOr(Schema.String),
+});
+
+const FrequencyConsentEventMetadataSchema = Schema.Struct({
+  emailFrequency: EmailFrequencySchema,
+  previousEmailFrequency: Schema.optionalKey(EmailFrequencySchema),
+});
+
 /** Union of structured metadata payloads stored in `contact_consent_events.metadata`. */
 export const ConsentEventMetadataSchema = Schema.Union([
   TrackingConsentEventMetadataSchema,
+  FrequencyConsentEventMetadataSchema,
+  SnoozeConsentEventMetadataSchema,
   ConsentWithdrawalEventMetadataSchema,
 ]);
 

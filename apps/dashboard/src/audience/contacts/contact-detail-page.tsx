@@ -9,6 +9,7 @@ import {
 import {
   daysUntilConsentExpiry,
   hasRole,
+  isContactSnoozed,
   isRtlLocale,
   isSubscriptionActive,
   isSubscriptionConsentExpired,
@@ -27,6 +28,7 @@ import type {
   ContactFieldValue,
   ContactId,
   ContactSuppression,
+  EmailFrequency,
   EventId,
   List,
   ListId,
@@ -1542,6 +1544,176 @@ const PreferredLanguageSection = ({
   );
 };
 
+const EMAIL_FREQUENCY_OPTIONS: Readonly<Record<EmailFrequency, string>> = {
+  all: "All updates",
+  monthly: "Monthly highlights",
+  weekly: "Weekly digest",
+};
+
+const isEmailFrequency = (value: unknown): value is EmailFrequency =>
+  value === "all" || value === "weekly" || value === "monthly";
+
+const EmailPreferencesSection = ({
+  contact,
+  now,
+  organization,
+}: {
+  readonly contact: Contact;
+  readonly now: DateTime.Utc;
+  readonly organization: Organization;
+}) => {
+  const headingId = useId();
+  const frequencyId = useId();
+  const update = useUpdateContact(organization.id);
+  const toasts = useConfirmationToast();
+
+  const problemToast = useProblemToast(
+    `contact-email-preferences-${contact.id}`,
+    contact.id
+  );
+
+  const snoozed = isContactSnoozed(contact, now);
+
+  const saveFrequency = (next: EmailFrequency) => {
+    if (update.isPending || next === contact.emailFrequency) {
+      return;
+    }
+
+    problemToast.clear();
+
+    update.mutate(
+      { contactId: contact.id, emailFrequency: next },
+      {
+        onError: (error) => {
+          problemToast.show({
+            title: matchApiError(error, {
+              fallback:
+                "Mailquilt couldn’t update email frequency. Check your connection, then try again.",
+              overrides: {
+                ContactNotFound: "This contact no longer exists.",
+                InsufficientScope:
+                  "You don’t have permission to edit contacts.",
+              },
+            }),
+          });
+        },
+        onSuccess: () => {
+          toasts.add({
+            title: `Updated email frequency to ${EMAIL_FREQUENCY_OPTIONS[next]}`,
+          });
+        },
+      }
+    );
+  };
+
+  const resumeSnooze = () => {
+    if (update.isPending || !snoozed) {
+      return;
+    }
+
+    problemToast.clear();
+
+    update.mutate(
+      { contactId: contact.id, snoozedUntil: null },
+      {
+        onError: (error) => {
+          problemToast.show({
+            title: matchApiError(error, {
+              fallback:
+                "Mailquilt couldn’t resume marketing emails. Check your connection, then try again.",
+              overrides: {
+                ContactNotFound: "This contact no longer exists.",
+                InsufficientScope:
+                  "You don’t have permission to edit contacts.",
+              },
+            }),
+          });
+        },
+        onSuccess: () => {
+          toasts.add({ title: "Resumed marketing emails" });
+        },
+      }
+    );
+  };
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-4 border-t border-kumo-hairline pt-6 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id={headingId}
+          >
+            Email preferences
+          </h2>
+          {snoozed && contact.snoozedUntil !== null ? (
+            <SquareChip tone="strong">
+              Snoozed until {formatDay(contact.snoozedUntil)}
+            </SquareChip>
+          ) : null}
+        </div>
+        <p className="mt-0.5 text-sm text-kumo-subtle">
+          {snoozed && contact.snoozedUntil !== null
+            ? `Marketing campaigns and automations skip this contact until ${formatDay(contact.snoozedUntil)}. Transactional messages still send.`
+            : "Recipient-chosen marketing cadence and temporary snooze status."}
+        </p>
+      </div>
+
+      <div className="flex w-full flex-col gap-3 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2 sm:shrink-0">
+          <label
+            className="shrink-0 text-sm font-medium whitespace-nowrap text-kumo-subtle"
+            htmlFor={frequencyId}
+          >
+            Frequency
+          </label>
+          <div className="min-w-[180px] flex-1 sm:flex-initial">
+            <LabeledSelect
+              className="w-full"
+              disabled={update.isPending}
+              id={frequencyId}
+              items={EMAIL_FREQUENCY_OPTIONS}
+              onValueChange={(value) => {
+                if (isEmailFrequency(value)) {
+                  saveFrequency(value);
+                }
+              }}
+              touchTall
+              value={contact.emailFrequency}
+            >
+              <LabeledSelect.Option value="all">
+                All updates
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="weekly">
+                Weekly digest
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="monthly">
+                Monthly highlights
+              </LabeledSelect.Option>
+            </LabeledSelect>
+          </div>
+        </div>
+
+        {snoozed ? (
+          <BusyButton
+            busy={update.isPending}
+            busyLabel="Resuming…"
+            className="shrink-0 justify-center max-sm:h-11 max-sm:w-full max-sm:text-base pointer-coarse:h-11"
+            onClick={resumeSnooze}
+            type="button"
+            variant="secondary"
+          >
+            Resume emails
+          </BusyButton>
+        ) : null}
+      </div>
+    </section>
+  );
+};
+
 type TrackingConsentChoice = "inherit" | "opt_in" | "opt_out";
 
 const trackingChoiceOf = (value: boolean | null) => {
@@ -1729,6 +1901,57 @@ const TrackingConsentSection = ({
     </section>
   );
 };
+
+const ContactOverviewTabPanel = ({
+  contact,
+  emptyAddToListButton,
+  hasLists,
+  now,
+  onAddToList,
+  onUnsubscribe,
+  organization,
+  tags,
+}: {
+  readonly contact: Contact;
+  readonly emptyAddToListButton: React.RefObject<HTMLButtonElement | null>;
+  readonly hasLists: boolean;
+  readonly now: DateTime.Utc;
+  readonly onAddToList: () => void;
+  readonly onUnsubscribe: (
+    subscription: Subscription,
+    trigger: HTMLButtonElement
+  ) => void;
+  readonly organization: Organization;
+  readonly tags: readonly Tag[];
+}) => (
+  <div className="flex flex-col gap-7">
+    {contact.addressFlags.length > 0 ? (
+      <AddressFlagsSection contact={contact} organization={organization} />
+    ) : null}
+    <SubscriptionsSection
+      contact={contact}
+      emptyAddButton={emptyAddToListButton}
+      hasLists={hasLists}
+      now={now}
+      onAddToList={onAddToList}
+      onUnsubscribe={onUnsubscribe}
+      organization={organization}
+    />
+    <PreferredLanguageSection contact={contact} organization={organization} />
+    <EmailPreferencesSection
+      contact={contact}
+      now={now}
+      organization={organization}
+    />
+    <TrackingConsentSection contact={contact} organization={organization} />
+    <ContactTagsCard
+      contact={contact}
+      organization={organization}
+      tags={tags}
+    />
+    <OverviewActivityNote contact={contact} />
+  </div>
+);
 
 const ContactDetailContent = ({
   consentEvents,
@@ -1940,31 +2163,16 @@ const ContactDetailContent = ({
 
   if (activeTab === "overview") {
     tabPanel = (
-      <div className="flex flex-col gap-7">
-        {contact.addressFlags.length > 0 ? (
-          <AddressFlagsSection contact={contact} organization={organization} />
-        ) : null}
-        <SubscriptionsSection
-          contact={contact}
-          emptyAddButton={emptyAddToListButton}
-          hasLists={hasLists}
-          now={now}
-          onAddToList={() => openAddToList(emptyAddToListButton.current)}
-          onUnsubscribe={openUnsubscribe}
-          organization={organization}
-        />
-        <PreferredLanguageSection
-          contact={contact}
-          organization={organization}
-        />
-        <TrackingConsentSection contact={contact} organization={organization} />
-        <ContactTagsCard
-          contact={contact}
-          organization={organization}
-          tags={tags}
-        />
-        <OverviewActivityNote contact={contact} />
-      </div>
+      <ContactOverviewTabPanel
+        contact={contact}
+        emptyAddToListButton={emptyAddToListButton}
+        hasLists={hasLists}
+        now={now}
+        onAddToList={() => openAddToList(emptyAddToListButton.current)}
+        onUnsubscribe={openUnsubscribe}
+        organization={organization}
+        tags={tags}
+      />
     );
   } else if (activeTab === "activity") {
     tabPanel = (
@@ -2096,7 +2304,9 @@ const ContactDetailContent = ({
           </div>
         </header>
 
-        {contact.optedOutAt !== null || contact.suppression !== null ? (
+        {contact.optedOutAt !== null ||
+        contact.suppression !== null ||
+        isContactSnoozed(contact, now) ? (
           <div className="mb-4 flex flex-col gap-3">
             {contact.optedOutAt === null ? null : (
               <Banner
@@ -2105,6 +2315,13 @@ const ContactDetailContent = ({
                 variant="alert"
               />
             )}
+            {isContactSnoozed(contact, now) && contact.snoozedUntil !== null ? (
+              <Banner
+                description="Marketing campaigns and automations skip this contact while paused. List subscriptions and transactional messages are unaffected."
+                title={`Marketing emails snoozed until ${formatDay(contact.snoozedUntil)}`}
+                variant="alert"
+              />
+            ) : null}
             {contact.suppression === null ? null : (
               <Banner
                 description={

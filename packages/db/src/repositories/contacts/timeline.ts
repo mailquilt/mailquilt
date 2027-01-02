@@ -153,6 +153,18 @@ const consentTitleFor = (action: string, listName: string | null) => {
     return "Tagged as inactive by sunset policy";
   }
 
+  if (action === "snoozed") {
+    return "Paused marketing emails";
+  }
+
+  if (action === "snooze_resumed") {
+    return "Resumed marketing emails";
+  }
+
+  if (action === "frequency_updated") {
+    return "Updated email frequency";
+  }
+
   return "Opted out of all marketing email";
 };
 

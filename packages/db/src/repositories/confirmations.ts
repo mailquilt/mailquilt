@@ -6,6 +6,7 @@ import {
 import {
   ContactFieldTypeSchema,
   EMPTY_CONSENT_PROOF,
+  isSafeBrandLogoUrl,
   newSuppressionId,
   ProviderConnectionIdSchema,
   resolveRecipientLocale,
@@ -373,12 +374,38 @@ set pending_signup_state = case when (pending_signup_state - 'contactCreated') =
 where organization_id = ${organization} and contact_id = ${contactId} and list_id <> ${listId} and pending_signup_state ? 'contactCreated'
 `;
 
+const BrandLogoJsonSchema = Schema.Struct({
+  logoUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+const decodeBrandLogoJson = Schema.decodeUnknownOption(BrandLogoJsonSchema);
+
+const resolveSafeBrandLogoUrl = (
+  showBrandLogo: boolean,
+  brandKit: Option.Option<typeof BrandLogoJsonSchema.Type>
+) => {
+  if (!showBrandLogo || Option.isNone(brandKit)) {
+    return null;
+  }
+
+  const { logoUrl } = brandKit.value;
+
+  if (logoUrl === undefined || logoUrl === null) {
+    return null;
+  }
+
+  const trimmed = logoUrl.trim();
+
+  return isSafeBrandLogoUrl(trimmed) ? trimmed : null;
+};
+
 const confirmationOfQuery = (
   organization: OrganizationId,
   listId: ListId,
   contactId: string
 ) => sql`
-select o.name as organization_name, o.recipient_locale, l.name as list_name, c.email, s.status,
+select o.name as organization_name, o.recipient_locale, o.brand_kit_json, o.preference_center_show_brand_logo,
+o.privacy_notice_url, o.grievance_officer_contact, l.name as list_name, c.email, c.locale as contact_locale, s.status,
 c.opted_out_at is not null as opted_out,
 (s.status = 'subscribed' and s.legal_basis <> 'express' and coalesce((s.pending_signup_state->>'upgradeToExpress')::boolean, false) = true) as pending_upgrade
 from subscriptions s
@@ -409,7 +436,12 @@ and not exists (select 1 from suppressions x where x.organization_id = c.organiz
 `;
 
 interface ConfirmationRow {
+  readonly brand_kit_json: unknown;
+  readonly contact_locale: string | null;
+  readonly grievance_officer_contact: string | null;
   readonly organization_name: string;
+  readonly preference_center_show_brand_logo: boolean;
+  readonly privacy_notice_url: string | null;
   readonly list_name: string;
   readonly email: string;
   readonly status: string;
@@ -652,12 +684,20 @@ export const ConfirmationsLive = Layer.effect(
           }
 
           return Option.some({
+            brandLogoUrl: resolveSafeBrandLogoUrl(
+              row.preference_center_show_brand_logo,
+              decodeBrandLogoJson(row.brand_kit_json)
+            ),
             email: row.email,
+            grievanceOfficerContact: row.grievance_officer_contact,
             listName: row.list_name,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
             pendingUpgrade: row.pending_upgrade,
-            recipientLocale: resolveRecipientLocale(row.recipient_locale),
+            privacyNoticeUrl: row.privacy_notice_url,
+            recipientLocale: resolveRecipientLocale(
+              row.contact_locale ?? row.recipient_locale
+            ),
             status: yield* decodeStatus(row.status),
           });
         }).pipe(Effect.orDie),

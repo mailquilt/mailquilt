@@ -752,7 +752,8 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
           })
           .pipe(Effect.flip);
 
-        assert.deepStrictEqual({ ...count }, { recipients: 2 });
+        assert.strictEqual(count.recipients, 2);
+        assert.strictEqual(count.snoozedExcluded, 0);
         assert.strictEqual(unknownList._tag, "ListNotFound");
       })
   );

@@ -81,9 +81,12 @@ export interface ConfirmationTarget {
 
 /** What the confirmation page shows a Contact who opened their link. */
 export interface SubscriptionConfirmation {
+  readonly brandLogoUrl?: string | null | undefined;
+  readonly grievanceOfficerContact?: string | null | undefined;
   readonly organizationName: string;
   readonly listName: string;
   readonly email: string;
+  readonly privacyNoticeUrl?: string | null | undefined;
   readonly status: SubscriptionStatus;
   readonly optedOut: boolean;
   readonly pendingUpgrade?: boolean | undefined;

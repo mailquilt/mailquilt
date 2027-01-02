@@ -177,6 +177,8 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts CSV export", (test) => {
           "email",
           "created_at",
           "opted_out_at",
+          "snoozed_until",
+          "email_frequency",
           "company",
           "seats",
           "joined_on",
@@ -197,25 +199,35 @@ layer(TestApp, { timeout: "2 minutes" })("Contacts CSV export", (test) => {
         assert.isDefined(graceRow);
         assert.isDefined(linusRow);
 
-        assert.strictEqual(adaRow?.[2], "");
-        assert.strictEqual(adaRow?.[3], '\'=CMD|" /C calc"!A0');
-        assert.strictEqual(adaRow?.[4], "'-5");
-        assert.strictEqual(adaRow?.[5], "2026-04-15");
-        assert.strictEqual(adaRow?.[6], "true");
-        assert.strictEqual(adaRow?.[7], "subscribed");
-        assert.strictEqual(adaRow?.[8], "pending");
+        assert.deepStrictEqual(adaRow?.slice(2), [
+          "",
+          "",
+          "all",
+          '\'=CMD|" /C calc"!A0',
+          "'-5",
+          "2026-04-15",
+          "true",
+          "subscribed",
+          "pending",
+        ]);
 
-        assert.strictEqual(graceRow?.[2], "2026-05-01T10:00:00.000Z");
-        assert.strictEqual(graceRow?.[3], 'Hopper, "Inc."\nLine 2');
-        assert.strictEqual(graceRow?.[4], "12");
-        assert.strictEqual(graceRow?.[5], "");
-        assert.strictEqual(graceRow?.[6], "false");
-        assert.strictEqual(graceRow?.[7], "unsubscribed");
-        assert.strictEqual(graceRow?.[8], "");
+        assert.deepStrictEqual(graceRow?.slice(2), [
+          "2026-05-01T10:00:00.000Z",
+          "",
+          "all",
+          'Hopper, "Inc."\nLine 2',
+          "12",
+          "",
+          "false",
+          "unsubscribed",
+          "",
+        ]);
 
-        assert.strictEqual(linusRow?.[3], "'@mention+plus");
-        assert.strictEqual(linusRow?.[7], "");
-        assert.strictEqual(linusRow?.[8], "");
+        assert.strictEqual(linusRow?.[3], "");
+        assert.strictEqual(linusRow?.[4], "all");
+        assert.strictEqual(linusRow?.[5], "'@mention+plus");
+        assert.strictEqual(linusRow?.[9], "");
+        assert.strictEqual(linusRow?.[10], "");
       })
   );
 

@@ -7,6 +7,7 @@ import {
   ListIdSchema,
   ListName,
   MAX_CONTACTS_ADDED_AT_ONCE,
+  PublicTopicDescription,
   SignupForm,
   SignupFormInput,
 } from "@repo/domain";
@@ -75,6 +76,10 @@ export class ListsApi extends HttpApiGroup.make("lists")
         confirmationEmail: Schema.optionalKey(ConfirmationEmailInput),
         doubleOptIn: Schema.optionalKey(Schema.Boolean),
         name: ListName,
+        publicTopicDescription: Schema.optionalKey(
+          Schema.NullOr(PublicTopicDescription)
+        ),
+        publicTopicEnabled: Schema.optionalKey(Schema.Boolean),
       }),
       success: List.pipe(HttpApiSchema.status(201)),
     })
@@ -113,6 +118,10 @@ export class ListsApi extends HttpApiGroup.make("lists")
           confirmationEmail: Schema.optionalKey(ConfirmationEmailInput),
           doubleOptIn: Schema.Boolean,
           name: ListName,
+          publicTopicDescription: Schema.optionalKey(
+            Schema.NullOr(PublicTopicDescription)
+          ),
+          publicTopicEnabled: Schema.optionalKey(Schema.Boolean),
         }),
         success: List,
       }

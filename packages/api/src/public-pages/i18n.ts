@@ -15,6 +15,11 @@ export { SIGNUP_V2_COPY } from "./locales/signup-v2.ts";
 
 export { reconfirmPageCopy } from "./locales/reconfirm.ts";
 
+export {
+  emailFrequencyLabelFor,
+  preferenceRetentionCopy,
+} from "./locales/preference-retention.ts";
+
 export { trackingPrivacyCopy } from "./locales/tracking-privacy.ts";
 
 export type { PublicPagesCopy } from "./i18n-types.ts";

@@ -12,6 +12,7 @@ import type {
   RecipientLocale,
   Role,
   SidebarCounts,
+  SnoozePresetDay,
   TrackingDomainCheck,
   TrackingPrivacyProfile,
   TwoFactorEnrollmentRequired,
@@ -152,6 +153,19 @@ export class Organizations extends Context.Service<
     /** Saves the default Transactional Message body retention window (`0–365` days) for the current Organization, rechecking acting admin/owner under lock. */
     readonly updateTransactionalSettings?: (settings: {
       readonly bodyRetentionDays: number;
+    }) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Saves the Preference Center settings (Snooze presets, frequency selector visibility, brand logo visibility) for the current Organization, rechecking acting admin/owner under lock. */
+    readonly updatePreferenceCenterSettings?: (settings: {
+      readonly preferenceCenterShowBrandLogo: boolean;
+      readonly preferenceCenterShowFrequency: boolean;
+      readonly snoozePresetsDays: readonly [
+        SnoozePresetDay,
+        ...SnoozePresetDay[],
+      ];
     }) => Effect.Effect<
       Organization,
       OrganizationNotFound | InsufficientRole,
@@ -994,6 +1008,26 @@ export const updateTransactionalSettings = (settings: {
     }
 
     return yield* organizations.updateTransactionalSettings(settings);
+  });
+
+/** Saves the Organization's Preference Center settings (Snooze presets, frequency selector, brand logo; admin or owner). */
+export const updatePreferenceCenterSettings = (settings: {
+  readonly preferenceCenterShowBrandLogo: boolean;
+  readonly preferenceCenterShowFrequency: boolean;
+  readonly snoozePresetsDays: readonly [SnoozePresetDay, ...SnoozePresetDay[]];
+}) =>
+  Effect.gen(function* savePreferenceCenterSettings() {
+    const organizations = yield* Organizations;
+
+    if (organizations.updatePreferenceCenterSettings === undefined) {
+      return yield* Effect.die(
+        new Error(
+          "Organizations.updatePreferenceCenterSettings is not implemented"
+        )
+      );
+    }
+
+    return yield* organizations.updatePreferenceCenterSettings(settings);
   });
 
 /** Saves or clears the Organization's Brand Kit (admin or owner). */

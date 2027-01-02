@@ -8,6 +8,7 @@ import type {
   PublicArchiveSettingsInputValue,
   RecipientLocale,
   SendingDomain,
+  SnoozePresetDay,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -948,6 +949,35 @@ export const useUpdateTransactionalSettings = (
     mutationFn: (settings: { readonly bodyRetentionDays: number }) =>
       callApi((client) =>
         client.organizations.updateTransactionalSettings({
+          params: { organizationId },
+          payload: settings,
+        })
+      ),
+    onSuccess: (saved) => keep(saved),
+  });
+};
+
+/**
+ * Saves the Organization's Preference Center settings (Snooze duration presets,
+ * email frequency visibility, and Brand Kit logo visibility) and updates the
+ * cached Organization immediately.
+ */
+export const useUpdatePreferenceCenterSettings = (
+  organizationId: OrganizationId
+) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (settings: {
+      readonly preferenceCenterShowBrandLogo: boolean;
+      readonly preferenceCenterShowFrequency: boolean;
+      readonly snoozePresetsDays: readonly [
+        SnoozePresetDay,
+        ...SnoozePresetDay[],
+      ];
+    }) =>
+      callApi((client) =>
+        client.organizations.updatePreferenceCenterSettings({
           params: { organizationId },
           payload: settings,
         })

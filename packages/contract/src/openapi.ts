@@ -381,6 +381,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
+  "organizations.updatePreferenceCenterSettings",
   "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
   "organizations.updateTransactionalSettings",
@@ -872,6 +873,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sets the Organization's default Transactional Message body retention window (`0–365` days; `0` enables immediate redact-on-delivery for OTPs, password resets, and sensitive payloads while retaining delivery metadata). Requires admin or owner role.",
       summary: "Update transactional body retention",
+    },
+  ],
+  [
+    "organizations.updatePreferenceCenterSettings",
+    {
+      description:
+        "Configures the Organization's cookieless Preference Center settings: selectable Snooze duration presets (`7`, `14`, `30`, `60`, or `90` days), whether the email frequency selector is displayed, and whether the Brand Kit logo appears on recipient public pages. Requires admin or owner role.",
+      summary: "Update Preference Center settings",
     },
   ],
   [
@@ -3260,6 +3269,14 @@ const PARAMETER_METADATA = new Map<string, ParameterAnnotation>([
       description:
         "Zero-based column index in the uploaded CSV containing recipient email addresses.",
       example: "0",
+    },
+  ],
+  [
+    "query:emailFrequency",
+    {
+      description:
+        "Optional recipient email frequency filter (`all`, `weekly`, or `monthly`) matching Contacts who selected that cadence.",
+      example: "weekly",
     },
   ],
   [

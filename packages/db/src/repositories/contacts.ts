@@ -5,6 +5,7 @@ import type {
   ContactFieldFilterOperator,
   ContactFieldsPatch,
   ContactFieldValue,
+  EmailFrequency,
   ListId,
   OrganizationId,
   SubscriptionStatus,
@@ -21,6 +22,7 @@ import {
   ContactIdSchema,
   ContactNotFound,
   ContactPage,
+  EmailFrequencySchema,
   InvalidContactFieldValue,
   ListIdSchema,
   ListNotFound,
@@ -188,6 +190,8 @@ interface ContactRow {
   readonly createdAt: Date;
 }
 
+const decodeEmailFrequency = Schema.decodeUnknownSync(EmailFrequencySchema);
+
 const hasExplicitTrackingOverride = (
   tracking:
     | {
@@ -207,14 +211,18 @@ const applyContactRowUpdates = (
     readonly addressFlags?: readonly AddressFlag[] | undefined;
     readonly clickProfilingAllowed?: boolean | null | undefined;
     readonly email?: string | undefined;
+    readonly emailFrequency?: EmailFrequency | undefined;
     readonly locale?: string | null | undefined;
     readonly openPixelAllowed?: boolean | null | undefined;
+    readonly snoozedUntil?: DateTime.Utc | null | undefined;
   },
   locked: {
     readonly clickProfilingAllowed: boolean | null;
     readonly email: string;
+    readonly emailFrequency: string;
     readonly locale: string | null;
     readonly openPixelAllowed: boolean | null;
+    readonly snoozedUntil: Date | null;
   },
   contactUpdates: ContactUpdateValues
 ) => {
@@ -231,21 +239,75 @@ const applyContactRowUpdates = (
   ) {
     contactUpdates.clickProfilingAllowed = changes.clickProfilingAllowed;
   }
+
+  if (
+    changes.emailFrequency !== undefined &&
+    changes.emailFrequency !== locked.emailFrequency
+  ) {
+    contactUpdates.emailFrequency = changes.emailFrequency;
+  }
+
+  if (changes.snoozedUntil !== undefined) {
+    const nextSnoozedDate =
+      changes.snoozedUntil === null
+        ? null
+        : DateTime.toDateUtc(changes.snoozedUntil);
+
+    if (nextSnoozedDate?.getTime() !== locked.snoozedUntil?.getTime()) {
+      contactUpdates.snoozedUntil = nextSnoozedDate;
+    }
+  }
 };
+
+const isSnoozeChanged = (
+  lockedSnoozedUntil: Date | null,
+  nextSnoozedUntil: DateTime.Utc | null | undefined
+) => {
+  if (nextSnoozedUntil === undefined) {
+    return false;
+  }
+
+  if (nextSnoozedUntil === null) {
+    return lockedSnoozedUntil !== null;
+  }
+
+  return (
+    lockedSnoozedUntil?.getTime() !== DateTime.toEpochMillis(nextSnoozedUntil)
+  );
+};
+
+const isTrackingChanged = (
+  locked: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly openPixelAllowed: boolean | null;
+  },
+  changes: {
+    readonly clickProfilingAllowed?: boolean | null | undefined;
+    readonly openPixelAllowed?: boolean | null | undefined;
+  }
+) =>
+  (changes.openPixelAllowed !== undefined &&
+    changes.openPixelAllowed !== locked.openPixelAllowed) ||
+  (changes.clickProfilingAllowed !== undefined &&
+    changes.clickProfilingAllowed !== locked.clickProfilingAllowed);
 
 const buildContactRowUpdates = (
   locked: {
     readonly clickProfilingAllowed: boolean | null;
     readonly email: string;
+    readonly emailFrequency: string;
     readonly locale: string | null;
     readonly openPixelAllowed: boolean | null;
+    readonly snoozedUntil: Date | null;
   },
   changes: {
     readonly addressFlags?: readonly AddressFlag[] | undefined;
     readonly clickProfilingAllowed?: boolean | null | undefined;
     readonly email?: string | undefined;
+    readonly emailFrequency?: EmailFrequency | undefined;
     readonly locale?: string | null | undefined;
     readonly openPixelAllowed?: boolean | null | undefined;
+    readonly snoozedUntil?: DateTime.Utc | null | undefined;
   },
   emailHash?: string
 ) => {
@@ -262,17 +324,24 @@ const buildContactRowUpdates = (
   const localeChanged =
     changes.locale !== undefined && changes.locale !== locked.locale;
 
-  const trackingChanged =
-    (changes.openPixelAllowed !== undefined &&
-      changes.openPixelAllowed !== locked.openPixelAllowed) ||
-    (changes.clickProfilingAllowed !== undefined &&
-      changes.clickProfilingAllowed !== locked.clickProfilingAllowed);
+  const trackingChanged = isTrackingChanged(locked, changes);
+
+  const frequencyChanged =
+    changes.emailFrequency !== undefined &&
+    changes.emailFrequency !== locked.emailFrequency;
+
+  const snoozeChanged = isSnoozeChanged(
+    locked.snoozedUntil,
+    changes.snoozedUntil
+  );
 
   if (
     !emailChanged &&
     !shouldUpdateFlags &&
     !localeChanged &&
-    !trackingChanged
+    !trackingChanged &&
+    !frequencyChanged &&
+    !snoozeChanged
   ) {
     return null;
   }
@@ -313,9 +382,11 @@ interface ContactUpdateValues {
   addressVerifiedAt?: null;
   clickProfilingAllowed?: boolean | null;
   email?: string;
+  emailFrequency?: string;
   emailHash?: string;
   locale?: string | null;
   openPixelAllowed?: boolean | null;
+  snoozedUntil?: Date | null;
   updatedAt: ReturnType<typeof sql>;
 }
 
@@ -1605,6 +1676,115 @@ const initialConsentEvents = (input: {
   ];
 };
 
+const recordContactPreferenceEvents = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  contactId: string,
+  locked: {
+    readonly clickProfilingAllowed: boolean | null;
+    readonly emailFrequency: string;
+    readonly openPixelAllowed: boolean | null;
+    readonly snoozedUntil: Date | null;
+  },
+  changes: {
+    readonly clickProfilingAllowed?: boolean | null | undefined;
+    readonly emailFrequency?: EmailFrequency | undefined;
+    readonly openPixelAllowed?: boolean | null | undefined;
+    readonly snoozedUntil?: DateTime.Utc | null | undefined;
+    readonly source?: "api" | "member" | undefined;
+  }
+) =>
+  Effect.gen(function* insertContactPreferenceAuditEvents() {
+    const source = changes.source ?? "member";
+
+    const nextOpenPixel =
+      changes.openPixelAllowed === undefined
+        ? locked.openPixelAllowed
+        : changes.openPixelAllowed;
+
+    const nextClickProfiling =
+      changes.clickProfilingAllowed === undefined
+        ? locked.clickProfilingAllowed
+        : changes.clickProfilingAllowed;
+
+    if (
+      nextOpenPixel !== locked.openPixelAllowed ||
+      nextClickProfiling !== locked.clickProfilingAllowed
+    ) {
+      yield* db
+        .insert(contactConsentEvents)
+        .values({
+          action: "tracking_consent_updated",
+          contactId,
+          ipAddress: null,
+          listId: null,
+          metadata: {
+            clickProfilingAllowed: nextClickProfiling,
+            openPixelAllowed: nextOpenPixel,
+            previousClickProfilingAllowed: locked.clickProfilingAllowed,
+            previousOpenPixelAllowed: locked.openPixelAllowed,
+          },
+          organizationId: organization,
+          source,
+          userAgent: null,
+        })
+        .pipe(Effect.orDie);
+    }
+
+    if (
+      changes.emailFrequency !== undefined &&
+      changes.emailFrequency !== locked.emailFrequency
+    ) {
+      yield* db
+        .insert(contactConsentEvents)
+        .values({
+          action: "frequency_updated",
+          contactId,
+          ipAddress: null,
+          listId: null,
+          metadata: {
+            emailFrequency: changes.emailFrequency,
+            previousEmailFrequency: locked.emailFrequency,
+          },
+          organizationId: organization,
+          source,
+          userAgent: null,
+        })
+        .pipe(Effect.orDie);
+    }
+
+    if (changes.snoozedUntil === undefined) {
+      return;
+    }
+
+    const nextIso =
+      changes.snoozedUntil === null
+        ? null
+        : DateTime.formatIso(changes.snoozedUntil);
+
+    const previousIso =
+      locked.snoozedUntil === null ? null : locked.snoozedUntil.toISOString();
+
+    if (nextIso !== previousIso) {
+      yield* db
+        .insert(contactConsentEvents)
+        .values({
+          action: changes.snoozedUntil === null ? "snooze_resumed" : "snoozed",
+          contactId,
+          ipAddress: null,
+          listId: null,
+          metadata: {
+            previousSnoozedUntil: previousIso,
+            snoozedUntil: nextIso,
+          },
+          organizationId: organization,
+          source,
+          userAgent: null,
+        })
+        .pipe(Effect.orDie);
+    }
+  });
+
 /**
  * An Organization's Contacts in Postgres. Every query is scoped to the
  * request's `CurrentOrganization`. A failed query is a defect.
@@ -2350,8 +2530,10 @@ export const ContactsLive = Layer.effect(
                 return {
                   createdAt: DateTime.fromDateUnsafe(item.createdAt),
                   email: item.email,
+                  emailFrequency: decodeEmailFrequency(item.emailFrequency),
                   fields: fieldsByContact.get(item.id) ?? {},
                   optedOutAt: optionalDate(item.optedOutAt),
+                  snoozedUntil: optionalDate(item.snoozedUntil),
                   subscriptions: statusByList,
                 };
               }),
@@ -2841,9 +3023,11 @@ where organization_id = ${organization} and contact_id = ${id} and email is not 
                   .select({
                     clickProfilingAllowed: contacts.clickProfilingAllowed,
                     email: contacts.email,
+                    emailFrequency: contacts.emailFrequency,
                     id: contacts.id,
                     locale: contacts.locale,
                     openPixelAllowed: contacts.openPixelAllowed,
+                    snoozedUntil: contacts.snoozedUntil,
                   })
                   .from(contacts)
                   .where(
@@ -2899,40 +3083,13 @@ where organization_id = ${organization} and contact_id = ${id} and email is not 
                       )
                     );
 
-                  const nextOpenPixel =
-                    changes.openPixelAllowed === undefined
-                      ? locked.openPixelAllowed
-                      : changes.openPixelAllowed;
-
-                  const nextClickProfiling =
-                    changes.clickProfilingAllowed === undefined
-                      ? locked.clickProfilingAllowed
-                      : changes.clickProfilingAllowed;
-
-                  if (
-                    nextOpenPixel !== locked.openPixelAllowed ||
-                    nextClickProfiling !== locked.clickProfilingAllowed
-                  ) {
-                    yield* db
-                      .insert(contactConsentEvents)
-                      .values({
-                        action: "tracking_consent_updated",
-                        contactId: id,
-                        ipAddress: null,
-                        listId: null,
-                        metadata: {
-                          clickProfilingAllowed: nextClickProfiling,
-                          openPixelAllowed: nextOpenPixel,
-                          previousClickProfilingAllowed:
-                            locked.clickProfilingAllowed,
-                          previousOpenPixelAllowed: locked.openPixelAllowed,
-                        },
-                        organizationId: organization,
-                        source: changes.source ?? "member",
-                        userAgent: null,
-                      })
-                      .pipe(Effect.orDie);
-                  }
+                  yield* recordContactPreferenceEvents(
+                    db,
+                    organization,
+                    id,
+                    locked,
+                    changes
+                  );
                 }
 
                 if (fieldsChanged) {

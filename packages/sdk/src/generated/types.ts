@@ -1261,7 +1261,7 @@ export type ConsentArtifactEncoded = {
  * @public
  */
 export type ConsentEventEncoded = {
-  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked" | "sunset_warned" | "sunset_tagged";
+  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked" | "sunset_warned" | "sunset_tagged" | "snoozed" | "snooze_resumed" | "frequency_updated";
   readonly consentArtifactId: string | null;
   readonly consentManagerId: string | null;
   readonly externalRef: string | null;
@@ -1274,6 +1274,13 @@ export type ConsentEventEncoded = {
     readonly openPixelAllowed: boolean | null;
     readonly previousClickProfilingAllowed: boolean | null;
     readonly previousOpenPixelAllowed: boolean | null;
+  } | {
+    readonly emailFrequency: "all" | "weekly" | "monthly";
+    readonly previousEmailFrequency?: "all" | "weekly" | "monthly" | undefined;
+  } | {
+    readonly days?: number | undefined;
+    readonly previousSnoozedUntil?: string | null | undefined;
+    readonly snoozedUntil: string | null;
   } | {
     readonly reason?: string | undefined;
     readonly withdrawalId?: string | undefined;
@@ -1784,7 +1791,7 @@ export type ContactTimelinePageEncoded = {
     readonly summary: string | null;
     readonly title: string;
   } | {
-    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked" | "sunset_warned" | "sunset_tagged";
+    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked" | "sunset_warned" | "sunset_tagged" | "snoozed" | "snooze_resumed" | "frequency_updated";
     readonly consentArtifactId: string | null;
     readonly id: string;
     readonly kind: "consent_event";
@@ -1920,6 +1927,16 @@ export type DurationWaitSchedule = {
 };
 
 /**
+ * Matches Contacts by their preferred marketing email frequency (`all`, `weekly`, or `monthly`).
+ * @public
+ */
+export type EmailFrequencySegmentPredicate = {
+  readonly kind: "email_frequency";
+  readonly operator: "eq" | "neq";
+  readonly value: "all" | "weekly" | "monthly";
+};
+
+/**
  * Email Opened Trigger schema.
  * @public
  */
@@ -1952,6 +1969,7 @@ export type EmailPreflightReportEncoded = {
     readonly status: "ok" | "warning" | "clipping";
     readonly warningBytes: number;
   };
+  readonly snoozedExcluded?: number | undefined;
   readonly status: "pass" | "warning" | "fail";
   readonly summary: {
     readonly errorCount: number;
@@ -2369,6 +2387,8 @@ export type ListEncoded = {
   readonly lastImportedAt: string | null;
   readonly lastSentAt: string | null;
   readonly name: string;
+  readonly publicTopicDescription?: string | null | undefined;
+  readonly publicTopicEnabled?: boolean | undefined;
   readonly signupFormUrl: string | null;
   readonly subscriptions: {
     readonly pending: number;
@@ -2976,7 +2996,7 @@ export type SegmentNotFoundEncoded = {
  * Segment Predicate schema.
  * @public
  */
-export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ConsentExpiresWithinDaysSegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LegalBasisSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | OpenPixelAllowedSegmentPredicate | ClickProfilingAllowedSegmentPredicate | EngagementSegmentPredicate;
+export type SegmentPredicate = AddressFlagSegmentPredicate | CampaignActivitySegmentPredicate | ConsentExpiresWithinDaysSegmentPredicate | ContactDateSegmentPredicate | EmailSegmentPredicate | EventSegmentPredicate | FieldSegmentPredicate | LegalBasisSegmentPredicate | LocaleSegmentPredicate | TagSegmentPredicate | ListSubscriptionSegmentPredicate | OptedOutSegmentPredicate | SnoozedSegmentPredicate | EmailFrequencySegmentPredicate | OpenPixelAllowedSegmentPredicate | ClickProfilingAllowedSegmentPredicate | EngagementSegmentPredicate;
 
 /**
  * Request payload for live-evaluating an unsaved Segment rule tree.
@@ -3137,6 +3157,16 @@ export type SignupFormSlugRequiredEncoded = {
  */
 export type SignupFormSlugTakenEncoded = {
   readonly _tag: "SignupFormSlugTaken";
+};
+
+/**
+ * Matches Contacts whose temporary marketing pause (`snoozed_until > now()`) is active (`true`) or inactive (`false`).
+ * @public
+ */
+export type SnoozedSegmentPredicate = {
+  readonly kind: "snoozed";
+  readonly operator: "eq";
+  readonly value: boolean;
 };
 
 /**
@@ -4338,6 +4368,7 @@ export interface MailquiltOperations {
     readonly params: {
     readonly organizationId?: string | undefined;
     readonly query?: {
+      readonly emailFrequency?: "all" | "weekly" | "monthly" | undefined;
       readonly excludedListIds?: readonly (string)[] | undefined;
       readonly excludedSegmentIds?: readonly (string)[] | undefined;
       readonly listIds?: readonly (string)[] | undefined;
@@ -4347,6 +4378,7 @@ export interface MailquiltOperations {
     readonly path: "/api/organizations/{organizationId}/campaigns/recipient-count";
     readonly response: {
       readonly recipients: number;
+      readonly snoozedExcluded?: number | undefined;
     };
   };
   readonly "campaigns.create": {
@@ -5114,9 +5146,11 @@ export interface MailquiltOperations {
     readonly body: {
       readonly clickProfilingAllowed?: boolean | null | undefined;
       readonly email?: string | undefined;
+      readonly emailFrequency?: "all" | "weekly" | "monthly" | undefined;
       readonly fields?: Readonly<Record<string, string | number | boolean | null>> | undefined;
       readonly locale?: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null | undefined;
       readonly openPixelAllowed?: boolean | null | undefined;
+      readonly snoozedUntil?: string | null | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/contacts/{contactId}";
@@ -5340,6 +5374,8 @@ export interface MailquiltOperations {
       } | undefined;
       readonly doubleOptIn?: boolean | undefined;
       readonly name: string;
+      readonly publicTopicDescription?: string | null | undefined;
+      readonly publicTopicEnabled?: boolean | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/lists";
@@ -5410,6 +5446,8 @@ export interface MailquiltOperations {
       } | undefined;
       readonly doubleOptIn: boolean;
       readonly name: string;
+      readonly publicTopicDescription?: string | null | undefined;
+      readonly publicTopicEnabled?: boolean | undefined;
     };
   };
     readonly path: "/api/organizations/{organizationId}/lists/{listId}";

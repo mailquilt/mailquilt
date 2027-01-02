@@ -14,6 +14,7 @@ import {
   BillingStatusSchema,
   BrandKitSchema,
   DEFAULT_RECIPIENT_LOCALE,
+  DEFAULT_SNOOZE_PRESETS_DAYS,
   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
   InstanceOrganization,
   newMemberId,
@@ -167,6 +168,8 @@ const decodeOrganizationRow = (row: {
   readonly onboardingGoal: string | null;
   readonly ownBillingAccount: boolean;
   readonly postalAddress: string | null;
+  readonly preferenceCenterShowBrandLogo: boolean;
+  readonly preferenceCenterShowFrequency: boolean;
   readonly privacyNoticeUrl: string | null;
   readonly publicArchiveDescription: string | null;
   readonly publicArchiveEnabled: boolean;
@@ -175,6 +178,7 @@ const decodeOrganizationRow = (row: {
   readonly recipientLocale: string;
   readonly requireTwoFactor: boolean;
   readonly role: string;
+  readonly snoozePresetsDays: readonly number[];
   readonly suspendedAt: Date | null;
   readonly suspendedReason: string | null;
   readonly trackingDomain: string | null;
@@ -201,6 +205,8 @@ const decodeOrganizationRow = (row: {
       onboardingGoal: row.onboardingGoal,
       ownBillingAccount: row.ownBillingAccount,
       postalAddress: row.postalAddress,
+      preferenceCenterShowBrandLogo: row.preferenceCenterShowBrandLogo,
+      preferenceCenterShowFrequency: row.preferenceCenterShowFrequency,
       privacyNoticeUrl: row.privacyNoticeUrl,
       publicArchiveDescription: row.publicArchiveDescription,
       publicArchiveEnabled: row.publicArchiveEnabled,
@@ -209,6 +215,7 @@ const decodeOrganizationRow = (row: {
       recipientLocale: resolveRecipientLocale(row.recipientLocale),
       requireTwoFactor: row.requireTwoFactor,
       role: row.role,
+      snoozePresetsDays: row.snoozePresetsDays,
       suspendedAt: toNullableUtc(row.suspendedAt),
       suspendedReason: row.suspendedReason,
       trackingDomain: row.trackingDomain,
@@ -228,6 +235,8 @@ const ORGANIZATION_COLUMNS = {
   name: organizations.name,
   onboardingGoal: organizations.onboardingGoal,
   postalAddress: organizations.postalAddress,
+  preferenceCenterShowBrandLogo: organizations.preferenceCenterShowBrandLogo,
+  preferenceCenterShowFrequency: organizations.preferenceCenterShowFrequency,
   privacyNoticeUrl: organizations.privacyNoticeUrl,
   publicArchiveDescription: organizations.publicArchiveDescription,
   publicArchiveEnabled: organizations.publicArchiveEnabled,
@@ -235,6 +244,7 @@ const ORGANIZATION_COLUMNS = {
   publicArchiveTitle: organizations.publicArchiveTitle,
   recipientLocale: organizations.recipientLocale,
   requireTwoFactor: organizations.requireTwoFactor,
+  snoozePresetsDays: organizations.snoozePresetsDays,
   suspendedAt: organizations.suspendedAt,
   suspendedReason: organizations.suspendedReason,
   trackingDomain: organizations.trackingDomain,
@@ -324,6 +334,8 @@ export const OrganizationsLive = Layer.effect(
                 onboardingGoal,
                 ownBillingAccount: false,
                 postalAddress: null,
+                preferenceCenterShowBrandLogo: true,
+                preferenceCenterShowFrequency: true,
                 privacyNoticeUrl: null,
                 publicArchiveDescription: null,
                 publicArchiveEnabled: false,
@@ -332,6 +344,7 @@ export const OrganizationsLive = Layer.effect(
                 recipientLocale: DEFAULT_RECIPIENT_LOCALE,
                 requireTwoFactor: false,
                 role: "owner",
+                snoozePresetsDays: [...DEFAULT_SNOOZE_PRESETS_DAYS],
                 suspendedAt: null,
                 suspendedReason: null,
                 trackingDomain: null,
@@ -646,6 +659,64 @@ export const OrganizationsLive = Layer.effect(
                     .update(organizations)
                     .set({
                       transactionalBodyRetentionDays: bodyRetentionDays,
+                      updatedAt: sql`now()`,
+                    })
+                    .where(eq(organizations.id, organizationId))
+                    .returning(ORGANIZATION_COLUMNS)
+                    .pipe(Effect.orDie);
+
+                  if (row === undefined) {
+                    return yield* new OrganizationNotFound();
+                  }
+
+                  const ownBillingAccount = yield* isOwnBillingAccount(
+                    row.billingAccountId,
+                    actorId
+                  );
+
+                  return yield* decodeOrganizationRow({
+                    ...row,
+                    ownBillingAccount,
+                    role,
+                  }).pipe(Effect.orDie);
+                }
+              )
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updatePreferenceCenterSettings: ({
+        preferenceCenterShowBrandLogo,
+        preferenceCenterShowFrequency,
+        snoozePresetsDays,
+      }) =>
+        Effect.gen(function* updatePreferenceCenterSettings() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const normalizedPresets = [...new Set(snoozePresetsDays)].toSorted(
+            (left, right) => left - right
+          );
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(
+                function* updatePreferenceCenterSettingsInsideTransaction() {
+                  // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                  const { role } = yield* requireActingRole(
+                    db,
+                    organizationId,
+                    actorId,
+                    "admin",
+                    "no key update"
+                  );
+
+                  const [row] = yield* db
+                    .update(organizations)
+                    .set({
+                      preferenceCenterShowBrandLogo,
+                      preferenceCenterShowFrequency,
+                      snoozePresetsDays: normalizedPresets,
                       updatedAt: sql`now()`,
                     })
                     .where(eq(organizations.id, organizationId))
