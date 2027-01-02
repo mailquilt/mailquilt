@@ -50,6 +50,7 @@ export const esShell = {
   navSuppressions: "Supresiones",
   navTags: "Etiquetas",
   navTemplates: "Plantillas",
+  navPublicPagesDomain: "Dominio de páginas públicas",
   navTrackingDomain: "Dominio de seguimiento",
   navTransactional: "Transaccional",
   openNavigation: "Abrir navegación",

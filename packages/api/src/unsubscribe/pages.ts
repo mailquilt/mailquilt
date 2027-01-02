@@ -60,6 +60,7 @@ const withOrgNotices = (
   return {
     grievanceOfficerContact: org.grievanceOfficerContact,
     hosted: footer?.hosted ?? false,
+    operatorBaseUrl: footer?.operatorBaseUrl,
     privacyNoticeUrl: org.privacyNoticeUrl,
     showAbuseLink: footer?.showAbuseLink ?? false,
     stylesheet: footer?.stylesheet,

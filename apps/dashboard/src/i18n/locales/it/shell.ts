@@ -51,6 +51,7 @@ export const itShell = {
   navSuppressions: "Esclusioni",
   navTags: "Tag",
   navTemplates: "Modelli",
+  navPublicPagesDomain: "Dominio pagine pubbliche",
   navTrackingDomain: "Dominio di tracciamento",
   navTransactional: "Transazionale",
   openNavigation: "Apri navigazione",

@@ -133,7 +133,11 @@ import {
   eventRetentionCutoff,
 } from "../delivery/event-retention.ts";
 import { processProviderFeedback } from "../delivery/provider-feedback-job.ts";
-import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import { sendConfirmationEmail } from "../lists/confirmations.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import type { ApprovalCommitGuard } from "../mcp/mcp-ports.ts";
@@ -1952,6 +1956,46 @@ const resolvePreviewContext = (
     };
   });
 
+const resolveOptionalInternalOrigins = (organization: {
+  readonly publicPagesDomain?: string | null | undefined;
+  readonly publicPagesDomainVerifiedAt?: unknown;
+  readonly trackingDomain?: string | null | undefined;
+  readonly trackingDomainVerifiedAt?: unknown;
+}) =>
+  Effect.gen(function* buildPreviewInternalOrigins() {
+    const publicUrl = yield* Effect.serviceOption(PublicUrl);
+    const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
+    const origins = new Set<string>();
+
+    if (Option.isSome(publicUrl)) {
+      origins.add(publicUrl.value.origin);
+    }
+
+    if (Option.isSome(publicPagesUrl)) {
+      origins.add(publicPagesUrl.value.origin);
+    }
+
+    if (
+      organization.trackingDomain !== undefined &&
+      organization.trackingDomain !== null &&
+      organization.trackingDomainVerifiedAt !== undefined &&
+      organization.trackingDomainVerifiedAt !== null
+    ) {
+      origins.add(`https://${organization.trackingDomain}`);
+    }
+
+    if (
+      organization.publicPagesDomain !== undefined &&
+      organization.publicPagesDomain !== null &&
+      organization.publicPagesDomainVerifiedAt !== undefined &&
+      organization.publicPagesDomainVerifiedAt !== null
+    ) {
+      origins.add(`https://${organization.publicPagesDomain}`);
+    }
+
+    return origins.size > 0 ? origins : undefined;
+  });
+
 const renderPreviewParts = (
   subjectTemplate: string,
   preheaderTemplate: string | null,
@@ -1967,7 +2011,8 @@ const renderPreviewParts = (
     readonly recipientLocale: RecipientLocale;
   },
   utmConfig?: UtmConfig | null,
-  footerLocale?: RecipientLocale
+  footerLocale?: RecipientLocale,
+  internalOrigins?: ReadonlySet<string>
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
 
@@ -1979,7 +2024,13 @@ const renderPreviewParts = (
         );
 
   const mergedHtml = renderMergeTagsHtml(htmlTemplate, context);
-  const bodyHtml = applyUtmParametersToHtml(mergedHtml, utmConfig);
+
+  const bodyHtml = applyUtmParametersToHtml(
+    mergedHtml,
+    utmConfig,
+    internalOrigins === undefined ? undefined : { internalOrigins }
+  );
+
   const bodyText = plainTextOf(bodyHtml);
 
   const addressLine =
@@ -2136,6 +2187,9 @@ export const previewCampaign = (
       context.contactLocale
     );
 
+    const previewInternalOrigins =
+      yield* resolveOptionalInternalOrigins(organization);
+
     const rendered = renderPreviewParts(
       request.subject ?? variantBase.subject,
       request.preheader === undefined
@@ -2145,7 +2199,8 @@ export const previewCampaign = (
       context,
       organization,
       campaign.utmConfig,
-      variantBase.locale
+      variantBase.locale,
+      previewInternalOrigins
     );
 
     return new CampaignPreview(rendered);
@@ -2433,6 +2488,9 @@ export const sendCampaignTest = (
       context.contactLocale
     );
 
+    const testInternalOrigins =
+      yield* resolveOptionalInternalOrigins(organization);
+
     const rendered = renderPreviewParts(
       request.subject ?? variantBase.subject,
       request.preheader === undefined
@@ -2442,7 +2500,8 @@ export const sendCampaignTest = (
       context,
       organization,
       campaign.utmConfig,
-      variantBase.locale
+      variantBase.locale,
+      testInternalOrigins
     );
 
     const subject = rendered.subject.startsWith("[Test]")

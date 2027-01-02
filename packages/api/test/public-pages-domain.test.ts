@@ -435,6 +435,16 @@ layer(
             );
           }
 
+          yield* clientA.organizations.updateRecipientSettings({
+            params: paramsA,
+            payload: {
+              grievanceOfficerContact: "privacy@alpha.example",
+              legalFooter: null,
+              privacyNoticeUrl: "https://alpha.example/privacy",
+              recipientLocale: "en",
+            },
+          });
+
           const contactA = yield* clientA.contacts.create({
             params: paramsA,
             payload: { email: "alpha-member@example.com" },
@@ -453,6 +463,38 @@ layer(
 
           assert.strictEqual(prefPageA.status, 200);
           assert.isNull(prefPageA.headers.get("set-cookie"));
+
+          const prefHtmlA = yield* Effect.promise(() => prefPageA.text());
+
+          assert.include(prefHtmlA, 'href="https://alpha.example/privacy"');
+          assert.include(prefHtmlA, `href="${PAGES_ORIGIN}/legal/privacy"`);
+          assert.notInclude(prefHtmlA, 'href="/legal/privacy"');
+          assert.notInclude(prefHtmlA, 'href="/abuse"');
+
+          yield* clientA.organizations.updateArchiveSettings({
+            params: paramsA,
+            payload: {
+              description: "Alpha weekly issues",
+              enabled: true,
+              slug: "alpha-news",
+              title: "Alpha Archive",
+            },
+          });
+
+          const archivePageA = yield* fetchOnHost(
+            "pages.alpha.example",
+            "GET",
+            "/archive/alpha-news"
+          );
+
+          assert.strictEqual(archivePageA.status, 200);
+
+          const archiveHtmlA = yield* Effect.promise(() => archivePageA.text());
+
+          assert.include(archiveHtmlA, `href="${PAGES_ORIGIN}/legal/privacy"`);
+          assert.notInclude(archiveHtmlA, 'href="/legal/privacy"');
+          assert.notInclude(archiveHtmlA, 'href="/legal/terms"');
+          assert.notInclude(archiveHtmlA, 'href="/abuse"');
 
           const admin = yield* adminClient;
 

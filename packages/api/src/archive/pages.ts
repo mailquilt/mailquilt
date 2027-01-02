@@ -103,6 +103,11 @@ const archiveDocument = ({
     `<link rel="stylesheet" href="${escapeHtml(stylesheet)}"></head>`
   );
 
+  const operatorBaseUrl = footer.operatorBaseUrl ?? "";
+
+  const operatorHref = (path: string) =>
+    operatorBaseUrl === "" ? path : `${operatorBaseUrl}${path}`;
+
   const footerNode = h(
     "footer",
     { className: "mq-public-footer", dir: "ltr", lang: "en" },
@@ -120,13 +125,15 @@ const archiveDocument = ({
         "Mailquilt"
       )
     ),
-    footer.showAbuseLink ? h("a", { href: "/abuse" }, "Report abuse") : null,
-    h("a", { href: "/legal/terms" }, "Terms"),
-    h("a", { href: "/legal/privacy" }, "Privacy"),
-    h("a", { href: "/legal/acceptable-use" }, "Acceptable use"),
-    footer.hosted ? h("a", { href: "/legal/dpa" }, "DPA") : null,
+    footer.showAbuseLink
+      ? h("a", { href: operatorHref("/abuse") }, "Report abuse")
+      : null,
+    h("a", { href: operatorHref("/legal/terms") }, "Terms"),
+    h("a", { href: operatorHref("/legal/privacy") }, "Privacy"),
+    h("a", { href: operatorHref("/legal/acceptable-use") }, "Acceptable use"),
+    footer.hosted ? h("a", { href: operatorHref("/legal/dpa") }, "DPA") : null,
     footer.hosted
-      ? h("a", { href: "/legal/subprocessors" }, "Subprocessors")
+      ? h("a", { href: operatorHref("/legal/subprocessors") }, "Subprocessors")
       : null
   );
 

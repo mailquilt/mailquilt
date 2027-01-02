@@ -237,7 +237,7 @@ const NAV: readonly {
       {
         href: "/settings/public-pages-domain",
         icon: ArrowSquareOutIcon,
-        label: "Public pages domain",
+        labelKey: "navPublicPagesDomain",
       },
     ],
     labelKey: "sectionDeliverability",

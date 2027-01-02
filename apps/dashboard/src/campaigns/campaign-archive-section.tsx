@@ -99,7 +99,11 @@ export const CampaignArchiveSection = ({
   const { published, slug } = synced.draft;
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const origin = normalizeOrigin(publicPagesOrigin);
+  const origin =
+    organization.publicPagesDomain !== null &&
+    organization.publicPagesDomainVerifiedAt !== null
+      ? `https://${organization.publicPagesDomain}`
+      : normalizeOrigin(publicPagesOrigin);
 
   const orgArchiveReady =
     organization.publicArchiveEnabled &&
