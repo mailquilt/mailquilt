@@ -1303,26 +1303,173 @@ export const hydrateContactsByIds = (
     return hydrated;
   });
 
-interface FirstContactsPageRow extends EngagementRow, SuppressionColumnsRow {
-  readonly addressFlags: readonly string[] | null;
-  readonly addressVerificationStatus: string | null;
-  readonly addressVerifiedAt: Date | null;
-  readonly createdAt: Date | null;
-  readonly email: string | null;
-  readonly emailFrequency: string | null;
-  readonly emailHash: string | null;
-  readonly hydratedFieldValues: readonly HydratedFieldValueJson[];
-  readonly clickProfilingAllowed: boolean | null;
-  readonly hydratedSubscriptions: readonly HydratedSubscriptionJson[];
-  readonly hydratedTags: readonly HydratedTagJson[];
-  readonly id: string | null;
-  readonly locale: string | null;
-  readonly openPixelAllowed: boolean | null;
-  readonly optedOutAt: Date | null;
+type HydratedSubscriptionTuple = readonly [
+  listId: string,
+  listName: string,
+  status: string,
+  legalBasis: string,
+  consentExpiresAtMs: number | null,
+  consentSource: string | null,
+  consentedAtMs: number | null,
+  createdAtMs: number,
+  updatedAtMs: number,
+];
+
+type HydratedTagTuple = readonly [id: string, name: string];
+
+type HydratedFieldValueTuple = readonly [
+  key: string,
+  type: string,
+  valueText: string | null,
+  valueNumber: number | null,
+  valueDate: string | null,
+  valueBoolean: boolean | null,
+];
+
+type FirstPageContactTuple = readonly [
+  id: string,
+  email: string,
+  emailHash: string | null,
+  locale: string | null,
+  openPixelAllowed: boolean | null,
+  clickProfilingAllowed: boolean | null,
+  addressFlags: readonly string[],
+  addressVerificationStatus: string | null,
+  addressVerifiedAtMs: number | null,
+  snoozedUntilMs: number | null,
+  emailFrequency: string,
+  optedOutAtMs: number | null,
+  createdAtMs: number,
+  sentCount: number | null,
+  bouncedCount: number | null,
+  complainedCount: number | null,
+  unsubscribedCount: number | null,
+  openedCount: number | null,
+  clickedCount: number | null,
+  humanOpenedCount: number | null,
+  humanClickedCount: number | null,
+  lastSentAtMs: number | null,
+  lastOpenedAtMs: number | null,
+  lastClickedAtMs: number | null,
+  lastHumanOpenedAtMs: number | null,
+  lastHumanClickedAtMs: number | null,
+  suppressionId: string | null,
+  suppressionReason: string | null,
+  suppressionCreatedAtMs: number | null,
+  subscriptions: readonly HydratedSubscriptionTuple[],
+  tags: readonly HydratedTagTuple[],
+  fieldValues: readonly HydratedFieldValueTuple[],
+];
+
+interface FirstContactsPageEnvelope {
   readonly probeCount: number;
   readonly rawTotal: number;
-  readonly snoozedUntil: Date | null;
+  readonly rows: readonly FirstPageContactTuple[];
 }
+
+const epochMillisSql = (column: SQL) =>
+  sql`floor(extract(epoch from ${column}) * 1000)::bigint`;
+
+const optionalEpochDateTime = (ms: number | null) =>
+  ms === null ? null : DateTime.makeUnsafe(ms);
+
+const decodeHydratedFieldTuples = (
+  rows: readonly HydratedFieldValueTuple[]
+) => {
+  const fields: Record<string, ContactFieldValue> = {};
+
+  for (const row of rows) {
+    const value = extractContactFieldValue({
+      type: row[1],
+      valueBoolean: row[5],
+      valueDate: row[4],
+      valueNumber: row[3],
+      valueText: row[2],
+    });
+
+    if (value !== null) {
+      fields[row[0]] = value;
+    }
+  }
+
+  return fields;
+};
+
+const toFirstPageContact = (
+  tuple: FirstPageContactTuple,
+  suppressionOverride?: SuppressionColumnsRow
+) => {
+  const suppressionId =
+    suppressionOverride === undefined
+      ? tuple[26]
+      : suppressionOverride.suppressionId;
+
+  const suppressionReason =
+    suppressionOverride === undefined
+      ? tuple[27]
+      : suppressionOverride.suppressionReason;
+
+  const suppressionCreatedAt =
+    suppressionOverride === undefined
+      ? optionalEpochDateTime(tuple[28])
+      : optionalDate(suppressionOverride.suppressionCreatedAt);
+
+  return {
+    addressFlags: tuple[6],
+    addressVerificationStatus: tuple[7],
+    addressVerifiedAt: optionalEpochDateTime(tuple[8]),
+    clickProfilingAllowed: tuple[5],
+    createdAt: DateTime.makeUnsafe(tuple[12]),
+    email: tuple[1],
+    emailFrequency: tuple[10],
+    engagement: {
+      bounced: tuple[14] ?? 0,
+      clicked: tuple[18] ?? 0,
+      complained: tuple[15] ?? 0,
+      humanClicked: tuple[20] ?? 0,
+      humanOpened: tuple[19] ?? 0,
+      lastClickedAt: optionalEpochDateTime(tuple[23]),
+      lastHumanClickedAt: optionalEpochDateTime(tuple[25]),
+      lastHumanOpenedAt: optionalEpochDateTime(tuple[24]),
+      lastOpenedAt: optionalEpochDateTime(tuple[22]),
+      lastSentAt: optionalEpochDateTime(tuple[21]),
+      opened: tuple[17] ?? 0,
+      sent: tuple[13] ?? 0,
+      unsubscribed: tuple[16] ?? 0,
+    },
+    fields: decodeHydratedFieldTuples(tuple[31]),
+    id: tuple[0],
+    locale: normalizeRecipientLocale(tuple[3]),
+    openPixelAllowed: tuple[4],
+    optedOutAt: optionalEpochDateTime(tuple[11]),
+    snoozedUntil: optionalEpochDateTime(tuple[9]),
+    subscriptions: tuple[29].map((sub) => ({
+      consentExpiresAt: optionalEpochDateTime(sub[4]),
+      consentSource: sub[5],
+      consentedAt: optionalEpochDateTime(sub[6]),
+      createdAt: DateTime.makeUnsafe(sub[7]),
+      legalBasis: sub[3],
+      listId: sub[0],
+      listName: sub[1],
+      status: sub[2],
+      updatedAt: DateTime.makeUnsafe(sub[8]),
+    })),
+    suppression:
+      suppressionId !== null &&
+      suppressionReason !== null &&
+      suppressionCreatedAt !== null
+        ? {
+            createdAt: suppressionCreatedAt,
+            id: suppressionId,
+            reason: suppressionReason,
+          }
+        : null,
+    tags: tuple[30].map((tag) => ({
+      id: tag[0],
+      name: tag[1],
+    })),
+  };
+};
 
 const PAGE_SIZE_LITERAL = sql.raw(String(PAGE_SIZE));
 const PAGE_PROBE_LITERAL = sql.raw(String(PAGE_SIZE + 1));
@@ -1342,7 +1489,7 @@ const loadFirstContactsPage = (
 
     // WARNING: keep `offset 0` fences on the three per-Contact child subqueries so Postgres always drives from `(organization_id, contact_id)` indexes even on freshly imported, unanalyzed tables under generic prepared plans.
     const { rows } = yield* db
-      .execute<FirstContactsPageRow>(sql`
+      .execute<FirstContactsPageEnvelope>(sql`
         with page_probe as materialized (
           select
             ${contacts.id} as id,
@@ -1377,7 +1524,7 @@ const loadFirstContactsPage = (
               else (
                 select count(*)::int
                 from (
-                  select 1
+                  select ${contacts.id}
                   from ${contacts}
                   where ${inScope}
                   limit ${PAGE_TOTAL_PROBE_LITERAL}
@@ -1392,148 +1539,153 @@ const loadFirstContactsPage = (
         select
           pm.probe_count as "probeCount",
           pm.raw_total as "rawTotal",
-          pr.id as "id",
-          pr.email as "email",
-          pr.email_hash as "emailHash",
-          pr.locale as "locale",
-          pr.open_pixel_allowed as "openPixelAllowed",
-          pr.click_profiling_allowed as "clickProfilingAllowed",
-          pr.address_flags as "addressFlags",
-          pr.address_verification_status as "addressVerificationStatus",
-          pr.address_verified_at as "addressVerifiedAt",
-          pr.snoozed_until as "snoozedUntil",
-          pr.email_frequency as "emailFrequency",
-          pr.opted_out_at as "optedOutAt",
-          pr.created_at as "createdAt",
-          ce.sent_count as "sentCount",
-          ce.bounced_count as "bouncedCount",
-          ce.complained_count as "complainedCount",
-          ce.unsubscribed_count as "unsubscribedCount",
-          ce.opened_count as "openedCount",
-          ce.clicked_count as "clickedCount",
-          ce.human_opened_count as "humanOpenedCount",
-          ce.human_clicked_count as "humanClickedCount",
-          ce.last_sent_at as "lastSentAt",
-          ce.last_opened_at as "lastOpenedAt",
-          ce.last_clicked_at as "lastClickedAt",
-          ce.last_human_opened_at as "lastHumanOpenedAt",
-          ce.last_human_clicked_at as "lastHumanClickedAt",
-          sup.id as "suppressionId",
-          sup.reason as "suppressionReason",
-          sup.created_at as "suppressionCreatedAt",
           coalesce(
             (
-              select jsonb_agg(
-                jsonb_build_object(
-                  'listId', s.list_id,
-                  'listName', l.name,
-                  'status', s.status,
-                  'legalBasis', s.legal_basis,
-                  'consentExpiresAt', s.consent_expires_at,
-                  'consentSource', s.consent_source,
-                  'consentedAt', s.consented_at,
-                  'createdAt', s.created_at,
-                  'updatedAt', s.updated_at
-                )
-                order by s.created_at asc, s.id asc
-              )
+              select json_agg(t.row_json order by t.pr_id desc)
               from (
                 select
-                  id,
-                  organization_id,
-                  list_id,
-                  status,
-                  legal_basis,
-                  consent_expires_at,
-                  consent_source,
-                  consented_at,
-                  created_at,
-                  updated_at
-                from ${subscriptions}
-                where pr.id is not null
-                  and organization_id = ${organization}
-                  and contact_id = pr.id
-                offset 0
-              ) as s
-              inner join ${lists} as l
-                on l.organization_id = s.organization_id
-               and l.id = s.list_id
+                  pr.id as pr_id,
+                  json_build_array(
+                    pr.id,
+                    pr.email,
+                    pr.email_hash,
+                    pr.locale,
+                    pr.open_pixel_allowed,
+                    pr.click_profiling_allowed,
+                    pr.address_flags,
+                    pr.address_verification_status,
+                    ${epochMillisSql(sql`pr.address_verified_at`)},
+                    ${epochMillisSql(sql`pr.snoozed_until`)},
+                    pr.email_frequency,
+                    ${epochMillisSql(sql`pr.opted_out_at`)},
+                    ${epochMillisSql(sql`pr.created_at`)},
+                    ce.sent_count,
+                    ce.bounced_count,
+                    ce.complained_count,
+                    ce.unsubscribed_count,
+                    ce.opened_count,
+                    ce.clicked_count,
+                    ce.human_opened_count,
+                    ce.human_clicked_count,
+                    ${epochMillisSql(sql`ce.last_sent_at`)},
+                    ${epochMillisSql(sql`ce.last_opened_at`)},
+                    ${epochMillisSql(sql`ce.last_clicked_at`)},
+                    ${epochMillisSql(sql`ce.last_human_opened_at`)},
+                    ${epochMillisSql(sql`ce.last_human_clicked_at`)},
+                    sup.id,
+                    sup.reason,
+                    ${epochMillisSql(sql`sup.created_at`)},
+                    coalesce(
+                      (
+                        select json_agg(
+                          json_build_array(
+                            s.list_id,
+                            l.name,
+                            s.status,
+                            s.legal_basis,
+                            ${epochMillisSql(sql`s.consent_expires_at`)},
+                            s.consent_source,
+                            ${epochMillisSql(sql`s.consented_at`)},
+                            ${epochMillisSql(sql`s.created_at`)},
+                            ${epochMillisSql(sql`s.updated_at`)}
+                          )
+                          order by s.created_at asc, s.id asc
+                        )
+                        from (
+                          select
+                            id,
+                            organization_id,
+                            list_id,
+                            status,
+                            legal_basis,
+                            consent_expires_at,
+                            consent_source,
+                            consented_at,
+                            created_at,
+                            updated_at
+                          from ${subscriptions}
+                          where organization_id = ${organization}
+                            and contact_id = pr.id
+                          offset 0
+                        ) as s
+                        inner join ${lists} as l
+                          on l.organization_id = s.organization_id
+                         and l.id = s.list_id
+                      ),
+                      '[]'::json
+                    ),
+                    coalesce(
+                      (
+                        select json_agg(
+                          json_build_array(t.id, t.name)
+                          order by lower(t.name) asc, t.id asc
+                        )
+                        from (
+                          select organization_id, tag_id
+                          from ${contactTags}
+                          where organization_id = ${organization}
+                            and contact_id = pr.id
+                          offset 0
+                        ) as ct
+                        inner join ${tags} as t
+                          on t.organization_id = ct.organization_id
+                         and t.id = ct.tag_id
+                      ),
+                      '[]'::json
+                    ),
+                    coalesce(
+                      (
+                        select json_agg(
+                          json_build_array(
+                            cf.key,
+                            cf.type,
+                            cfv.value_text,
+                            cfv.value_number,
+                            cfv.value_date,
+                            cfv.value_boolean
+                          )
+                        )
+                        from (
+                          select
+                            organization_id,
+                            field_id,
+                            value_text,
+                            value_number,
+                            value_date,
+                            value_boolean
+                          from ${contactFieldValues}
+                          where organization_id = ${organization}
+                            and contact_id = pr.id
+                          offset 0
+                        ) as cfv
+                        inner join ${contactFields} as cf
+                          on cf.organization_id = cfv.organization_id
+                         and cf.id = cfv.field_id
+                      ),
+                      '[]'::json
+                    )
+                  ) as row_json
+                from page_rows as pr
+                left join ${contactEngagement} as ce
+                  on ce.organization_id = ${organization}
+                 and ce.contact_id = pr.id
+                left join lateral (
+                  select s.id, s.reason, s.created_at from ${suppressions} as s
+                  where s.organization_id = ${organization}
+                  and (lower(s.email) = lower(pr.email) or (s.email_hash is not null and pr.email_hash is not null and s.email_hash = pr.email_hash))
+                  order by ${suppressionReasonRankSql(sql`s.reason`)} desc, s.id asc limit 1
+                ) as sup on true
+              ) as t
             ),
-            '[]'::jsonb
-          ) as "hydratedSubscriptions",
-          coalesce(
-            (
-              select jsonb_agg(
-                jsonb_build_object(
-                  'id', t.id,
-                  'name', t.name
-                )
-                order by lower(t.name) asc, t.id asc
-              )
-              from (
-                select organization_id, tag_id
-                from ${contactTags}
-                where pr.id is not null
-                  and organization_id = ${organization}
-                  and contact_id = pr.id
-                offset 0
-              ) as ct
-              inner join ${tags} as t
-                on t.organization_id = ct.organization_id
-               and t.id = ct.tag_id
-            ),
-            '[]'::jsonb
-          ) as "hydratedTags",
-          coalesce(
-            (
-              select jsonb_agg(
-                jsonb_build_object(
-                  'key', cf.key,
-                  'type', cf.type,
-                  'valueText', cfv.value_text,
-                  'valueNumber', cfv.value_number,
-                  'valueDate', cfv.value_date,
-                  'valueBoolean', cfv.value_boolean
-                )
-              )
-              from (
-                select
-                  organization_id,
-                  field_id,
-                  value_text,
-                  value_number,
-                  value_date,
-                  value_boolean
-                from ${contactFieldValues}
-                where pr.id is not null
-                  and organization_id = ${organization}
-                  and contact_id = pr.id
-                offset 0
-              ) as cfv
-              inner join ${contactFields} as cf
-                on cf.organization_id = cfv.organization_id
-               and cf.id = cfv.field_id
-            ),
-            '[]'::jsonb
-          ) as "hydratedFieldValues"
+            '[]'::json
+          ) as "rows"
         from page_meta as pm
-        left join page_rows as pr on true
-        left join ${contactEngagement} as ce
-          on ce.organization_id = ${organization}
-         and ce.contact_id = pr.id
-        left join lateral (
-          select s.id, s.reason, s.created_at from ${suppressions} as s
-          where pr.id is not null and s.organization_id = ${organization}
-          and (lower(s.email) = lower(pr.email) or (s.email_hash is not null and pr.email_hash is not null and s.email_hash = pr.email_hash))
-          order by ${suppressionReasonRankSql(sql`s.reason`)} desc, s.id asc limit 1
-        ) as sup on true
-        order by pr.id desc
       `)
       .pipe(Effect.orDie);
 
-    const [first] = rows;
+    const [envelope] = rows;
 
-    if (first === undefined || first.id === null) {
+    if (envelope === undefined || envelope.rows.length === 0) {
       return {
         contacts: [],
         next: null,
@@ -1544,40 +1696,50 @@ const loadFirstContactsPage = (
       };
     }
 
-    const resolvedRows = yield* fillLegacyNullHashSuppressions(
-      db,
-      cipher,
-      organization,
-      rows
-    );
+    const rawTuples = envelope.rows;
+    let hasNullEmailHash = false;
 
-    const hydratedContacts: ReturnType<typeof toContact>[] = [];
+    if (cipher !== undefined) {
+      for (const tuple of rawTuples) {
+        if (tuple[2] === null) {
+          hasNullEmailHash = true;
+          break;
+        }
+      }
+    }
 
-    for (const row of resolvedRows) {
-      if (
-        row.id === null ||
-        row.email === null ||
-        row.createdAt === null ||
-        row.addressFlags === null ||
-        row.emailFrequency === null
-      ) {
+    const legacySuppressions = hasNullEmailHash
+      ? yield* fillLegacyNullHashSuppressions(
+          db,
+          cipher,
+          organization,
+          rawTuples.map((tuple) => ({
+            email: tuple[1],
+            emailHash: tuple[2],
+            suppressionCreatedAt:
+              tuple[28] === null ? null : new Date(tuple[28]),
+            suppressionId: tuple[26],
+            suppressionReason: tuple[27],
+          }))
+        )
+      : undefined;
+
+    const hydratedContacts: ReturnType<typeof toFirstPageContact>[] = [];
+
+    for (let index = 0; index < rawTuples.length; index += 1) {
+      const tuple = rawTuples[index];
+
+      if (tuple === undefined) {
         continue;
       }
 
       hydratedContacts.push(
-        toHydratedContact({
-          ...row,
-          addressFlags: row.addressFlags,
-          createdAt: row.createdAt,
-          email: row.email,
-          emailFrequency: row.emailFrequency,
-          id: row.id,
-        })
+        toFirstPageContact(tuple, legacySuppressions?.[index])
       );
     }
 
-    const hasMore = Number(first.probeCount) > PAGE_SIZE;
-    const rawTotal = Number(first.rawTotal);
+    const hasMore = Number(envelope.probeCount) > PAGE_SIZE;
+    const rawTotal = Number(envelope.rawTotal);
 
     return {
       contacts: hydratedContacts,
