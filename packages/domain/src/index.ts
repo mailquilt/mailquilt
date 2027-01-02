@@ -2139,3 +2139,47 @@ export {
   ProofingNotAvailable,
   PublicShareLinkNotFound,
 } from "./proofing/proofing-errors.ts";
+
+/**
+ * Wave 0 `v0.14.0` TypeID schemas and generators for Link Triggers and Sunset Policies.
+ *
+ * @public
+ */
+export {
+  LinkTriggerIdSchema,
+  newLinkTriggerId,
+  newSunsetPolicyId,
+  newSunsetPolicyRunId,
+  SunsetPolicyIdSchema,
+  SunsetPolicyRunIdSchema,
+} from "./ids.ts";
+
+/** @public */
+export type {
+  LinkTriggerId,
+  SunsetPolicyId,
+  SunsetPolicyRunId,
+} from "./ids.ts";
+
+/**
+ * Wave 0 `v0.14.0` Contact email frequency cadence schema.
+ *
+ * @public
+ */
+export { EMAIL_FREQUENCIES, EmailFrequencySchema } from "./contacts/contact.ts";
+
+/** @public */
+export type { EmailFrequency } from "./contacts/contact.ts";
+
+/**
+ * Wave 0 `v0.14.0` Dashboard UI locale catalog and schema (`#870`).
+ *
+ * @public
+ */
+export {
+  DASHBOARD_UI_LOCALES,
+  DashboardUiLocaleSchema,
+} from "./i18n/dashboard-locales.ts";
+
+/** @public */
+export type { DashboardUiLocale } from "./i18n/dashboard-locales.ts";

@@ -608,6 +608,89 @@ export const deleteOrganizationRows = (
     yield* deleteInBatches(() =>
       executeBatchDelete(sql`
         with doomed as (
+          select contact_id
+          from contact_sunset_warnings
+          where organization_id = ${organizationId}
+          order by contact_id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from contact_sunset_warnings as csw
+          using doomed as d
+          where csw.organization_id = ${organizationId}
+            and csw.contact_id = d.contact_id
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from link_trigger_executions
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from link_trigger_executions
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from link_triggers
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from link_triggers
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select id
+          from sunset_policy_runs
+          where organization_id = ${organizationId}
+          order by id asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from sunset_policy_runs
+          where id in (select id from doomed)
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
+    yield* executeBatchDelete(sql`
+      with removed as (
+        delete from sunset_policies
+        where organization_id = ${organizationId}
+        returning 1
+      )
+      select count(*)::int as deleted from removed
+    `);
+
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
           select id
           from contacts
           where organization_id = ${organizationId}

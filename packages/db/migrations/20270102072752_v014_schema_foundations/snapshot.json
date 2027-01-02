@@ -1,0 +1,3192 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "02af2251-c061-4ed4-90e0-054ccbd6a765",
+  "prevIds": ["56c4665f-f275-47fe-9a6f-7868837170f4"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "contact_sunset_warnings"],
+      "writes": [
+        "s|tbl|public.contact_sunset_warnings",
+        "n|tbl|public.contact_sunset_warnings",
+        "e|tbl|public.contact_sunset_warnings",
+        "n|rel|public.contact_sunset_warnings",
+        "n|type|public.contact_sunset_warnings",
+        "n|rel|public.contact_sunset_warnings_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "link_trigger_executions"],
+      "writes": [
+        "s|tbl|public.link_trigger_executions",
+        "n|tbl|public.link_trigger_executions",
+        "e|tbl|public.link_trigger_executions",
+        "n|rel|public.link_trigger_executions",
+        "n|type|public.link_trigger_executions",
+        "n|rel|public.link_trigger_executions_pkey",
+        "n|rel|public.link_trigger_executions_idempotency_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "link_triggers"],
+      "writes": [
+        "s|tbl|public.link_triggers",
+        "n|tbl|public.link_triggers",
+        "e|tbl|public.link_triggers",
+        "n|rel|public.link_triggers",
+        "n|type|public.link_triggers",
+        "n|rel|public.link_triggers_pkey",
+        "n|rel|public.link_triggers_organization_id_id_key",
+        "n|rel|public.link_triggers_organization_id_canonical_url_hash_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "sunset_policies"],
+      "writes": [
+        "s|tbl|public.sunset_policies",
+        "n|tbl|public.sunset_policies",
+        "e|tbl|public.sunset_policies",
+        "n|rel|public.sunset_policies",
+        "n|type|public.sunset_policies",
+        "n|rel|public.sunset_policies_pkey",
+        "n|rel|public.sunset_policies_organization_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "sunset_policy_runs"],
+      "writes": [
+        "s|tbl|public.sunset_policy_runs",
+        "n|tbl|public.sunset_policy_runs",
+        "e|tbl|public.sunset_policy_runs",
+        "n|rel|public.sunset_policy_runs",
+        "n|type|public.sunset_policy_runs",
+        "n|rel|public.sunset_policy_runs_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_engagement",
+        "human_opened_count"
+      ],
+      "writes": [
+        "s|col|public.contact_engagement.human_opened_count",
+        "n|col|public.contact_engagement.human_opened_count",
+        "e|col|public.contact_engagement.human_opened_count"
+      ],
+      "reads": ["n|tbl|public.contact_engagement", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_engagement",
+        "human_clicked_count"
+      ],
+      "writes": [
+        "s|col|public.contact_engagement.human_clicked_count",
+        "n|col|public.contact_engagement.human_clicked_count",
+        "e|col|public.contact_engagement.human_clicked_count"
+      ],
+      "reads": ["n|tbl|public.contact_engagement", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_engagement",
+        "last_human_opened_at"
+      ],
+      "writes": [
+        "s|col|public.contact_engagement.last_human_opened_at",
+        "n|col|public.contact_engagement.last_human_opened_at",
+        "e|col|public.contact_engagement.last_human_opened_at"
+      ],
+      "reads": ["n|tbl|public.contact_engagement", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_engagement",
+        "last_human_clicked_at"
+      ],
+      "writes": [
+        "s|col|public.contact_engagement.last_human_clicked_at",
+        "n|col|public.contact_engagement.last_human_clicked_at",
+        "e|col|public.contact_engagement.last_human_clicked_at"
+      ],
+      "reads": ["n|tbl|public.contact_engagement", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "contacts", "snoozed_until"],
+      "writes": [
+        "s|col|public.contacts.snoozed_until",
+        "n|col|public.contacts.snoozed_until",
+        "e|col|public.contacts.snoozed_until"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "contacts", "email_frequency"],
+      "writes": [
+        "s|col|public.contacts.email_frequency",
+        "n|col|public.contacts.email_frequency",
+        "e|col|public.contacts.email_frequency"
+      ],
+      "reads": ["n|tbl|public.contacts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "public_topic_enabled"],
+      "writes": [
+        "s|col|public.lists.public_topic_enabled",
+        "n|col|public.lists.public_topic_enabled",
+        "e|col|public.lists.public_topic_enabled"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "public_topic_description"
+      ],
+      "writes": [
+        "s|col|public.lists.public_topic_description",
+        "n|col|public.lists.public_topic_description",
+        "e|col|public.lists.public_topic_description"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "lead_magnet_kind"],
+      "writes": [
+        "s|col|public.lists.lead_magnet_kind",
+        "n|col|public.lists.lead_magnet_kind",
+        "e|col|public.lists.lead_magnet_kind"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "lead_magnet_url"],
+      "writes": [
+        "s|col|public.lists.lead_magnet_url",
+        "n|col|public.lists.lead_magnet_url",
+        "e|col|public.lists.lead_magnet_url"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_storage_key"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_storage_key",
+        "n|col|public.lists.lead_magnet_storage_key",
+        "e|col|public.lists.lead_magnet_storage_key"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "lists", "lead_magnet_filename"],
+      "writes": [
+        "s|col|public.lists.lead_magnet_filename",
+        "n|col|public.lists.lead_magnet_filename",
+        "e|col|public.lists.lead_magnet_filename"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_content_type"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_content_type",
+        "n|col|public.lists.lead_magnet_content_type",
+        "e|col|public.lists.lead_magnet_content_type"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_size_bytes"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_size_bytes",
+        "n|col|public.lists.lead_magnet_size_bytes",
+        "e|col|public.lists.lead_magnet_size_bytes"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_delivery_mode"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_delivery_mode",
+        "n|col|public.lists.lead_magnet_delivery_mode",
+        "e|col|public.lists.lead_magnet_delivery_mode"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_email_subject"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_email_subject",
+        "n|col|public.lists.lead_magnet_email_subject",
+        "e|col|public.lists.lead_magnet_email_subject"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_email_body"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_email_body",
+        "n|col|public.lists.lead_magnet_email_body",
+        "e|col|public.lists.lead_magnet_email_body"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_button_label"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_button_label",
+        "n|col|public.lists.lead_magnet_button_label",
+        "e|col|public.lists.lead_magnet_button_label"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "public_pages_domain"
+      ],
+      "writes": [
+        "s|col|public.organizations.public_pages_domain",
+        "n|col|public.organizations.public_pages_domain",
+        "e|col|public.organizations.public_pages_domain"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "public_pages_domain_verified_at"
+      ],
+      "writes": [
+        "s|col|public.organizations.public_pages_domain_verified_at",
+        "n|col|public.organizations.public_pages_domain_verified_at",
+        "e|col|public.organizations.public_pages_domain_verified_at"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "public_pages_domain_last_check"
+      ],
+      "writes": [
+        "s|col|public.organizations.public_pages_domain_last_check",
+        "n|col|public.organizations.public_pages_domain_last_check",
+        "e|col|public.organizations.public_pages_domain_last_check"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "snooze_presets_days"
+      ],
+      "writes": [
+        "s|col|public.organizations.snooze_presets_days",
+        "n|col|public.organizations.snooze_presets_days",
+        "e|col|public.organizations.snooze_presets_days"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "preference_center_show_frequency"
+      ],
+      "writes": [
+        "s|col|public.organizations.preference_center_show_frequency",
+        "n|col|public.organizations.preference_center_show_frequency",
+        "e|col|public.organizations.preference_center_show_frequency"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "preference_center_show_brand_logo"
+      ],
+      "writes": [
+        "s|col|public.organizations.preference_center_show_brand_logo",
+        "n|col|public.organizations.preference_center_show_brand_logo",
+        "e|col|public.organizations.preference_center_show_brand_logo"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "users", "ui_locale"],
+      "writes": [
+        "s|col|public.users.ui_locale",
+        "n|col|public.users.ui_locale",
+        "e|col|public.users.ui_locale"
+      ],
+      "reads": ["n|tbl|public.users", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_engagement",
+        "contact_engagement_org_last_human_opened_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_engagement_org_last_human_opened_at_idx",
+        "n|idx|public.contact_engagement_org_last_human_opened_at_idx",
+        "e|idx|public.contact_engagement_org_last_human_opened_at_idx",
+        "n|rel|public.contact_engagement_org_last_human_opened_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_engagement",
+        "n|sch|public",
+        "n|col|public.contact_engagement.organization_id",
+        "n|col|public.contact_engagement.last_human_opened_at",
+        "n|col|public.contact_engagement.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_engagement",
+        "contact_engagement_org_last_human_clicked_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_engagement_org_last_human_clicked_at_idx",
+        "n|idx|public.contact_engagement_org_last_human_clicked_at_idx",
+        "e|idx|public.contact_engagement_org_last_human_clicked_at_idx",
+        "n|rel|public.contact_engagement_org_last_human_clicked_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_engagement",
+        "n|sch|public",
+        "n|col|public.contact_engagement.organization_id",
+        "n|col|public.contact_engagement.last_human_clicked_at",
+        "n|col|public.contact_engagement.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_sunset_warnings",
+        "contact_sunset_warnings_org_eligible_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_sunset_warnings_org_eligible_idx",
+        "n|idx|public.contact_sunset_warnings_org_eligible_idx",
+        "e|idx|public.contact_sunset_warnings_org_eligible_idx",
+        "n|rel|public.contact_sunset_warnings_org_eligible_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_sunset_warnings",
+        "n|sch|public",
+        "n|col|public.contact_sunset_warnings.organization_id",
+        "n|col|public.contact_sunset_warnings.sunset_eligible_at",
+        "n|col|public.contact_sunset_warnings.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_org_snoozed_until_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_org_snoozed_until_idx",
+        "n|idx|public.contacts_org_snoozed_until_idx",
+        "e|idx|public.contacts_org_snoozed_until_idx",
+        "n|rel|public.contacts_org_snoozed_until_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.snoozed_until",
+        "n|col|public.contacts.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_org_email_frequency_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_org_email_frequency_idx",
+        "n|idx|public.contacts_org_email_frequency_idx",
+        "e|idx|public.contacts_org_email_frequency_idx",
+        "n|rel|public.contacts_org_email_frequency_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.email_frequency",
+        "n|col|public.contacts.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "link_trigger_executions",
+        "link_trigger_executions_org_contact_idx"
+      ],
+      "writes": [
+        "s|idx|public.link_trigger_executions_org_contact_idx",
+        "n|idx|public.link_trigger_executions_org_contact_idx",
+        "e|idx|public.link_trigger_executions_org_contact_idx",
+        "n|rel|public.link_trigger_executions_org_contact_idx"
+      ],
+      "reads": [
+        "n|tbl|public.link_trigger_executions",
+        "n|sch|public",
+        "n|col|public.link_trigger_executions.organization_id",
+        "n|col|public.link_trigger_executions.contact_id",
+        "n|col|public.link_trigger_executions.executed_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "link_triggers",
+        "link_triggers_org_enabled_hash_idx"
+      ],
+      "writes": [
+        "s|idx|public.link_triggers_org_enabled_hash_idx",
+        "n|idx|public.link_triggers_org_enabled_hash_idx",
+        "e|idx|public.link_triggers_org_enabled_hash_idx",
+        "n|rel|public.link_triggers_org_enabled_hash_idx"
+      ],
+      "reads": [
+        "n|tbl|public.link_triggers",
+        "n|sch|public",
+        "n|col|public.link_triggers.organization_id",
+        "n|col|public.link_triggers.canonical_url_hash"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lists",
+        "lists_org_public_topic_idx"
+      ],
+      "writes": [
+        "s|idx|public.lists_org_public_topic_idx",
+        "n|idx|public.lists_org_public_topic_idx",
+        "e|idx|public.lists_org_public_topic_idx",
+        "n|rel|public.lists_org_public_topic_idx"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.organization_id",
+        "n|col|public.lists.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organizations",
+        "organizations_public_pages_domain_unique"
+      ],
+      "writes": [
+        "s|idx|public.organizations_public_pages_domain_unique",
+        "n|idx|public.organizations_public_pages_domain_unique",
+        "e|idx|public.organizations_public_pages_domain_unique",
+        "n|rel|public.organizations_public_pages_domain_unique"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.public_pages_domain"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sunset_policies",
+        "sunset_policies_org_tag_idx"
+      ],
+      "writes": [
+        "s|idx|public.sunset_policies_org_tag_idx",
+        "n|idx|public.sunset_policies_org_tag_idx",
+        "e|idx|public.sunset_policies_org_tag_idx",
+        "n|rel|public.sunset_policies_org_tag_idx"
+      ],
+      "reads": [
+        "n|tbl|public.sunset_policies",
+        "n|sch|public",
+        "n|col|public.sunset_policies.organization_id",
+        "n|col|public.sunset_policies.tag_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sunset_policy_runs",
+        "sunset_policy_runs_org_started_idx"
+      ],
+      "writes": [
+        "s|idx|public.sunset_policy_runs_org_started_idx",
+        "n|idx|public.sunset_policy_runs_org_started_idx",
+        "e|idx|public.sunset_policy_runs_org_started_idx",
+        "n|rel|public.sunset_policy_runs_org_started_idx"
+      ],
+      "reads": [
+        "n|tbl|public.sunset_policy_runs",
+        "n|sch|public",
+        "n|col|public.sunset_policy_runs.organization_id",
+        "n|col|public.sunset_policy_runs.started_at",
+        "n|col|public.sunset_policy_runs.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "contact_sunset_warnings"],
+      "writes": [
+        "s|fk|public.contact_sunset_warnings.contact_sunset_warnings_contact_fkey",
+        "n|fk|public.contact_sunset_warnings.contact_sunset_warnings_contact_fkey",
+        "e|fk|public.contact_sunset_warnings.contact_sunset_warnings_contact_fkey",
+        "n|con|public.contact_sunset_warnings.contact_sunset_warnings_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.contact_sunset_warnings",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contact_sunset_warnings.organization_id",
+        "n|col|public.contact_sunset_warnings.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "link_trigger_executions"],
+      "writes": [
+        "s|fk|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey",
+        "n|fk|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey",
+        "e|fk|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey",
+        "n|con|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.link_trigger_executions",
+        "n|sch|public",
+        "n|tbl|public.link_triggers",
+        "n|sch|public",
+        "n|col|public.link_trigger_executions.organization_id",
+        "n|col|public.link_trigger_executions.link_trigger_id",
+        "n|col|public.link_triggers.organization_id",
+        "n|col|public.link_triggers.id",
+        "e|uniqueness|public.link_triggers.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "link_trigger_executions"],
+      "writes": [
+        "s|fk|public.link_trigger_executions.link_trigger_executions_contact_fkey",
+        "n|fk|public.link_trigger_executions.link_trigger_executions_contact_fkey",
+        "e|fk|public.link_trigger_executions.link_trigger_executions_contact_fkey",
+        "n|con|public.link_trigger_executions.link_trigger_executions_contact_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.link_trigger_executions",
+        "n|sch|public",
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.link_trigger_executions.organization_id",
+        "n|col|public.link_trigger_executions.contact_id",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id",
+        "e|uniqueness|public.contacts.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "link_triggers"],
+      "writes": [
+        "s|fk|public.link_triggers.link_triggers_organization_fkey",
+        "n|fk|public.link_triggers.link_triggers_organization_fkey",
+        "e|fk|public.link_triggers.link_triggers_organization_fkey",
+        "n|con|public.link_triggers.link_triggers_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.link_triggers",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.link_triggers.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "sunset_policies"],
+      "writes": [
+        "s|fk|public.sunset_policies.sunset_policies_organization_fkey",
+        "n|fk|public.sunset_policies.sunset_policies_organization_fkey",
+        "e|fk|public.sunset_policies.sunset_policies_organization_fkey",
+        "n|con|public.sunset_policies.sunset_policies_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sunset_policies",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.sunset_policies.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "sunset_policies"],
+      "writes": [
+        "s|fk|public.sunset_policies.sunset_policies_tag_fkey",
+        "n|fk|public.sunset_policies.sunset_policies_tag_fkey",
+        "e|fk|public.sunset_policies.sunset_policies_tag_fkey",
+        "n|con|public.sunset_policies.sunset_policies_tag_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sunset_policies",
+        "n|sch|public",
+        "n|tbl|public.tags",
+        "n|sch|public",
+        "n|col|public.sunset_policies.organization_id",
+        "n|col|public.sunset_policies.tag_id",
+        "n|col|public.tags.organization_id",
+        "n|col|public.tags.id",
+        "e|uniqueness|public.tags.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "sunset_policy_runs"],
+      "writes": [
+        "s|fk|public.sunset_policy_runs.sunset_policy_runs_organization_fkey",
+        "n|fk|public.sunset_policy_runs.sunset_policy_runs_organization_fkey",
+        "e|fk|public.sunset_policy_runs.sunset_policy_runs_organization_fkey",
+        "n|con|public.sunset_policy_runs.sunset_policy_runs_organization_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sunset_policy_runs",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.sunset_policy_runs.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contacts"],
+      "writes": [
+        "s|ck|public.contacts.contacts_email_frequency_check",
+        "n|ck|public.contacts.contacts_email_frequency_check",
+        "e|ck|public.contacts.contacts_email_frequency_check",
+        "n|con|public.contacts.contacts_email_frequency_check"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.email_frequency"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_public_topic_description_check",
+        "n|ck|public.lists.lists_public_topic_description_check",
+        "e|ck|public.lists.lists_public_topic_description_check",
+        "n|con|public.lists.lists_public_topic_description_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.public_topic_description"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_kind_check",
+        "n|ck|public.lists.lists_lead_magnet_kind_check",
+        "e|ck|public.lists.lists_lead_magnet_kind_check",
+        "n|con|public.lists.lists_lead_magnet_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_kind"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_delivery_mode_check",
+        "n|ck|public.lists.lists_lead_magnet_delivery_mode_check",
+        "e|ck|public.lists.lists_lead_magnet_delivery_mode_check",
+        "n|con|public.lists.lists_lead_magnet_delivery_mode_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_delivery_mode"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_none_check",
+        "n|ck|public.lists.lists_lead_magnet_none_check",
+        "e|ck|public.lists.lists_lead_magnet_none_check",
+        "n|con|public.lists.lists_lead_magnet_none_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_kind",
+        "n|col|public.lists.lead_magnet_url",
+        "n|col|public.lists.lead_magnet_storage_key",
+        "n|col|public.lists.lead_magnet_filename",
+        "n|col|public.lists.lead_magnet_content_type",
+        "n|col|public.lists.lead_magnet_size_bytes"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_url_check",
+        "n|ck|public.lists.lists_lead_magnet_url_check",
+        "e|ck|public.lists.lists_lead_magnet_url_check",
+        "n|con|public.lists.lists_lead_magnet_url_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_kind",
+        "n|col|public.lists.lead_magnet_url",
+        "n|col|public.lists.lead_magnet_storage_key",
+        "n|col|public.lists.lead_magnet_filename",
+        "n|col|public.lists.lead_magnet_content_type",
+        "n|col|public.lists.lead_magnet_size_bytes"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_file_check",
+        "n|ck|public.lists.lists_lead_magnet_file_check",
+        "e|ck|public.lists.lists_lead_magnet_file_check",
+        "n|con|public.lists.lists_lead_magnet_file_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_kind",
+        "n|col|public.lists.lead_magnet_url",
+        "n|col|public.lists.lead_magnet_storage_key",
+        "n|col|public.lists.lead_magnet_filename",
+        "n|col|public.lists.lead_magnet_content_type",
+        "n|col|public.lists.lead_magnet_size_bytes"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_email_subject_check",
+        "n|ck|public.lists.lists_lead_magnet_email_subject_check",
+        "e|ck|public.lists.lists_lead_magnet_email_subject_check",
+        "n|con|public.lists.lists_lead_magnet_email_subject_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_email_subject"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_email_body_check",
+        "n|ck|public.lists.lists_lead_magnet_email_body_check",
+        "e|ck|public.lists.lists_lead_magnet_email_body_check",
+        "n|con|public.lists.lists_lead_magnet_email_body_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_email_body"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_button_label_check",
+        "n|ck|public.lists.lists_lead_magnet_button_label_check",
+        "e|ck|public.lists.lists_lead_magnet_button_label_check",
+        "n|con|public.lists.lists_lead_magnet_button_label_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "n|col|public.lists.lead_magnet_button_label"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_snooze_presets_days_check",
+        "n|ck|public.organizations.organizations_snooze_presets_days_check",
+        "e|ck|public.organizations.organizations_snooze_presets_days_check",
+        "n|con|public.organizations.organizations_snooze_presets_days_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.snooze_presets_days"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_public_pages_domain_lowercase_check",
+        "n|ck|public.organizations.organizations_public_pages_domain_lowercase_check",
+        "e|ck|public.organizations.organizations_public_pages_domain_lowercase_check",
+        "n|con|public.organizations.organizations_public_pages_domain_lowercase_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.public_pages_domain"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_public_pages_domain_verified_check",
+        "n|ck|public.organizations.organizations_public_pages_domain_verified_check",
+        "e|ck|public.organizations.organizations_public_pages_domain_verified_check",
+        "n|con|public.organizations.organizations_public_pages_domain_verified_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.public_pages_domain_verified_at",
+        "n|col|public.organizations.public_pages_domain"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_public_pages_domain_last_check_check",
+        "n|ck|public.organizations.organizations_public_pages_domain_last_check_check",
+        "e|ck|public.organizations.organizations_public_pages_domain_last_check_check",
+        "n|con|public.organizations.organizations_public_pages_domain_last_check_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.public_pages_domain_last_check",
+        "n|col|public.organizations.public_pages_domain"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_public_pages_domain_distinct_check",
+        "n|ck|public.organizations.organizations_public_pages_domain_distinct_check",
+        "e|ck|public.organizations.organizations_public_pages_domain_distinct_check",
+        "n|con|public.organizations.organizations_public_pages_domain_distinct_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.public_pages_domain",
+        "n|col|public.organizations.tracking_domain"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "users"],
+      "writes": [
+        "s|ck|public.users.users_ui_locale_check",
+        "n|ck|public.users.users_ui_locale_check",
+        "e|ck|public.users.users_ui_locale_check",
+        "n|con|public.users.users_ui_locale_check"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.users.ui_locale"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_engagement"],
+      "writes": [
+        "s|ck|public.contact_engagement.contact_engagement_non_negative_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_engagement",
+        "n|sch|public",
+        "n|col|public.contact_engagement.sent_count",
+        "n|col|public.contact_engagement.bounced_count",
+        "n|col|public.contact_engagement.complained_count",
+        "n|col|public.contact_engagement.unsubscribed_count",
+        "n|col|public.contact_engagement.opened_count",
+        "n|col|public.contact_engagement.clicked_count",
+        "n|col|public.contact_engagement.human_opened_count",
+        "n|col|public.contact_engagement.human_clicked_count",
+        "e|col|public.contact_engagement.sent_count",
+        "e|col|public.contact_engagement.bounced_count",
+        "e|col|public.contact_engagement.complained_count",
+        "e|col|public.contact_engagement.unsubscribed_count",
+        "e|col|public.contact_engagement.opened_count",
+        "e|col|public.contact_engagement.clicked_count"
+      ],
+      "sqlHash": "f3e19532324233ba"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_action_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.action",
+        "e|col|public.contact_consent_events.action"
+      ],
+      "sqlHash": "e2c111f4ce0ba38b"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "contact_consent_events"],
+      "writes": [
+        "s|ck|public.contact_consent_events.contact_consent_events_source_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_consent_events",
+        "n|sch|public",
+        "n|col|public.contact_consent_events.source",
+        "e|col|public.contact_consent_events.source"
+      ],
+      "sqlHash": "223c299ff5af336a"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "contact_sunset_warnings",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "link_trigger_executions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "link_triggers",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sunset_policies",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sunset_policy_runs",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "human_opened_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "human_clicked_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "last_human_opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "last_human_clicked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "warned_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "sunset_eligible_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "snoozed_until",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "email_frequency",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'all'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "id",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "source_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "executed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "destination_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "canonical_url_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "actions",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "triggered_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "last_triggered_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "public_topic_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "public_topic_description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'none'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_storage_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_filename",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_content_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_size_bytes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_delivery_mode",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'page'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_email_subject",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_email_body",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lead_magnet_button_label",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "public_pages_domain",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "public_pages_domain_verified_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "public_pages_domain_last_check",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "snooze_presets_days",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "array[7, 30, 60]",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "preference_center_show_frequency",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "preference_center_show_brand_logo",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "inactivity_days",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "180",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "min_emails_delivered",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "5",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "engagement_basis",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'verified_human_clicks'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "warning_days_before",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "action",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'unsubscribe_all_lists'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "tag_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "excluded_list_ids",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "last_run_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "finished_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'running'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "evaluated_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "warned_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "sunsetted_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "skipped_snoozed_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "error_detail",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "users",
+        "name": "ui_locale",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_engagement_org_last_human_opened_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "last_human_opened_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"last_human_opened_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_engagement_org_last_human_clicked_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "last_human_clicked_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"last_human_clicked_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "contact_sunset_warnings_org_eligible_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "sunset_eligible_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_org_snoozed_until_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "snoozed_until",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"snoozed_until\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_org_email_frequency_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "email_frequency",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"email_frequency\" <> 'all'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_executions_org_contact_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "executed_at",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_org_enabled_hash_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "canonical_url_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"enabled\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_org_public_topic_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"public_topic_enabled\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_public_pages_domain_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "public_pages_domain",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"public_pages_domain\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_org_tag_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "tag_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "sunset_policy_runs_org_started_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "started_at",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "contact_sunset_warnings_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_executions_link_trigger_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "link_trigger_id"],
+        "schemaTo": "public",
+        "tableTo": "link_triggers",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_executions_contact_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "contact_id"],
+        "schemaTo": "public",
+        "tableTo": "contacts",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_tag_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "tag_id"],
+        "schemaTo": "public",
+        "tableTo": "tags",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "sunset_policy_runs_organization_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "contact_sunset_warnings_pkey",
+        "columns": ["organization_id", "contact_id"],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_executions_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "sunset_policy_runs_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_executions_idempotency_key",
+        "nameExplicit": true,
+        "columns": [
+          "organization_id",
+          "link_trigger_id",
+          "contact_id",
+          "source_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_organization_id_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_organization_id_canonical_url_hash_key",
+        "nameExplicit": true,
+        "columns": ["organization_id", "canonical_url_hash"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_organization_id_key",
+        "nameExplicit": true,
+        "columns": ["organization_id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_sunset_warnings",
+        "name": "contact_sunset_warnings_window_check",
+        "value": "\"sunset_eligible_at\" > \"warned_at\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_email_frequency_check",
+        "value": "\"email_frequency\" in ('all', 'weekly', 'monthly')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_trigger_executions",
+        "name": "link_trigger_executions_source_key_check",
+        "value": "char_length(btrim(\"source_key\", E' \\t\\r\\n')) between 1 and 200 and char_length(\"source_key\") <= 200",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_name_check",
+        "value": "char_length(btrim(\"name\", E' \\t\\r\\n')) between 1 and 120 and char_length(\"name\") <= 120",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_destination_url_check",
+        "value": "\"destination_url\" ~* '^https://[^/]' and char_length(\"destination_url\") <= 2048",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_canonical_url_hash_check",
+        "value": "\"canonical_url_hash\" ~ '^[0-9a-f]{64}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_actions_check",
+        "value": "jsonb_typeof(\"actions\") = 'array' and jsonb_array_length(\"actions\") between 1 and 5",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "link_triggers",
+        "name": "link_triggers_triggered_count_check",
+        "value": "\"triggered_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_public_topic_description_check",
+        "value": "\"public_topic_description\" is null or (char_length(btrim(\"public_topic_description\", E' \\t\\r\\n')) > 0 and char_length(\"public_topic_description\") <= 300)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_kind_check",
+        "value": "\"lead_magnet_kind\" in ('none', 'url', 'file')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_delivery_mode_check",
+        "value": "\"lead_magnet_delivery_mode\" in ('page', 'email', 'both')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_none_check",
+        "value": "\"lead_magnet_kind\" <> 'none' or (\"lead_magnet_url\" is null and \"lead_magnet_storage_key\" is null and \"lead_magnet_filename\" is null and \"lead_magnet_content_type\" is null and \"lead_magnet_size_bytes\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_url_check",
+        "value": "\"lead_magnet_kind\" <> 'url' or (\"lead_magnet_url\" is not null and \"lead_magnet_url\" ~* '^https://[^/]' and char_length(\"lead_magnet_url\") <= 2048 and \"lead_magnet_storage_key\" is null and \"lead_magnet_filename\" is null and \"lead_magnet_content_type\" is null and \"lead_magnet_size_bytes\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_file_check",
+        "value": "\"lead_magnet_kind\" <> 'file' or (\"lead_magnet_url\" is null and \"lead_magnet_storage_key\" is not null and \"lead_magnet_filename\" is not null and \"lead_magnet_content_type\" is not null and \"lead_magnet_size_bytes\" between 1 and 10485760)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_email_subject_check",
+        "value": "\"lead_magnet_email_subject\" is null or (char_length(btrim(\"lead_magnet_email_subject\", E' \\t\\r\\n')) > 0 and char_length(\"lead_magnet_email_subject\") <= 200)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_email_body_check",
+        "value": "\"lead_magnet_email_body\" is null or (char_length(btrim(\"lead_magnet_email_body\", E' \\t\\r\\n')) > 0 and char_length(\"lead_magnet_email_body\") <= 5000)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lists",
+        "name": "lists_lead_magnet_button_label_check",
+        "value": "\"lead_magnet_button_label\" is null or (char_length(btrim(\"lead_magnet_button_label\", E' \\t\\r\\n')) > 0 and char_length(\"lead_magnet_button_label\") <= 80)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_snooze_presets_days_check",
+        "value": "cardinality(\"snooze_presets_days\") between 1 and 5 and array_position(\"snooze_presets_days\", null) is null and \"snooze_presets_days\" <@ array[7, 14, 30, 60, 90]::integer[]",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_public_pages_domain_lowercase_check",
+        "value": "\"public_pages_domain\" is null or \"public_pages_domain\" = lower(\"public_pages_domain\")",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_public_pages_domain_verified_check",
+        "value": "\"public_pages_domain_verified_at\" is null or \"public_pages_domain\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_public_pages_domain_last_check_check",
+        "value": "\"public_pages_domain_last_check\" is null or (\"public_pages_domain\" is not null and jsonb_typeof(\"public_pages_domain_last_check\") = 'object')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_public_pages_domain_distinct_check",
+        "value": "\"public_pages_domain\" is null or \"tracking_domain\" is null or \"public_pages_domain\" <> \"tracking_domain\"",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_inactivity_days_check",
+        "value": "\"inactivity_days\" between 30 and 730",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_min_emails_delivered_check",
+        "value": "\"min_emails_delivered\" between 1 and 100",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_engagement_basis_check",
+        "value": "\"engagement_basis\" in ('verified_human_clicks', 'human_clicks_or_non_machine_opens', 'clicks_or_opens_with_mpp_caveat')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_warning_days_before_check",
+        "value": "\"warning_days_before\" is null or \"warning_days_before\" between 1 and 30",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_action_check",
+        "value": "\"action\" in ('unsubscribe_all_lists', 'opt_out', 'tag_only')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_excluded_list_ids_check",
+        "value": "jsonb_typeof(\"excluded_list_ids\") = 'array'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policies",
+        "name": "sunset_policies_tag_required_check",
+        "value": "\"action\" <> 'tag_only' or not \"enabled\" or \"tag_id\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "sunset_policy_runs_status_check",
+        "value": "\"status\" in ('running', 'completed', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sunset_policy_runs",
+        "name": "sunset_policy_runs_counts_check",
+        "value": "\"evaluated_count\" >= 0 and \"warned_count\" >= 0 and \"sunsetted_count\" >= 0 and \"skipped_snoozed_count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "users",
+        "name": "users_ui_locale_check",
+        "value": "\"ui_locale\" is null or (\"ui_locale\" ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(\"ui_locale\") <= 35)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_engagement\",\"contact_engagement_non_negative_check\"]",
+      "set": {
+        "value": "\"sent_count\" >= 0 and \"bounced_count\" >= 0 and \"complained_count\" >= 0 and \"unsubscribed_count\" >= 0 and \"opened_count\" >= 0 and \"clicked_count\" >= 0 and \"human_opened_count\" >= 0 and \"human_clicked_count\" >= 0"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_consent_events\",\"contact_consent_events_action_check\"]",
+      "set": {
+        "value": "\"action\" in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated', 'consent_manager_linked', 'snoozed', 'snooze_resumed', 'frequency_updated', 'sunset_warned', 'sunset_tagged')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"contact_consent_events\",\"contact_consent_events_source_check\"]",
+      "set": {
+        "value": "\"source\" in ('signup-form', 'double-opt-in', 'reconfirm-link', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager', 'system', 'link-trigger', 'sunset')"
+      }
+    }
+  ]
+}

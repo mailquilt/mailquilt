@@ -61,6 +61,7 @@ interface CampaignRecipientFlagUpdate {
   readonly contact_id: ContactId;
   want_click: boolean;
   want_human_click: boolean;
+  want_human_open: boolean;
   want_open: boolean;
 }
 
@@ -108,8 +109,12 @@ interface InsertedLinkClickRow {
 
 interface ContactEngagementDelta {
   clickedDelta: number;
+  humanClickedDelta: number;
+  humanOpenedDelta: number;
   openedDelta: number;
   touchedClick: boolean;
+  touchedHumanClick: boolean;
+  touchedHumanOpen: boolean;
   touchedOpen: boolean;
 }
 
@@ -245,8 +250,12 @@ const getOrCreateEngagementDelta = (
 
   const fresh: ContactEngagementDelta = {
     clickedDelta: 0,
+    humanClickedDelta: 0,
+    humanOpenedDelta: 0,
     openedDelta: 0,
     touchedClick: false,
+    touchedHumanClick: false,
+    touchedHumanOpen: false,
     touchedOpen: false,
   };
 
@@ -284,7 +293,7 @@ const markCampaignRecipientFlag = (
   campaignId: CampaignId,
   contactId: ContactId,
   flag:
-    | { readonly kind: "open" }
+    | { readonly human: boolean; readonly kind: "open" }
     | { readonly human: boolean; readonly kind: "click" }
 ) => {
   const existing = updates.get(key);
@@ -292,6 +301,10 @@ const markCampaignRecipientFlag = (
   if (existing !== undefined) {
     if (flag.kind === "open") {
       existing.want_open = true;
+
+      if (flag.human) {
+        existing.want_human_open = true;
+      }
     } else {
       existing.want_click = true;
 
@@ -308,6 +321,7 @@ const markCampaignRecipientFlag = (
     contact_id: contactId,
     want_click: flag.kind === "click",
     want_human_click: flag.kind === "click" && flag.human,
+    want_human_open: flag.kind === "open" && flag.human,
     want_open: flag.kind === "open",
   });
 };
@@ -369,6 +383,10 @@ const computeCampaignRecipientFlagUpdates = (
     if (setOpen) {
       campaignDelta.opened += 1;
       engagementDelta.openedDelta += 1;
+
+      if (target.want_human_open) {
+        engagementDelta.humanOpenedDelta += 1;
+      }
     }
 
     if (setClick) {
@@ -378,6 +396,7 @@ const computeCampaignRecipientFlagUpdates = (
 
     if (setHumanClick) {
       campaignDelta.humanClicked += 1;
+      engagementDelta.humanClickedDelta += 1;
 
       const provider = classifyMailboxProvider(row.email);
       const ispKey = `${row.campaign_id}:${provider}`;
@@ -521,8 +540,16 @@ const computeAutomationDeliveryFlagUpdates = (
       engagementDelta.openedDelta += 1;
     }
 
+    if (setHumanOpen) {
+      engagementDelta.humanOpenedDelta += 1;
+    }
+
     if (setClick) {
       engagementDelta.clickedDelta += 1;
+    }
+
+    if (setHumanClick) {
+      engagementDelta.humanClickedDelta += 1;
     }
   }
 
@@ -613,39 +640,65 @@ const buildContactEngagementCte = (
     return null;
   }
 
-  const sortedEngagement = [...engagementByContact.entries()]
-    .toSorted(([left], [right]) => compareStrings(left, right))
-    .map(([contact_id, delta]) => ({
-      clicked_delta: delta.clickedDelta,
-      contact_id,
-      opened_delta: delta.openedDelta,
-      touched_click: delta.touchedClick,
-      touched_open: delta.touchedOpen,
-    }));
+  const sortedEntries = [...engagementByContact.entries()].toSorted(
+    ([left], [right]) => compareStrings(left, right)
+  );
 
-  return sql`
+  const sortedEngagement = sortedEntries.map(([contact_id, delta]) => ({
+    clicked_delta: delta.clickedDelta,
+    contact_id,
+    human_clicked_delta: delta.humanClickedDelta,
+    human_opened_delta: delta.humanOpenedDelta,
+    opened_delta: delta.openedDelta,
+    touched_click: delta.touchedClick,
+    touched_human_click: delta.touchedHumanClick,
+    touched_human_open: delta.touchedHumanOpen,
+    touched_open: delta.touchedOpen,
+  }));
+
+  const humanClickedContactIds: ContactId[] = [];
+
+  for (const [contactId, delta] of sortedEntries) {
+    if (delta.touchedHumanClick) {
+      humanClickedContactIds.push(contactId);
+    }
+  }
+
+  const upsertCte = sql`
     upserted_contact_engagement as (
       insert into contact_engagement (
         organization_id,
         contact_id,
         opened_count,
         clicked_count,
+        human_opened_count,
+        human_clicked_count,
         last_opened_at,
-        last_clicked_at
+        last_clicked_at,
+        last_human_opened_at,
+        last_human_clicked_at
       )
       select
         ${organization},
         c.id,
         x.opened_delta,
         x.clicked_delta,
+        x.human_opened_delta,
+        x.human_clicked_delta,
         case when x.touched_open then now() else null end,
-        case when x.touched_click then now() else null end
+        case when x.touched_click then now() else null end,
+        case when x.touched_human_open then now() else null end,
+        case when x.touched_human_click then now() else null end
       from jsonb_to_recordset(${JSON.stringify(sortedEngagement)}::jsonb) as x(
         contact_id text,
         opened_delta int,
         clicked_delta int,
+        human_opened_delta int,
+        human_clicked_delta int,
         touched_open boolean,
-        touched_click boolean
+        touched_click boolean,
+        touched_human_open boolean,
+        touched_human_click boolean
       )
       join contacts c
         on c.organization_id = ${organization}
@@ -654,6 +707,8 @@ const buildContactEngagementCte = (
       on conflict (contact_id) do update
         set opened_count = contact_engagement.opened_count + excluded.opened_count,
           clicked_count = contact_engagement.clicked_count + excluded.clicked_count,
+          human_opened_count = contact_engagement.human_opened_count + excluded.human_opened_count,
+          human_clicked_count = contact_engagement.human_clicked_count + excluded.human_clicked_count,
           last_opened_at = case
             when excluded.last_opened_at is not null
               then greatest(
@@ -670,7 +725,38 @@ const buildContactEngagementCte = (
               )
             else contact_engagement.last_clicked_at
           end,
+          last_human_opened_at = case
+            when excluded.last_human_opened_at is not null
+              then greatest(
+                coalesce(contact_engagement.last_human_opened_at, excluded.last_human_opened_at),
+                excluded.last_human_opened_at
+              )
+            else contact_engagement.last_human_opened_at
+          end,
+          last_human_clicked_at = case
+            when excluded.last_human_clicked_at is not null
+              then greatest(
+                coalesce(contact_engagement.last_human_clicked_at, excluded.last_human_clicked_at),
+                excluded.last_human_clicked_at
+              )
+            else contact_engagement.last_human_clicked_at
+          end,
           updated_at = now()
+    )
+  `;
+
+  if (humanClickedContactIds.length === 0) {
+    return upsertCte;
+  }
+
+  return sql`${upsertCte},
+    cleared_sunset_warnings as (
+      delete from contact_sunset_warnings
+      where organization_id = ${organization}
+        and contact_id in (
+          select value
+          from jsonb_array_elements_text(${JSON.stringify(humanClickedContactIds)}::jsonb) as t(value)
+        )
     )
   `;
 };
@@ -1255,11 +1341,16 @@ const persistCampaignBatch = (
             recipientKey,
             event.target.campaignId,
             event.target.contactId,
-            { kind: "open" }
+            { human: !likelyMachineOpen, kind: "open" }
           );
         }
 
         engagement.touchedOpen = true;
+
+        if (!likelyMachineOpen) {
+          engagement.touchedHumanOpen = true;
+        }
+
         recorded.push({
           campaignId: event.target.campaignId,
           contactId: event.target.contactId,
@@ -1332,6 +1423,10 @@ const persistCampaignBatch = (
         );
 
         engagement.touchedClick = true;
+
+        if (isHuman) {
+          engagement.touchedHumanClick = true;
+        }
       }
 
       recorded.push({
@@ -1513,6 +1608,11 @@ const persistAutomationBatch = (
         }
 
         engagement.touchedOpen = true;
+
+        if (!likelyMachineOpen) {
+          engagement.touchedHumanOpen = true;
+        }
+
         recorded.push({
           automationRunId: event.target.automationRunId,
           automationStepId: event.target.automationStepId,
@@ -1572,6 +1672,10 @@ const persistAutomationBatch = (
         );
 
         engagement.touchedClick = true;
+
+        if (isHuman) {
+          engagement.touchedHumanClick = true;
+        }
       }
 
       recorded.push({
@@ -1823,19 +1927,43 @@ export const TrackingEventsLive = Layer.effect(
             }
 
             const delta = firstOpen ? 1 : 0;
+            const isHumanOpen = !likelyMachineOpen;
+            const humanDelta = firstOpen && isHumanOpen ? 1 : 0;
 
             yield* db.execute(sql`
-              insert into contact_engagement (organization_id, contact_id, opened_count, last_opened_at)
-              select ${organization}, c.id, ${delta}, now()
+              insert into contact_engagement (
+                organization_id,
+                contact_id,
+                opened_count,
+                human_opened_count,
+                last_opened_at,
+                last_human_opened_at
+              )
+              select
+                ${organization},
+                c.id,
+                ${delta},
+                ${humanDelta},
+                now(),
+                ${isHumanOpen ? sql`now()` : sql`null`}
               from contacts as c
               where c.organization_id = ${organization}
                 and c.id = ${contactId}
               on conflict (contact_id) do update
                 set opened_count = contact_engagement.opened_count + ${delta},
+                  human_opened_count = contact_engagement.human_opened_count + ${humanDelta},
                   last_opened_at = greatest(
                     coalesce(contact_engagement.last_opened_at, now()),
                     now()
                   ),
+                  last_human_opened_at = case
+                    when ${isHumanOpen}
+                      then greatest(
+                        coalesce(contact_engagement.last_human_opened_at, now()),
+                        now()
+                      )
+                    else contact_engagement.last_human_opened_at
+                  end,
                   updated_at = now()
             `);
 
@@ -2146,21 +2274,52 @@ export const TrackingEventsLive = Layer.effect(
             });
 
             const delta = firstClick ? 1 : 0;
+            const humanDelta = firstHumanClick ? 1 : 0;
 
             yield* db.execute(sql`
-              insert into contact_engagement (organization_id, contact_id, clicked_count, last_clicked_at)
-              select ${organization}, c.id, ${delta}, now()
+              insert into contact_engagement (
+                organization_id,
+                contact_id,
+                clicked_count,
+                human_clicked_count,
+                last_clicked_at,
+                last_human_clicked_at
+              )
+              select
+                ${organization},
+                c.id,
+                ${delta},
+                ${humanDelta},
+                now(),
+                ${isHuman ? sql`now()` : sql`null`}
               from contacts as c
               where c.organization_id = ${organization}
                 and c.id = ${contactId}
               on conflict (contact_id) do update
                 set clicked_count = contact_engagement.clicked_count + ${delta},
+                  human_clicked_count = contact_engagement.human_clicked_count + ${humanDelta},
                   last_clicked_at = greatest(
                     coalesce(contact_engagement.last_clicked_at, now()),
                     now()
                   ),
+                  last_human_clicked_at = case
+                    when ${isHuman}
+                      then greatest(
+                        coalesce(contact_engagement.last_human_clicked_at, now()),
+                        now()
+                      )
+                    else contact_engagement.last_human_clicked_at
+                  end,
                   updated_at = now()
             `);
+
+            if (isHuman) {
+              yield* db.execute(sql`
+                delete from contact_sunset_warnings
+                where organization_id = ${organization}
+                  and contact_id = ${contactId}
+              `);
+            }
 
             return {
               botReasons: classified.botReasons,
@@ -2253,19 +2412,43 @@ export const TrackingEventsLive = Layer.effect(
             }
 
             const delta = firstOpen ? 1 : 0;
+            const isHumanOpen = !likelyMachineOpen;
+            const humanDelta = firstHumanOpen ? 1 : 0;
 
             yield* db.execute(sql`
-              insert into contact_engagement (organization_id, contact_id, opened_count, last_opened_at)
-              select ${organization}, c.id, ${delta}, now()
+              insert into contact_engagement (
+                organization_id,
+                contact_id,
+                opened_count,
+                human_opened_count,
+                last_opened_at,
+                last_human_opened_at
+              )
+              select
+                ${organization},
+                c.id,
+                ${delta},
+                ${humanDelta},
+                now(),
+                ${isHumanOpen ? sql`now()` : sql`null`}
               from contacts as c
               where c.organization_id = ${organization}
                 and c.id = ${contactId}
               on conflict (contact_id) do update
                 set opened_count = contact_engagement.opened_count + ${delta},
+                  human_opened_count = contact_engagement.human_opened_count + ${humanDelta},
                   last_opened_at = greatest(
                     coalesce(contact_engagement.last_opened_at, now()),
                     now()
                   ),
+                  last_human_opened_at = case
+                    when ${isHumanOpen}
+                      then greatest(
+                        coalesce(contact_engagement.last_human_opened_at, now()),
+                        now()
+                      )
+                    else contact_engagement.last_human_opened_at
+                  end,
                   updated_at = now()
             `);
 
@@ -2399,21 +2582,52 @@ export const TrackingEventsLive = Layer.effect(
             `);
 
             const delta = firstClick ? 1 : 0;
+            const humanDelta = firstHumanClick ? 1 : 0;
 
             yield* db.execute(sql`
-              insert into contact_engagement (organization_id, contact_id, clicked_count, last_clicked_at)
-              select ${organization}, c.id, ${delta}, now()
+              insert into contact_engagement (
+                organization_id,
+                contact_id,
+                clicked_count,
+                human_clicked_count,
+                last_clicked_at,
+                last_human_clicked_at
+              )
+              select
+                ${organization},
+                c.id,
+                ${delta},
+                ${humanDelta},
+                now(),
+                ${isHuman ? sql`now()` : sql`null`}
               from contacts as c
               where c.organization_id = ${organization}
                 and c.id = ${contactId}
               on conflict (contact_id) do update
                 set clicked_count = contact_engagement.clicked_count + ${delta},
+                  human_clicked_count = contact_engagement.human_clicked_count + ${humanDelta},
                   last_clicked_at = greatest(
                     coalesce(contact_engagement.last_clicked_at, now()),
                     now()
                   ),
+                  last_human_clicked_at = case
+                    when ${isHuman}
+                      then greatest(
+                        coalesce(contact_engagement.last_human_clicked_at, now()),
+                        now()
+                      )
+                    else contact_engagement.last_human_clicked_at
+                  end,
                   updated_at = now()
             `);
+
+            if (isHuman) {
+              yield* db.execute(sql`
+                delete from contact_sunset_warnings
+                where organization_id = ${organization}
+                  and contact_id = ${contactId}
+              `);
+            }
 
             return {
               botReasons: classified.botReasons,

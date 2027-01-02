@@ -52,10 +52,18 @@ export const users = pgTable(
     instanceAdmin: boolean("instance_admin").notNull().default(false),
     /** Whether sign-in requires a second factor (authenticator app or backup code). Better Auth sets it after TOTP enrolment is verified. */
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+    /** Optional preferred dashboard UI BCP-47 locale (`null` follows browser language). */
+    uiLocale: text("ui_locale"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index("users_email_lower_idx").on(sql`lower(${table.email})`)]
+  (table) => [
+    index("users_email_lower_idx").on(sql`lower(${table.email})`),
+    check(
+      "users_ui_locale_check",
+      sql`${table.uiLocale} is null or (${table.uiLocale} ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' and char_length(${table.uiLocale}) <= 35)`
+    ),
+  ]
 );
 
 export const sessions = pgTable(
@@ -417,6 +425,27 @@ export const organizations = pgTable(
     }),
     /** Latest CNAME verification diagnostics for the custom tracking domain, or `null` before first check or after a change. */
     trackingDomainLastCheck: jsonb("tracking_domain_last_check"),
+    /** Custom hostname for hosted/self-hosted public pages (subscribe, preferences, confirm, archive, proof), or `null` when unset. */
+    publicPagesDomain: text("public_pages_domain"),
+    /** When the custom public pages domain last passed live CNAME verification, or `null` when unset or unverified. */
+    publicPagesDomainVerifiedAt: timestamp("public_pages_domain_verified_at", {
+      withTimezone: true,
+    }),
+    /** Latest CNAME verification diagnostics for the custom public pages domain, or `null` before first check or after a change. */
+    publicPagesDomainLastCheck: jsonb("public_pages_domain_last_check"),
+    /** Configurable Snooze duration presets (in days) shown on the Preference Center. */
+    snoozePresetsDays: integer("snooze_presets_days")
+      .array()
+      .notNull()
+      .default(sql`array[7, 30, 60]::integer[]`),
+    /** Whether the Preference Center shows the email frequency cadence selector. */
+    preferenceCenterShowFrequency: boolean("preference_center_show_frequency")
+      .notNull()
+      .default(true),
+    /** Whether the Preference Center displays the Organization's Brand Kit logo. */
+    preferenceCenterShowBrandLogo: boolean("preference_center_show_brand_logo")
+      .notNull()
+      .default(true),
     /** Whether browser sessions and MCP OAuth grants require enrolled two-factor authentication. */
     requireTwoFactor: boolean("require_two_factor").notNull().default(false),
     /** Organization default tracking privacy profile (`standard` or `strict_default_off`). */
@@ -540,6 +569,29 @@ export const organizations = pgTable(
     uniqueIndex("organizations_tracking_domain_unique")
       .on(table.trackingDomain)
       .where(sql`${table.trackingDomain} is not null`),
+    check(
+      "organizations_snooze_presets_days_check",
+      sql`cardinality(${table.snoozePresetsDays}) between 1 and 5 and array_position(${table.snoozePresetsDays}, null) is null and ${table.snoozePresetsDays} <@ array[7, 14, 30, 60, 90]::integer[]`
+    ),
+    check(
+      "organizations_public_pages_domain_lowercase_check",
+      sql`${table.publicPagesDomain} is null or ${table.publicPagesDomain} = lower(${table.publicPagesDomain})`
+    ),
+    check(
+      "organizations_public_pages_domain_verified_check",
+      sql`${table.publicPagesDomainVerifiedAt} is null or ${table.publicPagesDomain} is not null`
+    ),
+    check(
+      "organizations_public_pages_domain_last_check_check",
+      sql`${table.publicPagesDomainLastCheck} is null or (${table.publicPagesDomain} is not null and jsonb_typeof(${table.publicPagesDomainLastCheck}) = 'object')`
+    ),
+    check(
+      "organizations_public_pages_domain_distinct_check",
+      sql`${table.publicPagesDomain} is null or ${table.trackingDomain} is null or ${table.publicPagesDomain} <> ${table.trackingDomain}`
+    ),
+    uniqueIndex("organizations_public_pages_domain_unique")
+      .on(table.publicPagesDomain)
+      .where(sql`${table.publicPagesDomain} is not null`),
     check(
       "organizations_monthly_soft_send_quota_check",
       sql`${table.monthlySoftSendQuota} is null or ${table.monthlySoftSendQuota} > 0`
@@ -791,6 +843,10 @@ export const contacts = pgTable(
     addressVerifiedAt: timestamp("address_verified_at", { withTimezone: true }),
     /** Latest status from an external address verification integration, paired with `address_verified_at`. */
     addressVerificationStatus: text("address_verification_status"),
+    /** Optional temporary marketing pause deadline (`null` when not snoozed). */
+    snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
+    /** Recipient-chosen marketing email cadence (`all`, `weekly`, or `monthly`). */
+    emailFrequency: text("email_frequency").notNull().default("all"),
     optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -822,6 +878,12 @@ export const contacts = pgTable(
     index("contacts_org_opted_out_at_idx")
       .on(table.organizationId, table.optedOutAt)
       .where(sql`${table.optedOutAt} is not null`),
+    index("contacts_org_snoozed_until_idx")
+      .on(table.organizationId, table.snoozedUntil, table.id)
+      .where(sql`${table.snoozedUntil} is not null`),
+    index("contacts_org_email_frequency_idx")
+      .on(table.organizationId, table.emailFrequency, table.id)
+      .where(sql`${table.emailFrequency} <> 'all'`),
     index("contacts_org_locale_idx")
       .on(table.organizationId, sql`lower(${table.locale})`)
       .where(sql`${table.locale} is not null`),
@@ -831,6 +893,10 @@ export const contacts = pgTable(
     check(
       "contacts_email_hash_format_check",
       sql`${table.emailHash} is null or ${table.emailHash} ~ '^[0-9a-f]{64}$'`
+    ),
+    check(
+      "contacts_email_frequency_check",
+      sql`${table.emailFrequency} in ('all', 'weekly', 'monthly')`
     ),
     check(
       "contacts_locale_check",
@@ -1029,6 +1095,34 @@ export const lists = pgTable(
       .notNull()
       .default("none"),
     signupFormConsentText: text("signup_form_consent_text"),
+    /** Whether this List appears as an opt-in Topic on the Preference Center. */
+    publicTopicEnabled: boolean("public_topic_enabled")
+      .notNull()
+      .default(false),
+    /** Optional short description shown under this Topic on the Preference Center (`<= 300` chars). */
+    publicTopicDescription: text("public_topic_description"),
+    /** Discriminated lead magnet delivery kind (`none`, `url`, or `file`). */
+    leadMagnetKind: text("lead_magnet_kind").notNull().default("none"),
+    /** External HTTPS lead magnet destination URL when `lead_magnet_kind = 'url'`. */
+    leadMagnetUrl: text("lead_magnet_url"),
+    /** Object/local storage key when `lead_magnet_kind = 'file'`. */
+    leadMagnetStorageKey: text("lead_magnet_storage_key"),
+    /** Original sanitized filename when `lead_magnet_kind = 'file'`. */
+    leadMagnetFilename: text("lead_magnet_filename"),
+    /** Verified MIME content type when `lead_magnet_kind = 'file'`. */
+    leadMagnetContentType: text("lead_magnet_content_type"),
+    /** File size in bytes (`1..10485760`) when `lead_magnet_kind = 'file'`. */
+    leadMagnetSizeBytes: integer("lead_magnet_size_bytes"),
+    /** Where the lead magnet is delivered after confirmation (`page`, `email`, or `both`). */
+    leadMagnetDeliveryMode: text("lead_magnet_delivery_mode")
+      .notNull()
+      .default("page"),
+    /** Optional custom delivery email subject (`<= 200` chars). */
+    leadMagnetEmailSubject: text("lead_magnet_email_subject"),
+    /** Optional custom delivery email body (`<= 5000` chars). */
+    leadMagnetEmailBody: text("lead_magnet_email_body"),
+    /** Optional custom CTA button label (`<= 80` chars). */
+    leadMagnetButtonLabel: text("lead_magnet_button_label"),
     lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
     lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -1040,6 +1134,9 @@ export const lists = pgTable(
       table.organizationId,
       table.confirmationProviderConnectionId
     ),
+    index("lists_org_public_topic_idx")
+      .on(table.organizationId, table.id)
+      .where(sql`${table.publicTopicEnabled}`),
     uniqueIndex("lists_signup_form_slug_key")
       .on(sql`lower(${table.signupFormSlug})`)
       .where(
@@ -1072,6 +1169,42 @@ export const lists = pgTable(
     check(
       "lists_signup_form_consent_text_check",
       sql`${table.signupFormConsentText} is null or (char_length(${table.signupFormConsentText}) > 0 and char_length(${table.signupFormConsentText}) <= 2000)`
+    ),
+    check(
+      "lists_public_topic_description_check",
+      sql`${table.publicTopicDescription} is null or (char_length(btrim(${table.publicTopicDescription}, E' \\t\\r\\n')) > 0 and char_length(${table.publicTopicDescription}) <= 300)`
+    ),
+    check(
+      "lists_lead_magnet_kind_check",
+      sql`${table.leadMagnetKind} in ('none', 'url', 'file')`
+    ),
+    check(
+      "lists_lead_magnet_delivery_mode_check",
+      sql`${table.leadMagnetDeliveryMode} in ('page', 'email', 'both')`
+    ),
+    check(
+      "lists_lead_magnet_none_check",
+      sql`${table.leadMagnetKind} <> 'none' or (${table.leadMagnetUrl} is null and ${table.leadMagnetStorageKey} is null and ${table.leadMagnetFilename} is null and ${table.leadMagnetContentType} is null and ${table.leadMagnetSizeBytes} is null)`
+    ),
+    check(
+      "lists_lead_magnet_url_check",
+      sql`${table.leadMagnetKind} <> 'url' or (${table.leadMagnetUrl} is not null and ${table.leadMagnetUrl} ~* '^https://[^/]' and char_length(${table.leadMagnetUrl}) <= 2048 and ${table.leadMagnetStorageKey} is null and ${table.leadMagnetFilename} is null and ${table.leadMagnetContentType} is null and ${table.leadMagnetSizeBytes} is null)`
+    ),
+    check(
+      "lists_lead_magnet_file_check",
+      sql`${table.leadMagnetKind} <> 'file' or (${table.leadMagnetUrl} is null and ${table.leadMagnetStorageKey} is not null and ${table.leadMagnetFilename} is not null and ${table.leadMagnetContentType} is not null and ${table.leadMagnetSizeBytes} between 1 and 10485760)`
+    ),
+    check(
+      "lists_lead_magnet_email_subject_check",
+      sql`${table.leadMagnetEmailSubject} is null or (char_length(btrim(${table.leadMagnetEmailSubject}, E' \\t\\r\\n')) > 0 and char_length(${table.leadMagnetEmailSubject}) <= 200)`
+    ),
+    check(
+      "lists_lead_magnet_email_body_check",
+      sql`${table.leadMagnetEmailBody} is null or (char_length(btrim(${table.leadMagnetEmailBody}, E' \\t\\r\\n')) > 0 and char_length(${table.leadMagnetEmailBody}) <= 5000)`
+    ),
+    check(
+      "lists_lead_magnet_button_label_check",
+      sql`${table.leadMagnetButtonLabel} is null or (char_length(btrim(${table.leadMagnetButtonLabel}, E' \\t\\r\\n')) > 0 and char_length(${table.leadMagnetButtonLabel}) <= 80)`
     ),
     // WARNING: the migration narrows this to `on delete set null (confirmation_provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
@@ -1318,11 +1451,11 @@ export const contactConsentEvents = pgTable(
     }).onDelete("restrict"),
     check(
       "contact_consent_events_action_check",
-      sql`${table.action} in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated', 'consent_manager_linked')`
+      sql`${table.action} in ('subscribed', 'confirmed', 'reconfirmed', 'consent_expired', 'unsubscribed', 'opted_out', 'opt_out_lifted', 'tracking_consent_updated', 'consent_manager_linked', 'snoozed', 'snooze_resumed', 'frequency_updated', 'sunset_warned', 'sunset_tagged')`
     ),
     check(
       "contact_consent_events_source_check",
-      sql`${table.source} in ('signup-form', 'double-opt-in', 'reconfirm-link', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager', 'system')`
+      sql`${table.source} in ('signup-form', 'double-opt-in', 'reconfirm-link', 'import', 'member', 'preferences', 'unsubscribe-link', 'one-click', 'api', 'incoming-webhook', 'automation', 'consent-manager', 'system', 'link-trigger', 'sunset')`
     ),
     check(
       "contact_consent_events_cm_ref_pair_check",
@@ -2577,9 +2710,17 @@ export const contactEngagement = pgTable(
     unsubscribedCount: integer("unsubscribed_count").notNull().default(0),
     openedCount: integer("opened_count").notNull().default(0),
     clickedCount: integer("clicked_count").notNull().default(0),
+    humanOpenedCount: integer("human_opened_count").notNull().default(0),
+    humanClickedCount: integer("human_clicked_count").notNull().default(0),
     lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
     lastOpenedAt: timestamp("last_opened_at", { withTimezone: true }),
     lastClickedAt: timestamp("last_clicked_at", { withTimezone: true }),
+    lastHumanOpenedAt: timestamp("last_human_opened_at", {
+      withTimezone: true,
+    }),
+    lastHumanClickedAt: timestamp("last_human_clicked_at", {
+      withTimezone: true,
+    }),
     updatedAt: updatedAt(),
   },
   (table) => [
@@ -2596,6 +2737,12 @@ export const contactEngagement = pgTable(
     index("contact_engagement_org_last_clicked_at_idx")
       .on(table.organizationId, table.lastClickedAt, table.contactId)
       .where(sql`${table.lastClickedAt} is not null`),
+    index("contact_engagement_org_last_human_opened_at_idx")
+      .on(table.organizationId, table.lastHumanOpenedAt, table.contactId)
+      .where(sql`${table.lastHumanOpenedAt} is not null`),
+    index("contact_engagement_org_last_human_clicked_at_idx")
+      .on(table.organizationId, table.lastHumanClickedAt, table.contactId)
+      .where(sql`${table.lastHumanClickedAt} is not null`),
     foreignKey({
       columns: [table.organizationId, table.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -2603,7 +2750,7 @@ export const contactEngagement = pgTable(
     }).onDelete("cascade"),
     check(
       "contact_engagement_non_negative_check",
-      sql`${table.sentCount} >= 0 and ${table.bouncedCount} >= 0 and ${table.complainedCount} >= 0 and ${table.unsubscribedCount} >= 0 and ${table.openedCount} >= 0 and ${table.clickedCount} >= 0`
+      sql`${table.sentCount} >= 0 and ${table.bouncedCount} >= 0 and ${table.complainedCount} >= 0 and ${table.unsubscribedCount} >= 0 and ${table.openedCount} >= 0 and ${table.clickedCount} >= 0 and ${table.humanOpenedCount} >= 0 and ${table.humanClickedCount} >= 0`
     ),
   ]
 );
@@ -5097,6 +5244,263 @@ export const proofingApprovals = pgTable(
     check(
       "proofing_approvals_invalidated_reason_check",
       sql`${table.invalidatedReason} is null or ${table.invalidatedReason} in ('edited', 'content_block_synced', 'rolled_back')`
+    ),
+  ]
+);
+
+/**
+ * An Organization-scoped Link Trigger (`ltr_…`) that matches verified-human
+ * clicks on a canonical HTTPS destination URL and runs 1–5 actions on the
+ * clicking Contact.
+ */
+export const linkTriggers = pgTable(
+  "link_triggers",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    name: text("name").notNull(),
+    destinationUrl: text("destination_url").notNull(),
+    canonicalUrlHash: text("canonical_url_hash").notNull(),
+    actions: jsonb("actions").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    triggeredCount: integer("triggered_count").notNull().default(0),
+    lastTriggeredAt: timestamp("last_triggered_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("link_triggers_organization_id_id_key").on(
+      table.organizationId,
+      table.id
+    ),
+    unique("link_triggers_organization_id_canonical_url_hash_key").on(
+      table.organizationId,
+      table.canonicalUrlHash
+    ),
+    index("link_triggers_org_enabled_hash_idx")
+      .on(table.organizationId, table.canonicalUrlHash)
+      .where(sql`${table.enabled}`),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "link_triggers_organization_fkey",
+    }).onDelete("cascade"),
+    check(
+      "link_triggers_name_check",
+      sql`char_length(btrim(${table.name}, E' \\t\\r\\n')) between 1 and 120 and char_length(${table.name}) <= 120`
+    ),
+    check(
+      "link_triggers_destination_url_check",
+      sql`${table.destinationUrl} ~* '^https://[^/]' and char_length(${table.destinationUrl}) <= 2048`
+    ),
+    check(
+      "link_triggers_canonical_url_hash_check",
+      sql`${table.canonicalUrlHash} ~ '^[0-9a-f]{64}$'`
+    ),
+    check(
+      "link_triggers_actions_check",
+      sql`jsonb_typeof(${table.actions}) = 'array' and jsonb_array_length(${table.actions}) between 1 and 5`
+    ),
+    check(
+      "link_triggers_triggered_count_check",
+      sql`${table.triggeredCount} >= 0`
+    ),
+  ]
+);
+
+/**
+ * Durable per-send idempotency ledger for Link Trigger executions, keyed by
+ * `(organization_id, link_trigger_id, contact_id, source_key)` so duplicate
+ * clicks or retries on the same Campaign or Automation send execute once.
+ */
+export const linkTriggerExecutions = pgTable(
+  "link_trigger_executions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    linkTriggerId: text("link_trigger_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    sourceKey: text("source_key").notNull(),
+    executedAt: timestamp("executed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    unique("link_trigger_executions_idempotency_key").on(
+      table.organizationId,
+      table.linkTriggerId,
+      table.contactId,
+      table.sourceKey
+    ),
+    index("link_trigger_executions_org_contact_idx").on(
+      table.organizationId,
+      table.contactId,
+      table.executedAt.desc()
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.linkTriggerId],
+      foreignColumns: [linkTriggers.organizationId, linkTriggers.id],
+      name: "link_trigger_executions_link_trigger_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "link_trigger_executions_contact_fkey",
+    }).onDelete("cascade"),
+    check(
+      "link_trigger_executions_source_key_check",
+      sql`char_length(btrim(${table.sourceKey}, E' \\t\\r\\n')) between 1 and 200 and char_length(${table.sourceKey}) <= 200`
+    ),
+  ]
+);
+
+/**
+ * Per-Organization automated list-hygiene Sunset Policy (`sun_…`, 1:1 with
+ * `organizations`). Deleting the referenced Tag clears only `tag_id` via a
+ * narrowed `ON DELETE SET NULL (tag_id)` foreign key.
+ */
+export const sunsetPolicies = pgTable(
+  "sunset_policies",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    inactivityDays: integer("inactivity_days").notNull().default(180),
+    minEmailsDelivered: integer("min_emails_delivered").notNull().default(5),
+    engagementBasis: text("engagement_basis")
+      .notNull()
+      .default("verified_human_clicks"),
+    warningDaysBefore: integer("warning_days_before"),
+    action: text("action").notNull().default("unsubscribe_all_lists"),
+    tagId: text("tag_id"),
+    excludedListIds: jsonb("excluded_list_ids")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("sunset_policies_organization_id_key").on(table.organizationId),
+    index("sunset_policies_org_tag_idx").on(table.organizationId, table.tagId),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "sunset_policies_organization_fkey",
+    }).onDelete("cascade"),
+    // WARNING: the migration narrows this to `on delete set null (tag_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
+    foreignKey({
+      columns: [table.organizationId, table.tagId],
+      foreignColumns: [tags.organizationId, tags.id],
+      name: "sunset_policies_tag_fkey",
+    }).onDelete("set null"),
+    check(
+      "sunset_policies_inactivity_days_check",
+      sql`${table.inactivityDays} between 30 and 730`
+    ),
+    check(
+      "sunset_policies_min_emails_delivered_check",
+      sql`${table.minEmailsDelivered} between 1 and 100`
+    ),
+    check(
+      "sunset_policies_engagement_basis_check",
+      sql`${table.engagementBasis} in ('verified_human_clicks', 'human_clicks_or_non_machine_opens', 'clicks_or_opens_with_mpp_caveat')`
+    ),
+    check(
+      "sunset_policies_warning_days_before_check",
+      sql`${table.warningDaysBefore} is null or ${table.warningDaysBefore} between 1 and 30`
+    ),
+    check(
+      "sunset_policies_action_check",
+      sql`${table.action} in ('unsubscribe_all_lists', 'opt_out', 'tag_only')`
+    ),
+    check(
+      "sunset_policies_excluded_list_ids_check",
+      sql`jsonb_typeof(${table.excludedListIds}) = 'array'`
+    ),
+    check(
+      "sunset_policies_tag_required_check",
+      sql`${table.action} <> 'tag_only' or not ${table.enabled} or ${table.tagId} is not null`
+    ),
+  ]
+);
+
+/**
+ * Bounded per-Organization audit history of Sunset Policy evaluation runs
+ * (`snr_…`).
+ */
+export const sunsetPolicyRuns = pgTable(
+  "sunset_policy_runs",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    status: text("status").notNull().default("running"),
+    evaluatedCount: integer("evaluated_count").notNull().default(0),
+    warnedCount: integer("warned_count").notNull().default(0),
+    sunsettedCount: integer("sunsetted_count").notNull().default(0),
+    skippedSnoozedCount: integer("skipped_snoozed_count").notNull().default(0),
+    errorDetail: text("error_detail"),
+  },
+  (table) => [
+    index("sunset_policy_runs_org_started_idx").on(
+      table.organizationId,
+      table.startedAt.desc(),
+      table.id.desc()
+    ),
+    foreignKey({
+      columns: [table.organizationId],
+      foreignColumns: [organizations.id],
+      name: "sunset_policy_runs_organization_fkey",
+    }).onDelete("cascade"),
+    check(
+      "sunset_policy_runs_status_check",
+      sql`${table.status} in ('running', 'completed', 'failed')`
+    ),
+    check(
+      "sunset_policy_runs_counts_check",
+      sql`${table.evaluatedCount} >= 0 and ${table.warnedCount} >= 0 and ${table.sunsettedCount} >= 0 and ${table.skippedSnoozedCount} >= 0`
+    ),
+  ]
+);
+
+/**
+ * Per-Contact pending Sunset win-back warning state. Automatically deleted
+ * when a verified-human click is recorded for `(organization_id, contact_id)`.
+ */
+export const contactSunsetWarnings = pgTable(
+  "contact_sunset_warnings",
+  {
+    organizationId: text("organization_id").notNull(),
+    contactId: text("contact_id").notNull(),
+    warnedAt: timestamp("warned_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    sunsetEligibleAt: timestamp("sunset_eligible_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.contactId],
+      name: "contact_sunset_warnings_pkey",
+    }),
+    index("contact_sunset_warnings_org_eligible_idx").on(
+      table.organizationId,
+      table.sunsetEligibleAt,
+      table.contactId
+    ),
+    foreignKey({
+      columns: [table.organizationId, table.contactId],
+      foreignColumns: [contacts.organizationId, contacts.id],
+      name: "contact_sunset_warnings_contact_fkey",
+    }).onDelete("cascade"),
+    check(
+      "contact_sunset_warnings_window_check",
+      sql`${table.sunsetEligibleAt} > ${table.warnedAt}`
     ),
   ]
 );

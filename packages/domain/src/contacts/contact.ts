@@ -32,6 +32,23 @@ import { ContactEvent } from "./contact-event.ts";
 import { ContactFieldsSchema } from "./contact-field.ts";
 
 /**
+ * Recipient-chosen marketing email cadence.
+ *
+ * @public
+ */
+export const EMAIL_FREQUENCIES = ["all", "weekly", "monthly"] as const;
+
+/**
+ * Validated marketing email cadence preference for a Contact.
+ *
+ * @public
+ */
+export const EmailFrequencySchema = Schema.Literals(EMAIL_FREQUENCIES);
+
+/** @public */
+export type EmailFrequency = typeof EmailFrequencySchema.Type;
+
+/**
  * One Contact's lifetime engagement summary across Campaigns, stored
  * separately from raw delivery events so it survives event retention.
  */
@@ -44,9 +61,25 @@ export class ContactEngagement extends Schema.Class<ContactEngagement>(
   unsubscribed: Count,
   opened: Count,
   clicked: Count,
+  humanOpened: Count.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0)),
+    Schema.withConstructorDefault(Effect.succeed(0))
+  ),
+  humanClicked: Count.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0)),
+    Schema.withConstructorDefault(Effect.succeed(0))
+  ),
   lastSentAt: Schema.NullOr(Schema.DateTimeUtc),
   lastOpenedAt: Schema.NullOr(Schema.DateTimeUtc),
   lastClickedAt: Schema.NullOr(Schema.DateTimeUtc),
+  lastHumanOpenedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
+  lastHumanClickedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
 }) {}
 
 /**
@@ -109,6 +142,11 @@ export class Contact extends Schema.Class<Contact>("Contact")({
   clickProfilingAllowed: Schema.NullOr(Schema.Boolean),
   createdAt: Schema.DateTimeUtc,
   email: ContactEmail,
+  /** Recipient-chosen marketing email cadence (`all`, `weekly`, or `monthly`). */
+  emailFrequency: EmailFrequencySchema.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("all" as const)),
+    Schema.withConstructorDefault(Effect.succeed("all" as const))
+  ),
   engagement: ContactEngagement,
   fields: ContactFieldsSchema,
   id: ContactIdSchema,
@@ -116,6 +154,11 @@ export class Contact extends Schema.Class<Contact>("Contact")({
   /** Nullable per-Contact open-tracking pixel override (`null` inherits Org tracking privacy profile). */
   openPixelAllowed: Schema.NullOr(Schema.Boolean),
   optedOutAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** Optional temporary marketing pause deadline (`null` when not snoozed). */
+  snoozedUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
   subscriptions: Schema.Array(Subscription),
   suppression: Schema.NullOr(ContactSuppression),
   tags: Schema.Array(ContactTag),

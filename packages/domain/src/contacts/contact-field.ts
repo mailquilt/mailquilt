@@ -30,6 +30,8 @@ const RESERVED_CONTACT_FIELD_KEYS = new Set([
   "email",
   "created_at",
   "opted_out_at",
+  "snoozed_until",
+  "email_frequency",
 ]);
 
 const ISO_DATE_PATTERN = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/u;
@@ -68,7 +70,7 @@ export const ContactFieldKey = Schema.Trim.pipe(
       }),
       Schema.makeFilter((key) => !RESERVED_CONTACT_FIELD_KEYS.has(key), {
         message:
-          "That key is reserved for a built-in Contact column (email, created_at, opted_out_at).",
+          "That key is reserved for a built-in Contact column (email, created_at, opted_out_at, snoozed_until, email_frequency).",
       })
     ),
     SchemaTransformation.toLowerCase()
