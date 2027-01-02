@@ -380,7 +380,7 @@ function startStaticServer(targetPath) {
 }
 
 class PipeCDP {
-  constructor(chromePath) {
+  constructor(chromePath, extraArgs = []) {
     this.profileDir = mkdtempSync(join(tmpdir(), "fe-cdp-"));
     this.nextId = 1;
     this.pending = new Map();
@@ -401,6 +401,7 @@ class PipeCDP {
         "--disable-background-networking",
         "--disable-extensions",
         "--mute-audio",
+        ...extraArgs,
         `--user-data-dir=${this.profileDir}`,
         "about:blank",
       ],
@@ -1194,11 +1195,34 @@ async function main() {
   }
 
   let cdp;
+  const openSession = async (extraArgs = []) => {
+    const conn = new PipeCDP(chromePath, extraArgs);
+    try {
+      const { targetId } = await conn.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId } = await conn.send("Target.attachToTarget", { targetId, flatten: true });
+      await conn.send("Page.enable", {}, sessionId);
+      await conn.send("Runtime.enable", {}, sessionId);
+      await conn.send("Network.enable", {}, sessionId);
+      const probe = await conn.send("Runtime.evaluate", { expression: "1+1", returnByValue: true }, sessionId);
+      if (probe?.result?.value !== 2) throw new Error("Renderer probe failed");
+      return { conn, sessionId };
+    } catch (err) {
+      await conn.close();
+      throw err;
+    }
+  };
+
+  let sessionId;
   try {
-    cdp = new PipeCDP(chromePath);
-  } catch (err) {
-    if (srv) srv.server.close();
-    writeFailClosed(opts, "L1_LAUNCH_FAILED", String(err));
+    ({ conn: cdp, sessionId } = await openSession([]));
+  } catch (firstErr) {
+    // Nested OS sandboxes (macOS sandbox-exec, unprivileged containers) block Chromium's inner renderer sandbox; retry once with --no-sandbox.
+    try {
+      ({ conn: cdp, sessionId } = await openSession(["--no-sandbox", "--disable-setuid-sandbox", "--disable-crash-reporter"]));
+    } catch (secondErr) {
+      if (srv) srv.server.close();
+      writeFailClosed(opts, "L1_LAUNCH_FAILED", String(secondErr || firstErr));
+    }
   }
 
   const cleanupSignal = async () => {
@@ -1217,11 +1241,6 @@ async function main() {
   let activeBlockCount = 0;
 
   try {
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    await cdp.send("Page.enable", {}, sessionId);
-    await cdp.send("Runtime.enable", {}, sessionId);
-    await cdp.send("Network.enable", {}, sessionId);
 
     // Stamp runtime/network errors with active cell so Review Studio surfaces them accurately
     cdp.on("Runtime.exceptionThrown", (p, sid) => {
@@ -1456,10 +1475,12 @@ async function main() {
                 { name: "prefers-reduced-motion", value: "reduce" },
               ],
             }, sessionId);
+            // Fresh navigate back to original jobUrl (not Page.reload) in case interactive ARIA probes mutated URL query params via history.replaceState
+            await cdp.send("Page.navigate", { url: "about:blank" }, sessionId);
             const reloadDone = waitForLoad(cdp, sessionId, 4000);
-            await cdp.send("Page.reload", { ignoreCache: true }, sessionId);
+            await cdp.send("Page.navigate", { url: jobUrl }, sessionId);
             await reloadDone;
-            await new Promise((r) => setTimeout(r, 200));
+            await new Promise((r) => setTimeout(r, 300));
             const rmRes = await cdp.send("Runtime.evaluate", {
               expression: `[...document.querySelectorAll("h1,h2,h3,h4,p,li,td,th,button,a,input,select,textarea,img,svg,canvas,video,table,article,main,section")].filter(el => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity) > 0.05 && r.width > 1 && r.height > 1; }).length + ((document.body && document.body.innerText && document.body.innerText.trim().length > 0) ? 1 : 0)`,
               returnByValue: true,

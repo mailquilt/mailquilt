@@ -24,7 +24,7 @@ Tag every collected verbatim quote across two dimensions so writers build page s
 
 ## Switch Interviews
 
-Use the 10-question switch-interview bank and VoC tagging rubric in `writing-receipts` (`references/evidence-legal-and-research.md`). Always ask *"what happened next?"* rather than *"why?"* and press past vague words (`"easy"`, `"expensive"`) until the buyer names the exact trigger or dollar jump.
+Use the 10-question switch-interview bank and VoC tagging rubric in `writing-receipts` (`references/evidence-legal-and-research.md`) and validate quote provenance, PII hygiene, and G2/Capterra/GetApp deduplication with `positioning-receipts` (`positioning.py voc`). Always ask _"what happened next?"_ rather than _"why?"_ and press past vague words (`"easy"`, `"expensive"`) until the buyer names the exact trigger or dollar jump.
 
 ## Verbatim VoC Log
 

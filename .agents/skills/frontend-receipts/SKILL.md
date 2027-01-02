@@ -3,7 +3,7 @@ name: frontend-receipts
 description: Build, extend, redesign, test, or audit web UI/UX and frontend code with deterministic design-system discovery, indexes, linting, and browser receipts. Skip backend, SQL, DevOps, or CLI tools.
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Frontend Receipts
@@ -18,6 +18,7 @@ Apply precedence strictly in this order: **1. Explicit user brief > 2. Existing 
 - **Evidence first, never fabricate:** Distinguish observed receipts (`SCRIPT`, `BROWSER`, `CODE`, `DIFF`) from judgment (`INFERRED`). Blocker findings require non-inferred proof. List every skipped check (no Chromium, no live dev server, no manual screen-reader AT, no physical iOS Safari test) under **Not Checked / Fallbacks** — missing tools are unverified, never a pass.
 - **Scope boundary:** Applies to web UI/UX and frontend code across any framework (React, Next.js, Vue, Nuxt, Svelte, Angular, Astro, Rails/Django/Blade/Go templates, vanilla HTML/CSS/JS). Keep HTML email templates (table/MJML) and native non-web toolkits (SwiftUI/Kotlin/Flutter) out of scope.
 - **Protect brownfield repos & clean traps:** Preserve existing tokens, dark-mode selectors, primitives, and documented brand choices (`DESIGN.md`). Avoid false alarms on valid native `<select>`, `alt=""` decorative images, 1D `scaleX(0)` progress bars, `border: 2px solid transparent` forced-colors guards, `aria-disabled="true"` with explanations, or `role="region" tabindex="0"` wide-table scrollers.
+- **Real-component previews, never fake HTML mockups (brownfield):** When previewing proposed UI or building a Review Studio in an existing app, render through the **actual app shell, real CSS pipeline, and real UI primitives** with mocked/fixture data (scratch preview entry/route or UI-only draft before backend/DB/test wiring). Never hand-code approximate standalone HTML/CSS mockups imitating an existing component library; reserve standalone HTML prototypes for greenfield explorations with no app shell yet.
 - **Pre-authorized local tooling:** Run `python3 -I -S -B <skill-dir>/scripts/frontend.py ...` directly on local targets without asking for extra permission on read-only checks. Keep `<audit-dir>` outside the repo (default `${TMPDIR:-/tmp}/frontend-receipts-<date>`, falling back to `<repo>/.receipts-tmp/` only if outside-CWD writes are blocked, cleaning up on exit).
 - **Binary readiness, zero `/100` scores:** Report `READY` or `BLOCKED` plus categorical Area Health (`READY / NEEDS_WORK / BLOCKED / NOT_ASSESSED`); skip synthetic `/100` vibe scores.
 
@@ -98,7 +99,7 @@ python3 -I -S -B <skill-dir>/scripts/frontend.py lint <path> --brownfield <audit
 python3 -I -S -B <skill-dir>/scripts/frontend.py verify <url-or-html> --viewports 1440,390 --themes light,dark --summary --out <audit-dir> --studio
 ```
 
-To inspect hidden UI states (open dialogs, drawers, menus, phone nav, error states) in **one fast Chrome session**, pass `--step 'click=text=Delete' --expect-visible '[role="dialog"]'` or a `--states states.json` manifest (plus `--block '*/api/*'` for network errors). For mockup reviews or Before/After visual comparisons, pack captures into one offline `file://`-safe HTML via `--studio` or `frontend.py studio --compare <before-dir> <after-dir>`.
+To inspect hidden UI states (open dialogs, drawers, menus, phone nav, error states) in **one fast Chrome session**, pass `--step 'click=text=Delete' --expect-visible '[role="dialog"]'` or a `--states states.json` manifest (plus `--block '*/api/*'` for network errors). For pre-build previews or Before/After visual comparisons, capture the **real components** (fixture-backed in brownfield repos — never approximate standalone HTML) and pack into one offline `file://`-safe HTML via `--studio` or `frontend.py studio --compare <before-dir> <after-dir>`.
 
 If `verify` exits `2` (`COULD_NOT_LOOK`), keep L1 static receipts and explicitly disclose browser verification in **Not Checked / Fallbacks**. When screenshots are captured in `<audit-dir>/screens/`, inspect them against the 7-point advisory visual checklist in [verification-and-ledger.md](references/verification-and-ledger.md) (never treat VLM eyeball impressions as overriding deterministic DOM proof).
 

@@ -16,6 +16,7 @@ Invoke the matching skill **first** (both when creating/editing and when reviewi
 | Task | Invoke skill(s) first | Read these Mailquilt docs |
 | --- | --- | --- |
 | **Any new or edited copy** (marketing, blog, compare, docs, changelog, UI microcopy, emails) | `writing-receipts` (draft, edit, `scan`, `fidelity`, `drift`) | `docs/agents/editorial.md`, `.agents/product-marketing.md`, `.agents/voc-ledger.md`, `GLOSSARY.md` |
+| **Brand/product positioning, pricing/packaging, strategic CRO, competitive battlecards, launches, or AI brand visibility** | `positioning-receipts` (`inspect`, `scan`, `voc`, `ai-vis`, `stats`) | `.agents/product-marketing.md`, `.agents/voc-ledger.md`, `apps/docs/src/facts.ts`, `docs/agents/editorial.md` |
 | **Any SEO-facing page** (writing **or** reviewing: landing, pricing, compare, docs, blog, schema, robots, sitemap) | `seo-receipts` (`repo`, `crawl`, `fetch`, `robots`, `diff`) + `writing-receipts` | `docs/agents/editorial.md`, `.agents/product-marketing.md`, `apps/docs/src/facts.ts` |
 | **Any UI, UX, frontend, or animation work** (`apps/dashboard` or `apps/docs`) | `frontend-receipts` (`inspect`, `lint`, `verify`, UX/a11y/motion) + `kumo-design` (dashboard) + `dashboard-screens` (dashboard captures/Review Studios) | `docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md` |
 | **Code / PR / diff review** | `review-receipts` | `docs/agents/review.md`, `docs/agents/decisions.md` |
@@ -45,13 +46,13 @@ Follow this precedence when rules disagree: **1. Mailquilt docs** (`docs/agents/
 
 Three mandatory gates apply to every UI/UX ticket (`ready-for-agent` included):
 
-- **Stop at rendered mockups:** Show rendered PNG mockups (or an offline Review Studio HTML with Before/After for redesigns) across desktop and phone (`1440` and `390` px), light and dark, **every key state in v1**, using Mailquilt's real stylesheet and primitives — and wait for maintainer approval before coding. Only copy, spacing, and token tweaks inside an existing component skip this.
+- **Stop at real-component previews (no fake HTML mockups):** Show rendered PNG captures (or an offline Review Studio HTML with Before/After for redesigns) across desktop and phone (`1440` and `390` px), light and dark, **every key state in v1**, rendered through Mailquilt's **actual Vite/React/Kumo components and real `public-pages/shell.ts` templates** with fixture data (scratch preview harness, zero tracked repo edits) — never hand-coded approximate standalone HTML/CSS mockups — and wait for maintainer approval before creating implementation branches or coding. Only copy, spacing, and token tweaks inside an existing component skip this.
 - **No "UX now, UI later" debt:** UX changes must pass Mailquilt's UI lint rules, CSS token tests, and visual checks in the same PR. Check existing workspace and `@mailquilt/*` packages first; run a sibling sweep and independent second-opinion critique before multi-screen fix plans.
 - **Done means checked:** Verify the **actual built UI** in a real browser (`dashboard-screens` `capture-built.mjs`/`screens.mjs` for `apps/dashboard`, `frontend-receipts` `frontend.py verify`/`lint` for `apps/docs` and general UI), pass a fresh design review, update `docs/agents/design-decisions.md` in place in the same PR, and include a **Not Verified / Blind Spots** list.
 
-### Editorial, copy, docs, and SEO
+### Editorial, copy, positioning, docs, and SEO
 
-- Use `writing-receipts` **first** to write or edit any copy (public pages, `/blog/*`, `/compare/*`, `/tools/*`, `/docs/*`, `README.md`, dashboard microcopy, lifecycle emails) and `seo-receipts` **first** to write or review any SEO-facing page (`apps/docs/pages/`, `/docs/*`, `schema.ts`, `blume.config.ts`, `public/*.md`).
+- Use `positioning-receipts` **first** for positioning, pricing/packaging, strategic CRO, competitive battlecards, launch strategy, or AI brand visibility (treating `.agents/product-marketing.md` as Mailquilt's canonical positioning blueprint rather than creating a separate `POSITIONING.md`), `writing-receipts` **first** to write or edit any copy (public pages, `/blog/*`, `/compare/*`, `/tools/*`, `/docs/*`, `README.md`, dashboard microcopy, lifecycle emails), and `seo-receipts` **first** to write or review any SEO-facing page (`apps/docs/pages/`, `/docs/*`, `schema.ts`, `blume.config.ts`, `public/*.md`).
 - Ground every fact in `.agents/product-marketing.md`, `apps/docs/src/facts.ts`, and live repo code; verify every new or edited competitor claim against live vendor docs; keep facts synchronized across all surfaces; verify with `bun run --filter docs test && bun run --filter docs check-types && bun run --filter docs build && bun run --filter docs doctor`.
 
 ### Running commands & merging
@@ -86,7 +87,7 @@ Prefer mechanical enforcement over prose reminders. Keep this table current when
 | Local pre-push CI parity (checks + zero-Docker unit & dashboard suites) | CI / Script | `bun run verify:pr` |
 | Docs, OpenAPI, legal mirror, and GEO/roadmap parity | Test | `apps/docs/src/{docs-parity,geo-docs-parity,facts,openapi}.test.ts` (`bun run --filter docs test`) |
 | Public copy guardrails (hero `<p class="lede">` `<= 35`w, compare `heroLead <= 42`w, receipt `.sub <= 45`ch, WCAG link clarity, compliance phrasing, AI-tell & LLM-residue bans) | Test | `apps/docs/src/{copy-guardrails,blog/posts,compare/data}.test.ts` (`bun run --filter docs test`, `bun run verify:pr`) |
-| Release bar, mockups, design ledger, editorial/SEO bar, ADRs, consent/billing/shutdown judgment | Prose | `docs/agents/review.md`, `docs/agents/design.md`, `docs/agents/editorial.md`, `.agents/product-marketing.md`, `docs/agents/decisions.md` |
+| Release bar, real-component previews, design ledger, editorial/SEO bar, ADRs, consent/billing/shutdown judgment | Prose | `docs/agents/review.md`, `docs/agents/design.md`, `docs/agents/editorial.md`, `.agents/product-marketing.md`, `docs/agents/decisions.md` |
 
 ## Code Standards (Non-Lintable Highlights)
 

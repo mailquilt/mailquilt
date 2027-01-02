@@ -1,8 +1,8 @@
 {
   "skills": {
     "audit-receipts": {
-      "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
-      "computedHash": "144e6c051b7d5aeff2da63a859f7e2d4d003e25349c4e831f6f461d63d1e90a1",
+      "commit": "deb3fe7d8527214135c5d34320f8628fc6de4ae7",
+      "computedHash": "d0bb20f41397b1b84bc4ed40705e1546e2b51e1fac2ffddd3e2f2ecf9c21194a",
       "skillPath": "skills/audit-receipts/SKILL.md",
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
@@ -22,8 +22,8 @@
       "sourceType": "github"
     },
     "frontend-receipts": {
-      "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
-      "computedHash": "7c71a61c51ab2689e9d39d662c7838c5f25f62c44eefd701dbd97c1d1fb04818",
+      "commit": "e355e5aa3011e8fe6ac03c51c6bf439913f841c7",
+      "computedHash": "5be6f64261b8dd8f1b77c125fc451b8924bb8b4401f44a12cbab3f0b6ab2c072",
       "skillPath": "skills/frontend-receipts/SKILL.md",
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
@@ -43,8 +43,8 @@
       "sourceType": "github"
     },
     "implement": {
-      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
-      "computedHash": "1404da6071a7fbce0cc37fcb035339f9181bb421d9c5751c3d59259389e21558",
+      "commit": "03e803c058c5ce2c73de44cf0ebadb3945e136a4",
+      "computedHash": "ff7b415fd0ea2d5d442fe9b981daa409a576d3d6b48559453a5f20454532d48f",
       "skillPath": "skills/engineering/implement/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -63,9 +63,16 @@
       "source": "currents-dev/playwright-best-practices-skill",
       "sourceType": "github"
     },
+    "positioning-receipts": {
+      "commit": "deb3fe7d8527214135c5d34320f8628fc6de4ae7",
+      "computedHash": "6afe5cd3924d520a5d71038849dcd76071e427c793037a0aa2e84cbb83d23fab",
+      "skillPath": "skills/positioning-receipts/SKILL.md",
+      "source": "yourcodebuddy-in/skills",
+      "sourceType": "github"
+    },
     "review-receipts": {
-      "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
-      "computedHash": "0487a131e8d1f941ab8184b9b3ef2b774ed3dd46875fb4ec88b604ce0b838c53",
+      "commit": "deb3fe7d8527214135c5d34320f8628fc6de4ae7",
+      "computedHash": "bf27998aa3be668d245f70f0012504c308e2627e7d28659156811774e7204f09",
       "skillPath": "skills/review-receipts/SKILL.md",
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"

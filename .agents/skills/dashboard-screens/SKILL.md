@@ -89,16 +89,16 @@ node "$S/screens.mjs" --out /tmp/shots --name switcher-phone --widths 320,390 --
   --step 'click=[aria-label="Open navigation"]' --step 'click=[aria-label^="Organization:"]'
 ```
 
-## 4. Build a self-contained HTML Review Studio (for multi-screen reviews or mockups)
+## 4. Build a self-contained HTML Review Studio (pre-build previews & multi-screen reviews)
 
-Never hand the maintainer raw HTML mockups or an HTML page with relative `screenshots/*.png` paths (which fail to load over `file://` or isolated viewers). Always pack captures with `build-review-studio.mjs`, which embeds every image and font directly as `data:` URIs and includes click-to-pin coordinate annotations + Markdown feedback export:
+Never hand the maintainer raw HTML files, hand-coded approximate HTML mockups imitating the dashboard, or an HTML page with relative `screenshots/*.png` paths (which fail to load over `file://` or isolated viewers). For pre-build previews, render through Mailquilt's **actual Vite + React + Kumo components** (and real `packages/api/src/public-pages/shell.ts` for public pages) backed by fixture data in a scratch preview harness with `auditDomInPage` telemetry attached — then pack captures with `build-review-studio.mjs`, which embeds every image and font directly as `data:` URIs and includes click-to-pin coordinate annotations + Markdown feedback export:
 
 ```bash
 # From a custom Playwright audit manifest.json (multi-screen / multi-state / WebKit / CLS / 200% zoom)
 node "$S/build-review-studio.mjs" --dir /tmp/review-studio --out /tmp/review-studio/index.html
 
-# From any folder of rendered PNG screenshots or mockups (<name>-<viewport>-<theme>.png)
-node "$S/build-review-studio.mjs" --shots /tmp/mockups --out /tmp/mockups/studio.html --title "Mockup Review"
+# From any folder of rendered real-component PNG captures (<name>-<viewport>-<theme>.png)
+node "$S/build-review-studio.mjs" --shots /tmp/preview-shots --out /tmp/preview-shots/studio.html --title "Preview Review"
 
 # Before vs. After comparison studio from two folders of matching PNGs
 node "$S/build-review-studio.mjs" --compare /tmp/before,/tmp/after --out /tmp/compare-studio.html --title "Before vs After"

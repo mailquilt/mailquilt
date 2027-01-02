@@ -116,6 +116,11 @@ def write_inventory(out, commit, root, paths, listed, edges, test_paths=None):
             handle.write("\n## Zero-LLM static security & error-silence leads\n\n")
             for code, path, line, detail in sec_leads[:40]:
                 handle.write(f"- [{code}] `{path}:{line}`: {detail}\n")
+        ci_leads = ci_hygiene_leads(root, listed)
+        if ci_leads:
+            handle.write("\n## CI workflow failure-masking leads\n\n")
+            for code, path, line, detail in ci_leads[:30]:
+                handle.write(f"- [{code}] `{path}:{line}`: {detail}\n")
     write_perf_candidates(out, commit, root, paths)
     entries = sum(1 for kind, *_, users in surface if kind == "entry" and not users)
     others = sum(1 for kind, *_ in surface if kind != "entry")
@@ -937,6 +942,277 @@ def static_security_leads(root, paths):
                 pat = m.group(1)
                 if NESTED_QUANT_RE.search(pat):
                     leads.append(("REDOS_CANDIDATE", path, txt.count("\n", 0, m.start()) + 1, f"nested quantifier in backtracking regex `{pat[:50]}`"))
+    return leads
+
+
+CI_WORKFLOW_RE = re.compile(r"(?:^|/)\.github/workflows/[^/]+\.ya?ml$|(?:^|/)\.gitlab-ci\.ya?ml$|(?:^|/)\.circleci/config\.ya?ml$", re.IGNORECASE)
+CI_CHECK_CMD_RE = re.compile(
+    r"\b(?:pytest|unittest|jest|vitest|mocha|rspec|phpunit|mypy|ruff|eslint|oxlint|tsc|compileall)\b"
+    r"|\bnode\s+--test\b"
+    r"|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|lint|check|typecheck)\b"
+    r"|\b(?:cargo|go|mvn|gradle|dotnet|make)\s+(?:test|clippy|vet|check)\b",
+    re.IGNORECASE,
+)
+CI_CHECK_STEP_NAME_RE = re.compile(r"\b(?:test|tests|lint|typecheck|check|verify|security)\b", re.IGNORECASE)
+CI_PIPE_CONSUMER_RE = re.compile(r"(?<!\|)\|(?!\|)\s*(?:tee|grep|tail|head|awk|sed|cat|cut|tr|wc|sort|uniq)\b")
+CI_PIPEFAIL_GUARD_RE = re.compile(r"\b(?:pipefail|PIPESTATUS)\b")
+CI_ERROR_MASK_RE = re.compile(r"""(?:\|\|\s*(?:true|:)(?:\s|[;)'"]|$)|;\s*true\s*['"]?$)""")
+CI_BLOCK_SCALAR_RE = re.compile(r"^[|>](?:[+-]?[1-9]?|[1-9][+-]?)$")
+CI_NON_CHECK_UTIL_RE = re.compile(r"^(?:echo|printf|git|rm|mkdir|pkill|cat|ls|env|export|cp|mv|touch|curl|wget)\b")
+
+
+def _strip_yaml_comment(line):
+    in_quote = None
+    for idx, ch in enumerate(line):
+        if in_quote:
+            if ch == in_quote:
+                in_quote = None
+        elif ch in ("'", '"'):
+            in_quote = ch
+        elif ch == "#" and (idx == 0 or line[idx - 1].isspace()):
+            return line[:idx].rstrip()
+    return line.rstrip()
+
+
+def _parse_block_scalar(lines, start_idx, parent_indent):
+    """Consume a YAML block scalar starting after start_idx; return (next_idx, list[(lineno, text)])."""
+    n = len(lines)
+    block_indent = None
+    collected = []
+    j = start_idx + 1
+    while j < n:
+        nxt = lines[j]
+        if not nxt.strip():
+            j += 1
+            continue
+        nind = len(nxt) - len(nxt.lstrip(" "))
+        if block_indent is None:
+            if nind <= parent_indent:
+                break
+            block_indent = nind
+        if nind < block_indent:
+            break
+        collected.append((j + 1, nxt[block_indent:]))
+        j += 1
+    return j, collected
+
+
+def _parse_gha_steps(lines):
+    """Lightweight stdlib GitHub Actions step parser returning list of step dicts with line numbers and shell context."""
+    wf_default_shell = None
+    in_wf_defaults = False
+    wf_defaults_run_indent = None
+    in_jobs = False
+    job_indent = None
+    job_runs_on = ""
+    runs_on_indent = None
+    job_default_shell = None
+    in_job_defaults = False
+    job_defaults_run_indent = None
+    in_steps = False
+    steps_indent = None
+    steps = []
+    cur = None
+
+    def flush():
+        nonlocal cur
+        if cur is not None:
+            steps.append(cur)
+            cur = None
+
+    def apply_step_kv(step_obj, key, raw_val, lineno, parent_indent, idx):
+        val_clean = _strip_yaml_comment(raw_val).strip()
+        unquoted = _strip_yaml_quotes(val_clean)
+        if key == "name":
+            step_obj["name"] = unquoted
+        elif key == "shell":
+            step_obj["shell"] = unquoted
+        elif key == "continue-on-error" and unquoted.lower() == "true":
+            step_obj["continue_on_error"] = True
+            step_obj["continue_line"] = lineno
+        elif key == "run":
+            step_obj["run_line"] = lineno
+            if CI_BLOCK_SCALAR_RE.match(val_clean):
+                next_idx, collected = _parse_block_scalar(lines, idx, parent_indent)
+                step_obj["run_lines"].extend(collected)
+                return next_idx
+            if unquoted:
+                step_obj["run_lines"].append((lineno, unquoted))
+        return idx + 1
+
+    i = 0
+    n = len(lines)
+    while i < n:
+        raw = lines[i]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            i += 1
+            continue
+        clean_stripped = _strip_yaml_comment(stripped).strip()
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            flush()
+            in_wf_defaults = clean_stripped == "defaults:"
+            wf_defaults_run_indent = None
+            in_jobs = clean_stripped == "jobs:"
+            job_indent = None
+            runs_on_indent = None
+            in_steps = False
+            i += 1
+            continue
+        if in_wf_defaults:
+            if wf_defaults_run_indent is None and clean_stripped == "run:":
+                wf_defaults_run_indent = indent
+            elif wf_defaults_run_indent is not None:
+                if indent <= wf_defaults_run_indent:
+                    wf_defaults_run_indent = indent if clean_stripped == "run:" else None
+                elif clean_stripped.startswith("shell:"):
+                    wf_default_shell = _strip_yaml_quotes(clean_stripped.partition(":")[2].strip())
+            i += 1
+            continue
+        if not in_jobs:
+            i += 1
+            continue
+        if job_indent is None:
+            job_indent = indent
+        if indent == job_indent and clean_stripped.endswith(":"):
+            flush()
+            job_runs_on = ""
+            runs_on_indent = None
+            job_default_shell = None
+            in_job_defaults = False
+            job_defaults_run_indent = None
+            in_steps = False
+            steps_indent = None
+            i += 1
+            continue
+        if indent > job_indent:
+            if not in_steps:
+                if runs_on_indent is not None:
+                    if indent > runs_on_indent and clean_stripped.startswith("- "):
+                        job_runs_on = (job_runs_on + " " + _strip_yaml_quotes(clean_stripped[2:].strip()).lower()).strip()
+                        i += 1
+                        continue
+                    runs_on_indent = None
+                if clean_stripped.startswith("runs-on:"):
+                    val = _strip_yaml_quotes(clean_stripped.partition(":")[2].strip()).lower()
+                    if val:
+                        job_runs_on = val
+                    else:
+                        runs_on_indent = indent
+                elif clean_stripped == "defaults:":
+                    in_job_defaults = True
+                    job_defaults_run_indent = None
+                elif in_job_defaults and job_defaults_run_indent is None and clean_stripped == "run:":
+                    job_defaults_run_indent = indent
+                elif in_job_defaults and job_defaults_run_indent is not None:
+                    if indent <= job_defaults_run_indent:
+                        job_defaults_run_indent = indent if clean_stripped == "run:" else None
+                    elif clean_stripped.startswith("shell:"):
+                        job_default_shell = _strip_yaml_quotes(clean_stripped.partition(":")[2].strip())
+                elif clean_stripped == "steps:":
+                    in_steps = True
+                    in_job_defaults = False
+                    job_defaults_run_indent = None
+                    steps_indent = indent
+                i += 1
+                continue
+            if indent < steps_indent or (indent == steps_indent and not stripped.startswith("- ")):
+                flush()
+                in_steps = False
+                continue
+            if stripped.startswith("- ") and (cur is None or indent <= cur["indent"]):
+                flush()
+                cur = {
+                    "indent": indent,
+                    "key_indent": None,
+                    "name": "",
+                    "shell": None,
+                    "continue_on_error": False,
+                    "continue_line": None,
+                    "run_line": None,
+                    "run_lines": [],
+                    "runs_on": job_runs_on,
+                    "default_shell": job_default_shell or wf_default_shell,
+                }
+                rest = stripped[2:].strip()
+                if rest:
+                    cur["key_indent"] = indent + 2
+                    key, sep, val = rest.partition(":")
+                    if sep:
+                        i = apply_step_kv(cur, key.strip(), val, i + 1, indent, i)
+                        continue
+                i += 1
+                continue
+            if cur is not None:
+                if cur["key_indent"] is None and indent > cur["indent"]:
+                    cur["key_indent"] = indent
+                if cur["key_indent"] is not None and indent == cur["key_indent"]:
+                    key, sep, val = stripped.partition(":")
+                    if sep:
+                        i = apply_step_kv(cur, key.strip(), val, i + 1, indent, i)
+                        continue
+        i += 1
+    flush()
+    return steps
+
+
+def ci_hygiene_leads(root, listed):
+    """Zero-LLM CI workflow leads where test/check steps can silently pass on failure."""
+    leads = []
+    for path in sorted(p for p in listed if CI_WORKFLOW_RE.search(p)):
+        raw = read_text(root / path)
+        if not raw:
+            continue
+        lines = raw.splitlines()
+        if "/.github/workflows/" in f"/{path}":
+            for step in _parse_gha_steps(lines):
+                step_is_check = bool(CI_CHECK_STEP_NAME_RE.search(step["name"])) or any(
+                    CI_CHECK_CMD_RE.search(_strip_yaml_comment(cmd)) for _, cmd in step["run_lines"]
+                )
+                if not step_is_check:
+                    continue
+                if step["continue_on_error"] and step["continue_line"]:
+                    leads.append(("CI_ERROR_MASKED", path, step["continue_line"], f'step "{step["name"] or "test"}" sets `continue-on-error: true`, masking check failures'))
+                clean_run_lines = [(lineno, _strip_yaml_comment(cmd).strip()) for lineno, cmd in step["run_lines"]]
+                full_run = "\n".join(cmd for _, cmd in clean_run_lines if cmd)
+                has_pipefail_guard = bool(CI_PIPEFAIL_GUARD_RE.search(full_run))
+                effective_shell = (step["shell"] or step["default_shell"] or "").strip().lower()
+                shell_has_pipefail = effective_shell in ("bash", "pwsh", "powershell") or "pipefail" in effective_shell
+                is_windows = "windows" in step["runs_on"]
+                for lineno, clean_cmd in clean_run_lines:
+                    if not clean_cmd:
+                        continue
+                    if re.match(r"^(?:echo|printf)\b", clean_cmd):
+                        continue
+                    is_check_line = bool(CI_CHECK_CMD_RE.search(clean_cmd)) or (
+                        bool(CI_CHECK_STEP_NAME_RE.search(step["name"])) and not CI_NON_CHECK_UTIL_RE.match(clean_cmd)
+                    )
+                    if not is_check_line:
+                        continue
+                    if CI_ERROR_MASK_RE.search(clean_cmd):
+                        leads.append(("CI_ERROR_MASKED", path, lineno, f'check command masks non-zero exit (`{clean_cmd[:70]}`)'))
+                    if (
+                        not is_windows
+                        and not shell_has_pipefail
+                        and not has_pipefail_guard
+                        and CI_PIPE_CONSUMER_RE.search(clean_cmd)
+                    ):
+                        leads.append(
+                            (
+                                "CI_PIPEFAIL_MASKED",
+                                path,
+                                lineno,
+                                f'piped check command with omitted `shell: bash` and no `set -o pipefail` (GitHub Actions only enables `-eo pipefail` when `shell: bash` is explicit; omitted `shell:` runs `bash -e {{0}}` and masks test failure): `{clean_cmd[:70]}`',
+                            )
+                        )
+        else:
+            for idx, line in enumerate(lines, 1):
+                clean = _strip_yaml_comment(line).strip()
+                if clean.startswith("- "):
+                    clean = _strip_yaml_quotes(clean[2:].strip())
+                if not re.match(r"^(?:echo|printf)\b", clean) and CI_CHECK_CMD_RE.search(clean) and CI_ERROR_MASK_RE.search(clean):
+                    leads.append(("CI_ERROR_MASKED", path, idx, f'CI check command masks non-zero exit (`{clean[:70]}`)'))
     return leads
 
 

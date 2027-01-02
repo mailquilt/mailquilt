@@ -27,9 +27,14 @@ python3 -I -S -B <skill-dir>/scripts/frontend.py verify http://localhost:3000/bi
 python3 -I -S -B <skill-dir>/scripts/frontend.py verify http://localhost:3000/billing \
   --states <audit-dir>/states.json --out <audit-dir> --studio --summary
 
-# Pack Before vs. After folders or rendered PNG mockups into one offline file:// Review Studio:
+# Pack Before vs. After folders or real-component preview PNGs into one offline file:// Review Studio:
 python3 -I -S -B <skill-dir>/scripts/frontend.py studio --compare <before-dir> <after-dir> --out <audit-dir>/compare-studio.html
 ```
+
+**Real-Component Previews vs. Fake HTML Mockups (Brownfield Rule):**
+- In any brownfield repo with an existing shell, CSS pipeline, or component library, **never hand-code approximate standalone HTML/CSS mockups** to imitate the app for design sign-off. Hand-coded mockups drift in CSS cascade/specificity, component geometry, icon weights, and dark-mode tokens, forcing reviewers to debug fake CSS and then re-review the real UI later.
+- Instead, render previews through the **real app's actual shell, real stylesheet, and real UI primitives** (and real server-rendered templates where applicable) backed by **mocked/fixture state** — either via a disposable scratch preview entry/harness (zero tracked repo edits) or a frontend-only draft before wiring backend APIs, DB migrations, or integration tests. Capture all states (`default`, `empty`, `error`, `loading`, open drawers/dialogs/menus, light/dark, `1440px`/`390px`) with automated DOM audit telemetry attached, and pack them into Review Studio so the reviewer approves exact pixel-for-pixel UI once.
+- Reserve standalone HTML prototypes strictly for **greenfield** work where no app shell or component library exists yet, or for explicitly labeled 2-minute layout wireframes comparing fundamentally different IA structures.
 
 `states.json` accepts an array of `{"name": "dialog-open", "path": "/billing", "steps": ["click=text=Delete"], "block": ["*/api/billing*"], "expectVisible": "text=Confirm", "wait": 200}` entries. Every capture automatically checks Check-0 blank-render (`runtime/blank-render`), page & open-overlay horizontal overflow (`layout/horizontal-overflow`, `layout/overlay-overflow`), sibling control height parity (`layout/sibling-height-mismatch`), stacked dual borders (`layout/dual-border`), Canvas 2D CSS Color 4 + scrim WCAG+APCA contrast, modal-scoped keyboard focus & WCAG 2.4.11 focus-not-obscured, target size (`2.5.8`), mobile `<16px` text inputs, read-only interactive ARIA delta (blocking non-GET requests via CDP `Fetch`), reduced-motion parity, and session-window CLS (`--deep` adds `768`/`320`/`844x390` + 200% font-scale reflow & `forced-colors`). Generated `review-studio.html` embeds all screenshots as `data:` URIs with zero external dependencies, global runtime-error banners, per-capture DOM audit badges, click-to-pin coordinate notes, and one-click Markdown feedback export — never hand reviewers raw HTML files with broken relative `screens/*.png` paths.
 
