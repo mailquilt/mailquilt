@@ -10,6 +10,10 @@ const listeners = new Set<() => void>();
  * `localStorage`, returning `null` when unset, invalid, or storage is blocked.
  */
 export const readCachedUiLocale = () => {
+  if (globalThis.document === undefined) {
+    return null;
+  }
+
   try {
     return normalizeDashboardUiLocale(
       globalThis.localStorage.getItem(UI_LOCALE_STORAGE_KEY)
@@ -25,6 +29,10 @@ export const readCachedUiLocale = () => {
  * request resolves.
  */
 export const writeCachedUiLocale = (locale: DashboardUiLocale | null) => {
+  if (globalThis.document === undefined) {
+    return;
+  }
+
   try {
     if (locale === null) {
       globalThis.localStorage.removeItem(UI_LOCALE_STORAGE_KEY);
@@ -42,6 +50,12 @@ export const writeCachedUiLocale = (locale: DashboardUiLocale | null) => {
 
 /** Subscribes to same-tab and cross-tab updates to the cached UI locale. */
 export const subscribeCachedUiLocale = (onChange: () => void) => {
+  if (globalThis.document === undefined) {
+    return () => {
+      // WARNING: SSR/non-DOM environments have no storage events to unsubscribe.
+    };
+  }
+
   listeners.add(onChange);
 
   const handleStorage = (event: StorageEvent) => {

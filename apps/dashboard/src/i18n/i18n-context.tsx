@@ -12,6 +12,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -50,7 +51,7 @@ import {
 const EMPTY_LANGUAGES: readonly string[] = [];
 
 const readNavigatorLanguages = () => {
-  if (globalThis.navigator === undefined) {
+  if (globalThis.document === undefined || globalThis.navigator === undefined) {
     return EMPTY_LANGUAGES;
   }
 
@@ -149,6 +150,8 @@ export const DashboardI18nProvider = ({
     initialUserLocale === undefined ? readCachedUiLocale() : initialUserLocale
   );
 
+  const localeChangeSeqRef = useRef(0);
+
   const catalogRevision = useSyncExternalStore(
     subscribeLocaleCache,
     getLocaleCacheVersion,
@@ -185,6 +188,7 @@ export const DashboardI18nProvider = ({
     }
 
     return subscribeCachedUiLocale(() => {
+      localeChangeSeqRef.current += 1;
       setUserLocale(readCachedUiLocale());
     });
   }, [initialUserLocale]);
@@ -211,7 +215,7 @@ export const DashboardI18nProvider = ({
       return;
     }
 
-    void loadLocaleNamespaces(locale, I18N_NAMESPACES);
+    void loadLocaleNamespaces(locale, I18N_NAMESPACES).catch(noop);
   }, [locale]);
 
   const ensureNamespace = useCallback(
@@ -223,17 +227,27 @@ export const DashboardI18nProvider = ({
         return;
       }
 
-      void loadLocaleNamespace(locale, namespace);
+      void loadLocaleNamespace(locale, namespace).catch(noop);
     },
     [locale]
   );
 
   const setUserLocaleAsync = useCallback(
     async (nextLocale: DashboardUiLocale | null) => {
+      localeChangeSeqRef.current += 1;
+      const seq = localeChangeSeqRef.current;
       const nextEffective = nextLocale ?? browserLocale;
 
       if (nextEffective !== "en") {
-        await loadLocaleNamespaces(nextEffective, I18N_NAMESPACES);
+        try {
+          await loadLocaleNamespaces(nextEffective, I18N_NAMESPACES);
+        } catch {
+          // WARNING: fall back to the synchronous English baseline rather than failing a persisted preference switch on a transient chunk error.
+        }
+      }
+
+      if (seq !== localeChangeSeqRef.current) {
+        return;
       }
 
       writeCachedUiLocale(nextLocale);
@@ -243,6 +257,7 @@ export const DashboardI18nProvider = ({
   );
 
   const syncAccountLocale = useCallback((raw: string | null | undefined) => {
+    localeChangeSeqRef.current += 1;
     const normalized = normalizeDashboardUiLocale(raw);
     writeCachedUiLocale(normalized);
     setUserLocale(normalized);
@@ -284,28 +299,6 @@ export const DashboardI18nProvider = ({
   );
 
   return <DashboardI18nContext value={value}>{children}</DashboardI18nContext>;
-};
-
-/**
- * Syncs the authenticated session's `uiLocale` into `DashboardI18nProvider`
- * once the signed-in account resolves.
- */
-export const AccountLocaleSync = ({
-  uiLocale,
-}: {
-  readonly uiLocale: string | null | undefined;
-}) => {
-  const { syncAccountLocale } = useContext(DashboardI18nContext);
-
-  useEffect(() => {
-    if (uiLocale === undefined) {
-      return;
-    }
-
-    syncAccountLocale(uiLocale);
-  }, [syncAccountLocale, uiLocale]);
-
-  return null;
 };
 
 /** Returns active dashboard UI locale, direction, preferences, and Intl formatters. */

@@ -5,6 +5,7 @@ import {
 import type { DashboardUiLocale } from "@repo/domain";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DateTime } from "effect";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -13,12 +14,7 @@ import {
   formatLocaleNumber,
   formatLocalePercent,
 } from "./formatters.ts";
-import {
-  AccountLocaleSync,
-  DashboardI18nProvider,
-  useI18n,
-  useT,
-} from "./i18n-context.tsx";
+import { DashboardI18nProvider, useI18n, useT } from "./i18n-context.tsx";
 import { resetLocaleLoaderCache } from "./loader.ts";
 import { readCachedUiLocale, writeCachedUiLocale } from "./storage.ts";
 
@@ -57,6 +53,15 @@ const Probe = () => {
       </button>
       <button
         onClick={() => {
+          void setUserLocale("de");
+          void setUserLocale("en");
+        }}
+        type="button"
+      >
+        Rapid switch to English
+      </button>
+      <button
+        onClick={() => {
           void setUserLocale(null);
         }}
         type="button"
@@ -67,13 +72,27 @@ const Probe = () => {
   );
 };
 
+const SyncEffect = ({
+  uiLocale,
+}: {
+  readonly uiLocale: DashboardUiLocale | null;
+}) => {
+  const { syncAccountLocale } = useI18n();
+
+  useEffect(() => {
+    syncAccountLocale(uiLocale);
+  }, [syncAccountLocale, uiLocale]);
+
+  return null;
+};
+
 const SyncHarness = ({
   uiLocale,
 }: {
   readonly uiLocale: DashboardUiLocale | null;
 }) => (
   <DashboardI18nProvider browserLanguages={["en-US"]}>
-    <AccountLocaleSync uiLocale={uiLocale} />
+    <SyncEffect uiLocale={uiLocale} />
     <Probe />
   </DashboardI18nProvider>
 );
@@ -237,12 +256,45 @@ describe("dashboard i18n runtime", () => {
     await waitFor(() => {
       expect({
         cached: readCachedUiLocale(),
+        docLang: document.documentElement.lang,
         locale: screen.getByTestId("locale").textContent,
         nav: screen.getByTestId("nav-campaigns").textContent,
       }).toStrictEqual({
         cached: null,
+        docLang: "en",
         locale: "en",
         nav: "Campaigns",
+      });
+    });
+  });
+
+  it("ignores stale async setUserLocale completions when a newer switch wins", async () => {
+    render(
+      <DashboardI18nProvider
+        browserLanguages={["en-US"]}
+        initialUserLocale={null}
+      >
+        <Probe />
+      </DashboardI18nProvider>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Rapid switch to English" })
+    );
+
+    await waitFor(() => {
+      expect({
+        cached: readCachedUiLocale(),
+        docLang: document.documentElement.lang,
+        locale: screen.getByTestId("locale").textContent,
+        nav: screen.getByTestId("nav-campaigns").textContent,
+        user: screen.getByTestId("user").textContent,
+      }).toStrictEqual({
+        cached: "en",
+        docLang: "en",
+        locale: "en",
+        nav: "Campaigns",
+        user: "en",
       });
     });
   });

@@ -15,7 +15,6 @@ import { useI18n, useT } from "../i18n/i18n-context.tsx";
 import { getCachedLocaleNamespace } from "../i18n/loader.ts";
 import { EN_BASE_CATALOGS } from "../i18n/namespaces.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
-import { useAccount } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { authClient } from "./auth-client.ts";
@@ -83,7 +82,6 @@ const parseSelectValue = (value: string | null) => {
  * affecting Organization recipient email or public-page locales.
  */
 export const InterfaceLanguageSection = () => {
-  const account = useAccount();
   const { browserLocale, setUserLocale, userLocale } = useI18n();
   const t = useT("account");
   const toasts = useConfirmationToast();
@@ -93,8 +91,7 @@ export const InterfaceLanguageSection = () => {
     DashboardUiLocale | null | undefined
   >(undefined);
 
-  const savedLocale =
-    userLocale ?? normalizeDashboardUiLocale(account.uiLocale);
+  const savedLocale = userLocale;
 
   const activeSelection =
     pendingLocale === undefined ? savedLocale : pendingLocale;
@@ -130,8 +127,8 @@ export const InterfaceLanguageSection = () => {
         })
       );
 
-      syncSessionUiLocale(saved.uiLocale);
       await setUserLocale(saved.uiLocale);
+      syncSessionUiLocale(saved.uiLocale);
 
       return saved;
     },

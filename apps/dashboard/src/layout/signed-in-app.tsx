@@ -21,7 +21,7 @@ import {
   peekSignInReturnPath,
 } from "../auth/next-path.ts";
 import { clearVerificationEmail } from "../auth/verification-email-storage.ts";
-import { AccountLocaleSync } from "../i18n/i18n-context.tsx";
+import { useI18n } from "../i18n/i18n-context.tsx";
 import {
   clearRemembered,
   OrganizationsContext,
@@ -260,12 +260,15 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     };
   }, [abortBootFetch]);
 
+  const { syncAccountLocale } = useI18n();
+
   useEffect(() => {
     if (signedOut) {
       setLastAuthenticatedUser(queryClient, null);
       abortBootFetch();
       clearRemembered();
       clearVerificationEmail();
+      syncAccountLocale(null);
       queryClient.clear();
       clearSignInReturnPath();
     } else if (sessionFailed && !sessionRetrying) {
@@ -277,6 +280,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
         abortBootFetch();
         clearRemembered();
         clearSignInReturnPath();
+        syncAccountLocale(null);
         queryClient.clear();
       }
 
@@ -290,7 +294,14 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     sessionFailed,
     sessionRetrying,
     signedOut,
+    syncAccountLocale,
   ]);
+
+  useEffect(() => {
+    if (account !== null && !switchingAccounts) {
+      syncAccountLocale(account.uiLocale);
+    }
+  }, [account, switchingAccounts, syncAccountLocale]);
 
   const consumeBootFetch = useCallback((signal: AbortSignal) => {
     const boot = bootFetchRef.current;
@@ -374,7 +385,6 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <AccountContext value={account}>
-      <AccountLocaleSync uiLocale={account.uiLocale} />
       <OrganizationsContext value={organizationsState}>
         {children}
       </OrganizationsContext>
