@@ -95,6 +95,15 @@ export type PublicPagesDomainHostLookup =
   | { readonly kind: "inactive" }
   | { readonly kind: "none" };
 
+/** One configured `public_pages_domain` row for the instance-wide host-routing snapshot. */
+export interface PublicPagesDomainSnapshotEntry {
+  readonly domain: string;
+  readonly lookup: Exclude<
+    PublicPagesDomainHostLookup,
+    { readonly kind: "none" }
+  >;
+}
+
 /** Port: Organizations and who belongs to them. */
 export class Organizations extends Context.Service<
   Organizations,
@@ -263,6 +272,15 @@ export class Organizations extends Context.Service<
     readonly lookupPublicPagesDomainHost?: (
       hostname: string
     ) => Effect.Effect<PublicPagesDomainHostLookup>;
+    /**
+     * Loads up to `limit` configured `public_pages_domain` rows (active and
+     * inactive) for the instance-wide host-routing snapshot cache.
+     */
+    readonly listPublicPagesDomains?:
+      | ((
+          limit: number
+        ) => Effect.Effect<readonly PublicPagesDomainSnapshotEntry[]>)
+      | undefined;
     /**
      * Persists a live Tracking Domain CNAME check result if the Organization's
      * `tracking_domain` still matches `expectedDomain`, rechecking acting

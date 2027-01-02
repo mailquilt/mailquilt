@@ -544,6 +544,10 @@ export const makeRedisCacheInvalidationLayer = (
           localTrackingCache.getOrLoadPublicPagesDomainHost === undefined
             ? load()
             : localTrackingCache.getOrLoadPublicPagesDomainHost(hostname, load),
+        getOrLoadPublicPagesDomainSnapshot: (load) =>
+          localTrackingCache.getOrLoadPublicPagesDomainSnapshot === undefined
+            ? load()
+            : localTrackingCache.getOrLoadPublicPagesDomainSnapshot(load),
         getOrLoadTlsAllowed: localTrackingCache.getOrLoadTlsAllowed,
         getOrLoadTlsAllowedSnapshot:
           localTrackingCache.getOrLoadTlsAllowedSnapshot,
@@ -580,6 +584,10 @@ export const makeRedisCacheInvalidationLayer = (
               originId,
             });
           },
+          getCached: (slug, hostKey) =>
+            localSignup.getCached === undefined
+              ? Effect.succeed(Option.none())
+              : localSignup.getCached(slug, hostKey),
           getOrLoad: localSignup.getOrLoad,
           invalidateOrganization: (organizationId) => {
             localSignup.invalidateOrganization(organizationId);
@@ -633,6 +641,7 @@ const noOpTrackingDomainCache: TrackingDomainCacheService = {
   clear: Fn.constVoid,
   getOrLoadOrgTrackingDomain: (_orgId, load) => load(),
   getOrLoadPublicPagesDomainHost: (_host, load) => load(),
+  getOrLoadPublicPagesDomainSnapshot: (load) => load(),
   getOrLoadTlsAllowed: (_host, load) => load(),
   getOrLoadTlsAllowedSnapshot: (load) => load(),
   invalidateHost: Fn.constVoid,
@@ -641,6 +650,7 @@ const noOpTrackingDomainCache: TrackingDomainCacheService = {
 
 const noOpSignupPageCache: SignupPageCacheService = {
   clear: Fn.constVoid,
+  getCached: () => Effect.succeed(Option.none()),
   getOrLoad: (_slug, load) => load(),
   invalidateOrganization: Fn.constVoid,
   invalidateSlug: Fn.constVoid,

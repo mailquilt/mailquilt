@@ -181,7 +181,10 @@ const showPage = Effect.gen(function* showPreferencesPage() {
           ? noListsPage(preferences, actions, notice, footer)
           : preferencesHtml(preferences, actions, notice, footer),
         200,
-        { brandLogoUrl: preferences.brandLogoUrl }
+        {
+          brandLogoUrl: preferences.brandLogoUrl,
+          operatorBaseUrl: footer.operatorBaseUrl,
+        }
       );
     }),
     Effect.catchTag("InvalidToken", () =>

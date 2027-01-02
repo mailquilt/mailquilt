@@ -161,12 +161,33 @@ describe("Preference Center & Unsubscribe retention public pages", () => {
       brandLogoUrl: "https://cdn.fernhill.example/assets/logo.png",
     });
 
+    const withCustomDomainUploadedLogo = htmlPage("<!doctype html>", 200, {
+      brandLogoUrl: "/images/org_01h455vb4pex5vsknk084sn02q/img_logo",
+      operatorBaseUrl: "https://pages.mailquilt.test",
+    });
+
+    const withDefaultHostUploadedLogo = htmlPage("<!doctype html>", 200, {
+      brandLogoUrl: "/images/org_01h455vb4pex5vsknk084sn02q/img_logo",
+    });
+
     const withoutLogo = htmlPage("<!doctype html>", 200);
 
     const logoCsp = withLogo.headers["content-security-policy"] ?? "";
+
+    const customDomainLogoCsp =
+      withCustomDomainUploadedLogo.headers["content-security-policy"] ?? "";
+
+    const defaultHostLogoCsp =
+      withDefaultHostUploadedLogo.headers["content-security-policy"] ?? "";
+
     const plainCsp = withoutLogo.headers["content-security-policy"] ?? "";
 
     assert.include(logoCsp, "img-src 'self' https://cdn.fernhill.example");
+    assert.include(
+      customDomainLogoCsp,
+      "img-src 'self' https://pages.mailquilt.test"
+    );
+    assert.include(defaultHostLogoCsp, "img-src 'self';");
     assert.include(plainCsp, "img-src 'self';");
   });
 

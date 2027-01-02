@@ -3,10 +3,24 @@ import {
   asInstanceAdmin,
   asMemberOf,
   asSignedIn,
+  BillingAccounts,
+  Captcha,
   Organizations,
+  Queue,
+  RateLimiter,
   Sessions,
+  SignedTokens,
+  SignupForms,
+  submitSignupForm,
 } from "@repo/core";
-import { DomainName, OrganizationIdSchema, UserIdSchema } from "@repo/domain";
+import { makeScriptedDns } from "@repo/core/testing";
+import {
+  DomainName,
+  EMPTY_CONSENT_PROOF,
+  ListIdSchema,
+  OrganizationIdSchema,
+  UserIdSchema,
+} from "@repo/domain";
 import type { TrackingDomainCheck } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -16,6 +30,7 @@ import { DatabaseLive } from "../src/database.ts";
 import { InstanceLive } from "../src/repositories/instance.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
+import { SignupFormsLive } from "../src/repositories/signup-forms.ts";
 import {
   openMigratedDatabase,
   PostgresLive,
@@ -91,6 +106,10 @@ const setupDatabase = Effect.gen(function* setupPublicPagesDomainDatabase() {
       Layer.provide(Layer.mergeAll(database, testCipherLayer)),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
+    SignupFormsLive.pipe(
+      Layer.provide(Layer.mergeAll(database, testCipherLayer)),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
     RateLimiterLive.pipe(Layer.provide(database))
   );
 
@@ -117,12 +136,14 @@ layer(PostgresLive, { timeout: "120 seconds" })(
               organizations.findActiveOrganizationByPublicPagesDomain;
 
             const lookupHost = organizations.lookupPublicPagesDomainHost;
+            const listPublicPages = organizations.listPublicPagesDomains;
             const listTlsDomains = organizations.listVerifiedTrackingDomains;
 
             assert.isDefined(updatePublicPages);
             assert.isDefined(savePublicPagesCheck);
             assert.isDefined(findActive);
             assert.isDefined(lookupHost);
+            assert.isDefined(listPublicPages);
             assert.isDefined(listTlsDomains);
 
             if (
@@ -130,6 +151,7 @@ layer(PostgresLive, { timeout: "120 seconds" })(
               savePublicPagesCheck === undefined ||
               findActive === undefined ||
               lookupHost === undefined ||
+              listPublicPages === undefined ||
               listTlsDomains === undefined
             ) {
               return;
@@ -204,6 +226,12 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             assert.deepStrictEqual(yield* lookupHost("pages.acme.example"), {
               kind: "inactive",
             });
+            assert.deepStrictEqual(yield* listPublicPages(100), [
+              {
+                domain: "pages.acme.example",
+                lookup: { kind: "inactive" },
+              },
+            ]);
 
             const verifiedCheck = makeCheck({
               checkedAt: "2026-12-05T10:10:00Z",
@@ -253,6 +281,12 @@ layer(PostgresLive, { timeout: "120 seconds" })(
               kind: "active",
               organizationId: ORG_A_ID,
             });
+            assert.deepStrictEqual(yield* listPublicPages(100), [
+              {
+                domain: "pages.acme.example",
+                lookup: { kind: "active", organizationId: ORG_A_ID },
+              },
+            ]);
 
             yield* organizations
               .suspend(ORG_A_ID, "Abuse report")
@@ -270,6 +304,12 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             assert.deepStrictEqual(yield* lookupHost("pages.acme.example"), {
               kind: "inactive",
             });
+            assert.deepStrictEqual(yield* listPublicPages(100), [
+              {
+                domain: "pages.acme.example",
+                lookup: { kind: "inactive" },
+              },
+            ]);
 
             yield* organizations
               .unsuspend(ORG_A_ID)
@@ -297,6 +337,131 @@ layer(PostgresLive, { timeout: "120 seconds" })(
             assert.deepStrictEqual(yield* lookupHost("pages.acme.example"), {
               kind: "none",
             });
+            assert.deepStrictEqual(yield* listPublicPages(100), []);
+          }).pipe(Effect.provide(repos));
+        })
+    );
+
+    it.effect(
+      "pins organizationId and listId across submitSignupForm and SignupFormsLive.subscribe so mid-flight slug reassignment never subscribes across Organizations or Lists",
+      () =>
+        Effect.gen(function* verifySignupToctouPinning() {
+          const repos = yield* setupDatabase;
+          const listA1 = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02a");
+          const listA2 = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02b");
+          const listB1 = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02c");
+
+          yield* Effect.gen(function* runToctouScenario() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into lists (
+                id, organization_id, name, double_opt_in, signup_form_enabled, signup_form_slug
+              ) values
+                (${listA1}, ${ORG_A_ID}, 'Acme Primary', false, true, 'shared-dispatch'),
+                (${listA2}, ${ORG_A_ID}, 'Acme Secondary', false, false, null),
+                (${listB1}, ${ORG_B_ID}, 'Beta Hijack', false, false, null)
+            `;
+
+            const toctouCaptcha = Layer.succeed(Captcha, {
+              authProvider: "none" as const,
+              challenge: { fieldName: "website", kind: "honeypot" as const },
+              siteKeys: { hcaptcha: null, turnstile: null },
+              verify: () =>
+                Effect.gen(function* reassignSlugToOrgB() {
+                  yield* sql`
+                    update lists
+                    set signup_form_enabled = false, signup_form_slug = null
+                    where id = ${listA1}
+                  `;
+                  yield* sql`
+                    update lists
+                    set signup_form_enabled = true, signup_form_slug = 'shared-dispatch'
+                    where id = ${listB1}
+                  `;
+
+                  return true;
+                }).pipe(Effect.orDie),
+              verifyProvider: () => Effect.succeed(true),
+            });
+
+            const submitDeps = Layer.mergeAll(
+              toctouCaptcha,
+              Layer.mock(BillingAccounts, {}),
+              Layer.mock(Queue, { enqueue: () => Effect.void }),
+              Layer.mock(SignedTokens, {}),
+              makeScriptedDns({ defaultMxForUnsetDomains: true }),
+              Layer.succeed(RateLimiter, {
+                consume: () =>
+                  Effect.succeed({
+                    allowed: true,
+                    limit: 10,
+                    remaining: 9,
+                    resetSeconds: 60,
+                  }),
+              })
+            );
+
+            const error = yield* submitSignupForm({
+              captchaToken: "",
+              email: "victim@example.com",
+              expectedOrganizationId: ORG_A_ID,
+              honeypot: "",
+              remoteIp: "198.51.100.10",
+              slug: "shared-dispatch",
+            }).pipe(Effect.provide(submitDeps), Effect.flip);
+
+            assert.strictEqual(error._tag, "SignupFormNotFound");
+
+            const orgBContacts = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from contacts
+              where organization_id = ${ORG_B_ID}
+            `;
+
+            const allSubscriptions = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from subscriptions
+            `;
+
+            assert.strictEqual(orgBContacts[0]?.count, 0);
+            assert.strictEqual(allSubscriptions[0]?.count, 0);
+
+            yield* sql`
+              update lists
+              set signup_form_enabled = false, signup_form_slug = null
+              where id = ${listB1}
+            `;
+            yield* sql`
+              update lists
+              set signup_form_enabled = true, signup_form_slug = 'shared-dispatch'
+              where id = ${listA2}
+            `;
+
+            const signupForms = yield* SignupForms;
+
+            const wrongListResult = yield* signupForms.subscribe(
+              "shared-dispatch",
+              "same-org@example.com",
+              [],
+              () => Effect.void,
+              EMPTY_CONSENT_PROOF,
+              undefined,
+              undefined,
+              {
+                expectedListId: listA1,
+                expectedOrganizationId: ORG_A_ID,
+              }
+            );
+
+            assert.isTrue(Option.isNone(wrongListResult));
+
+            const afterSameOrg = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from subscriptions
+            `;
+
+            assert.strictEqual(afterSameOrg[0]?.count, 0);
           }).pipe(Effect.provide(repos));
         })
     );

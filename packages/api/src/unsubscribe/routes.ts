@@ -118,7 +118,10 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
 
   return yield* unsubscribePage(token).pipe(
     Effect.map((unsubscription) => {
-      const pageOpts = { brandLogoUrl: unsubscription.brandLogoUrl };
+      const pageOpts = {
+        brandLogoUrl: unsubscription.brandLogoUrl,
+        operatorBaseUrl: footer.operatorBaseUrl,
+      };
 
       if (unsubscription.optedOut) {
         return page(stoppedAllPage(unsubscription, footer), 200, pageOpts);

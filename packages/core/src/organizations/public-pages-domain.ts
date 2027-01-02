@@ -17,6 +17,7 @@ import { HttpClientRequest } from "effect/http";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { TrackingDomainCache } from "../delivery/tracking-domain-cache.ts";
+import type { PublicPagesDomainSnapshot } from "../delivery/tracking-domain-cache.ts";
 import {
   normalizeDnsHostname,
   TrackingDomainConfig,
@@ -45,6 +46,8 @@ const CLOUDFLARE_DNS_RULE = {
 const isPublicPagesDomainName = Schema.is(PublicPagesDomainName);
 
 const SAFE_HOSTNAME_CHARS = /^[a-z0-9.-]+$/u;
+
+const PUBLIC_PAGES_DOMAIN_SNAPSHOT_MAX_DOMAINS = 50_000;
 
 const hostnameFromOrigin = (origin: string) =>
   Option.match(HttpClientRequest.toUrl(HttpClientRequest.get(origin)), {
@@ -442,14 +445,56 @@ export const lookupPublicPagesDomainHost = (rawHostname: string) =>
 
     const cache = yield* Effect.serviceOption(TrackingDomainCache);
 
-    if (
-      Option.isSome(cache) &&
-      cache.value.getOrLoadPublicPagesDomainHost !== undefined
-    ) {
-      return yield* cache.value.getOrLoadPublicPagesDomainHost(
-        normalized,
-        load
-      );
+    if (Option.isSome(cache)) {
+      if (
+        cache.value.getOrLoadPublicPagesDomainSnapshot !== undefined &&
+        organizations.value.listPublicPagesDomains !== undefined
+      ) {
+        const listDomains = organizations.value.listPublicPagesDomains;
+
+        const snapshot = yield* cache.value.getOrLoadPublicPagesDomainSnapshot(
+          () =>
+            listDomains(PUBLIC_PAGES_DOMAIN_SNAPSHOT_MAX_DOMAINS + 1).pipe(
+              Effect.map((rows) => {
+                const complete =
+                  rows.length <= PUBLIC_PAGES_DOMAIN_SNAPSHOT_MAX_DOMAINS;
+
+                const bounded = complete
+                  ? rows
+                  : rows.slice(0, PUBLIC_PAGES_DOMAIN_SNAPSHOT_MAX_DOMAINS);
+
+                const hosts = new Map<string, PublicPagesDomainHostLookup>();
+
+                for (const entry of bounded) {
+                  const key = normalizeDnsHostname(entry.domain);
+
+                  if (key !== "") {
+                    hosts.set(key, entry.lookup);
+                  }
+                }
+
+                return { complete, hosts } satisfies PublicPagesDomainSnapshot;
+              })
+            )
+        );
+
+        const matched = snapshot.hosts.get(normalized);
+
+        if (matched !== undefined) {
+          return matched;
+        }
+
+        if (snapshot.complete) {
+          return { kind: "none" } satisfies PublicPagesDomainHostLookup;
+        }
+      }
+
+      if (cache.value.getOrLoadPublicPagesDomainHost !== undefined) {
+        return yield* cache.value.getOrLoadPublicPagesDomainHost(
+          normalized,
+          load
+        );
+      }
     }
 
     return yield* load();

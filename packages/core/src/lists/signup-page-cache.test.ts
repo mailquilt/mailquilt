@@ -456,4 +456,79 @@ describe(SignupPageCache, () => {
         assert.isTrue(Option.isSome(nowFound));
       })
   );
+
+  it.effect(
+    "partitions negative not_found entries separately from positive pages so 404 floods never evict live signup forms",
+    () =>
+      Effect.gen(function* testNegativeCachePartition() {
+        const cache = makeSignupPageCache({
+          maxEntries: 2,
+          maxNotFoundEntries: 2,
+          notFoundTtlMs: 30_000,
+          ttlMs: 30_000,
+        });
+
+        let liveLoads = 0;
+
+        yield* cache.getOrLoad("live-a", () =>
+          Effect.sync(() => {
+            liveLoads += 1;
+
+            return Option.some(makePage("live-a", ORG_A));
+          })
+        );
+        yield* cache.getOrLoad("live-b", () =>
+          Effect.sync(() => {
+            liveLoads += 1;
+
+            return Option.some(makePage("live-b", ORG_B));
+          })
+        );
+
+        assert.strictEqual(liveLoads, 2);
+
+        for (let index = 0; index < 20; index += 1) {
+          assert.isTrue(
+            Option.isNone(
+              yield* cache.getOrLoad(`missing-${index}`, () =>
+                Effect.succeed(Option.none<PublicSignupPage>())
+              )
+            )
+          );
+        }
+
+        const cachedLiveA = yield* cache.getCached("live-a");
+        const cachedLiveB = yield* cache.getCached("live-b");
+        const cachedRecent404 = yield* cache.getCached("missing-19");
+        const evictedOld404 = yield* cache.getCached("missing-0");
+
+        assert.isTrue(
+          Option.isSome(cachedLiveA) && Option.isSome(cachedLiveA.value)
+        );
+        assert.isTrue(
+          Option.isSome(cachedLiveB) && Option.isSome(cachedLiveB.value)
+        );
+        assert.isTrue(
+          Option.isSome(cachedRecent404) && Option.isNone(cachedRecent404.value)
+        );
+        assert.isTrue(Option.isNone(evictedOld404));
+
+        yield* cache.getOrLoad("live-a", () =>
+          Effect.sync(() => {
+            liveLoads += 1;
+
+            return Option.none();
+          })
+        );
+        yield* cache.getOrLoad("live-b", () =>
+          Effect.sync(() => {
+            liveLoads += 1;
+
+            return Option.none();
+          })
+        );
+
+        assert.strictEqual(liveLoads, 2);
+      })
+  );
 });

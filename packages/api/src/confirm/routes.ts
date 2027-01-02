@@ -94,7 +94,10 @@ const showPage = Effect.gen(function* showConfirmationPage() {
   ).pipe(
     Effect.andThen(confirmationPage(token)),
     Effect.map((confirmation) => {
-      const pageOpts = { brandLogoUrl: confirmation.brandLogoUrl };
+      const pageOpts = {
+        brandLogoUrl: confirmation.brandLogoUrl,
+        operatorBaseUrl: footer.operatorBaseUrl,
+      };
 
       if (
         confirmation.status === "subscribed" &&

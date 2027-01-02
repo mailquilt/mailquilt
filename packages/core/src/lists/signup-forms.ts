@@ -202,6 +202,8 @@ export interface SignupSubscribeExtras {
   readonly customFields?:
     | Readonly<Record<string, TypedContactFieldValue>>
     | undefined;
+  readonly expectedListId?: ListId | undefined;
+  readonly expectedOrganizationId?: OrganizationId | undefined;
   readonly locale?: RecipientLocale | undefined;
   readonly onContactActivity?:
     | ((activity: SignupContactActivity) => Effect.Effect<void>)
@@ -1084,6 +1086,8 @@ export const submitSignupForm = (
         }),
       {
         customFields,
+        expectedListId: form.listId,
+        expectedOrganizationId: form.organizationId,
         locale: normalizedLocale,
         onContactActivity: (activity) =>
           Effect.sync(() => {

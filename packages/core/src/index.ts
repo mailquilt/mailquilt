@@ -554,7 +554,10 @@ export {
   verifyPublicPagesDomain,
 } from "./organizations/public-pages-domain.ts";
 
-export type { PublicPagesDomainHostLookup } from "./organizations/organizations.ts";
+export type {
+  PublicPagesDomainHostLookup,
+  PublicPagesDomainSnapshotEntry,
+} from "./organizations/organizations.ts";
 
 export {
   AbuseContact,
