@@ -30,7 +30,7 @@ Mailquilt's first product principle is polish that matches the paid tools (`docs
    - Kumo inputs are `14px` at every size (triggers iOS Safari zoom — Mailquilt requires `16px` on touch).
    - Menu radio items keep `closeOnClick` off; Kumo bundles its own Base UI (never import `@base-ui/react` separately).
 5. **Build to mockup spec:** Match the approved mockup screen by screen (name any deliberate improvement). Never wrap ordinary sections in `LayerCard` and never import Kumo `<Badge>` (banned via `oxlint`).
-6. **Verify on the actual built UI:** Run `bun run verify:pr`, `frontend-receipts` (`frontend.py lint --brownfield` / `--git-diff`), and capture real-browser evidence (static mockups never substitute for post-build verification):
+6. **Verify on the actual built UI:** Run `bun run verify:pr`, `frontend-receipts` (`frontend.py lint --brownfield` / `--git-diff <base>`), and capture real-browser evidence (static mockups never substitute for post-build verification):
    - Responsive widths (`320`, `390`, `768`, `1024`, `1280×720`, `1440`, `1920`, `2560` px + `844×390` landscape & `200%` zoom for full audits), light and dark, populated + stress-test data (80-char emails, long names, high counts), every dialog/sheet/menu open (`--expect-visible`, `--interact` on charts).
    - Automated DOM/geometry audits (`dashboard-screens` `audit-dom.mjs` / `frontend-receipts` `verify`): WCAG AA contrast, `>=16px` touch inputs, sibling control height parity (`<=2px`), zero page or overlay horizontal overflow, zero dual borders.
    - 120ms-latency load recording (nothing already drawn jumps or changes), real-browser keyboard/focus paths, and frame-by-frame motion checks. Pack multi-screen reviews (or pre-release sweeps after 5+ UI PRs) into a Review Studio `index.html`.
@@ -64,6 +64,6 @@ Verify against `frontend-receipts` (states, WCAG 2.2 AA & APCA contrast, keyboar
 1. **States & edge cases:** Loading, empty, error, success, disabled, long strings, refresh/back, double submits.
 2. **Focus & a11y:** One `<main>`, labeled controls/errors, `>=24px` targets, explicit focus handoff when modals/menus/retry buttons unmount or go inert.
 3. **Layout & tokens:** Single-column pages capped and centered; table pages full width; zero sideways scroll; tokens only (no hard-coded colors/sizes); Mailquilt wrapped primitives (`Radio`, `Tabs`, `Table`, `LabeledSelect`, `BusyButton`, `ActionDialog`).
-4. **Bundle, security, copy & tests:** Note gzipped JS delta for any new dep; animate `transform`/`opacity` only; no PII in URLs/logs; `rel="noopener noreferrer"` on external links; consistent `GLOSSARY.md` copy; behavior tests (`docs/agents/testing.md`).
+4. **Bundle, security, copy & tests:** Note gzipped JS delta for any new dep; animate `transform`/`opacity` only; no PII in URLs/logs; no open redirects; `rel="noopener noreferrer"` on external links; consistent `GLOSSARY.md` copy; behavior tests (`docs/agents/testing.md`).
 
 Explain every finding in plain words (what a user sees go wrong, not only the rule name).

@@ -173,7 +173,7 @@ knowledge_base:
         applyTo: "**/*.test.ts,**/*.test.tsx,e2e/**"
       - files: "docs/agents/design.md,docs/agents/design-decisions.md,apps/dashboard/README.md"
         applyTo: "apps/dashboard/**"
-      - files: "docs/agents/editorial.md,.agents/product-marketing.md"
+      - files: "docs/agents/editorial.md,.agents/product-marketing.md,docs/agents/design-decisions.md,apps/docs/src/facts.ts"
         applyTo: "apps/docs/**"
 
 issue_enrichment:

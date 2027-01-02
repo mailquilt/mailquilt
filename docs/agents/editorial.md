@@ -23,9 +23,10 @@ Mailquilt delegates generic writing craft, anti-AI-slop forensics, legal substan
 
 ## Mailquilt Hard Guardrails (Test-Enforced & Non-Negotiable)
 
-- **Tight container limits (`copy-guardrails.test.ts`, `compare/data.test.ts`):**
+- **Tight container & surface limits (`copy-guardrails.test.ts`, `compare/data.test.ts`, `blog/posts.test.ts`):**
   - Hero `<p class="lede">` **`<= 35` words** — spread Mailquilt's Canonical Entity Summary across kicker + H1 + crisp lede + opening section, never stuffed into `<p class="lede">`.
-  - Comparison `heroLead` **`<= 42` words**.
+  - Comparison `heroLead` **`<= 42` words**; comparison copy bans em dashes (`—`, overriding `writing-receipts`'s prose em-dash allowance), middots (`·`), `BYO`, `Phase N`, `DAG`, `Monotonic`, lowercase `december`, `|` in titles, `title > 60` chars, and `ogTitle > 50` chars.
+  - Blog posts require `title <= 48` chars, `description <= 155` chars, `envelopeHeading <= 45` chars, `>= 3` H2 headings, explicit `width`/`height` on `<img>` tags, a matching `pages/blog/<slug>.astro` route, and ban `"Ready to [a-z]"` CTAs.
   - Thermal-receipt `.sub` lines **`<= 45` chars** — put pricing/roadmap caveats (e.g., `SES Essentials is $0.16/1k`, full EU storage cutover in `v1.0.0`) in footnotes below the card, never jammed into narrow lines.
 - **Compliance & link guardrails (`copy-guardrails.test.ts`):**
   - Never write `"SOC 2 certified"` (use `"SOC 2 Type II audited/attested"` once completed; until Phase 4 state explicitly that formal audits are planned, not claimed today) or `"HIPAA certified"` (`"supports HIPAA compliance with a signed BAA"`).

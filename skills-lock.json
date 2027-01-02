@@ -49,13 +49,6 @@
       "source": "cloudflare/kumo",
       "sourceType": "github"
     },
-    "lit-best-practices": {
-      "commit": "f969bda007d639f09cab5f1aab3758c48bd20e77",
-      "computedHash": "c0b5c3e2e17aba9a006ee72f9e87159128ce7fb9e729be7069b5de77555ab975",
-      "skillPath": "skills/lit-best-practices/SKILL.md",
-      "source": "artmsilva/lit-best-practices",
-      "sourceType": "github"
-    },
     "playwright-best-practices": {
       "commit": "0b75b5835a87de1fdd202ba965f3bc5a27738fdf",
       "computedHash": "111e9d3e9d63dea34814120fb6583c0b28ee45371662801d8e8d8bdf4b05dcb0",
@@ -103,13 +96,6 @@
       "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
       "skillPath": "skills/engineering/triage/SKILL.md",
       "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
-    "tsdown": {
-      "commit": "26e5a27dcfa46eb166d8f029fdbee9c87903a30c",
-      "computedHash": "bf176b6bc9f7351926a414aa8bf5079b272a31793c738951349138932b869c4c",
-      "skillPath": "skills/tsdown/SKILL.md",
-      "source": "rolldown/tsdown",
       "sourceType": "github"
     },
     "ultracite": {
