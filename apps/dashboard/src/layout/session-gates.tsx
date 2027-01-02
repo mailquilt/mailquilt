@@ -18,6 +18,8 @@ export interface Account {
   readonly signedInAt?: Date | string | undefined;
   /** Whether TOTP two-factor authentication is enabled on this account. */
   readonly twoFactorEnabled?: boolean | null | undefined;
+  /** Optional preferred dashboard UI locale (`null` follows browser language). */
+  readonly uiLocale?: string | null | undefined;
 }
 
 /** The signed-in person. `SignedInApp` provides it; tests give it directly. */

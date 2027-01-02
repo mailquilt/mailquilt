@@ -14,6 +14,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -35,6 +36,7 @@ import {
   refreshSession,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
+import { InterfaceLanguageSection } from "./interface-language-section.tsx";
 import { safeNextPath } from "./next-path.ts";
 import { OnboardingEmailsSection } from "./onboarding-emails-section.tsx";
 import { PasswordField } from "./password-field.tsx";
@@ -980,18 +982,20 @@ const TwoFactorTab = ({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col">
       {isEnabled ? (
         <>
           {revealedCodes ? (
-            <BackupCodesPanel
-              codes={revealedCodes}
-              headingRef={backupCodesHeadingRef}
-              onDone={() => {
-                regenButtonRef.current?.focus();
-                setRevealedCodes(null);
-              }}
-            />
+            <div className="mb-6">
+              <BackupCodesPanel
+                codes={revealedCodes}
+                headingRef={backupCodesHeadingRef}
+                onDone={() => {
+                  regenButtonRef.current?.focus();
+                  setRevealedCodes(null);
+                }}
+              />
+            </div>
           ) : null}
           <SettingsSection
             about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
@@ -1038,6 +1042,7 @@ const TwoFactorTab = ({
           passwordInputRef={enablePasswordRef}
         />
       )}
+      <InterfaceLanguageSection />
       <RegenerateCodesDialog
         finalFocus={isEnabled ? regenButtonRef : enablePasswordRef}
         key={regenDialog.key}
@@ -1378,16 +1383,16 @@ const SessionsTab = () => {
 
 const BASE_TABS: readonly {
   readonly id: AccountSecurityTab;
-  readonly label: string;
+  readonly labelKey: "tabSessions" | "tabSignInTwoFactor";
 }[] = [
-  { id: "two-factor", label: "Sign-in & 2FA" },
-  { id: "sessions", label: "Sessions" },
+  { id: "two-factor", labelKey: "tabSignInTwoFactor" },
+  { id: "sessions", labelKey: "tabSessions" },
 ];
 
 const HOSTED_TABS: readonly {
   readonly id: AccountSecurityTab;
-  readonly label: string;
-}[] = [...BASE_TABS, { id: "emails", label: "Emails" }];
+  readonly labelKey: "tabEmails" | "tabSessions" | "tabSignInTwoFactor";
+}[] = [...BASE_TABS, { id: "emails", labelKey: "tabEmails" }];
 
 const isAccountSecurityTab = (
   value: string,
@@ -1396,8 +1401,9 @@ const isAccountSecurityTab = (
 
 /**
  * Account security page (`/account`): two-factor authentication setup/management,
- * active sessions list with single and bulk revocation (#32, #33), and hosted
- * onboarding email preferences when `MAILQUILT_HOSTED=true`.
+ * personal interface language preference (#870), active sessions list with single
+ * and bulk revocation (#32, #33), and hosted onboarding email preferences when
+ * `MAILQUILT_HOSTED=true`.
  */
 export const AccountSecurityPage = ({
   activeTab = "two-factor",
@@ -1409,9 +1415,10 @@ export const AccountSecurityPage = ({
   const navigate = useNavigate();
   const tabsId = useId();
   const instanceStatus = useInstanceStatus();
+  const tAccount = useT("account");
 
   if (loadingFirstTime(instanceStatus)) {
-    return <PageAreaLoading label="Loading account security" />;
+    return <PageAreaLoading label={tAccount("loadingLabel")} />;
   }
 
   if (failedWithoutRealData(instanceStatus)) {
@@ -1419,17 +1426,17 @@ export const AccountSecurityPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            description="Protect your account with two-factor authentication and manage signed-in devices."
-            title="Account security"
+            description={tAccount("pageDescription")}
+            title={tAccount("pageTitle")}
           />
           <div className="mt-6">
-            <TableRegion label="Account security">
+            <TableRegion label={tAccount("pageTitle")}>
               <LoadFailed
                 onRetry={() => {
                   void instanceStatus.refetch();
                 }}
                 retrying={instanceStatus.isFetching}
-                title="Account security settings didn’t load"
+                title={tAccount("loadFailedTitle")}
               />
             </TableRegion>
           </div>
@@ -1460,10 +1467,10 @@ export const AccountSecurityPage = ({
         <PageHeader
           description={
             hosted
-              ? "Protect your account, manage signed-in devices, and control onboarding email preferences."
-              : "Protect your account with two-factor authentication and manage signed-in devices."
+              ? tAccount("pageDescriptionHosted")
+              : tAccount("pageDescription")
           }
-          title="Account security"
+          title={tAccount("pageTitle")}
         />
         <UnderlineTabs
           onValueChange={(value) => {
@@ -1477,7 +1484,7 @@ export const AccountSecurityPage = ({
             });
           }}
           tabs={tabs.map((tab) => ({
-            label: tab.label,
+            label: tAccount(tab.labelKey),
             render: (props) => (
               <button
                 {...props}

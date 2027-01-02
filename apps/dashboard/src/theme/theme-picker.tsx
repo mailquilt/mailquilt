@@ -1,6 +1,8 @@
 import { DropdownMenu } from "@cloudflare/kumo";
 import { useSyncExternalStore } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../i18n/namespaces.ts";
 import { MonitorIcon, MoonIcon, SunIcon } from "../icons/icons.tsx";
 import {
   DEFAULT_THEME_PREFERENCE,
@@ -12,19 +14,31 @@ import type { ThemePreference } from "./theme.ts";
 
 const prerenderedPreference = () => DEFAULT_THEME_PREFERENCE;
 
+type ShellKey = PlainMessageKey<"shell">;
+
 const OPTIONS = [
-  { icon: SunIcon, label: "Light", short: "Light", value: "light" },
-  { icon: MoonIcon, label: "Dark", short: "Dark", value: "dark" },
+  {
+    icon: SunIcon,
+    labelKey: "appearanceLight",
+    shortKey: "appearanceLight",
+    value: "light",
+  },
+  {
+    icon: MoonIcon,
+    labelKey: "appearanceDark",
+    shortKey: "appearanceDark",
+    value: "dark",
+  },
   {
     icon: MonitorIcon,
-    label: "Match my device",
-    short: "Device",
+    labelKey: "appearanceSystem",
+    shortKey: "appearanceSystemShort",
     value: "system",
   },
 ] as const satisfies readonly {
   icon: typeof SunIcon;
-  label: string;
-  short: string;
+  labelKey: ShellKey;
+  shortKey: ShellKey;
   value: ThemePreference;
 }[];
 
@@ -43,6 +57,8 @@ export const ThemePicker = ({
 }: {
   opensAbove?: boolean;
 }) => {
+  const tShell = useT("shell");
+
   const preference = useSyncExternalStore(
     subscribeToThemePreference,
     readThemePreference,
@@ -52,14 +68,18 @@ export const ThemePicker = ({
   const current =
     OPTIONS.find((option) => option.value === preference) ?? OPTIONS[2];
 
+  const currentLabel = tShell(current.labelKey);
+  const currentShort = tShell(current.shortKey);
+
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger
-        aria-label={`Appearance: ${current.label}`}
+        aria-label={tShell("appearanceAria", { label: currentLabel })}
         icon={current.icon}
       >
         <span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
-          Appearance <span className="text-kumo-subtle">{current.short}</span>
+          {tShell("appearanceLabel")}{" "}
+          <span className="text-kumo-subtle">{currentShort}</span>
         </span>
       </DropdownMenu.SubTrigger>
       <DropdownMenu.SubContent
@@ -74,14 +94,14 @@ export const ThemePicker = ({
           : { className: "w-52 rounded-xl" })}
       >
         <DropdownMenu.RadioGroup value={preference}>
-          {OPTIONS.map(({ icon, label, value }) => (
+          {OPTIONS.map(({ icon, labelKey, value }) => (
             <DropdownMenu.RadioItem
               icon={icon}
               key={value}
               onClick={() => saveThemePreference(value)}
               value={value}
             >
-              {label}
+              {tShell(labelKey)}
               <DropdownMenu.RadioItemIndicator />
             </DropdownMenu.RadioItem>
           ))}

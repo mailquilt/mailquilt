@@ -601,6 +601,10 @@ export const ENDPOINT_MATRIX = {
     access: "session-only",
     call: (client) => client.account.stepUpStatus(),
   },
+  "GET /api/account/ui-locale": {
+    access: "session-only",
+    call: (client) => client.account.getUiLocale(),
+  },
   "GET /api/instance": {
     access: "public",
     call: (client) => client.instance.status(),
@@ -2271,6 +2275,13 @@ export const ENDPOINT_MATRIX = {
     call: (client) =>
       client.account.updateOnboardingEmailPreferences({
         payload: { enabled: false },
+      }),
+  },
+  "PUT /api/account/ui-locale": {
+    access: "session-only",
+    call: (client) =>
+      client.account.updateUiLocale({
+        payload: { uiLocale: "de" },
       }),
   },
   "PUT /api/instance/settings/sign-up": {

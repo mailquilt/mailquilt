@@ -21,6 +21,7 @@ import {
   peekSignInReturnPath,
 } from "../auth/next-path.ts";
 import { clearVerificationEmail } from "../auth/verification-email-storage.ts";
+import { AccountLocaleSync } from "../i18n/i18n-context.tsx";
 import {
   clearRemembered,
   OrganizationsContext,
@@ -373,6 +374,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <AccountContext value={account}>
+      <AccountLocaleSync uiLocale={account.uiLocale} />
       <OrganizationsContext value={organizationsState}>
         {children}
       </OrganizationsContext>

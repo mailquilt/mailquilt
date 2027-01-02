@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { BusyButton, BusyButtonContent } from "./busy-button.tsx";
 import {
   DESKTOP,
@@ -297,7 +298,7 @@ export const ActionDialog = ({
   children,
   description,
   destructive = false,
-  dismissLabel = "Cancel",
+  dismissLabel,
   finalFocus,
   formId,
   initialFocus,
@@ -308,6 +309,9 @@ export const ActionDialog = ({
   open,
   title,
 }: ActionDialogProps) => {
+  const tCommon = useT("common");
+  const resolvedDismissLabel = dismissLabel ?? tCommon("cancel");
+
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -372,7 +376,7 @@ export const ActionDialog = ({
         busyLabel={busyLabel}
         description={description}
         destructive={destructive}
-        dismissLabel={dismissLabel}
+        dismissLabel={resolvedDismissLabel}
         finalFocus={finalFocus}
         finishClosing={finishClosing}
         formId={formId}
@@ -470,7 +474,7 @@ export const ActionDialog = ({
                   />
                 }
               >
-                {dismissLabel}
+                {resolvedDismissLabel}
               </Drawer.Close>
             </div>
           </Drawer.Popup>

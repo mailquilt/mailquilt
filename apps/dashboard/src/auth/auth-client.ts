@@ -66,6 +66,7 @@ export const authClient = createAuthClient({
       user: {
         instanceAdmin: { input: false, type: "boolean" },
         twoFactorEnabled: { input: false, type: "boolean" },
+        uiLocale: { input: false, required: false, type: "string" },
       },
     }),
     magicLinkClient(),

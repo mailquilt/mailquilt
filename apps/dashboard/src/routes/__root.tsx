@@ -14,6 +14,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useLayoutEffect, useRef } from "react";
 
 import { HealthStatus } from "../health/health-status.tsx";
+import { DashboardI18nProvider } from "../i18n/i18n-context.tsx";
 import { NotFound } from "../layout/not-found.tsx";
 import { RouterLink } from "../layout/router-link.tsx";
 import { syncTheme, themeScript } from "../theme/theme.ts";
@@ -54,11 +55,13 @@ const Root = () => {
 
   return (
     <LinkProvider component={RouterLink}>
-      <Toasty container={toastLayer}>
-        <Outlet />
-        <HealthStatus />
-      </Toasty>
-      <div ref={toastLayer} />
+      <DashboardI18nProvider>
+        <Toasty container={toastLayer}>
+          <Outlet />
+          <HealthStatus />
+        </Toasty>
+        <div ref={toastLayer} />
+      </DashboardI18nProvider>
     </LinkProvider>
   );
 };

@@ -288,8 +288,10 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
 const SESSION_ONLY_OPERATIONS = new Set([
   "account.confirmStepUp",
   "account.getOnboardingEmailPreferences",
+  "account.getUiLocale",
   "account.stepUpStatus",
   "account.updateOnboardingEmailPreferences",
+  "account.updateUiLocale",
   "apiKeys.create",
   "apiKeys.list",
   "apiKeys.revoke",
@@ -530,6 +532,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Enables or disables hosted onboarding lifecycle emails for the signed-in user. No-op returning `hosted: false, enabled: false` on self-hosted installs.",
       summary: "Update onboarding email preferences",
+    },
+  ],
+  [
+    "account.getUiLocale",
+    {
+      description:
+        "Returns the signed-in user's preferred dashboard UI locale (`en`, `de`, `fr`, `es`, `it`, `pt`), or `null` when following browser language.",
+      summary: "Get dashboard interface language",
+    },
+  ],
+  [
+    "account.updateUiLocale",
+    {
+      description:
+        "Updates the signed-in user's personal dashboard UI locale (`en`, `de`, `fr`, `es`, `it`, `pt`), or clears it to `null` to follow browser language. Never affects Organization recipient email or public-page locales.",
+      summary: "Update dashboard interface language",
     },
   ],
   [

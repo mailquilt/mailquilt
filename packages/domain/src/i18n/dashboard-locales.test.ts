@@ -7,8 +7,16 @@ import {
   EmailFrequencySchema,
 } from "../contacts/email-frequency.ts";
 import {
+  AccountUiLocalePreference,
+  DASHBOARD_UI_LOCALE_CATALOG,
+  DASHBOARD_UI_LOCALE_INFO,
   DASHBOARD_UI_LOCALES,
   DashboardUiLocaleSchema,
+  dashboardTextDirectionOf,
+  DEFAULT_DASHBOARD_UI_LOCALE,
+  normalizeDashboardUiLocale,
+  resolveBrowserDashboardLocale,
+  UpdateAccountUiLocaleInput,
 } from "./dashboard-locales.ts";
 
 describe("dashboard UI locales and Contact v0.14 defaults", () => {
@@ -31,6 +39,66 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
     expect(isDashboardLocale("en-US")).toBeFalsy();
     expect(isDashboardLocale("ja")).toBeFalsy();
     expect(isDashboardLocale("")).toBeFalsy();
+  });
+
+  it("normalizes BCP-47 tags, resolves browser language lists, and reports text direction including RTL", () => {
+    const decodeInput = Schema.decodeUnknownSync(UpdateAccountUiLocaleInput);
+    const pref = new AccountUiLocalePreference({ uiLocale: "fr" });
+
+    expect({
+      catalogLength: DASHBOARD_UI_LOCALE_CATALOG.length,
+      defaultLocale: DEFAULT_DASHBOARD_UI_LOCALE,
+      nativeNames: [
+        DASHBOARD_UI_LOCALE_INFO.de.nativeName,
+        DASHBOARD_UI_LOCALE_INFO.fr.nativeName,
+        DASHBOARD_UI_LOCALE_INFO.pt.nativeName,
+      ],
+      normalized: [
+        normalizeDashboardUiLocale("de-AT"),
+        normalizeDashboardUiLocale("pt_BR"),
+        normalizeDashboardUiLocale("FR-ca"),
+        normalizeDashboardUiLocale("ja"),
+        normalizeDashboardUiLocale(""),
+        normalizeDashboardUiLocale(null),
+      ],
+      resolvedBrowser: [
+        resolveBrowserDashboardLocale(["de-AT", "en-US"]),
+        resolveBrowserDashboardLocale(["ja-JP", "pt-BR"]),
+        resolveBrowserDashboardLocale(["ja-JP", "ko-KR"]),
+        resolveBrowserDashboardLocale([]),
+        resolveBrowserDashboardLocale(null),
+      ],
+    }).toStrictEqual({
+      catalogLength: 6,
+      defaultLocale: "en",
+      nativeNames: ["Deutsch", "Français", "Português"],
+      normalized: ["de", "pt", "fr", null, null, null],
+      resolvedBrowser: ["de", "pt", "en", "en", "en"],
+    });
+
+    expect({
+      decodedLocale: decodeInput({ uiLocale: "de" }),
+      decodedNull: decodeInput({ uiLocale: null }),
+      ltrShipped: DASHBOARD_UI_LOCALES.map((locale) =>
+        dashboardTextDirectionOf(locale)
+      ),
+      prefLocale: pref.uiLocale,
+      rtlDirections: [
+        dashboardTextDirectionOf("ar"),
+        dashboardTextDirectionOf("ar-SA"),
+        dashboardTextDirectionOf("he"),
+        dashboardTextDirectionOf("he-IL"),
+        dashboardTextDirectionOf("fa"),
+        dashboardTextDirectionOf("ur"),
+        dashboardTextDirectionOf(null),
+      ],
+    }).toStrictEqual({
+      decodedLocale: { uiLocale: "de" },
+      decodedNull: { uiLocale: null },
+      ltrShipped: ["ltr", "ltr", "ltr", "ltr", "ltr", "ltr"],
+      prefLocale: "fr",
+      rtlDirections: ["rtl", "rtl", "rtl", "rtl", "rtl", "rtl", "ltr"],
+    });
   });
 
   it("validates EmailFrequencySchema and applies backward-compatible Contact defaults", () => {

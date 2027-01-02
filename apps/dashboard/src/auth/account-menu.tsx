@@ -1,6 +1,7 @@
 import { DropdownMenu, useSidebar } from "@cloudflare/kumo";
 import { useMutation } from "@tanstack/react-query";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CaretUpDownIcon,
   GearSixIcon,
@@ -34,7 +35,7 @@ class SignOutError extends Error {
   }
 }
 
-const signOutErrorMessage = (error: Error) => {
+const signOutErrorMessage = (error: Error, fallback: string) => {
   if (error instanceof SignOutError) {
     const mapped = authErrorMessage(error.authError);
 
@@ -43,7 +44,7 @@ const signOutErrorMessage = (error: Error) => {
     }
   }
 
-  return "Couldn’t sign out. Check your connection, then try again.";
+  return fallback;
 };
 
 const COLLAPSED_FOOT_PADDING = 8;
@@ -110,6 +111,7 @@ const AccountName = ({
  */
 export const AccountMenu = ({ account }: { account: Account }) => {
   const { isMobile, state } = useSidebar();
+  const tShell = useT("shell");
   const besideCollapsedSidebar = !isMobile && state === "collapsed";
   const signOutProblem = useProblemToast("account-sign-out");
   const { available } = useAvailableUpdate(account.instanceAdmin);
@@ -117,8 +119,15 @@ export const AccountMenu = ({ account }: { account: Account }) => {
 
   const triggerLabel =
     latestVersion === null
-      ? `Account: ${account.name}, ${account.email}`
-      : `Account: ${account.name}, ${account.email} (update ${latestVersion} available)`;
+      ? tShell("accountTriggerAria", {
+          email: account.email,
+          name: account.name,
+        })
+      : tShell("accountTriggerWithUpdateAria", {
+          email: account.email,
+          name: account.name,
+          version: latestVersion,
+        });
 
   const signOut = useMutation({
     mutationFn: async () => {
@@ -133,7 +142,7 @@ export const AccountMenu = ({ account }: { account: Account }) => {
     },
     onError: (error) => {
       signOutProblem.show({
-        title: signOutErrorMessage(error),
+        title: signOutErrorMessage(error, tShell("accountMenuSignOutError")),
       });
     },
   });
@@ -181,23 +190,27 @@ export const AccountMenu = ({ account }: { account: Account }) => {
           </>
         ) : null}
         <DropdownMenu.Item href="/account" icon={LockSimpleIcon}>
-          Account security
+          {tShell("accountMenuSecurity")}
         </DropdownMenu.Item>
         {account.instanceAdmin ? (
           <DropdownMenu.Item
             aria-label={
               latestVersion === null
                 ? undefined
-                : `Instance settings (update ${latestVersion} available)`
+                : tShell("accountMenuInstanceSettingsWithUpdateAria", {
+                    version: latestVersion,
+                  })
             }
             href="/instance"
             icon={GearSixIcon}
           >
             {latestVersion === null ? (
-              "Instance settings"
+              tShell("accountMenuInstanceSettings")
             ) : (
               <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                <span className="truncate">Instance settings</span>
+                <span className="truncate">
+                  {tShell("accountMenuInstanceSettings")}
+                </span>
                 <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-kumo-strong tabular-nums">
                   <span
                     aria-hidden="true"
@@ -219,7 +232,9 @@ export const AccountMenu = ({ account }: { account: Account }) => {
           onClick={() => signOut.mutate()}
           variant="danger"
         >
-          {signOut.isPending ? "Signing out…" : "Sign out"}
+          {signOut.isPending
+            ? tShell("accountMenuSigningOut")
+            : tShell("accountMenuSignOut")}
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu>

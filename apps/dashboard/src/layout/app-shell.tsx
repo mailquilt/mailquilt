@@ -25,6 +25,7 @@ import {
 import { daysRemainingUntil } from "../billing/billing-plans.ts";
 import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
 import { countHealthBuckets } from "../billing/organizations-health.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CreditCardIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { OrganizationSwitcher } from "../organizations/organization-switcher.tsx";
@@ -117,6 +118,8 @@ const BillingSidebarTrail = ({
   readonly isTrialEndingSoon: boolean;
   readonly trialText: string | null;
 }) => {
+  const tShell = useT("shell");
+
   if (trialText !== null) {
     return (
       <span
@@ -144,12 +147,18 @@ const BillingSidebarTrail = ({
           aria-hidden="true"
           className="size-1.5 shrink-0 rounded-xs bg-(--mq-warn)"
         />
-        {attentionCount === 1 ? "1 alert" : `${attentionCount} alerts`}
+        {attentionCount === 1
+          ? tShell("footerAlertOne")
+          : tShell("footerAlertMany", { count: attentionCount })}
       </span>
     );
   }
 
-  return <span className="text-xs text-kumo-subtle">Account</span>;
+  return (
+    <span className="text-xs text-kumo-subtle">
+      {tShell("footerBillingAccount")}
+    </span>
+  );
 };
 
 const BillingSidebarItem = ({
@@ -163,6 +172,8 @@ const BillingSidebarItem = ({
   readonly queriesEnabled: boolean;
   readonly role: Organization["role"];
 }) => {
+  const tShell = useT("shell");
+
   const billing = useOrganizationBilling(organizationId, {
     ...BILLING_NAV_QUERY_OPTIONS,
     enabled: queriesEnabled,
@@ -194,21 +205,26 @@ const BillingSidebarItem = ({
 
   if (trialDaysLeft !== null) {
     trialText =
-      trialDaysLeft <= 0 ? "Trial ends today" : `Trial, ${trialDaysLeft}d left`;
+      trialDaysLeft <= 0
+        ? tShell("footerTrialEndsToday")
+        : tShell("footerTrialDaysLeft", { days: trialDaysLeft });
   }
 
   let alertText: string | null = null;
 
   if (trialText === null && attentionCount > 0) {
-    alertText = attentionCount === 1 ? "1 alert" : `${attentionCount} alerts`;
+    alertText =
+      attentionCount === 1
+        ? tShell("footerAlertOne")
+        : tShell("footerAlertMany", { count: attentionCount });
   }
 
-  let label = "Billing (billing account)";
+  let label = tShell("footerBillingLabel");
 
   if (trialText !== null) {
-    label = `Billing (billing account), ${trialText}`;
+    label = tShell("footerBillingLabelWithDetail", { detail: trialText });
   } else if (alertText !== null) {
-    label = `Billing (billing account), ${alertText}`;
+    label = tShell("footerBillingLabelWithDetail", { detail: alertText });
   }
 
   return (
@@ -220,7 +236,7 @@ const BillingSidebarItem = ({
       tooltip={label}
     >
       <span className="flex flex-1 items-center justify-between gap-2">
-        <span>Billing</span>
+        <span>{tShell("footerBilling")}</span>
         <BillingSidebarTrail
           attentionCount={attentionCount}
           isTrialEndingSoon={isTrialEndingSoon}
@@ -242,6 +258,7 @@ const SidebarFooterNav = ({
 }) => {
   const { pathname } = useLocation();
   const instanceStatus = useInstanceStatus();
+  const tShell = useT("shell");
 
   const showBilling = instanceStatus.data?.hosted === true;
 
@@ -252,7 +269,7 @@ const SidebarFooterNav = ({
 
   return (
     <nav
-      aria-label="Organization"
+      aria-label={tShell("organizationNavLabel")}
       className="group-data-[state=collapsed]/sidebar:px-0.75"
     >
       <Sidebar.Menu>
@@ -260,9 +277,9 @@ const SidebarFooterNav = ({
           active={settingsActive}
           href="/settings"
           icon={<GearSixIcon className="mq-nav-icon" />}
-          tooltip="Settings"
+          tooltip={tShell("footerSettings")}
         >
-          Settings
+          {tShell("footerSettings")}
         </Sidebar.MenuButton>
         {showBilling ? (
           <BillingSidebarItem
