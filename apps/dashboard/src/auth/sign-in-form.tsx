@@ -3,10 +3,12 @@ import { EmailAddress, Password } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
@@ -15,14 +17,11 @@ import {
   refreshSession,
   signInCallbackErrorMessage,
   turnstileFetchOptions,
-  UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import type { SignInCallbackError } from "./auth-client.ts";
-import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
+import { CaptchaWidget } from "./captcha-widget.tsx";
 import { PasswordField } from "./password-field.tsx";
 import {
-  LINK_SENT_MESSAGE,
-  SEND_LINK_LABEL,
   useSendVerificationLink,
   verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
@@ -32,23 +31,25 @@ import type { SocialProvidersCapability } from "./social-buttons.tsx";
 const Credentials = Schema.Struct({ email: EmailAddress, password: Password });
 const MagicLinkInput = Schema.Struct({ email: EmailAddress });
 
-const TotpCodeInput = Schema.Struct({
-  code: Schema.Trim.check(
-    Schema.isNonEmpty({ message: "Enter the 6-digit code from your app." }),
-    Schema.makeFilter(
-      (value) => /^\d{6}$/u.test(value.replaceAll(/\s+/gu, "")),
-      {
-        message: "Enter a 6-digit verification code.",
-      }
-    )
-  ),
-});
+const createTotpCodeInput = (t: NamespaceTranslator<"homeAuth">) =>
+  Schema.Struct({
+    code: Schema.Trim.check(
+      Schema.isNonEmpty({ message: t("authTotpCodeRequired") }),
+      Schema.makeFilter(
+        (value) => /^\d{6}$/u.test(value.replaceAll(/\s+/gu, "")),
+        {
+          message: t("authTotpCodeFormat"),
+        }
+      )
+    ),
+  });
 
-const BackupCodeInput = Schema.Struct({
-  code: Schema.Trim.check(
-    Schema.isNonEmpty({ message: "Enter one of your backup codes." })
-  ),
-});
+const createBackupCodeInput = (t: NamespaceTranslator<"homeAuth">) =>
+  Schema.Struct({
+    code: Schema.Trim.check(
+      Schema.isNonEmpty({ message: t("authBackupCodeRequired") })
+    ),
+  });
 
 const TwoFactorRedirectReply = Schema.Struct({
   twoFactorRedirect: Schema.Literal(true),
@@ -73,6 +74,7 @@ const VerifyFirst = ({
   readonly email: string;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
   const send = useSendVerificationLink();
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
@@ -101,7 +103,10 @@ const VerifyFirst = ({
   if (send.isSuccess) {
     return (
       <output className="block outline-none" ref={sentOutputRef} tabIndex={-1}>
-        <Banner className="wrap-anywhere" title={LINK_SENT_MESSAGE(email)} />
+        <Banner
+          className="wrap-anywhere"
+          title={t("authSendVerificationLinkSent", { email })}
+        />
       </output>
     );
   }
@@ -112,24 +117,24 @@ const VerifyFirst = ({
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5" role="alert">
             <p className="leading-snug font-medium">
-              Verify your email address first
+              {t("authVerifyEmailFirstTitle")}
             </p>
             <p className="text-sm leading-snug">
               {send.isError
-                ? verificationLinkErrorMessage(send.error)
-                : "Open the link we emailed you to finish signing up."}
+                ? verificationLinkErrorMessage(send.error, t)
+                : t("authVerifyEmailFirstDescription")}
             </p>
           </div>
           <BusyButton
             busy={send.isPending}
-            busyLabel="Sending…"
+            busyLabel={t("authSendingBusy")}
             onClick={() => {
               if (send.isPending) {
                 return;
               }
 
               if (turnstileSiteKey && !turnstileToken) {
-                setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
+                setTurnstileError(t("authCaptchaRequired"));
 
                 return;
               }
@@ -154,7 +159,7 @@ const VerifyFirst = ({
             type="button"
             variant="secondary"
           >
-            {SEND_LINK_LABEL}
+            {t("authSendVerificationLinkButton")}
           </BusyButton>
         </div>
         {turnstileSiteKey ? (
@@ -172,8 +177,15 @@ const VerifyFirst = ({
 };
 
 const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
+  const t = useT("homeAuth");
   const [method, setMethod] = useState<"backup" | "totp">("totp");
   const codeInputRef = useRef<HTMLInputElement>(null);
+
+  const codeSchema = useMemo(
+    () =>
+      method === "totp" ? createTotpCodeInput(t) : createBackupCodeInput(t),
+    [method, t]
+  );
 
   useEffect(() => {
     codeInputRef.current?.focus();
@@ -214,9 +226,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       }
     },
     validators: {
-      onSubmit: Schema.toStandardSchemaV1(
-        method === "totp" ? TotpCodeInput : BackupCodeInput
-      ),
+      onSubmit: Schema.toStandardSchemaV1(codeSchema),
     },
   });
 
@@ -228,7 +238,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={authErrorMessage(error)}
+        title={authErrorMessage(error, t)}
         variant="error"
       />
     );
@@ -237,7 +247,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={UNREACHABLE_MESSAGE}
+        title={t("authErrorUnreachable")}
         variant="error"
       />
     );
@@ -252,8 +262,8 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       {problem}
       <p className="text-sm text-kumo-subtle">
         {method === "totp"
-          ? "Enter the 6-digit code from your authenticator app to finish signing in."
-          : "Enter one of your unused one-time backup codes to finish signing in."}
+          ? t("authTwoFactorTotpPrompt")
+          : t("authTwoFactorBackupPrompt")}
       </p>
       <form.Field name="code">
         {(field) => (
@@ -262,7 +272,11 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
             className="font-mono"
             field={field}
             inputMode={method === "totp" ? "numeric" : "text"}
-            label={method === "totp" ? "Verification code" : "Backup code"}
+            label={
+              method === "totp"
+                ? t("authVerificationCodeLabel")
+                : t("authBackupCodeLabel")
+            }
             placeholder={method === "totp" ? "000000" : "xxxx-xxxx"}
             ref={codeInputRef}
             required
@@ -271,12 +285,12 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
       </form.Field>
       <BusyButton
         busy={verify.isPending}
-        busyLabel="Verifying…"
+        busyLabel={t("authVerifyingBusy")}
         className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         type="submit"
         variant="primary"
       >
-        Verify
+        {t("authVerifyButton")}
       </BusyButton>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <button
@@ -295,8 +309,8 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
           type="button"
         >
           {method === "totp"
-            ? "Use a backup code instead"
-            : "Use authenticator app code"}
+            ? t("authTwoFactorUseBackupCode")
+            : t("authTwoFactorUseAppCode")}
         </button>
         <button
           aria-disabled={verify.isPending || undefined}
@@ -308,7 +322,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
           }}
           type="button"
         >
-          Back to sign in
+          {t("authBackToSignIn")}
         </button>
       </div>
     </form>
@@ -344,6 +358,7 @@ const MagicLinkStep = ({
   readonly turnstileSiteKey: string | null | undefined;
   readonly turnstileToken: string | null;
 }) => {
+  const t = useT("homeAuth");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const sentOutputRef = useRef<HTMLOutputElement>(null);
@@ -418,8 +433,8 @@ const MagicLinkStep = ({
         >
           <Banner
             className="wrap-anywhere"
-            description="Open the link in your email to sign in. It expires in 5 minutes."
-            title={`We sent a sign-in link to ${sentTo}.`}
+            description={t("authMagicLinkSentDescription")}
+            title={t("authMagicLinkSentTitle", { email: sentTo })}
           />
         </output>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -439,14 +454,14 @@ const MagicLinkStep = ({
             }}
             type="button"
           >
-            Send another link
+            {t("authMagicLinkSendAnother")}
           </button>
           <button
             className={`${TEXT_LINK_BUTTON} text-kumo-subtle`}
             onClick={onBackToPassword}
             type="button"
           >
-            Sign in with password instead
+            {t("authMagicLinkUsePasswordInstead")}
           </button>
         </div>
       </div>
@@ -461,7 +476,7 @@ const MagicLinkStep = ({
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={authErrorMessage(error)}
+        title={authErrorMessage(error, t)}
         variant="error"
       />
     );
@@ -470,7 +485,7 @@ const MagicLinkStep = ({
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={UNREACHABLE_MESSAGE}
+        title={t("authErrorUnreachable")}
         variant="error"
       />
     );
@@ -490,7 +505,7 @@ const MagicLinkStep = ({
             <FormField
               autoComplete="email"
               field={field}
-              label="Email"
+              label={t("authEmailLabel")}
               ref={emailInputRef}
               required
               type="email"
@@ -506,12 +521,12 @@ const MagicLinkStep = ({
         />
         <BusyButton
           busy={sendMagicLink.isPending}
-          busyLabel="Sending link…"
+          busyLabel={t("authSendLinkBusy")}
           className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >
-          Send sign-in link
+          {t("authMagicLinkSendButton")}
         </BusyButton>
         <button
           aria-disabled={sendMagicLink.isPending || undefined}
@@ -523,7 +538,7 @@ const MagicLinkStep = ({
           }}
           type="button"
         >
-          Sign in with password instead
+          {t("authMagicLinkUsePasswordInstead")}
         </button>
       </form>
     </div>
@@ -535,6 +550,7 @@ const signInProblemBanner = ({
   email,
   error,
   isError,
+  t,
   turnstileSiteKey,
 }: {
   readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
@@ -544,6 +560,7 @@ const signInProblemBanner = ({
     | null
     | undefined;
   readonly isError: boolean;
+  readonly t: NamespaceTranslator<"homeAuth">;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   if (error?.code === "EMAIL_NOT_VERIFIED" && email !== undefined) {
@@ -561,7 +578,7 @@ const signInProblemBanner = ({
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={authErrorMessage(error)}
+        title={authErrorMessage(error, t)}
         variant="error"
       />
     );
@@ -572,7 +589,7 @@ const signInProblemBanner = ({
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={UNREACHABLE_MESSAGE}
+        title={t("authErrorUnreachable")}
         variant="error"
       />
     );
@@ -642,6 +659,8 @@ export const SignInForm = ({
   readonly socialProviders?: SocialProvidersCapability | undefined;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
+
   const isMagicLinkCallbackError =
     initialError === "EXPIRED_TOKEN" || initialError === "INVALID_TOKEN";
 
@@ -709,8 +728,8 @@ export const SignInForm = ({
   }, []);
 
   const requireTurnstile = useCallback(() => {
-    setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
-  }, []);
+    setTurnstileError(t("authCaptchaRequired"));
+  }, [t]);
 
   const resetTurnstile = useCallback(() => {
     setTurnstileToken(null);
@@ -817,7 +836,7 @@ export const SignInForm = ({
       <Banner
         icon={<WarningCircleIcon />}
         role="alert"
-        title={signInCallbackErrorMessage(initialError)}
+        title={signInCallbackErrorMessage(initialError, t)}
         variant="error"
       />
     ) : null;
@@ -865,6 +884,7 @@ export const SignInForm = ({
     email: signIn.variables?.credentials.email,
     error: signIn.data?.error,
     isError: signIn.isError,
+    t,
     turnstileSiteKey,
   });
 
@@ -883,7 +903,7 @@ export const SignInForm = ({
             <FormField
               autoComplete="email"
               field={field}
-              label="Email"
+              label={t("authEmailLabel")}
               ref={passwordEmailRef}
               required
               type="email"
@@ -902,7 +922,7 @@ export const SignInForm = ({
                     href="/forgot-password"
                     variant="current"
                   >
-                    Forgot password?
+                    {t("authForgotPasswordLink")}
                   </Link>
                 ) : undefined
               }
@@ -918,12 +938,12 @@ export const SignInForm = ({
         />
         <BusyButton
           busy={signIn.isPending}
-          busyLabel="Signing in…"
+          busyLabel={t("authSigningInBusy")}
           className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >
-          Sign in
+          {t("authSignInButton")}
         </BusyButton>
         {magicLinkEnabled ? (
           <button
@@ -936,7 +956,7 @@ export const SignInForm = ({
             }}
             type="button"
           >
-            Email me a sign-in link instead
+            {t("authEmailSignInLinkInstead")}
           </button>
         ) : null}
       </form>

@@ -1,6 +1,8 @@
 import { LayerCard } from "@cloudflare/kumo";
 import { useEffect, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
+
 /**
  * A table's place on the page. `bordered` sets it in Kumo's `LayerCard`,
  * lined up with the page header, its cells inset to the card and `footer`
@@ -77,6 +79,8 @@ export const SelectionBar = ({
   label: string;
   onClear: () => void;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const shown = count > 0;
   const [present, setPresent] = useState(shown);
   const [lastCount, setLastCount] = useState(count);
@@ -109,12 +113,13 @@ export const SelectionBar = ({
       inert={!shown}
     >
       <span aria-live="polite" className="mq-selbar-count">
-        {shown ? count : lastCount} selected on this page
+        {t("layoutSelectionBarCount", { count: shown ? count : lastCount })}
       </span>
       {actions}
       <span aria-hidden="true" className="mq-selbar-sep" />
       <button className="mq-selbar-button" onClick={onClear} type="button">
-        Clear<span className="sr-only"> selection</span>
+        {tCommon("clear")}
+        <span className="sr-only">{t("layoutSelectionBarClearSr")}</span>
       </button>
     </section>
   );

@@ -14,6 +14,9 @@ import { Predicate } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import { EN_BASE_CATALOGS, interpolateMessage } from "../i18n/namespaces.ts";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import {
   CalendarIcon,
   CaretUpDownIcon,
@@ -37,34 +40,30 @@ export type DateRangePresetId =
   | "mtd"
   | "qtd";
 
-interface DateRangePreset {
-  readonly id: DateRangePresetId;
-  readonly label: string;
-}
+type DateRangePresetMessageKey =
+  | "layoutDateRangePresetLast30d"
+  | "layoutDateRangePresetLast7d"
+  | "layoutDateRangePresetLast90d"
+  | "layoutDateRangePresetMtd"
+  | "layoutDateRangePresetQtd"
+  | "layoutDateRangePresetToday"
+  | "layoutDateRangePresetYesterday";
 
-const DATE_RANGE_PRESETS: readonly DateRangePreset[] = [
-  { id: "today", label: "Today" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "last-7d", label: "Last 7 days" },
-  { id: "last-30d", label: "Last 30 days" },
-  { id: "last-90d", label: "Last 90 days" },
-  { id: "mtd", label: "Month to date" },
-  { id: "qtd", label: "Quarter to date" },
+const DATE_RANGE_PRESET_KEYS: readonly {
+  readonly id: DateRangePresetId;
+  readonly labelKey: DateRangePresetMessageKey;
+}[] = [
+  { id: "today", labelKey: "layoutDateRangePresetToday" },
+  { id: "yesterday", labelKey: "layoutDateRangePresetYesterday" },
+  { id: "last-7d", labelKey: "layoutDateRangePresetLast7d" },
+  { id: "last-30d", labelKey: "layoutDateRangePresetLast30d" },
+  { id: "last-90d", labelKey: "layoutDateRangePresetLast90d" },
+  { id: "mtd", labelKey: "layoutDateRangePresetMtd" },
+  { id: "qtd", labelKey: "layoutDateRangePresetQtd" },
 ];
 
-const PHONE_PRESET_ITEMS = {
-  [CUSTOM_PRESET_VALUE]: "Custom range",
-  "last-30d": "Last 30 days",
-  "last-7d": "Last 7 days",
-  "last-90d": "Last 90 days",
-  mtd: "Month to date",
-  qtd: "Quarter to date",
-  today: "Today",
-  yesterday: "Yesterday",
-} as const satisfies Record<string, string>;
-
 const isPresetId = (value: string): value is DateRangePresetId =>
-  DATE_RANGE_PRESETS.some((preset) => preset.id === value);
+  DATE_RANGE_PRESET_KEYS.some((preset) => preset.id === value);
 
 /** Resolved inclusive calendar range and optional matched preset emitted on Apply. */
 export interface DateRangeSelection {
@@ -205,7 +204,7 @@ export const matchDateRangePreset = (
   to: UtcDateString,
   today: UtcDateString
 ) => {
-  for (const preset of DATE_RANGE_PRESETS) {
+  for (const preset of DATE_RANGE_PRESET_KEYS) {
     const resolved = resolvePresetRange(preset.id, today);
 
     if (resolved.from === from && resolved.to === to) {
@@ -277,26 +276,35 @@ export const formatCalendarDateRange = (
   return `${startLabel} ${EN_DASH} ${endLabel}`;
 };
 
-const presetLabelFor = (preset: DateRangePresetId) =>
-  DATE_RANGE_PRESETS.find((item) => item.id === preset)?.label ??
-  "Last 30 days";
+const presetLabelFor = (
+  preset: DateRangePresetId,
+  t?: NamespaceTranslator<"homeAuth">
+) => {
+  const key =
+    DATE_RANGE_PRESET_KEYS.find((item) => item.id === preset)?.labelKey ??
+    "layoutDateRangePresetLast30d";
+
+  return t ? t(key) : EN_BASE_CATALOGS.homeAuth[key];
+};
 
 /** Computes the compact trigger button label (preset name when active, formatted span when custom). */
 export const formatDateRangeTriggerLabel = ({
   from,
   preset,
+  t,
   to,
   today,
 }: {
   readonly from: UtcDateString;
   readonly preset?: DateRangePresetId | undefined;
+  readonly t?: NamespaceTranslator<"homeAuth">;
   readonly to: UtcDateString;
   readonly today: UtcDateString;
 }) => {
   const resolvedPreset = preset ?? matchDateRangePreset(from, to, today);
 
   if (resolvedPreset !== undefined) {
-    return presetLabelFor(resolvedPreset);
+    return presetLabelFor(resolvedPreset, t);
   }
 
   return formatCalendarDateRange(from, to);
@@ -306,31 +314,63 @@ export const formatDateRangeTriggerLabel = ({
 export const formatDateRangeSummary = ({
   from,
   maxDays = MAX_GROWTH_ANALYTICS_RANGE_DAYS,
+  t,
   timeZoneShort,
   to,
 }: {
   readonly from: UtcDateString | undefined;
   readonly maxDays?: number;
+  readonly t?: NamespaceTranslator<"homeAuth">;
   readonly timeZoneShort: string;
   readonly to: UtcDateString | undefined;
 }) => {
   if (from === undefined) {
-    return `Select a date range (${timeZoneShort})`;
+    return t
+      ? t("layoutDateRangeSelectRange", { timeZone: timeZoneShort })
+      : interpolateMessage(
+          EN_BASE_CATALOGS.homeAuth.layoutDateRangeSelectRange,
+          {
+            timeZone: timeZoneShort,
+          }
+        );
   }
 
   if (to === undefined) {
-    return `Select an end date (${timeZoneShort})`;
+    return t
+      ? t("layoutDateRangeSelectEnd", { timeZone: timeZoneShort })
+      : interpolateMessage(EN_BASE_CATALOGS.homeAuth.layoutDateRangeSelectEnd, {
+          timeZone: timeZoneShort,
+        });
   }
 
   const span = calendarDaysBetweenInclusive(from, to);
 
   if (span > maxDays) {
-    return `Range cannot exceed ${maxDays} days`;
+    return t
+      ? t("layoutDateRangeExceeded", { maxDays })
+      : interpolateMessage(EN_BASE_CATALOGS.homeAuth.layoutDateRangeExceeded, {
+          maxDays,
+        });
   }
 
-  const unit = span === 1 ? "day" : "days";
+  const range = formatCalendarDateRange(from, to);
+  const summaryParams = { count: span, range, timeZone: timeZoneShort };
 
-  return `${formatCalendarDateRange(from, to)} (${span} ${unit}, ${timeZoneShort})`;
+  if (span === 1) {
+    return t
+      ? t("layoutDateRangeSummaryOne", summaryParams)
+      : interpolateMessage(
+          EN_BASE_CATALOGS.homeAuth.layoutDateRangeSummaryOne,
+          summaryParams
+        );
+  }
+
+  return t
+    ? t("layoutDateRangeSummaryMany", summaryParams)
+    : interpolateMessage(
+        EN_BASE_CATALOGS.homeAuth.layoutDateRangeSummaryMany,
+        summaryParams
+      );
 };
 
 /**
@@ -399,7 +439,7 @@ export const DateRangePicker = ({
   align = "end",
   disabled = false,
   from,
-  label = "Date range",
+  label,
   maxDays = MAX_GROWTH_ANALYTICS_RANGE_DAYS,
   onApply,
   preset,
@@ -408,10 +448,36 @@ export const DateRangePicker = ({
   today: todayOverride,
   triggerClassName,
 }: DateRangePickerProps) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
+  const resolvedLabel = label ?? t("layoutDateRangeLabel");
   const isDesktop = useMediaQuery(DESKTOP, true);
   const labelId = useId();
   const valueId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const presets = useMemo(
+    () =>
+      DATE_RANGE_PRESET_KEYS.map((item) => ({
+        id: item.id,
+        label: t(item.labelKey),
+      })),
+    [t]
+  );
+
+  const phonePresetItems = useMemo<Record<string, string>>(
+    () => ({
+      [CUSTOM_PRESET_VALUE]: t("layoutDateRangeCustom"),
+      "last-30d": t("layoutDateRangePresetLast30d"),
+      "last-7d": t("layoutDateRangePresetLast7d"),
+      "last-90d": t("layoutDateRangePresetLast90d"),
+      mtd: t("layoutDateRangePresetMtd"),
+      qtd: t("layoutDateRangePresetQtd"),
+      today: t("layoutDateRangePresetToday"),
+      yesterday: t("layoutDateRangePresetYesterday"),
+    }),
+    [t]
+  );
 
   const today = useMemo(
     () => todayOverride ?? currentCalendarDayInTimeZone(timeZone),
@@ -514,6 +580,7 @@ export const DateRangePicker = ({
   const summaryText = formatDateRangeSummary({
     from: draftFromIso,
     maxDays,
+    t,
     timeZoneShort,
     to: draftToIso,
   });
@@ -541,6 +608,7 @@ export const DateRangePicker = ({
   const triggerLabel = formatDateRangeTriggerLabel({
     from,
     preset,
+    t,
     to,
     today,
   });
@@ -555,7 +623,7 @@ export const DateRangePicker = ({
   const triggerContent = (
     <>
       <span className="sr-only" id={labelId}>
-        {label}
+        {resolvedLabel}
       </span>
       <span className="flex min-w-0 items-center gap-2">
         <CalendarIcon
@@ -610,17 +678,17 @@ export const DateRangePicker = ({
         <Popover.Portal>
           <Popover.Positioner align={align} side="bottom" sideOffset={6}>
             <Popover.Popup
-              aria-label={label}
+              aria-label={resolvedLabel}
               className="flex max-h-[min(32rem,var(--available-height))] w-[428px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
               finalFocus={() => resolveFinalFocus(triggerRef.current)}
             >
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <div className="flex">
                   <fieldset
-                    aria-label="Quick ranges"
+                    aria-label={t("layoutDateRangeQuickRanges")}
                     className="m-0 flex w-[152px] shrink-0 flex-col gap-0.5 border-0 border-r border-kumo-hairline p-2"
                   >
-                    {DATE_RANGE_PRESETS.map((item) => {
+                    {presets.map((item) => {
                       const active = draftPreset === item.id;
 
                       return (
@@ -668,7 +736,7 @@ export const DateRangePicker = ({
                     type="button"
                     variant="secondary"
                   >
-                    Cancel
+                    {tCommon("cancel")}
                   </Button>
                   <Button
                     disabled={!canApply}
@@ -677,7 +745,7 @@ export const DateRangePicker = ({
                     type="button"
                     variant="primary"
                   >
-                    Apply
+                    {t("layoutDateRangeApply")}
                   </Button>
                 </div>
               </div>
@@ -723,12 +791,12 @@ export const DateRangePicker = ({
               />
               <div className="flex shrink-0 items-center justify-between gap-2 border-b border-kumo-hairline px-4 pt-2 pb-3">
                 <Drawer.Title className="font-display text-display-sm font-semibold text-kumo-strong">
-                  {label}
+                  {resolvedLabel}
                 </Drawer.Title>
                 <Drawer.Close
                   render={
                     <Button
-                      aria-label="Close date range picker"
+                      aria-label={t("layoutDateRangeCloseAria")}
                       className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
                       variant="ghost"
                     />
@@ -741,8 +809,8 @@ export const DateRangePicker = ({
               <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4">
                 <LabeledSelect
                   className="w-full"
-                  items={PHONE_PRESET_ITEMS}
-                  label="Quick range"
+                  items={phonePresetItems}
+                  label={t("layoutDateRangeQuickRange")}
                   onValueChange={(value) => {
                     if (Predicate.isString(value) && isPresetId(value)) {
                       handleSelectPreset(value);
@@ -751,13 +819,13 @@ export const DateRangePicker = ({
                   touchTall
                   value={draftPreset ?? CUSTOM_PRESET_VALUE}
                 >
-                  {DATE_RANGE_PRESETS.map((item) => (
+                  {presets.map((item) => (
                     <LabeledSelect.Option key={item.id} value={item.id}>
                       {item.label}
                     </LabeledSelect.Option>
                   ))}
                   <LabeledSelect.Option disabled value={CUSTOM_PRESET_VALUE}>
-                    Custom range
+                    {t("layoutDateRangeCustom")}
                   </LabeledSelect.Option>
                 </LabeledSelect>
 
@@ -775,7 +843,7 @@ export const DateRangePicker = ({
                     type="button"
                     variant="secondary"
                   >
-                    Cancel
+                    {tCommon("cancel")}
                   </Button>
                   <Button
                     className="max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
@@ -784,7 +852,7 @@ export const DateRangePicker = ({
                     type="button"
                     variant="primary"
                   >
-                    Apply
+                    {t("layoutDateRangeApply")}
                   </Button>
                 </div>
               </div>

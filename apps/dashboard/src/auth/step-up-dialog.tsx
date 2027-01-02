@@ -6,11 +6,13 @@ import {
 import type { Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -29,79 +31,90 @@ import {
   useStepUpStatus,
 } from "./step-up-api.ts";
 
-const StepUpPasswordSchema = Schema.Struct({
-  password: Schema.String.check(
-    Schema.isNonEmpty({ message: "Enter your password." }),
-    Schema.isMaxLength(MAX_PASSWORD_LENGTH, {
-      message: `Use at most ${MAX_PASSWORD_LENGTH} characters.`,
-    })
-  ),
-});
+const createStepUpPasswordSchema = (t: NamespaceTranslator<"homeAuth">) =>
+  Schema.Struct({
+    password: Schema.String.check(
+      Schema.isNonEmpty({ message: t("authStepUpPasswordRequired") }),
+      Schema.isMaxLength(MAX_PASSWORD_LENGTH, {
+        message: t("authStepUpPasswordMaxLength", {
+          max: MAX_PASSWORD_LENGTH,
+        }),
+      })
+    ),
+  });
 
 const resolveActionLabel = ({
   confirmPending,
   hasPassword,
   isLoading,
   signOutPending,
+  t,
 }: {
   readonly confirmPending: boolean;
   readonly hasPassword: boolean;
   readonly isLoading: boolean;
   readonly signOutPending: boolean;
+  readonly t: NamespaceTranslator<"homeAuth">;
 }) => {
   if (isLoading) {
     return;
   }
 
   if (signOutPending) {
-    return "Signing out…";
+    return t("authStepUpSignOutBusy");
   }
 
   if (hasPassword) {
-    return confirmPending ? "Confirming…" : "Confirm sign-in";
+    return confirmPending
+      ? t("authStepUpConfirmBusy")
+      : t("authStepUpConfirmAction");
   }
 
-  return "Sign out & return here";
+  return t("authStepUpSignOutAction");
 };
 
 const resolvePasswordlessCopy = (
   socialProviders: readonly ("google" | "github")[],
   targetName: string,
-  twoFactorEnabled: boolean
+  twoFactorEnabled: boolean,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   if (twoFactorEnabled) {
-    return `Your account uses two-factor authentication. Sign out and sign back in with your authenticator app to return straight to ${targetName}.`;
+    return t("authStepUpPasswordlessTwoFactor", { target: targetName });
   }
 
   if (socialProviders.length === 1 && socialProviders[0] === "google") {
-    return `Your account signs in with Google. Sign out and sign back in to return straight to ${targetName}.`;
+    return t("authStepUpPasswordlessGoogle", { target: targetName });
   }
 
   if (socialProviders.length === 1 && socialProviders[0] === "github") {
-    return `Your account signs in with GitHub. Sign out and sign back in to return straight to ${targetName}.`;
+    return t("authStepUpPasswordlessGitHub", { target: targetName });
   }
 
-  return `Your account signs in without a password. Sign out and sign back in to return straight to ${targetName}.`;
+  return t("authStepUpPasswordlessGeneric", { target: targetName });
 };
 
-const resolveConfirmErrorMessage = (error: Error) => {
+const resolveConfirmErrorMessage = (
+  error: Error,
+  t: NamespaceTranslator<"homeAuth">
+) => {
   if (isApiErrorTag(error, "InvalidPassword")) {
-    return "Incorrect password. Try again or sign in another way.";
+    return t("authStepUpErrorInvalidPassword");
   }
 
   if (isApiErrorTag(error, "RateLimited")) {
-    return "Too many attempts. Try again later or sign in another way.";
+    return t("authStepUpErrorRateLimited");
   }
 
   if (isApiErrorTag(error, "SignInRequired")) {
-    return "Your session has ended. Sign in again to continue.";
+    return t("authStepUpErrorSignInRequired");
   }
 
   if (error.message === STEP_UP_SESSION_REFRESH_MESSAGE) {
-    return error.message;
+    return t("authStepUpSessionRefreshError");
   }
 
-  return "Couldn’t confirm your password. Check your connection, then try again.";
+  return t("authStepUpErrorFallback");
 };
 
 const AccountContextRow = ({
@@ -111,6 +124,8 @@ const AccountContextRow = ({
   readonly activeOrg: Organization | null;
   readonly email: string | null;
 }) => {
+  const t = useT("homeAuth");
+
   if (email === null) {
     return null;
   }
@@ -125,21 +140,26 @@ const AccountContextRow = ({
       )}
       <span className="min-w-0 truncate">
         <strong className="font-medium text-kumo-strong">{email}</strong>
-        {activeOrg === null ? null : ` in ${activeOrg.name}`}
+        {activeOrg === null
+          ? null
+          : t("authStepUpInOrg", { organization: activeOrg.name })}
       </span>
     </div>
   );
 };
 
-const SignOutErrorAlert = ({ error }: { readonly error: Error | null }) =>
-  error === null ? null : (
+const SignOutErrorAlert = ({ error }: { readonly error: Error | null }) => {
+  const t = useT("homeAuth");
+
+  return error === null ? null : (
     <Banner
       icon={<WarningCircleIcon />}
       role="alert"
-      title={signOutAndReturnErrorMessage(error)}
+      title={signOutAndReturnErrorMessage(error, t)}
       variant="error"
     />
   );
+};
 
 const StatusErrorContent = ({
   accountRow,
@@ -155,30 +175,36 @@ const StatusErrorContent = ({
   readonly onSignOutSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   readonly retrying: boolean;
   readonly signOutError: Error | null;
-}) => (
-  <form className="flex flex-col gap-4" id={formId} onSubmit={onSignOutSubmit}>
-    {accountRow}
-    <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
-        <p className="text-sm leading-snug">
-          Couldn’t check your sign-in methods. Try again or sign out and return
-          here.
-        </p>
-        <BusyButton
-          busy={retrying}
-          busyLabel="Retrying…"
-          onClick={onRetry}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Retry
-        </BusyButton>
-      </div>
-    </Banner>
-    <SignOutErrorAlert error={signOutError} />
-  </form>
-);
+}) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      id={formId}
+      onSubmit={onSignOutSubmit}
+    >
+      {accountRow}
+      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
+          <p className="text-sm leading-snug">{t("authStepUpStatusError")}</p>
+          <BusyButton
+            busy={retrying}
+            busyLabel={t("authStepUpRetryingBusy")}
+            onClick={onRetry}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {tCommon("retry")}
+          </BusyButton>
+        </div>
+      </Banner>
+      <SignOutErrorAlert error={signOutError} />
+    </form>
+  );
+};
 
 const PasswordlessContent = ({
   accountRow,
@@ -199,6 +225,7 @@ const PasswordlessContent = ({
   readonly targetName: string;
   readonly twoFactorEnabled: boolean;
 }) => {
+  const t = useT("homeAuth");
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -231,7 +258,12 @@ const PasswordlessContent = ({
     >
       {accountRow}
       <p className="text-sm leading-relaxed text-kumo-subtle">
-        {resolvePasswordlessCopy(socialProviders, targetName, twoFactorEnabled)}
+        {resolvePasswordlessCopy(
+          socialProviders,
+          targetName,
+          twoFactorEnabled,
+          t
+        )}
       </p>
       <SignOutErrorAlert error={signOutError} />
     </form>
@@ -257,6 +289,10 @@ const PasswordContent = ({
   readonly passwordRef: React.RefObject<HTMLInputElement | null>;
   readonly signOutError: Error | null;
 }) => {
+  const t = useT("homeAuth");
+
+  const passwordSchema = useMemo(() => createStepUpPasswordSchema(t), [t]);
+
   const form = useForm({
     defaultValues: { password: "" },
     onSubmit: ({ value }) => {
@@ -264,14 +300,14 @@ const PasswordContent = ({
         onConfirm(value.password);
       }
     },
-    validators: { onSubmit: Schema.toStandardSchemaV1(StepUpPasswordSchema) },
+    validators: { onSubmit: Schema.toStandardSchemaV1(passwordSchema) },
   });
 
   const visibleConfirmError =
     confirmError !== null &&
     !isApiErrorTag(confirmError, "PasswordNotSet") &&
     !isApiErrorTag(confirmError, "TwoFactorSignInRequired")
-      ? resolveConfirmErrorMessage(confirmError)
+      ? resolveConfirmErrorMessage(confirmError, t)
       : null;
 
   return (
@@ -291,7 +327,7 @@ const PasswordContent = ({
           <PasswordField
             autoComplete="current-password"
             field={field}
-            label="Password"
+            label={t("authPasswordLabel")}
             labelAction={
               <button
                 className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-sm font-normal text-kumo-subtle underline decoration-kumo-hairline underline-offset-4 transition-none hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-60"
@@ -299,7 +335,7 @@ const PasswordContent = ({
                 onClick={onSignOut}
                 type="button"
               >
-                Forgot? Sign in another way
+                {t("authStepUpForgotLink")}
               </button>
             }
             ref={passwordRef}
@@ -333,6 +369,7 @@ const renderDialogBody = ({
   retrying,
   signOutError,
   socialProviders,
+  t,
   targetName,
   twoFactorEnabled,
 }: {
@@ -352,6 +389,7 @@ const renderDialogBody = ({
   readonly retrying: boolean;
   readonly signOutError: Error | null;
   readonly socialProviders: readonly ("google" | "github")[];
+  readonly t: NamespaceTranslator<"homeAuth">;
   readonly targetName: string;
   readonly twoFactorEnabled: boolean;
 }) => {
@@ -360,7 +398,7 @@ const renderDialogBody = ({
       <div className="flex flex-col gap-4">
         {accountRow}
         <div className="flex min-h-12 items-center justify-center py-2">
-          <output className="sr-only">Checking sign-in methods…</output>
+          <output className="sr-only">{t("authStepUpCheckingMethods")}</output>
           <PatchLoader />
         </div>
       </div>
@@ -450,6 +488,7 @@ const deriveDialogMeta = ({
   isLoading,
   passwordlessForced,
   signOutPending,
+  t,
   twoFactorForced,
 }: {
   readonly action?: string;
@@ -467,6 +506,7 @@ const deriveDialogMeta = ({
   readonly isLoading: boolean;
   readonly passwordlessForced: boolean;
   readonly signOutPending: boolean;
+  readonly t: NamespaceTranslator<"homeAuth">;
   readonly twoFactorForced: boolean;
 }) => {
   const twoFactorEnabled = data?.twoFactorEnabled === true || twoFactorForced;
@@ -484,13 +524,19 @@ const deriveDialogMeta = ({
       hasPassword,
       isLoading,
       signOutPending,
+      t,
     }),
-    description: `${action ?? "This action"} requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`,
+    description: t("authRecentSignInRequiredWithAction", {
+      action: action ?? t("authStepUpDefaultAction"),
+      minutes: RECENT_SIGN_IN_WINDOW_MINUTES,
+    }),
     formId: isLoading ? undefined : formId,
     hasPassword,
     socialProviders: data?.socialProviders ?? [],
-    targetName: activeOrgName ?? "this page",
-    title: hasPassword ? "Confirm your password" : "Confirm your sign-in",
+    targetName: activeOrgName ?? t("authStepUpDefaultTarget"),
+    title: hasPassword
+      ? t("authStepUpConfirmPasswordTitle")
+      : t("authStepUpConfirmSignInTitle"),
     twoFactorEnabled,
   };
 };
@@ -517,6 +563,7 @@ export const StepUpReauthDialog = ({
   onOpenChange,
   open,
 }: StepUpReauthDialogProps) => {
+  const t = useT("homeAuth");
   const formId = useId();
   const passwordRef = useRef<HTMLInputElement>(null);
   const fallbackFocusRef = useRef<HTMLElement | null>(null);
@@ -553,8 +600,10 @@ export const StepUpReauthDialog = ({
       ),
     onSuccess: () => {
       toasts.add({
-        description: `You can continue for the next ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`,
-        title: "Sign-in confirmed",
+        description: t("authStepUpConfirmedDescription", {
+          minutes: RECENT_SIGN_IN_WINDOW_MINUTES,
+        }),
+        title: t("authStepUpConfirmedTitle"),
       });
       onOpenChange(false);
       onConfirmed?.();
@@ -575,6 +624,7 @@ export const StepUpReauthDialog = ({
     isLoading,
     passwordlessForced,
     signOutPending: signOut.isPending,
+    t,
     twoFactorForced,
   });
 
@@ -640,6 +690,7 @@ export const StepUpReauthDialog = ({
         retrying: statusQuery.isFetching,
         signOutError: signOut.error,
         socialProviders: meta.socialProviders,
+        t,
         targetName: meta.targetName,
         twoFactorEnabled: meta.twoFactorEnabled,
       })}

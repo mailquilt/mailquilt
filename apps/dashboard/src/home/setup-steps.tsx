@@ -12,6 +12,8 @@ import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { useCampaignOverview } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { useI18n, useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { MonitorIcon, PlusIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
@@ -53,81 +55,75 @@ interface SetupStep {
   readonly youllNeed?: string;
 }
 
-const PROVIDER_CREDENTIALS_NEEDED =
-  "your provider’s credentials (Lettermint EU and Postmark work without sandbox approval, alongside Amazon SES, Mailgun, SendGrid, or SMTP).";
+const setupStepsFor = (
+  track: SetupTrack,
+  t: NamespaceTranslator<"homeAuth">
+) => {
+  const organizationStep: SetupStep = {
+    about: t("setupStepOrgAbout"),
+    built: true,
+    id: "organization",
+    title: t("setupStepOrgTitle"),
+  };
 
-const ORGANIZATION_STEP: SetupStep = {
-  about:
-    "It holds one brand’s contacts, campaigns and sending settings. Send for several brands? You can add the others later.",
-  built: true,
-  id: "organization",
-  title: "Name your organization",
-};
+  const providerStep: SetupStep = {
+    about: t("setupStepProviderAbout"),
+    built: true,
+    id: "provider",
+    title: t("setupStepProviderTitle"),
+    youllNeed: t("setupStepProviderYoullNeed"),
+  };
 
-const PROVIDER_STEP: SetupStep = {
-  about: "Mailquilt sends through your own account, at your provider’s price.",
-  built: true,
-  id: "provider",
-  title: "Connect your sending provider",
-  youllNeed: PROVIDER_CREDENTIALS_NEEDED,
-};
+  const domainStep: SetupStep = {
+    about: t("setupStepDomainAbout"),
+    built: true,
+    id: "domain",
+    title: t("setupStepDomainTitle"),
+    youllNeed: t("setupStepDomainYoullNeed"),
+  };
 
-const DOMAIN_STEP: SetupStep = {
-  about:
-    "Gmail and Yahoo reject email from a domain whose DKIM and DMARC records don’t pass, so campaigns are sent only from one that does.",
-  built: true,
-  id: "domain",
-  title: "Verify your sending domain",
-  youllNeed:
-    "the DKIM selectors your provider gave you, and access to your domain’s DNS.",
-};
+  if (track === "transactional_api") {
+    return [
+      organizationStep,
+      providerStep,
+      domainStep,
+      {
+        about: `${t("setupStepActivateAboutBeforeScope")}transactional:send${t("setupStepActivateAboutAfterScope")}`,
+        built: true,
+        id: "activate",
+        title: t("setupStepActivateTitle"),
+        youllNeed: t("setupStepActivateYoullNeed"),
+      },
+      {
+        about: t("setupStepFirstSendApiAbout"),
+        built: true,
+        id: "first-send",
+        title: t("setupStepFirstSendApiTitle"),
+        youllNeed: t("setupStepFirstSendApiYoullNeed"),
+      },
+    ] satisfies readonly SetupStep[];
+  }
 
-const TRACK_STEPS: Record<SetupTrack, readonly SetupStep[]> = {
-  campaigns: [
-    ORGANIZATION_STEP,
+  return [
+    organizationStep,
     {
-      about:
-        "Open a starter draft styled with your brand kit. Preview desktop, mobile, and dark mode right in Campaign Studio. No list, provider, or DNS needed yet.",
+      about: t("setupStepFirstEmailAbout"),
       built: true,
       id: "first-email",
-      laterNote: "No list, provider, or DNS needed yet.",
-      title: "Write and preview your first email",
+      laterNote: t("setupStepFirstEmailLaterNote"),
+      title: t("setupStepFirstEmailTitle"),
     },
-    PROVIDER_STEP,
-    DOMAIN_STEP,
+    providerStep,
+    domainStep,
     {
-      about: "Write it, choose who gets it, and send it.",
+      about: t("setupStepFirstSendCampaignAbout"),
       built: true,
       id: "first-send",
-      title: "Send your first campaign",
-      youllNeed:
-        "a list with subscribed contacts and a verified sending domain.",
+      title: t("setupStepFirstSendCampaignTitle"),
+      youllNeed: t("setupStepFirstSendCampaignYoullNeed"),
     },
-  ],
-  transactional_api: [
-    ORGANIZATION_STEP,
-    PROVIDER_STEP,
-    DOMAIN_STEP,
-    {
-      about:
-        "Generate a key with transactional:send scope while DNS finishes propagating.",
-      built: true,
-      id: "activate",
-      title: "Create an API key",
-      youllNeed: "a key name and the transactional:send scope.",
-    },
-    {
-      about:
-        "Send your first message through the transactional API using your new key.",
-      built: true,
-      id: "first-send",
-      title: "Send your first API email",
-      youllNeed: "an API key and a verified sending domain.",
-    },
-  ],
+  ] satisfies readonly SetupStep[];
 };
-
-const setupStepsFor = (track: SetupTrack) => TRACK_STEPS[track];
 
 /** Copies a URL via the Clipboard API, returning `false` when unavailable (e.g. plain HTTP). */
 export const writeClipboardText = async (
@@ -150,6 +146,8 @@ export const writeClipboardText = async (
 };
 
 const DesktopHandoffLink = ({ label }: { readonly label: string }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const toasts = useConfirmationToast();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
@@ -170,13 +168,13 @@ const DesktopHandoffLink = ({ label }: { readonly label: string }) => {
     );
 
     if (!ok) {
-      toasts.add({ title: "Couldn’t copy link. Copy the page URL instead." });
+      toasts.add({ title: t("setupCopyLinkErrorToast") });
 
       return;
     }
 
     setCopied(true);
-    toasts.add({ title: "Setup link copied" });
+    toasts.add({ title: t("setupCopyLinkSuccessToast") });
 
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
@@ -197,7 +195,7 @@ const DesktopHandoffLink = ({ label }: { readonly label: string }) => {
       type="button"
     >
       <MonitorIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>{copied ? "Copied" : label}</span>
+      <span>{copied ? tCommon("copied") : label}</span>
     </button>
   );
 };
@@ -248,6 +246,22 @@ const DashedPostalMark = () => (
   </span>
 );
 
+const rolePhraseOf = (
+  role: Organization["role"],
+  locale: string,
+  t: NamespaceTranslator<"homeAuth">
+) => {
+  if (locale === "en") {
+    return YOUR_ROLE[role];
+  }
+
+  if (role === "owner") {
+    return t("setupRoleOwner");
+  }
+
+  return role === "admin" ? t("setupRoleAdmin") : t("setupRoleMember");
+};
+
 const NameOrganization = ({
   hosted,
   justCreated,
@@ -261,6 +275,8 @@ const NameOrganization = ({
   readonly onOrganizationCreated: (created: Organization) => void;
   readonly selectedGoal: OnboardingGoal | null;
 }) => {
+  const { locale } = useI18n();
+  const t = useT("homeAuth");
   const { active } = useOrganizations();
   const create = useCreateOrganization();
 
@@ -275,8 +291,10 @@ const NameOrganization = ({
           <OrganizationPatch className="size-3.5" organizationId={active.id} />
         </span>
         <span className="min-w-0 break-words">
-          <span className="font-medium text-kumo-strong">{active.name}</span> is
-          ready, and you’re {YOUR_ROLE[active.role]}.
+          <span className="font-medium text-kumo-strong">{active.name}</span>
+          {t("setupOrgReadyAfterName", {
+            role: rolePhraseOf(active.role, locale, t),
+          })}
         </span>
       </p>
     );
@@ -301,12 +319,14 @@ const FirstEmailDone = ({
 }: {
   readonly campaignTotal?: number;
 }) => {
+  const t = useT("homeAuth");
+
   if (campaignTotal !== undefined && campaignTotal > 0) {
     return (
       <p className="mt-1 text-base text-kumo-default">
-        First draft created.{" "}
+        {t("setupFirstEmailDraftCreated")}
         <Link className={INLINE_LINK} to="/campaigns">
-          View in Campaigns
+          {t("setupFirstEmailViewCampaigns")}
         </Link>
       </p>
     );
@@ -314,9 +334,9 @@ const FirstEmailDone = ({
 
   return (
     <p className="mt-1 text-base text-kumo-default">
-      First template created.{" "}
+      {t("setupFirstEmailTemplateCreated")}
       <Link className={INLINE_LINK} to="/templates">
-        View in Templates
+        {t("setupFirstEmailViewTemplates")}
       </Link>
     </p>
   );
@@ -328,26 +348,30 @@ const FirstEmailAction = ({
 }: {
   readonly canManage: boolean;
   readonly hasProvider: boolean;
-}) => (
-  <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
-    <LinkButton
-      className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-      href="/campaigns/new?starter=1"
-      icon={PlusIcon}
-      variant="primary"
-    >
-      Open in Campaign Studio
-    </LinkButton>
-    {canManage && !hasProvider ? (
-      <Link
-        className="inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
-        to="/providers"
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
+      <LinkButton
+        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href="/campaigns/new?starter=1"
+        icon={PlusIcon}
+        variant="primary"
       >
-        Connect provider first
-      </Link>
-    ) : null}
-  </div>
-);
+        {t("setupFirstEmailOpenStudio")}
+      </LinkButton>
+      {canManage && !hasProvider ? (
+        <Link
+          className="inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
+          to="/providers"
+        >
+          {t("setupFirstEmailConnectProviderFirst")}
+        </Link>
+      ) : null}
+    </div>
+  );
+};
 
 const ProviderConnected = ({
   canManage,
@@ -355,14 +379,19 @@ const ProviderConnected = ({
 }: {
   canManage: boolean;
   name: string;
-}) => (
-  <p className="mt-1 text-base text-kumo-default">
-    <span className="font-medium text-kumo-strong">{name}</span> is connected.{" "}
-    <Link className={INLINE_LINK} to="/providers">
-      {canManage ? "Manage it in Providers" : "View in Providers"}
-    </Link>
-  </p>
-);
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <p className="mt-1 text-base text-kumo-default">
+      <span className="font-medium text-kumo-strong">{name}</span>
+      {t("setupProviderConnectedSuffix")}
+      <Link className={INLINE_LINK} to="/providers">
+        {canManage ? t("setupProviderManageLink") : t("setupProviderViewLink")}
+      </Link>
+    </p>
+  );
+};
 
 const DomainReady = ({
   canManage,
@@ -370,15 +399,19 @@ const DomainReady = ({
 }: {
   canManage: boolean;
   domain: string;
-}) => (
-  <p className="mt-1 text-base text-kumo-default">
-    <span className="font-medium text-kumo-strong">{domain}</span> is ready to
-    send from.{" "}
-    <Link className={INLINE_LINK} to="/domains">
-      {canManage ? "Manage it in Domains" : "View in Domains"}
-    </Link>
-  </p>
-);
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <p className="mt-1 text-base text-kumo-default">
+      <span className="font-medium text-kumo-strong">{domain}</span>
+      {t("setupDomainReadySuffix")}
+      <Link className={INLINE_LINK} to="/domains">
+        {canManage ? t("setupDomainManageLink") : t("setupDomainViewLink")}
+      </Link>
+    </p>
+  );
+};
 
 const DomainDone = ({
   canManage,
@@ -393,15 +426,19 @@ const DomainDone = ({
     <DomainReady canManage={canManage} domain={readyDomain} />
   ) : null;
 
-const ExploreStartersLink = ({ track }: { readonly track: SetupTrack }) => (
-  <Link
-    className="inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
-    search={{ starters: track === "transactional_api" ? "transactional" : 1 }}
-    to="/templates"
-  >
-    Explore starter templates while you wait
-  </Link>
-);
+const ExploreStartersLink = ({ track }: { readonly track: SetupTrack }) => {
+  const t = useT("homeAuth");
+
+  return (
+    <Link
+      className="inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
+      search={{ starters: track === "transactional_api" ? "transactional" : 1 }}
+      to="/templates"
+    >
+      {t("setupExploreStartersLink")}
+    </Link>
+  );
+};
 
 const DomainAction = ({
   canManage,
@@ -414,6 +451,8 @@ const DomainAction = ({
   track: SetupTrack;
   unready?: SendingDomain;
 }) => {
+  const t = useT("homeAuth");
+
   if (unready === undefined) {
     return (
       <div className="mt-3.5 flex flex-col items-start">
@@ -425,16 +464,16 @@ const DomainAction = ({
               icon={PlusIcon}
               variant={secondary ? "secondary" : "primary"}
             >
-              Add your domain
+              {t("setupDomainAddButton")}
             </LinkButton>
           ) : (
             <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-              Ask an organization admin or owner to add a sending domain.
+              {t("setupDomainMemberPrompt")}
             </p>
           )}
           <ExploreStartersLink track={track} />
         </div>
-        <DesktopHandoffLink label="Copy link to finish DNS on desktop" />
+        <DesktopHandoffLink label={t("setupCopyDesktopDnsLabel")} />
       </div>
     );
   }
@@ -443,9 +482,7 @@ const DomainAction = ({
     <div className="flex flex-col items-start">
       <p className="max-w-[36rem] text-base text-pretty text-kumo-default">
         <span className="font-medium text-kumo-strong">{unready.domain}</span>{" "}
-        {canManage
-          ? "is added, and needs its DNS records to pass."
-          : "is added, and needs an organization admin or owner to verify its DNS records."}
+        {canManage ? t("setupDomainAddedManage") : t("setupDomainAddedMember")}
       </p>
       <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
         <LinkButton
@@ -453,11 +490,11 @@ const DomainAction = ({
           href={`/domains/${unready.id}`}
           variant={secondary ? "secondary" : "primary"}
         >
-          See its DNS records
+          {t("setupDomainSeeDnsButton")}
         </LinkButton>
         <ExploreStartersLink track={track} />
       </div>
-      <DesktopHandoffLink label="Copy link to finish DNS on desktop" />
+      <DesktopHandoffLink label={t("setupCopyDesktopDnsLabel")} />
     </div>
   );
 };
@@ -469,6 +506,8 @@ const Step4Done = ({
   readonly apiKeyCount?: number;
   readonly state: StepState;
 }) => {
+  const t = useT("homeAuth");
+
   if (state !== "done") {
     return null;
   }
@@ -478,16 +517,17 @@ const Step4Done = ({
       {apiKeyCount !== undefined && apiKeyCount > 0 ? (
         <>
           <span className="font-medium text-kumo-strong">
-            {formatCount(apiKeyCount)}{" "}
-            {apiKeyCount === 1 ? "API key" : "API keys"}
-          </span>{" "}
-          created.{" "}
+            {apiKeyCount === 1
+              ? t("setupApiKeyCountOne", { count: formatCount(apiKeyCount) })
+              : t("setupApiKeyCountMany", { count: formatCount(apiKeyCount) })}
+          </span>
+          {t("setupApiKeyCreatedSuffix")}
         </>
       ) : (
-        "API key ready. "
+        t("setupApiKeyReady")
       )}
       <Link className={INLINE_LINK} search={{ tab: "api-keys" }} to="/settings">
-        Manage API keys
+        {t("setupManageApiKeysLink")}
       </Link>
     </p>
   );
@@ -499,20 +539,23 @@ const Step4Action = ({
 }: {
   readonly canManage: boolean;
   readonly primary: boolean;
-}) =>
-  canManage ? (
+}) => {
+  const t = useT("homeAuth");
+
+  return canManage ? (
     <LinkButton
       className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
       href="/settings?tab=api-keys"
       variant={primary ? "primary" : "secondary"}
     >
-      Create API key
+      {t("homeCreateApiKey")}
     </LinkButton>
   ) : (
     <p className="mt-1.5 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-      Ask an organization admin or owner to create an API key in Settings.
+      {t("setupApiKeyMemberPrompt")}
     </p>
   );
+};
 
 const Step5Done = ({
   state,
@@ -521,6 +564,8 @@ const Step5Done = ({
   readonly state: StepState;
   readonly track: SetupTrack;
 }) => {
+  const t = useT("homeAuth");
+
   if (state !== "done") {
     return null;
   }
@@ -528,9 +573,9 @@ const Step5Done = ({
   if (track === "transactional_api") {
     return (
       <p className="mt-1 text-base text-kumo-default">
-        Your first transactional email was sent.{" "}
+        {t("setupFirstSendTransactionalDone")}
         <Link className={INLINE_LINK} to="/transactional">
-          View in Transactional
+          {t("setupFirstSendViewTransactional")}
         </Link>
       </p>
     );
@@ -538,9 +583,9 @@ const Step5Done = ({
 
   return (
     <p className="mt-1 text-base text-kumo-default">
-      Your first campaign is underway.{" "}
+      {t("setupFirstSendCampaignDone")}
       <Link className={INLINE_LINK} to="/campaigns">
-        View in Campaigns
+        {t("setupFirstEmailViewCampaigns")}
       </Link>
     </p>
   );
@@ -567,6 +612,8 @@ const Step5Action = ({
   readonly testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readonly track: SetupTrack;
 }) => {
+  const t = useT("homeAuth");
+
   if (track === "transactional_api") {
     return (
       <LinkButton
@@ -574,7 +621,7 @@ const Step5Action = ({
         href="/transactional"
         variant="primary"
       >
-        Open Transactional
+        {t("setupOpenTransactionalButton")}
       </LinkButton>
     );
   }
@@ -592,18 +639,18 @@ const Step5Action = ({
           <p className="min-w-0 leading-snug">
             {canManage ? (
               <>
-                Required before sending:{" "}
+                {t("setupPostalRequiredManagePrefix")}
                 <button
                   className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                   onClick={onAddPostalAddress}
                   ref={postalTriggerRef}
                   type="button"
                 >
-                  Add postal address
+                  {t("homeAddPostalAddress")}
                 </button>
               </>
             ) : (
-              "Required before sending: ask an organization admin or owner to add a postal address in Settings."
+              t("setupPostalRequiredMember")
             )}
           </p>
         </div>
@@ -615,7 +662,7 @@ const Step5Action = ({
           icon={PlusIcon}
           variant="primary"
         >
-          Create a campaign
+          {t("setupCreateCampaignButton")}
         </LinkButton>
         {needsAudience ? (
           <>
@@ -624,7 +671,7 @@ const Step5Action = ({
               href="/contacts/import"
               variant="secondary"
             >
-              Import CSV
+              {t("homeImportCsv")}
             </LinkButton>
             <Button
               className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
@@ -632,60 +679,74 @@ const Step5Action = ({
               ref={testContactTriggerRef}
               variant="secondary"
             >
-              Add a test contact
+              {t("testContactButtonLabel")}
             </Button>
           </>
         ) : null}
       </div>
       {needsAudience ? (
         <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-          Migrating from another tool?{" "}
+          {t("setupMigratingPrefix")}
           <Link className={INLINE_LINK} to="/suppressions">
-            Import suppressions
-          </Link>{" "}
-          first.
+            {t("setupMigratingLink")}
+          </Link>
+          {t("setupMigratingSuffix")}
         </p>
       ) : null}
     </div>
   );
 };
 
-const YoullNeed = ({ children }: { children: string }) => (
-  <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-    <span className="font-semibold text-kumo-default">You’ll need</span>{" "}
-    {children}
-  </p>
-);
+const YoullNeed = ({ children }: { children: string }) => {
+  const t = useT("homeAuth");
+
+  return (
+    <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+      <span className="font-semibold text-kumo-default">
+        {t("setupYoullNeedPrefix")}
+      </span>{" "}
+      {children}
+    </p>
+  );
+};
 
 const STEP_LOOK: Record<
   StepState,
-  { row: string; text: string; title: string; titleNote: string }
+  {
+    row: string;
+    text: string;
+    title: string;
+    titleNoteKey:
+      | "setupStepNoteDone"
+      | "setupStepNoteLater"
+      | "setupStepNoteNext";
+  }
 > = {
   done: {
     row: "pb-5",
     text: "pt-1.5 max-sm:pt-1",
     title: "text-base font-medium text-kumo-subtle",
-    titleNote: ", done: ",
+    titleNoteKey: "setupStepNoteDone",
   },
   later: {
     row: "pb-5",
     text: "pt-1.5 max-sm:pt-1",
     title: "text-base font-semibold text-kumo-default",
-    titleNote: ": ",
+    titleNoteKey: "setupStepNoteLater",
   },
   next: {
     row: "pb-7",
     text: "flex flex-col gap-1.5 pt-1 max-sm:pt-0.5",
     title:
       "font-display text-display-sm font-semibold text-kumo-strong max-sm:text-xl",
-    titleNote: ", next: ",
+    titleNoteKey: "setupStepNoteNext",
   },
   waiting: {
     row: "pb-7",
     text: "flex flex-col gap-1.5 pt-1 max-sm:pt-0.5",
     title:
       "font-display text-display-sm font-semibold text-kumo-strong max-sm:text-xl",
-    titleNote: ", next: ",
+    titleNoteKey: "setupStepNoteNext",
   },
 };
 
@@ -695,28 +756,32 @@ const ProviderAction = ({
 }: {
   canManage: boolean;
   track: SetupTrack;
-}) => (
-  <div className="mt-3.5 flex flex-col items-start">
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
-      {canManage ? (
-        <LinkButton
-          className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          href="/providers/new"
-          icon={PlusIcon}
-          variant="primary"
-        >
-          Connect provider
-        </LinkButton>
-      ) : (
-        <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-          Ask an organization admin or owner to connect a sending provider.
-        </p>
-      )}
-      <ExploreStartersLink track={track} />
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <div className="mt-3.5 flex flex-col items-start">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
+        {canManage ? (
+          <LinkButton
+            className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href="/providers/new"
+            icon={PlusIcon}
+            variant="primary"
+          >
+            {t("homeConnectProvider")}
+          </LinkButton>
+        ) : (
+          <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+            {t("setupProviderMemberPrompt")}
+          </p>
+        )}
+        <ExploreStartersLink track={track} />
+      </div>
+      <DesktopHandoffLink label={t("setupCopyDesktopLinkLabel")} />
     </div>
-    <DesktopHandoffLink label="Copy link to finish on desktop" />
-  </div>
-);
+  );
+};
 
 const shouldShowYoullNeed = ({
   canManage,
@@ -921,12 +986,14 @@ const StepDescription = ({
   readonly step: SetupStep;
   readonly track: SetupTrack;
 }) => {
+  const t = useT("homeAuth");
+
   if (step.id === "first-email" && organizationName !== undefined) {
     return (
       <p className="max-w-[36rem] text-base text-pretty text-(--mq-body)">
-        Open a starter draft already styled with {organizationName}’s brand kit.
-        Preview desktop, mobile, and dark mode right in Campaign Studio. No
-        list, provider, or DNS needed yet.
+        {t("setupStepFirstEmailAboutWithOrg", {
+          organization: organizationName,
+        })}
       </p>
     );
   }
@@ -934,9 +1001,9 @@ const StepDescription = ({
   if (step.id === "activate" && track === "transactional_api") {
     return (
       <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-        Generate a key with{" "}
-        <code className="mq-inline-mono">transactional:send</code> scope while
-        DNS finishes propagating.
+        {t("setupStepActivateAboutBeforeScope")}
+        <code className="mq-inline-mono">transactional:send</code>
+        {t("setupStepActivateAboutAfterScope")}
       </p>
     );
   }
@@ -1007,6 +1074,7 @@ const StepRow = ({
   state: StepState;
   step: SetupStep;
 }) => {
+  const t = useT("homeAuth");
   const number = index + 1;
   const look = STEP_LOOK[state];
   const isNext = state === "next" || state === "waiting";
@@ -1043,8 +1111,8 @@ const StepRow = ({
       >
         <h2 className={titleClass}>
           <span className="sr-only">
-            Step {number}
-            {look.titleNote}
+            {t("setupStepPrefix", { number })}
+            {t(look.titleNoteKey)}
           </span>
           {step.title}
         </h2>
@@ -2177,6 +2245,7 @@ const TrackSwitchFooter = ({
   readonly organization: Organization;
   readonly track: SetupTrack;
 }) => {
+  const t = useT("homeAuth");
   const updateGoal = useUpdateOnboardingGoal(organization.id);
   const toasts = useConfirmationToast();
 
@@ -2193,8 +2262,8 @@ const TrackSwitchFooter = ({
         toasts.add({
           title:
             nextGoal === "transactional_api"
-              ? "Switched to API setup"
-              : "Switched to campaign setup",
+              ? t("setupTrackSwitchToApiToast")
+              : t("setupTrackSwitchToCampaignToast"),
         });
       },
     });
@@ -2204,8 +2273,8 @@ const TrackSwitchFooter = ({
     <div className="mt-6 border-t border-kumo-hairline pt-4 text-sm text-kumo-subtle">
       <p>
         {track === "transactional_api"
-          ? "Sending campaigns instead? "
-          : "Sending API emails instead? "}
+          ? t("setupTrackSwitchToCampaignPrompt")
+          : t("setupTrackSwitchToApiPrompt")}
         <button
           className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus disabled:cursor-default disabled:opacity-60"
           disabled={updateGoal.isPending}
@@ -2213,13 +2282,13 @@ const TrackSwitchFooter = ({
           type="button"
         >
           {track === "transactional_api"
-            ? "Switch to campaign setup"
-            : "Switch to API setup"}
+            ? t("setupTrackSwitchToCampaignAction")
+            : t("setupTrackSwitchToApiAction")}
         </button>
       </p>
       {updateGoal.isError ? (
         <p className="mt-2 text-sm text-kumo-danger" role="alert">
-          Mailquilt couldn’t switch your setup track. Try again.
+          {t("setupTrackSwitchError")}
         </p>
       ) : null}
     </div>
@@ -2349,6 +2418,7 @@ const buildSetupListSummary = ({
   readyDomain,
   step4Done,
   stepCount,
+  t,
   track,
   unreadyDomain,
 }: {
@@ -2360,6 +2430,7 @@ const buildSetupListSummary = ({
   readonly readyDomain: string | undefined;
   readonly step4Done: boolean;
   readonly stepCount: number;
+  readonly t: NamespaceTranslator<"homeAuth">;
   readonly track: SetupTrack;
   readonly unreadyDomain: SendingDomain | undefined;
 }) => {
@@ -2391,8 +2462,14 @@ const buildSetupListSummary = ({
 
   const listLabel =
     track === "transactional_api"
-      ? `Steps to your first transactional email, ${completedCount} of ${stepCount} done`
-      : `Steps to your first campaign, ${completedCount} of ${stepCount} done`;
+      ? t("setupListLabelTransactional", {
+          completed: completedCount,
+          total: stepCount,
+        })
+      : t("setupListLabelCampaigns", {
+          completed: completedCount,
+          total: stepCount,
+        });
 
   return {
     campaignNextIndex,
@@ -2416,6 +2493,7 @@ export const SetupSteps = ({
   readonly onSelectedGoalChange?: (goal: OnboardingGoal | null) => void;
   readonly selectedGoal?: OnboardingGoal | null;
 } = {}) => {
+  const t = useT("homeAuth");
   const { active } = useOrganizations();
 
   const { justCreated, onOrganizationCreated, selectedGoal, setSelectedGoal } =
@@ -2437,7 +2515,7 @@ export const SetupSteps = ({
   const missingPostalAddress = active !== null && active.postalAddress === null;
   const activeGoal = active ? active.onboardingGoal : selectedGoal;
   const track = trackOf(activeGoal);
-  const steps = setupStepsFor(track);
+  const steps = setupStepsFor(track, t);
 
   const rawProgress = useSetupProgress({ justCreated });
 
@@ -2466,7 +2544,7 @@ export const SetupSteps = ({
         <LoadFailed
           onRetry={() => failed.retry()}
           retrying={failed.retrying}
-          title="Your setup didn’t load"
+          title={t("setupLoadFailedTitle")}
         />
       </div>
     );
@@ -2486,6 +2564,7 @@ export const SetupSteps = ({
     readyDomain,
     step4Done,
     stepCount: steps.length,
+    t,
     track,
     unreadyDomain,
   });

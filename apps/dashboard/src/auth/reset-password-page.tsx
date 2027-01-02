@@ -10,16 +10,13 @@ import { Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import {
-  authClient,
-  authErrorMessage,
-  refreshSession,
-  UNREACHABLE_MESSAGE,
-} from "./auth-client.ts";
+import { authClient, authErrorMessage, refreshSession } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
 
 const ResetPasswordInput = Schema.Struct({
@@ -35,22 +32,23 @@ type ResetPhase =
 
 const invalidLinkCopy = (
   error: ResetPasswordLinkError,
-  systemMailerAvailable: boolean
+  systemMailerAvailable: boolean,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
-  const nextStep = systemMailerAvailable
-    ? "Request a new link to choose a new password."
-    : "Ask your instance admin for help.";
-
   if (error === "EXPIRED_TOKEN") {
     return {
-      description: `Password reset links work for one hour and can only be used once. ${nextStep}`,
-      heading: "This link has expired",
+      description: systemMailerAvailable
+        ? t("authResetLinkExpiredRequestNew")
+        : t("authResetLinkExpiredAskAdmin"),
+      heading: t("authLinkExpiredHeading"),
     };
   }
 
   return {
-    description: `This password reset link may have expired after one hour, already been used, or been copied only in part. ${nextStep}`,
-    heading: "This link doesn’t work",
+    description: systemMailerAvailable
+      ? t("authResetLinkInvalidRequestNew")
+      : t("authResetLinkInvalidAskAdmin"),
+    heading: t("authLinkDoesNotWorkHeading"),
   };
 };
 
@@ -69,6 +67,7 @@ export const ResetPasswordPage = ({
   readonly onTokenCaptured?: (() => void) | undefined;
   readonly token?: string | undefined;
 }) => {
+  const t = useT("homeAuth");
   const { magicLinkEnabled } = useInstanceStatusOfGate();
 
   const normalizedInitialToken =
@@ -221,26 +220,25 @@ export const ResetPasswordPage = ({
               ref={statusOutputRef}
               tabIndex={-1}
             >
-              Your new password is saved and your existing sessions have been
-              signed out. Sign in with your new password to continue.
+              {t("authResetPasswordUpdatedDescription")}
             </output>
           }
         >
-          Password updated
+          {t("authResetPasswordUpdatedHeading")}
         </AuthHeading>
         <LinkButton
           className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           href="/sign-in"
           variant="primary"
         >
-          Sign in
+          {t("authSignInButton")}
         </LinkButton>
       </>
     );
   }
 
   if (phase.kind === "link-error") {
-    const copy = invalidLinkCopy(phase.error, magicLinkEnabled);
+    const copy = invalidLinkCopy(phase.error, magicLinkEnabled, t);
 
     return (
       <>
@@ -264,26 +262,26 @@ export const ResetPasswordPage = ({
               href="/forgot-password"
               variant="primary"
             >
-              Request a new link
+              {t("authResetLinkRequestNewButton")}
             </LinkButton>
             <p className="mt-6 text-center text-base text-kumo-subtle">
-              Remembered your password?{" "}
+              {t("authRememberedPassword")}{" "}
               <Link
                 className="inline-flex min-h-6 items-center font-medium"
                 href="/sign-in"
               >
-                Sign in
+                {t("authSignInButton")}
               </Link>
             </p>
           </>
         ) : (
           <p className="text-base text-kumo-subtle">
-            Remembered your password?{" "}
+            {t("authRememberedPassword")}{" "}
             <Link
               className="inline-flex min-h-6 items-center font-medium"
               href="/sign-in"
             >
-              Sign in
+              {t("authSignInButton")}
             </Link>
           </p>
         )}
@@ -303,7 +301,7 @@ export const ResetPasswordPage = ({
         icon={<WarningCircleIcon />}
         key={resetPassword.submittedAt}
         role="alert"
-        title={authErrorMessage(error)}
+        title={authErrorMessage(error, t)}
         variant="error"
       />
     );
@@ -313,7 +311,7 @@ export const ResetPasswordPage = ({
         icon={<WarningCircleIcon />}
         key={resetPassword.submittedAt}
         role="alert"
-        title={UNREACHABLE_MESSAGE}
+        title={t("authErrorUnreachable")}
         variant="error"
       />
     );
@@ -321,8 +319,8 @@ export const ResetPasswordPage = ({
 
   return (
     <>
-      <AuthHeading description="Saving a new password signs out all existing sessions.">
-        Choose a new password
+      <AuthHeading description={t("authResetPasswordDescription")}>
+        {t("authResetPasswordHeading")}
       </AuthHeading>
       <form
         className="flex flex-col gap-5"
@@ -334,20 +332,23 @@ export const ResetPasswordPage = ({
           {(field) => (
             <PasswordField
               autoComplete="new-password"
-              description={`${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`}
+              description={t("authPasswordHint", {
+                max: MAX_PASSWORD_LENGTH,
+                min: MIN_PASSWORD_LENGTH,
+              })}
               field={field}
-              label="New password"
+              label={t("authNewPasswordLabel")}
             />
           )}
         </form.Field>
         <BusyButton
           busy={resetPassword.isPending}
-          busyLabel="Resetting password…"
+          busyLabel={t("authResetPasswordBusy")}
           className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >
-          Reset password
+          {t("authResetPasswordButton")}
         </BusyButton>
       </form>
       <p className="mt-6 text-center text-base text-kumo-subtle">
@@ -355,7 +356,7 @@ export const ResetPasswordPage = ({
           className="inline-flex min-h-6 items-center font-medium transition-none"
           href="/sign-in"
         >
-          Back to sign in
+          {t("authBackToSignIn")}
         </Link>
       </p>
     </>

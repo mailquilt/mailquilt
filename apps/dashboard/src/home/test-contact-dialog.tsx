@@ -14,6 +14,8 @@ import {
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
@@ -22,16 +24,16 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 const TestContactForm = Schema.Struct({ email: ContactEmail });
 const CREATE_TEST_LIST_VALUE = "__create_test_recipients__";
 
-const testContactErrorMessage = (error: Error) =>
+const testContactErrorMessage = (
+  error: Error,
+  t: NamespaceTranslator<"homeAuth">
+) =>
   matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t add that test contact. Check your connection, then try again.",
+    fallback: t("testContactErrorFallback"),
     overrides: {
-      AddressBlocked:
-        "This email address is blocked from receiving emails in this organization.",
-      BillingAccountReadOnly:
-        "This organization is read-only. Ask an owner or admin to check billing.",
-      RateLimited: "Too many requests right now. Wait a moment and try again.",
+      AddressBlocked: t("testContactErrorBlocked"),
+      BillingAccountReadOnly: t("testContactErrorReadOnly"),
+      RateLimited: t("testContactErrorRateLimited"),
       [TEST_CONTACT_ERROR_TAG]: (taggedError) => taggedError.message,
     },
   });
@@ -74,6 +76,8 @@ export const TestContactDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const account = useAccount();
   const listsQuery = useLists(organization.id, { enabled: open });
   const addTestContact = useAddTestContact(organization.id);
@@ -103,18 +107,17 @@ export const TestContactDialog = ({
     const items: Record<string, string> = {};
 
     if (includeCreateOption) {
-      items[CREATE_TEST_LIST_VALUE] =
-        "Create “Test recipients” list (single opt-in)";
+      items[CREATE_TEST_LIST_VALUE] = t("testContactCreateListOption");
     }
 
     for (const list of lists) {
       items[list.id] = list.doubleOptIn
-        ? `${list.name} (double opt-in)`
+        ? t("testContactListDoubleOptIn", { name: list.name })
         : list.name;
     }
 
     return items;
-  }, [includeCreateOption, lists]);
+  }, [includeCreateOption, lists, t]);
 
   const latestSelectionRef = useRef<{
     readonly effectiveChoice: string;
@@ -149,7 +152,10 @@ export const TestContactDialog = ({
         {
           onSuccess: ({ contact, list }) => {
             toasts.add({
-              title: `Added ${contact.email} to ${list.name}`,
+              title: t("testContactAddedToast", {
+                email: contact.email,
+                list: list.name,
+              }),
             });
             onOpenChange(false);
           },
@@ -159,21 +165,18 @@ export const TestContactDialog = ({
     validators: { onSubmit: Schema.toStandardSchemaV1(TestContactForm) },
   });
 
-  let description =
-    "Choose which list receives this address so you can send a test campaign right away.";
+  let description = t("testContactDescriptionDefault");
 
   if (showListPicker) {
-    description =
-      "Subscribe this address to an existing list or create a single-opt-in “Test recipients” list so you can send a test campaign right away.";
+    description = t("testContactDescriptionPicker");
   } else if (!listsLoading && !listsFailed) {
-    description =
-      "Mailquilt will create or reuse a single-opt-in “Test recipients” list and subscribe this address immediately so you can send a test campaign right away.";
+    description = t("testContactDescriptionAutoCreate");
   }
 
   return (
     <ActionDialog
       actionDisabled={listsLoading || listsFailed}
-      actionLabel="Add test contact"
+      actionLabel={t("testContactActionLabel")}
       busy={addTestContact.isPending}
       description={description}
       finalFocus={finalFocus}
@@ -182,7 +185,7 @@ export const TestContactDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Add a test contact"
+      title={t("testContactTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -204,23 +207,25 @@ export const TestContactDialog = ({
             <FormField
               autoComplete="email"
               field={field}
-              label="Email address"
+              label={t("testContactEmailLabel")}
               ref={inputRef}
               type="email"
             />
           )}
         </form.Field>
         {listsLoading ? (
-          <output className="text-sm text-kumo-subtle">Loading lists…</output>
+          <output className="text-sm text-kumo-subtle">
+            {t("testContactListsLoading")}
+          </output>
         ) : null}
         {listsFailed ? (
           <Banner
             description={
               <div className="flex flex-col items-start gap-2">
-                <span>Check your connection, then try again.</span>
+                <span>{t("testContactListsFailedDescription")}</span>
                 <BusyButton
                   busy={listsQuery.isFetching}
-                  busyLabel="Trying again…"
+                  busyLabel={t("layoutTryingAgainBusy")}
                   onClick={() => {
                     void listsQuery.refetch();
                   }}
@@ -228,12 +233,12 @@ export const TestContactDialog = ({
                   type="button"
                   variant="secondary"
                 >
-                  Try again
+                  {tCommon("tryAgain")}
                 </BusyButton>
               </div>
             }
             role="alert"
-            title="Your lists didn’t load"
+            title={t("testContactListsFailedTitle")}
             variant="error"
           />
         ) : null}
@@ -243,7 +248,7 @@ export const TestContactDialog = ({
               className="text-sm font-medium text-kumo-strong"
               htmlFor={listFieldId}
             >
-              List
+              {t("testContactListLabel")}
             </label>
             <LabeledSelect
               className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
@@ -258,13 +263,13 @@ export const TestContactDialog = ({
             >
               {includeCreateOption ? (
                 <LabeledSelect.Option value={CREATE_TEST_LIST_VALUE}>
-                  Create “Test recipients” list (single opt-in)
+                  {t("testContactCreateListOption")}
                 </LabeledSelect.Option>
               ) : null}
               {lists.map((list) => (
                 <LabeledSelect.Option key={list.id} value={list.id}>
                   {list.doubleOptIn
-                    ? `${list.name} (double opt-in)`
+                    ? t("testContactListDoubleOptIn", { name: list.name })
                     : list.name}
                 </LabeledSelect.Option>
               ))}
@@ -274,7 +279,7 @@ export const TestContactDialog = ({
         {addTestContact.isError ? (
           <Banner
             role="alert"
-            title={testContactErrorMessage(addTestContact.error)}
+            title={testContactErrorMessage(addTestContact.error, t)}
             variant="error"
           />
         ) : null}

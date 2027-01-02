@@ -2,6 +2,8 @@
 import { Input, Popover } from "@cloudflare/kumo";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import {
   CaretUpDownIcon,
   CheckIcon,
@@ -160,6 +162,7 @@ const resolveActiveIndex = (rows: readonly PickerRow[], candidate: number) => {
 };
 
 const formatMatchAnnouncement = (
+  t: NamespaceTranslator<"homeAuth">,
   normalizedQuery: string,
   count: number,
   emptyMessage: string,
@@ -174,7 +177,10 @@ const formatMatchAnnouncement = (
     return emptyMessage;
   }
 
-  return `${count} ${count === 1 ? itemSingular : itemPlural} match`;
+  return t("layoutPickerMatchAnnouncement", {
+    count,
+    item: count === 1 ? itemSingular : itemPlural,
+  });
 };
 
 const PickerOptionRow = ({
@@ -275,13 +281,13 @@ export const SearchablePickerList = ({
   className,
   clearOption,
   createAction,
-  emptyMessage = "No matching items",
+  emptyMessage,
   footer,
   inputName,
   inputRef,
   invalid = false,
-  itemPlural = "options",
-  itemSingular = "option",
+  itemPlural,
+  itemSingular,
   label,
   maxHeight = DEFAULT_MAX_HEIGHT,
   mode,
@@ -290,10 +296,16 @@ export const SearchablePickerList = ({
   onSelect,
   options,
   rowHeight = DEFAULT_ROW_HEIGHT,
-  searchPlaceholder = "Search",
+  searchPlaceholder,
   value,
   values,
 }: SearchablePickerListProps) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
+  const resolvedEmptyMessage = emptyMessage ?? t("layoutPickerEmptyMessage");
+  const resolvedItemPlural = itemPlural ?? t("layoutPickerItemPlural");
+  const resolvedItemSingular = itemSingular ?? t("layoutPickerItemSingular");
+  const resolvedSearchPlaceholder = searchPlaceholder ?? tCommon("search");
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
   const internalInputRef = useRef<HTMLInputElement>(null);
@@ -485,11 +497,12 @@ export const SearchablePickerList = ({
   };
 
   const matchAnnouncement = formatMatchAnnouncement(
+    t,
     normalizedQuery,
     filteredOptions.length,
-    emptyMessage,
-    itemSingular,
-    itemPlural
+    resolvedEmptyMessage,
+    resolvedItemSingular,
+    resolvedItemPlural
   );
 
   return (
@@ -505,7 +518,9 @@ export const SearchablePickerList = ({
           aria-controls={rows.length > 0 ? listboxId : undefined}
           aria-expanded={rows.length > 0}
           aria-invalid={invalid || undefined}
-          aria-label={`Search ${label.toLowerCase()}`}
+          aria-label={t("layoutPickerSearchAria", {
+            label: label.toLowerCase(),
+          })}
           autoComplete="off"
           className="h-8.5 w-full pr-7 pl-8 text-base max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           name={inputName}
@@ -514,7 +529,7 @@ export const SearchablePickerList = ({
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          placeholder={searchPlaceholder}
+          placeholder={resolvedSearchPlaceholder}
           ref={inputRef ?? internalInputRef}
           role="combobox"
           type="text"
@@ -522,7 +537,9 @@ export const SearchablePickerList = ({
         />
         {query === "" ? null : (
           <button
-            aria-label={`Clear ${label.toLowerCase()} search`}
+            aria-label={t("layoutPickerClearSearchAria", {
+              label: label.toLowerCase(),
+            })}
             className="mq-press absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               setQuery("");
@@ -542,7 +559,7 @@ export const SearchablePickerList = ({
 
       {rows.length === 0 ? (
         <p className="px-2 py-4 text-center text-sm text-kumo-subtle">
-          {emptyMessage}
+          {resolvedEmptyMessage}
         </p>
       ) : (
         <VirtualList

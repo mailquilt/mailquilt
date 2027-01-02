@@ -150,6 +150,37 @@ const AUDIENCE_LOADERS: Record<
   },
 };
 
+const HOME_AUTH_LOADERS: Record<
+  NonEnglishLocale,
+  () => Promise<NamespaceMessagesMap["homeAuth"]>
+> = {
+  de: async () => {
+    const mod = await import("./locales/de/home-auth.ts");
+
+    return mod.deHomeAuth;
+  },
+  es: async () => {
+    const mod = await import("./locales/es/home-auth.ts");
+
+    return mod.esHomeAuth;
+  },
+  fr: async () => {
+    const mod = await import("./locales/fr/home-auth.ts");
+
+    return mod.frHomeAuth;
+  },
+  it: async () => {
+    const mod = await import("./locales/it/home-auth.ts");
+
+    return mod.itHomeAuth;
+  },
+  pt: async () => {
+    const mod = await import("./locales/pt/home-auth.ts");
+
+    return mod.ptHomeAuth;
+  },
+};
+
 const SENDING_LOADERS: Record<
   NonEnglishLocale,
   () => Promise<NamespaceMessagesMap["sending"]>
@@ -185,6 +216,7 @@ const NAMESPACE_LOADERS = {
   account: ACCOUNT_LOADERS,
   audience: AUDIENCE_LOADERS,
   common: COMMON_LOADERS,
+  homeAuth: HOME_AUTH_LOADERS,
   sending: SENDING_LOADERS,
   shell: SHELL_LOADERS,
 } as const;

@@ -15,6 +15,7 @@ import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -34,7 +35,6 @@ import {
   isAuthSessionExpired,
   notifySignInRequired,
   refreshSession,
-  UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 import { InterfaceLanguageSection } from "./interface-language-section.tsx";
 import { safeNextPath } from "./next-path.ts";
@@ -65,16 +65,19 @@ class SessionActionError extends Error {
   }
 }
 
-const sessionRevokeErrorMessage = (error: Error | null) => {
+const sessionRevokeErrorMessage = (
+  error: Error | null,
+  t: NamespaceTranslator<"homeAuth">
+) => {
   if (error instanceof SessionActionError) {
-    const mapped = authErrorMessage(error.authError);
+    const mapped = authErrorMessage(error.authError, t);
 
-    if (mapped !== "Something went wrong. Try again.") {
+    if (mapped !== t("authErrorFallback")) {
       return mapped;
     }
   }
 
-  return "Mailquilt couldn’t revoke that session. Check your connection, then try again.";
+  return t("accountRevokeSessionError");
 };
 
 export type AccountSecurityTab = "emails" | "sessions" | "two-factor";
@@ -83,15 +86,16 @@ const SESSIONS_QUERY_KEY = ["account", "sessions"] as const;
 
 const PasswordOnly = Schema.Struct({ password: Password });
 
-const TotpVerifyInput = Schema.Struct({
-  code: Schema.Trim.check(
-    Schema.isNonEmpty({ message: "Enter the 6-digit code from your app." }),
-    Schema.makeFilter(
-      (value) => /^\d{6}$/u.test(value.replaceAll(/\s+/gu, "")),
-      { message: "Enter a 6-digit verification code." }
-    )
-  ),
-});
+const createTotpVerifyInput = (t: NamespaceTranslator<"homeAuth">) =>
+  Schema.Struct({
+    code: Schema.Trim.check(
+      Schema.isNonEmpty({ message: t("authTotpCodeRequired") }),
+      Schema.makeFilter(
+        (value) => /^\d{6}$/u.test(value.replaceAll(/\s+/gu, "")),
+        { message: t("authTotpCodeFormat") }
+      )
+    ),
+  });
 
 interface SessionRecord {
   readonly id: string;
@@ -140,12 +144,15 @@ const downloadBackupCodes = (codes: readonly string[]) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const describeUserAgent = (userAgent: string | null | undefined) => {
+const describeUserAgent = (
+  userAgent: string | null | undefined,
+  t: NamespaceTranslator<"homeAuth">
+) => {
   if (!userAgent) {
-    return "Unknown device";
+    return t("accountDeviceUnknown");
   }
 
-  let os = "Unknown OS";
+  let os = t("accountDeviceOsUnknown");
 
   if (/iPhone|iPad|iPod/u.test(userAgent)) {
     os = "iOS";
@@ -159,7 +166,7 @@ const describeUserAgent = (userAgent: string | null | undefined) => {
     os = "Linux";
   }
 
-  let browser = "Browser";
+  let browser = t("accountDeviceBrowserFallback");
 
   if (/Edg\//u.test(userAgent)) {
     browser = "Edge";
@@ -188,6 +195,7 @@ const formatTimestamp = (value: Date | string) => {
 };
 
 const QrCodeSvg = ({ value }: { readonly value: string }) => {
+  const t = useT("homeAuth");
   const matrix = useMemo(() => encodeQrMatrix(value), [value]);
 
   if (matrix === null) {
@@ -217,7 +225,7 @@ const QrCodeSvg = ({ value }: { readonly value: string }) => {
   return (
     <div className="flex size-36 shrink-0 items-center justify-center rounded-xl border border-kumo-line bg-white p-2">
       <svg
-        aria-label="Authenticator app QR code"
+        aria-label={t("accountAuthAppQrAria")}
         className="size-full text-black"
         fill="currentColor"
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- inline vector QR code requires role="img" on <svg> so screen readers announce it with its aria-label.
@@ -239,6 +247,8 @@ const BackupCodesPanel = ({
   readonly headingRef?: React.RefObject<HTMLHeadingElement | null>;
   readonly onDone?: () => void;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const toasts = useConfirmationToast();
 
   return (
@@ -249,7 +259,7 @@ const BackupCodesPanel = ({
           ref={headingRef}
           tabIndex={-1}
         >
-          Backup codes. Save these now, they won’t be shown again.
+          {t("accountBackupCodesHeading")}
         </h2>
         <div className="flex items-center gap-2">
           <Button
@@ -257,11 +267,11 @@ const BackupCodesPanel = ({
             onClick={() => {
               copyText(
                 codes.join("\n"),
-                () => toasts.add({ title: "Copied backup codes" }),
+                () => toasts.add({ title: t("accountBackupCodesCopiedToast") }),
                 () =>
                   toasts.add({
-                    description: "Copy the codes by hand instead.",
-                    title: "Couldn’t reach the clipboard",
+                    description: t("accountBackupCodesCopyFallbackDesc"),
+                    title: t("accountClipboardErrorTitle"),
                   })
               );
             }}
@@ -269,7 +279,7 @@ const BackupCodesPanel = ({
             type="button"
             variant="secondary"
           >
-            Copy codes
+            {t("accountBackupCodesCopyButton")}
           </Button>
           <Button
             onClick={() => downloadBackupCodes(codes)}
@@ -277,7 +287,7 @@ const BackupCodesPanel = ({
             type="button"
             variant="secondary"
           >
-            Download
+            {tCommon("download")}
           </Button>
         </div>
       </div>
@@ -289,7 +299,7 @@ const BackupCodesPanel = ({
       {onDone ? (
         <div className="flex justify-end">
           <Button onClick={onDone} size="sm" type="button" variant="primary">
-            I’ve saved these codes
+            {t("accountBackupCodesDownloadDone")}
           </Button>
         </div>
       ) : null}
@@ -304,7 +314,10 @@ const EnableTwoFactorSection = ({
   readonly onEnabled: (backupCodes: readonly string[]) => void;
   readonly passwordInputRef?: React.RefObject<HTMLInputElement | null>;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const toasts = useConfirmationToast();
+  const totpVerifyInput = useMemo(() => createTotpVerifyInput(t), [t]);
 
   const [setup, setSetup] = useState<{
     readonly backupCodes: readonly string[];
@@ -341,7 +354,7 @@ const EnableTwoFactorSection = ({
       }
 
       if (!result.error && setup) {
-        toasts.add({ title: "Enabled two-factor authentication" });
+        toasts.add({ title: t("accountEnableTwoFactorToast") });
         onEnabled(setup.backupCodes);
       }
     },
@@ -354,7 +367,7 @@ const EnableTwoFactorSection = ({
         verify.mutate(value.code);
       }
     },
-    validators: { onSubmit: Schema.toStandardSchemaV1(TotpVerifyInput) },
+    validators: { onSubmit: Schema.toStandardSchemaV1(totpVerifyInput) },
   });
 
   const start = useMutation({
@@ -400,19 +413,19 @@ const EnableTwoFactorSection = ({
 
     return (
       <SettingsSection
-        about="Protect your account with an authenticator app such as 1Password, Apple Passwords, or Google Authenticator."
+        about={t("accountEnableTwoFactorAbout")}
         footer={
           <BusyButton
             busy={start.isPending}
-            busyLabel="Starting setup…"
+            busyLabel={t("accountEnableTwoFactorBusy")}
             form={startFormId}
             type="submit"
             variant="primary"
           >
-            Set up authenticator app
+            {t("accountEnableTwoFactorButton")}
           </BusyButton>
         }
-        title="Two-factor authentication"
+        title={t("accountTwoFactorTitle")}
       >
         <form
           className="flex flex-col gap-4"
@@ -421,17 +434,14 @@ const EnableTwoFactorSection = ({
           onSubmit={(event) => submitForm(event, startForm)}
         >
           <p className="text-base text-kumo-subtle">
-            Confirm your current password to generate a QR code and backup
-            codes. Setting up two-factor authentication requires an account
-            password, so it isn’t available for accounts created only with
-            Google, GitHub, or a magic link.
+            {t("accountEnableTwoFactorIntro")}
           </p>
           <startForm.Field name="password">
             {(field) => (
               <PasswordField
                 autoComplete="current-password"
                 field={field}
-                label="Current password"
+                label={t("accountCurrentPasswordLabel")}
                 ref={startPasswordRef}
               />
             )}
@@ -440,7 +450,7 @@ const EnableTwoFactorSection = ({
             <Banner
               icon={<WarningCircleIcon />}
               role="alert"
-              title={authErrorMessage(startError)}
+              title={authErrorMessage(startError, t)}
               variant="error"
             />
           ) : null}
@@ -448,7 +458,7 @@ const EnableTwoFactorSection = ({
             <Banner
               icon={<WarningCircleIcon />}
               role="alert"
-              title={UNREACHABLE_MESSAGE}
+              title={t("authErrorUnreachable")}
               variant="error"
             />
           ) : null}
@@ -462,7 +472,7 @@ const EnableTwoFactorSection = ({
 
   return (
     <SettingsSection
-      about="Scan the QR code with your authenticator app, then enter the 6-digit code to confirm setup."
+      about={t("accountAuthAppScanAbout")}
       footer={
         <>
           <Button
@@ -484,20 +494,20 @@ const EnableTwoFactorSection = ({
             type="button"
             variant="secondary"
           >
-            Cancel
+            {tCommon("cancel")}
           </Button>
           <BusyButton
             busy={verify.isPending}
-            busyLabel="Verifying…"
+            busyLabel={t("authVerifyingBusy")}
             form={verifyFormId}
             type="submit"
             variant="primary"
           >
-            Verify and enable
+            {t("accountVerifyAndEnable")}
           </BusyButton>
         </>
       }
-      title="Authenticator app"
+      title={t("accountAuthAppTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -509,7 +519,7 @@ const EnableTwoFactorSection = ({
           <QrCodeSvg value={setup.totpURI} />
           <div className="flex min-w-[13rem] flex-1 flex-col gap-2 max-sm:w-full max-sm:min-w-0">
             <span className="text-xs font-medium text-kumo-subtle">
-              Manual setup key
+              {t("accountManualSetupKeyLabel")}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <code className="min-w-0 rounded-lg bg-kumo-recessed px-3 py-2 font-mono text-sm break-all text-kumo-strong">
@@ -520,11 +530,14 @@ const EnableTwoFactorSection = ({
                 onClick={() => {
                   copyText(
                     secret.replaceAll(/\s+/gu, ""),
-                    () => toasts.add({ title: "Copied setup key" }),
                     () =>
                       toasts.add({
-                        description: "Copy the key by hand instead.",
-                        title: "Couldn’t reach the clipboard",
+                        title: t("accountManualSetupKeyCopiedToast"),
+                      }),
+                    () =>
+                      toasts.add({
+                        description: t("accountManualSetupKeyCopyFallbackDesc"),
+                        title: t("accountClipboardErrorTitle"),
                       })
                   );
                 }}
@@ -532,7 +545,7 @@ const EnableTwoFactorSection = ({
                 type="button"
                 variant="secondary"
               >
-                Copy
+                {tCommon("copy")}
               </Button>
             </div>
           </div>
@@ -544,7 +557,7 @@ const EnableTwoFactorSection = ({
               className="max-w-44 font-mono"
               field={field}
               inputMode="numeric"
-              label="Verification code"
+              label={t("authVerificationCodeLabel")}
               placeholder="000000"
               ref={verifyCodeRef}
               required
@@ -555,7 +568,7 @@ const EnableTwoFactorSection = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={authErrorMessage(verifyError)}
+            title={authErrorMessage(verifyError, t)}
             variant="error"
           />
         ) : null}
@@ -563,7 +576,7 @@ const EnableTwoFactorSection = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={UNREACHABLE_MESSAGE}
+            title={t("authErrorUnreachable")}
             variant="error"
           />
         ) : null}
@@ -585,6 +598,7 @@ const RegenerateCodesDialog = ({
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onGenerated: (codes: readonly string[]) => void;
 }) => {
+  const t = useT("homeAuth");
   const formId = useId();
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -619,16 +633,16 @@ const RegenerateCodesDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Generate new codes"
+      actionLabel={t("accountBackupCodesRegenAction")}
       busy={regenerate.isPending}
-      description="Generating new backup codes invalidates all previous unused codes."
+      description={t("accountBackupCodesRegenDescription")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={passwordRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Regenerate backup codes"
+      title={t("accountBackupCodesRegenTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -641,20 +655,22 @@ const RegenerateCodesDialog = ({
             <PasswordField
               autoComplete="current-password"
               field={field}
-              label="Current password"
+              label={t("accountCurrentPasswordLabel")}
               ref={passwordRef}
             />
           )}
         </form.Field>
-        <RecentSignInDisclosure action="Regenerating backup codes" />
+        <RecentSignInDisclosure
+          action={t("accountBackupCodesRegenActionName")}
+        />
         {error && error.code === RECENT_SIGN_IN_REQUIRED ? (
-          <RecentSignInErrorBanner message={authErrorMessage(error)} />
+          <RecentSignInErrorBanner message={authErrorMessage(error, t)} />
         ) : null}
         {error && error.code !== RECENT_SIGN_IN_REQUIRED ? (
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={authErrorMessage(error)}
+            title={authErrorMessage(error, t)}
             variant="error"
           />
         ) : null}
@@ -662,7 +678,7 @@ const RegenerateCodesDialog = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={UNREACHABLE_MESSAGE}
+            title={t("authErrorUnreachable")}
             variant="error"
           />
         ) : null}
@@ -684,6 +700,7 @@ const DisableTwoFactorDialog = ({
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onDisabled: () => void;
 }) => {
+  const t = useT("homeAuth");
   const formId = useId();
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -725,9 +742,9 @@ const DisableTwoFactorDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Disable two-factor"
+      actionLabel={t("accountDisableTwoFactorAction")}
       busy={disable.isPending}
-      description="Your account will only require a password or magic link to sign in. Organization owners are notified when two-factor is turned off."
+      description={t("accountDisableTwoFactorDescription")}
       destructive
       finalFocus={finalFocus}
       formId={formId}
@@ -735,7 +752,7 @@ const DisableTwoFactorDialog = ({
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Disable two-factor authentication"
+      title={t("accountDisableTwoFactorTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -748,20 +765,22 @@ const DisableTwoFactorDialog = ({
             <PasswordField
               autoComplete="current-password"
               field={field}
-              label="Current password"
+              label={t("accountCurrentPasswordLabel")}
               ref={passwordRef}
             />
           )}
         </form.Field>
-        <RecentSignInDisclosure action="Disabling two-factor authentication" />
+        <RecentSignInDisclosure
+          action={t("accountDisableTwoFactorActionName")}
+        />
         {error && error.code === RECENT_SIGN_IN_REQUIRED ? (
-          <RecentSignInErrorBanner message={authErrorMessage(error)} />
+          <RecentSignInErrorBanner message={authErrorMessage(error, t)} />
         ) : null}
         {error && error.code !== RECENT_SIGN_IN_REQUIRED ? (
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={authErrorMessage(error)}
+            title={authErrorMessage(error, t)}
             variant="error"
           />
         ) : null}
@@ -769,7 +788,7 @@ const DisableTwoFactorDialog = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={UNREACHABLE_MESSAGE}
+            title={t("authErrorUnreachable")}
             variant="error"
           />
         ) : null}
@@ -783,6 +802,8 @@ const TwoFactorTab = ({
 }: {
   readonly returnTo?: string | undefined;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const account = useAccount();
   const toasts = useConfirmationToast();
 
@@ -884,7 +905,7 @@ const TwoFactorTab = ({
             ref={returnLinkRef}
             variant="primary"
           >
-            Return to organization
+            {t("accountReturnToOrg")}
           </LinkButton>
         </div>
       );
@@ -894,13 +915,13 @@ const TwoFactorTab = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title="Two-factor authentication is enabled, but Mailquilt couldn’t refresh your session."
+            title={t("accountSessionSyncFailedBanner")}
             variant="error"
           />
           <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
             <BusyButton
               busy={syncSession.isPending}
-              busyLabel="Refreshing session…"
+              busyLabel={t("accountSessionSyncRetryBusy")}
               className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
               onBlur={() => {
                 retryFocusedRef.current = false;
@@ -916,7 +937,7 @@ const TwoFactorTab = ({
               type="button"
               variant="primary"
             >
-              Retry session refresh
+              {t("accountSessionSyncRetry")}
             </BusyButton>
             <Button
               className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
@@ -926,7 +947,7 @@ const TwoFactorTab = ({
               type="button"
               variant="secondary"
             >
-              Reload and return
+              {t("accountReloadAndReturn")}
             </Button>
           </div>
         </div>
@@ -936,12 +957,12 @@ const TwoFactorTab = ({
         <div className="flex flex-wrap items-center gap-2">
           <BusyButton
             busy
-            busyLabel="Confirming session…"
+            busyLabel={t("accountReturnToOrgBusy")}
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
             type="button"
             variant="primary"
           >
-            Return to organization
+            {t("accountReturnToOrg")}
           </BusyButton>
         </div>
       );
@@ -952,13 +973,13 @@ const TwoFactorTab = ({
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
-          title="Two-factor authentication is enabled, but Mailquilt couldn’t refresh your session."
+          title={t("accountSessionSyncFailedBanner")}
           variant="error"
         />
         <div className="flex flex-wrap items-center gap-2">
           <BusyButton
             busy={syncSession.isPending}
-            busyLabel="Refreshing session…"
+            busyLabel={t("accountSessionSyncRetryBusy")}
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
             onBlur={() => {
               retryFocusedRef.current = false;
@@ -974,7 +995,7 @@ const TwoFactorTab = ({
             type="button"
             variant="secondary"
           >
-            Retry session refresh
+            {t("accountSessionSyncRetry")}
           </BusyButton>
         </div>
       </div>
@@ -998,14 +1019,14 @@ const TwoFactorTab = ({
             </div>
           ) : null}
           <SettingsSection
-            about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
-            title="Two-factor authentication"
+            about={t("accountTwoFactorEnabledAbout")}
+            title={t("accountTwoFactorTitle")}
           >
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
-                <SquareChip>Enabled</SquareChip>
+                <SquareChip>{tCommon("enabled")}</SquareChip>
                 <span className="text-base font-medium text-kumo-strong">
-                  Authenticator app active
+                  {t("accountAuthAppActive")}
                 </span>
               </div>
               {returnToSection}
@@ -1017,7 +1038,7 @@ const TwoFactorTab = ({
                   type="button"
                   variant="secondary"
                 >
-                  Regenerate backup codes
+                  {t("accountBackupCodesRegenButton")}
                 </Button>
                 <Button
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
@@ -1026,7 +1047,7 @@ const TwoFactorTab = ({
                   type="button"
                   variant="secondary-destructive"
                 >
-                  Disable two-factor
+                  {t("accountDisableTwoFactorAction")}
                 </Button>
               </div>
             </div>
@@ -1049,7 +1070,7 @@ const TwoFactorTab = ({
         onExited={regenDialog.handleExited}
         onGenerated={(codes) => {
           setRevealedCodes(codes);
-          toasts.add({ title: "Generated new backup codes" });
+          toasts.add({ title: t("accountBackupCodesRegenToast") });
         }}
         onOpenChange={regenDialog.handleOpenChange}
         open={regenDialog.open}
@@ -1062,7 +1083,7 @@ const TwoFactorTab = ({
           setRevealedCodes(null);
           setSyncFailed(false);
           syncSession.reset();
-          toasts.add({ title: "Disabled two-factor authentication" });
+          toasts.add({ title: t("accountDisableTwoFactorToast") });
         }}
         onExited={disableDialog.handleExited}
         onOpenChange={disableDialog.handleOpenChange}
@@ -1073,6 +1094,8 @@ const TwoFactorTab = ({
 };
 
 const SessionsTab = () => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const account = useAccount();
   const toasts = useConfirmationToast();
   const queryClient = useQueryClient();
@@ -1128,11 +1151,11 @@ const SessionsTab = () => {
       }
     },
     onError: (error) => {
-      revokeProblem.show({ title: sessionRevokeErrorMessage(error) });
+      revokeProblem.show({ title: sessionRevokeErrorMessage(error, t) });
     },
     onSuccess: () => {
       revokeProblem.clear();
-      toasts.add({ title: "Revoked session" });
+      toasts.add({ title: t("accountRevokeSessionToast") });
       sessionsHeadingRef.current?.focus();
       void queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
     },
@@ -1157,14 +1180,14 @@ const SessionsTab = () => {
     },
     onError: (error) => {
       if (!revokeOthersOpenRef.current) {
-        revokeProblem.show({ title: sessionRevokeErrorMessage(error) });
+        revokeProblem.show({ title: sessionRevokeErrorMessage(error, t) });
       }
     },
     onSuccess: () => {
       revokeProblem.clear();
       revokeOthersFinalFocusRef.current = sessionsHeadingRef.current;
       revokeOthersDialog.setOpen(false);
-      toasts.add({ title: "Revoked all other sessions" });
+      toasts.add({ title: t("accountRevokeOtherSessionsToast") });
       sessionsHeadingRef.current?.focus();
       void queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
     },
@@ -1207,7 +1230,7 @@ const SessionsTab = () => {
   if (loadingFirstTime(sessionsQuery)) {
     return (
       <div className="flex justify-center py-10">
-        <output aria-label="Loading active sessions">
+        <output aria-label={t("accountActiveSessionsLoading")}>
           <PatchLoader />
         </output>
       </div>
@@ -1219,13 +1242,13 @@ const SessionsTab = () => {
     sessionsQuery.data === undefined
   ) {
     return (
-      <TableRegion label="Active sessions">
+      <TableRegion label={t("accountActiveSessionsHeading")}>
         <LoadFailed
           onRetry={() => {
             void sessionsQuery.refetch();
           }}
           retrying={sessionsQuery.isFetching}
-          title="Active sessions didn’t load"
+          title={t("accountActiveSessionsLoadFailed")}
         />
       </TableRegion>
     );
@@ -1240,10 +1263,10 @@ const SessionsTab = () => {
 
   if (sessions.length === 0) {
     return (
-      <TableRegion label="Active sessions">
+      <TableRegion label={t("accountActiveSessionsHeading")}>
         <EmptyState
-          description="No active sessions were found for your account."
-          title="No active sessions"
+          description={t("accountActiveSessionsEmptyDescription")}
+          title={t("accountActiveSessionsEmptyTitle")}
         />
       </TableRegion>
     );
@@ -1252,11 +1275,11 @@ const SessionsTab = () => {
   return (
     <div className="flex flex-col gap-4">
       <h2 className="sr-only" ref={sessionsHeadingRef} tabIndex={-1}>
-        Active sessions
+        {t("accountActiveSessionsHeading")}
       </h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-kumo-subtle">
-          Devices currently signed in to {account.email}.
+          {t("accountActiveSessionsIntro", { email: account.email })}
         </p>
         {hasOtherSessions ? (
           <BusyButton
@@ -1264,7 +1287,7 @@ const SessionsTab = () => {
               (revokingAny && !revokeOthers.isPending) || undefined
             }
             busy={revokeOthers.isPending}
-            busyLabel="Revoking…"
+            busyLabel={t("accountRevokingBusy")}
             onClick={() => {
               if (revokingAny) {
                 return;
@@ -1280,7 +1303,7 @@ const SessionsTab = () => {
             type="button"
             variant="secondary"
           >
-            Revoke other sessions
+            {t("accountRevokeOtherSessionsAction")}
           </BusyButton>
         ) : null}
       </div>
@@ -1289,6 +1312,7 @@ const SessionsTab = () => {
           {sessions.map((session) => {
             const isCurrent = session.token === currentToken;
             const lastActive = formatTimestamp(session.updatedAt);
+            const deviceLabel = describeUserAgent(session.userAgent, t);
 
             const revoking =
               revokeOne.isPending && revokeOne.variables === session.token;
@@ -1300,13 +1324,17 @@ const SessionsTab = () => {
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-base font-medium break-words text-kumo-strong">
-                    {describeUserAgent(session.userAgent)}
+                    {deviceLabel}
                   </span>
                   <span className="text-xs break-words text-kumo-subtle">
                     {[
-                      session.ipAddress ?? "Unknown IP",
-                      `Signed in ${formatTimestamp(session.createdAt)}`,
-                      lastActive === "" ? null : `Last active ${lastActive}`,
+                      session.ipAddress ?? t("accountUnknownIp"),
+                      t("accountSignedInAt", {
+                        when: formatTimestamp(session.createdAt),
+                      }),
+                      lastActive === ""
+                        ? null
+                        : t("accountLastActiveAt", { when: lastActive }),
                     ]
                       .filter(Boolean)
                       .join(", ")}
@@ -1314,25 +1342,27 @@ const SessionsTab = () => {
                 </div>
                 {isCurrent ? (
                   <span className="text-xs text-kumo-subtle">
-                    Current session
+                    {t("accountCurrentSession")}
                   </span>
                 ) : (
                   <BusyButton
                     aria-disabled={(revokingAny && !revoking) || undefined}
                     aria-label={
                       revoking
-                        ? `Revoking ${describeUserAgent(session.userAgent)}`
-                        : `Revoke ${describeUserAgent(session.userAgent)}`
+                        ? t("accountRevokingDeviceAria", {
+                            device: deviceLabel,
+                          })
+                        : t("accountRevokeDeviceAria", { device: deviceLabel })
                     }
                     busy={revoking}
-                    busyLabel="Revoking…"
+                    busyLabel={t("accountRevokingBusy")}
                     className="max-sm:h-11 max-sm:px-3 max-sm:text-base pointer-coarse:h-11 pointer-coarse:px-3 pointer-coarse:text-base"
                     onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"
                     variant="secondary"
                   >
-                    Revoke
+                    {tCommon("revoke")}
                   </BusyButton>
                 )}
               </div>
@@ -1341,9 +1371,11 @@ const SessionsTab = () => {
         </div>
       </LayerCard>
       <ActionDialog
-        actionLabel="Revoke other sessions"
+        actionLabel={t("accountRevokeOtherSessionsAction")}
         busy={revokeOthers.isPending}
-        description={`Every other device signed in to ${account.email} will be signed out immediately. Your current session will stay active.`}
+        description={t("accountRevokeOtherSessionsDescription", {
+          email: account.email,
+        })}
         destructive
         finalFocus={revokeOthersFinalFocusRef}
         formId={revokeOthersFormId}
@@ -1357,7 +1389,7 @@ const SessionsTab = () => {
           revokeOthersDialog.handleOpenChange(nextOpen);
         }}
         open={revokeOthersDialog.open}
-        title="Revoke other sessions"
+        title={t("accountRevokeOtherSessionsTitle")}
       >
         <form
           className="flex flex-col gap-3"
@@ -1371,7 +1403,7 @@ const SessionsTab = () => {
             <Banner
               icon={<WarningCircleIcon />}
               role="alert"
-              title={sessionRevokeErrorMessage(revokeOthers.error)}
+              title={sessionRevokeErrorMessage(revokeOthers.error, t)}
               variant="error"
             />
           ) : null}

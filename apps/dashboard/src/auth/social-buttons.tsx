@@ -2,13 +2,13 @@ import { Banner } from "@cloudflare/kumo";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
   authClient,
   authErrorMessage,
   turnstileFetchOptions,
-  UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
 
 export interface SocialProvidersCapability {
@@ -69,23 +69,28 @@ const SocialProviderButton = ({
   readonly mark: React.ReactNode;
   readonly onSelect: (provider: "github" | "google") => void;
   readonly provider: "github" | "google";
-}) => (
-  <BusyButton
-    aria-disabled={
-      disabled || (activeProvider !== null && activeProvider !== provider)
-    }
-    aria-label={compact ? `Continue with ${label}` : undefined}
-    busy={activeProvider === provider}
-    busyLabel="Continuing…"
-    className="w-full justify-center gap-2.5 max-sm:h-11 pointer-coarse:h-11"
-    onClick={() => onSelect(provider)}
-    type="button"
-    variant="secondary"
-  >
-    {mark}
-    {compact ? label : `Continue with ${label}`}
-  </BusyButton>
-);
+}) => {
+  const t = useT("homeAuth");
+  const continueWith = t("authSocialContinueWith", { provider: label });
+
+  return (
+    <BusyButton
+      aria-disabled={
+        disabled || (activeProvider !== null && activeProvider !== provider)
+      }
+      aria-label={compact ? continueWith : undefined}
+      busy={activeProvider === provider}
+      busyLabel={t("authSocialContinuingBusy")}
+      className="w-full justify-center gap-2.5 max-sm:h-11 pointer-coarse:h-11"
+      onClick={() => onSelect(provider)}
+      type="button"
+      variant="secondary"
+    >
+      {mark}
+      {compact ? label : continueWith}
+    </BusyButton>
+  );
+};
 
 /**
  * Shared Google and GitHub OAuth sign-in buttons, used on Sign in, Sign up,
@@ -95,7 +100,7 @@ export const SocialButtons = ({
   callbackURL = "/",
   compact = false,
   disabled = false,
-  dividerLabel = "or with email",
+  dividerLabel,
   errorCallbackURL = "/sign-in",
   onPendingChange,
   onRequireTurnstile,
@@ -118,6 +123,9 @@ export const SocialButtons = ({
   readonly turnstileSiteKey: string | null | undefined;
   readonly turnstileToken: string | null;
 }) => {
+  const t = useT("homeAuth");
+  const resolvedDividerLabel = dividerLabel ?? t("authSocialDivider");
+
   const social = useMutation({
     mutationFn: (input: {
       readonly provider: "github" | "google";
@@ -170,7 +178,7 @@ export const SocialButtons = ({
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
-          title={authErrorMessage(social.data.error)}
+          title={authErrorMessage(social.data.error, t)}
           variant="error"
         />
       ) : null}
@@ -178,7 +186,7 @@ export const SocialButtons = ({
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
-          title={UNREACHABLE_MESSAGE}
+          title={t("authErrorUnreachable")}
           variant="error"
         />
       ) : null}
@@ -212,7 +220,7 @@ export const SocialButtons = ({
       </div>
       <div className="flex items-center gap-3 text-xs text-kumo-subtle">
         <span className="h-px flex-1 bg-kumo-line" />
-        <span>{dividerLabel}</span>
+        <span>{resolvedDividerLabel}</span>
         <span className="h-px flex-1 bg-kumo-line" />
       </div>
     </div>

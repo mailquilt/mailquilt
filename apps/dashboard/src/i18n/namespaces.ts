@@ -4,6 +4,8 @@ import { enAudience } from "./locales/en/audience.ts";
 import type { AudienceMessages } from "./locales/en/audience.ts";
 import { enCommon } from "./locales/en/common.ts";
 import type { CommonMessages } from "./locales/en/common.ts";
+import { enHomeAuth } from "./locales/en/home-auth.ts";
+import type { HomeAuthMessages } from "./locales/en/home-auth.ts";
 import { enSending } from "./locales/en/sending.ts";
 import type { SendingMessages } from "./locales/en/sending.ts";
 import { enShell } from "./locales/en/shell.ts";
@@ -13,13 +15,15 @@ import type { ShellMessages } from "./locales/en/shell.ts";
  * Registered dashboard i18n namespaces.
  *
  * Wave 3 feature extractions append disjoint namespaces here (such as
- * `"audience"`, `"sending"`, and `"settings"`) alongside their lazy loaders.
+ * `"homeAuth"`, `"audience"`, `"sending"`, and `"settings"`) alongside their
+ * lazy loaders.
  */
 export const I18N_NAMESPACES = [
   "common",
   "shell",
   "account",
   "audience",
+  "homeAuth",
   "sending",
 ] as const;
 
@@ -30,6 +34,7 @@ export const EN_BASE_CATALOGS = {
   account: enAccount,
   audience: enAudience,
   common: enCommon,
+  homeAuth: enHomeAuth,
   sending: enSending,
   shell: enShell,
 } as const;
@@ -38,6 +43,7 @@ export interface NamespaceMessagesMap {
   readonly account: AccountMessages;
   readonly audience: AudienceMessages;
   readonly common: CommonMessages;
+  readonly homeAuth: HomeAuthMessages;
   readonly sending: SendingMessages;
   readonly shell: ShellMessages;
 }

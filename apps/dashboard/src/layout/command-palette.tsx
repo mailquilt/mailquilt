@@ -36,6 +36,8 @@ import { useLists } from "../audience/audience-api.ts";
 import { formatCount } from "../audience/format.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { CampaignStatusLabel } from "../campaigns/campaign-status.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import {
   CreditCardIcon,
   FileArrowUpIcon,
@@ -163,7 +165,8 @@ const collectFailedResources = (
     readonly contactsError: boolean;
     readonly listsError: boolean;
     readonly templatesError: boolean;
-  }
+  },
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   if (!runLive) {
     return [];
@@ -172,19 +175,19 @@ const collectFailedResources = (
   const failed: string[] = [];
 
   if (states.campaignsError) {
-    failed.push("campaigns");
+    failed.push(t("layoutCommandPaletteResourceCampaigns"));
   }
 
   if (states.contactsError) {
-    failed.push("contacts");
+    failed.push(t("layoutCommandPaletteResourceContacts"));
   }
 
   if (states.listsError) {
-    failed.push("lists");
+    failed.push(t("layoutCommandPaletteResourceLists"));
   }
 
   if (states.templatesError) {
-    failed.push("templates");
+    failed.push(t("layoutCommandPaletteResourceTemplates"));
   }
 
   return failed;
@@ -203,10 +206,12 @@ const useLiveCommandSearch = ({
   enabled,
   organizationId,
   searchQuery,
+  t,
 }: {
   readonly enabled: boolean;
   readonly organizationId: OrganizationId | null;
   readonly searchQuery: string;
+  readonly t: NamespaceTranslator<"homeAuth">;
 }) => {
   const runLive = enabled && organizationId !== null && searchQuery !== "";
   const activeQuery = runLive ? searchQuery : "";
@@ -293,12 +298,16 @@ const useLiveCommandSearch = ({
       .slice(0, MAX_RESULTS_PER_GROUP);
   }, [lists.data, normalized, runLive]);
 
-  const failedResources = collectFailedResources(runLive, {
-    campaignsError: campaigns.isError,
-    contactsError: contacts.isError,
-    listsError: lists.isError,
-    templatesError: templates.isError,
-  });
+  const failedResources = collectFailedResources(
+    runLive,
+    {
+      campaignsError: campaigns.isError,
+      contactsError: contacts.isError,
+      listsError: lists.isError,
+      templatesError: templates.isError,
+    },
+    t
+  );
 
   const isLoading =
     runLive &&
@@ -317,43 +326,56 @@ const useLiveCommandSearch = ({
   } satisfies LiveSearchResults;
 };
 
-const formatFailedResourcesNote = (failed: readonly string[]) => {
+const formatFailedResourcesNote = (
+  failed: readonly string[],
+  t: NamespaceTranslator<"homeAuth">
+) => {
   if (failed.length === 0) {
     return null;
   }
 
   if (failed.length === 1) {
-    return `Couldn’t search ${failed[0]} right now.`;
+    return t("layoutCommandPaletteFailedOne", { resource: failed[0] ?? "" });
   }
 
   const leading = failed.slice(0, -1).join(", ");
-  const trailing = failed.at(-1);
+  const trailing = failed.at(-1) ?? "";
 
-  return `Couldn’t search ${leading} or ${trailing} right now.`;
+  return t("layoutCommandPaletteFailedMany", { leading, trailing });
 };
 
 const formatLiveAnnouncement = ({
   isSearching,
   optionCount,
+  t,
   trimmedQuery,
 }: {
   readonly isSearching: boolean;
   readonly optionCount: number;
+  readonly t: NamespaceTranslator<"homeAuth">;
   readonly trimmedQuery: string;
 }) => {
   if (trimmedQuery === "") {
-    return `${optionCount} commands available`;
+    return t("layoutCommandPaletteAnnounceAvailable", { count: optionCount });
   }
 
   if (optionCount === 0 && isSearching) {
-    return "Searching campaigns, lists, templates, and contacts";
+    return t("layoutCommandPaletteAnnounceSearching");
   }
 
   if (optionCount === 0) {
-    return `No matches for ${trimmedQuery}`;
+    return t("layoutCommandPaletteAnnounceNoMatches", { query: trimmedQuery });
   }
 
-  return `${optionCount} ${optionCount === 1 ? "result" : "results"} for ${trimmedQuery}`;
+  return optionCount === 1
+    ? t("layoutCommandPaletteAnnounceResultOne", {
+        count: optionCount,
+        query: trimmedQuery,
+      })
+    : t("layoutCommandPaletteAnnounceResultMany", {
+        count: optionCount,
+        query: trimmedQuery,
+      });
 };
 
 interface PaletteNavigationCallbacks {
@@ -385,14 +407,16 @@ interface PaletteNavigationCallbacks {
 
 const buildLiveSearchGroups = (
   liveSearch: LiveSearchResults,
-  callbacks: PaletteNavigationCallbacks
+  callbacks: PaletteNavigationCallbacks,
+  tShell: NamespaceTranslator<"shell">,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   const groups: PaletteGroup[] = [];
 
   if (liveSearch.campaigns.length > 0) {
     groups.push({
       id: "campaigns",
-      label: "Campaigns",
+      label: tShell("navCampaigns"),
       options: liveSearch.campaigns.map((campaign) => ({
         icon: <MegaphoneIcon className="size-4" />,
         id: `campaign:${campaign.id}`,
@@ -407,7 +431,7 @@ const buildLiveSearchGroups = (
   if (liveSearch.contacts.length > 0) {
     groups.push({
       id: "contacts",
-      label: "Contacts",
+      label: tShell("navContacts"),
       options: liveSearch.contacts.map((contact) => ({
         icon: <UsersIcon className="size-4" />,
         id: `contact:${contact.id}`,
@@ -423,12 +447,14 @@ const buildLiveSearchGroups = (
   if (liveSearch.lists.length > 0) {
     groups.push({
       id: "lists",
-      label: "Lists",
+      label: tShell("navLists"),
       options: liveSearch.lists.map((list) => ({
         icon: <ListBulletsIcon className="size-4" />,
         id: `list:${list.id}`,
         label: list.name,
-        meta: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+        meta: t("layoutCommandPaletteListSubscribed", {
+          count: formatCount(list.subscriptions.subscribed),
+        }),
         onSelect: () => callbacks.openList(list.id),
         showEnterWhenActive: true,
       })),
@@ -438,7 +464,7 @@ const buildLiveSearchGroups = (
   if (liveSearch.templates.length > 0) {
     groups.push({
       id: "templates",
-      label: "Templates",
+      label: tShell("navTemplates"),
       options: liveSearch.templates.map((template) => ({
         icon: <LayoutIcon className="size-4" />,
         id: `template:${template.id}`,
@@ -458,7 +484,9 @@ const buildLiveSearchGroups = (
 
 const buildQuickActionOptions = (
   canCreate: boolean,
-  callbacks: PaletteNavigationCallbacks
+  callbacks: PaletteNavigationCallbacks,
+  tShell: NamespaceTranslator<"shell">,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   if (!canCreate) {
     return EMPTY_OPTIONS;
@@ -468,30 +496,30 @@ const buildQuickActionOptions = (
     {
       icon: <PlusIcon className="size-4" />,
       id: "action:new-campaign",
-      keywords: "create draft email compose send",
-      label: "New campaign",
+      keywords: "new campaign create draft email compose send",
+      label: tShell("navNewCampaign"),
       onSelect: () => callbacks.openRoute("/campaigns/new"),
       shortcut: ["C"],
     },
     {
       icon: <LayoutIcon className="size-4" />,
       id: "action:new-template",
-      keywords: "create design email layout",
-      label: "New template",
+      keywords: "new template create design email layout",
+      label: t("layoutCommandPaletteNewTemplate"),
       onSelect: () => callbacks.openRoute("/templates/new"),
     },
     {
       icon: <FlowchartIcon className="size-4" />,
       id: "action:new-automation",
-      keywords: "create workflow sequence drip trigger",
-      label: "New automation",
+      keywords: "new automation create workflow sequence drip trigger",
+      label: t("layoutCommandPaletteNewAutomation"),
       onSelect: callbacks.openNewAutomation,
     },
     {
       icon: <FileArrowUpIcon className="size-4" />,
       id: "action:import-contacts",
-      keywords: "csv upload subscribers audience",
-      label: "Import contacts",
+      keywords: "import contacts csv upload subscribers audience",
+      label: t("layoutCommandPaletteImportContacts"),
       onSelect: () => callbacks.openRoute("/contacts/import"),
     },
   ] satisfies readonly PaletteOption[];
@@ -501,17 +529,21 @@ const buildNavigationOptions = ({
   callbacks,
   hasOrganization,
   isHosted,
+  tCommon,
+  tShell,
 }: {
   readonly callbacks: PaletteNavigationCallbacks;
   readonly hasOrganization: boolean;
   readonly isHosted: boolean;
+  readonly tCommon: NamespaceTranslator<"common">;
+  readonly tShell: NamespaceTranslator<"shell">;
 }) => {
   const items: PaletteOption[] = [
     {
       icon: <HouseIcon className="size-4" />,
       id: "nav:home",
-      keywords: "dashboard overview start",
-      label: "Home",
+      keywords: "home dashboard overview start",
+      label: tShell("navHome"),
       onSelect: () => callbacks.openRoute("/"),
       shortcut: ["G", "H"],
     },
@@ -525,69 +557,69 @@ const buildNavigationOptions = ({
     {
       icon: <MegaphoneIcon className="size-4" />,
       id: "nav:campaigns",
-      keywords: "broadcasts newsletters",
-      label: "Campaigns",
+      keywords: "campaigns broadcasts newsletters",
+      label: tShell("navCampaigns"),
       onSelect: () => callbacks.openRoute("/campaigns"),
       shortcut: ["G", "C"],
     },
     {
       icon: <FlowchartIcon className="size-4" />,
       id: "nav:automations",
-      keywords: "workflows sequences drips",
-      label: "Automations",
+      keywords: "automations workflows sequences drips",
+      label: tShell("navAutomations"),
       onSelect: () => callbacks.openRoute("/automations"),
       shortcut: ["G", "A"],
     },
     {
       icon: <PaperPlaneTiltIcon className="size-4" />,
       id: "nav:transactional",
-      keywords: "api emails messages logs",
-      label: "Transactional",
+      keywords: "transactional api emails messages logs",
+      label: tShell("navTransactional"),
       onSelect: () => callbacks.openRoute("/transactional"),
     },
     {
       icon: <UsersIcon className="size-4" />,
       id: "nav:contacts",
-      keywords: "subscribers audience people",
-      label: "Contacts",
+      keywords: "contacts subscribers audience people",
+      label: tShell("navContacts"),
       onSelect: () => callbacks.openRoute("/contacts"),
       shortcut: ["G", "O"],
     },
     {
       icon: <ListBulletsIcon className="size-4" />,
       id: "nav:lists",
-      keywords: "audience subscriptions",
-      label: "Lists",
+      keywords: "lists audience subscriptions",
+      label: tShell("navLists"),
       onSelect: () => callbacks.openRoute("/lists"),
       shortcut: ["G", "L"],
     },
     {
       icon: <TagIcon className="size-4" />,
       id: "nav:segments",
-      keywords: "filters audience rules",
-      label: "Segments",
+      keywords: "segments filters audience rules",
+      label: tShell("navSegments"),
       onSelect: () => callbacks.openRoute("/segments"),
     },
     {
       icon: <LayoutIcon className="size-4" />,
       id: "nav:templates",
-      keywords: "layouts designs",
-      label: "Templates",
+      keywords: "templates layouts designs",
+      label: tShell("navTemplates"),
       onSelect: () => callbacks.openRoute("/templates"),
       shortcut: ["G", "T"],
     },
     {
       icon: <HardDrivesIcon className="size-4" />,
       id: "nav:providers",
-      keywords: "smtp ses mailgun postmark sendgrid lettermint",
-      label: "Providers",
+      keywords: "providers smtp ses mailgun postmark sendgrid lettermint",
+      label: tShell("navProviders"),
       onSelect: () => callbacks.openRoute("/providers"),
     },
     {
       icon: <GlobeHemisphereWestIcon className="size-4" />,
       id: "nav:domains",
-      keywords: "dns dkim dmarc sending",
-      label: "Domains",
+      keywords: "domains dns dkim dmarc sending",
+      label: tShell("navDomains"),
       onSelect: () => callbacks.openRoute("/domains"),
     }
   );
@@ -596,8 +628,8 @@ const buildNavigationOptions = ({
     items.push({
       icon: <CreditCardIcon className="size-4" />,
       id: "nav:billing",
-      keywords: "plan subscription usage invoices",
-      label: "Billing",
+      keywords: "billing plan subscription usage invoices",
+      label: tCommon("billing"),
       onSelect: () => callbacks.openRoute("/billing"),
     });
   }
@@ -605,8 +637,8 @@ const buildNavigationOptions = ({
   items.push({
     icon: <GearSixIcon className="size-4" />,
     id: "nav:settings",
-    keywords: "organization preferences members api keys webhooks",
-    label: "Settings",
+    keywords: "settings organization preferences members api keys webhooks",
+    label: tCommon("settings"),
     onSelect: () => callbacks.openRoute("/settings"),
     shortcut: ["G", "S"],
   });
@@ -622,6 +654,9 @@ const buildPaletteGroups = ({
   liveSearch,
   normalizedQuery,
   organizations,
+  t,
+  tCommon,
+  tShell,
   trimmedQuery,
 }: {
   readonly active: Organization | null;
@@ -631,22 +666,28 @@ const buildPaletteGroups = ({
   readonly liveSearch: LiveSearchResults;
   readonly normalizedQuery: string;
   readonly organizations: readonly Organization[];
+  readonly t: NamespaceTranslator<"homeAuth">;
+  readonly tCommon: NamespaceTranslator<"common">;
+  readonly tShell: NamespaceTranslator<"shell">;
   readonly trimmedQuery: string;
 }) => {
   const result: PaletteGroup[] = [];
 
   if (trimmedQuery !== "" && active !== null) {
-    result.push(...buildLiveSearchGroups(liveSearch, callbacks));
+    result.push(...buildLiveSearchGroups(liveSearch, callbacks, tShell, t));
   }
 
-  const matchedActions = buildQuickActionOptions(canCreate, callbacks).filter(
-    (item) => matchesLocalQuery(item, normalizedQuery)
-  );
+  const matchedActions = buildQuickActionOptions(
+    canCreate,
+    callbacks,
+    tShell,
+    t
+  ).filter((item) => matchesLocalQuery(item, normalizedQuery));
 
   if (matchedActions.length > 0) {
     result.push({
       id: "quick-actions",
-      label: "Quick actions",
+      label: t("layoutCommandPaletteGroupQuickActions"),
       options: matchedActions,
     });
   }
@@ -655,12 +696,14 @@ const buildPaletteGroups = ({
     callbacks,
     hasOrganization: active !== null,
     isHosted,
+    tCommon,
+    tShell,
   }).filter((item) => matchesLocalQuery(item, normalizedQuery));
 
   if (matchedNavigation.length > 0) {
     result.push({
       id: "navigate",
-      label: "Navigate",
+      label: t("layoutCommandPaletteGroupNavigate"),
       options: matchedNavigation,
     });
   }
@@ -688,7 +731,7 @@ const buildPaletteGroups = ({
           ),
           id: `org:${organization.id}`,
           label: organization.name,
-          meta: isCurrent ? "Current" : undefined,
+          meta: isCurrent ? t("layoutCommandPaletteCurrent") : undefined,
           onSelect: () => callbacks.switchOrganization(organization.id),
           showEnterWhenActive: !isCurrent,
         };
@@ -697,7 +740,7 @@ const buildPaletteGroups = ({
     if (orgOptions.length > 0) {
       result.push({
         id: "organizations",
-        label: "Switch organization",
+        label: t("layoutCommandPaletteGroupSwitchOrg"),
         options: orgOptions,
       });
     }
@@ -788,29 +831,33 @@ const CommandPaletteFooter = ({
   onOpenShortcuts,
 }: {
   readonly onOpenShortcuts: () => void;
-}) => (
-  <div className="flex shrink-0 items-center justify-between gap-4 border-t border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-xs text-kumo-subtle max-sm:hidden">
-    <div className="flex items-center gap-4">
-      <span className="inline-flex items-center gap-1.5">
-        <Keycap value="↑" />
-        <Keycap value="↓" />
-        <span>Navigate</span>
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <Keycap value="↵" />
-        <span>Open</span>
-      </span>
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-4 border-t border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-xs text-kumo-subtle max-sm:hidden">
+      <div className="flex items-center gap-4">
+        <span className="inline-flex items-center gap-1.5">
+          <Keycap value="↑" />
+          <Keycap value="↓" />
+          <span>{t("layoutCommandPaletteFooterNavigate")}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Keycap value="↵" />
+          <span>{t("layoutCommandPaletteFooterOpen")}</span>
+        </span>
+      </div>
+      <button
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md text-xs text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        onClick={onOpenShortcuts}
+        type="button"
+      >
+        <Keycap value="?" />
+        <span>{t("layoutCommandPaletteFooterShortcuts")}</span>
+      </button>
     </div>
-    <button
-      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md text-xs text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-      onClick={onOpenShortcuts}
-      type="button"
-    >
-      <Keycap value="?" />
-      <span>Shortcuts</span>
-    </button>
-  </div>
-);
+  );
+};
 
 const handleOptionNavigationKey = ({
   activeOption,
@@ -878,12 +925,14 @@ const CommandPaletteResultsBody = ({
   readonly showNoMatches: boolean;
   readonly trimmedQuery: string;
 }) => {
+  const t = useT("homeAuth");
+
   if (showCenteredLoading) {
     return (
       <div className="flex min-h-52 flex-1 flex-col items-center justify-center gap-3.5 px-6 py-10 text-center">
         <PatchLoader immediate />
         <p className="text-sm text-kumo-subtle">
-          Searching campaigns, lists, templates, and contacts...
+          {t("layoutCommandPaletteSearching")}
         </p>
       </div>
     );
@@ -895,11 +944,10 @@ const CommandPaletteResultsBody = ({
         <QuiltSlot className="size-9" />
         <div className="space-y-1">
           <p className="text-sm font-semibold text-kumo-strong">
-            No matches for “{trimmedQuery}”
+            {t("layoutCommandPaletteNoMatchesTitle", { query: trimmedQuery })}
           </p>
           <p className="max-w-80 text-xs leading-relaxed text-kumo-subtle">
-            Check the spelling or search by campaign subject, list name, or
-            email address.
+            {t("layoutCommandPaletteNoMatchesHint")}
           </p>
         </div>
         <Button
@@ -909,7 +957,7 @@ const CommandPaletteResultsBody = ({
           type="button"
           variant="secondary"
         >
-          Clear search
+          {t("layoutCommandPaletteClearSearch")}
         </Button>
         {errorNote === null ? null : (
           <p className="text-xs text-kumo-subtle" role="status">
@@ -927,7 +975,7 @@ const CommandPaletteResultsBody = ({
   return (
     <>
       <div
-        aria-label="Search results"
+        aria-label={t("layoutCommandPaletteResultsAria")}
         className="min-h-0 flex-1 divide-y divide-kumo-hairline overflow-y-auto overscroll-contain pb-2"
         id={listboxId}
         ref={listboxRef}
@@ -974,9 +1022,7 @@ const CommandPaletteResultsBody = ({
           {isLiveSearching ? (
             <span className="inline-flex items-center gap-2">
               <PatchLoader size="sm" />
-              <span>
-                Searching campaigns, lists, templates, and contacts...
-              </span>
+              <span>{t("layoutCommandPaletteSearching")}</span>
             </span>
           ) : (
             <span />
@@ -997,6 +1043,9 @@ const CommandPaletteBody = ({
   onOpenShortcuts,
   open,
 }: PaletteContentProps) => {
+  const tCommon = useT("common");
+  const tShell = useT("shell");
+  const t = useT("homeAuth");
   const { organizations, switchTo } = useOrganizations();
   const instanceStatus = useInstanceStatus();
   const isHosted = instanceStatus.data?.hosted === true;
@@ -1018,6 +1067,7 @@ const CommandPaletteBody = ({
     enabled: open && liveSearchEnabled,
     organizationId: active?.id ?? null,
     searchQuery: debouncedQuery,
+    t,
   });
 
   const isLiveSearching =
@@ -1127,6 +1177,9 @@ const CommandPaletteBody = ({
         liveSearch,
         normalizedQuery,
         organizations,
+        t,
+        tCommon,
+        tShell,
         trimmedQuery,
       }),
     [
@@ -1137,6 +1190,9 @@ const CommandPaletteBody = ({
       liveSearch,
       normalizedQuery,
       organizations,
+      t,
+      tCommon,
+      tShell,
       trimmedQuery,
     ]
   );
@@ -1227,11 +1283,12 @@ const CommandPaletteBody = ({
     }
   };
 
-  const errorNote = formatFailedResourcesNote(liveSearch.failedResources);
+  const errorNote = formatFailedResourcesNote(liveSearch.failedResources, t);
 
   const announcement = formatLiveAnnouncement({
     isSearching: isLiveSearching,
     optionCount: flatOptions.length,
+    t,
     trimmedQuery,
   });
 
@@ -1249,7 +1306,7 @@ const CommandPaletteBody = ({
           aria-autocomplete="list"
           aria-controls={hasMountedListbox ? listboxId : undefined}
           aria-expanded={hasMountedListbox}
-          aria-label="Search commands and workspace"
+          aria-label={t("layoutCommandPaletteInputAria")}
           autoComplete="off"
           className="mq-command-input min-w-0 flex-1 border-0 bg-transparent text-base text-kumo-strong outline-none placeholder:text-kumo-placeholder max-sm:text-lg pointer-coarse:text-lg"
           onChange={(event) => {
@@ -1257,7 +1314,7 @@ const CommandPaletteBody = ({
             setActiveIndex(0);
           }}
           onKeyDown={handleInputKeyDown}
-          placeholder="Search campaigns, contacts, lists, templates, or actions..."
+          placeholder={t("layoutCommandPaletteInputPlaceholder")}
           ref={inputRef}
           role="combobox"
           spellCheck={false}
@@ -1265,7 +1322,7 @@ const CommandPaletteBody = ({
           value={query}
         />
         <button
-          aria-label="Close command palette"
+          aria-label={t("layoutCommandPaletteCloseDesktopAria")}
           className="mq-press inline-flex h-6.5 shrink-0 cursor-pointer items-center justify-center rounded-md border border-kumo-line bg-kumo-base px-2 text-xs font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:hidden"
           onClick={onClose}
           type="button"
@@ -1273,7 +1330,7 @@ const CommandPaletteBody = ({
           Esc
         </button>
         <button
-          aria-label="Close search"
+          aria-label={t("layoutCommandPaletteCloseMobileAria")}
           className="mq-press flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-kumo-line text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus sm:hidden"
           onClick={onClose}
           type="button"
@@ -1336,6 +1393,8 @@ const CommandPalette = ({
   open,
   skipRestoreFocusRef,
 }: CommandPaletteProps) => {
+  const t = useT("homeAuth");
+
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -1409,10 +1468,11 @@ const CommandPalette = ({
               className="flex max-h-[min(72vh,560px)] w-full max-w-[580px] flex-col overflow-hidden rounded-xl border border-kumo-line bg-kumo-base shadow-sheet transition duration-150 outline-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0"
               initialFocus={inputRef}
             >
-              <Dialog.Title className="sr-only">Command palette</Dialog.Title>
+              <Dialog.Title className="sr-only">
+                {t("layoutCommandPaletteTitle")}
+              </Dialog.Title>
               <Dialog.Description className="sr-only">
-                Search campaigns, contacts, lists, templates, navigation, and
-                quick actions.
+                {t("layoutCommandPaletteDescription")}
               </Dialog.Description>
               <CommandPaletteBody
                 active={active}
@@ -1464,10 +1524,11 @@ const CommandPalette = ({
               aria-hidden="true"
               className="mx-auto mt-2.5 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
             />
-            <Drawer.Title className="sr-only">Command palette</Drawer.Title>
+            <Drawer.Title className="sr-only">
+              {t("layoutCommandPaletteTitle")}
+            </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Search campaigns, contacts, lists, templates, navigation, and
-              quick actions.
+              {t("layoutCommandPaletteDescription")}
             </Drawer.Description>
             <CommandPaletteBody
               active={active}

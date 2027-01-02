@@ -2,50 +2,60 @@ import { Link } from "@tanstack/react-router";
 
 import { FlyingGeeseQuilt } from "../brand/flying-geese-quilt.tsx";
 import { MailquiltLogo } from "../brand/logo.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CrashPlaceContext } from "./crash-place.ts";
 
 const REPOSITORY_URL = "https://github.com/mailquilt/mailquilt";
 
-const CostLabelAtSesListPrice = () => (
-  <figure className="relative max-w-[26rem] rounded-quilt-label bg-kumo-base px-8 pt-7 pb-7 shadow-quilt-label">
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-[7px] rounded-xs border-2 border-dashed border-(--mq-seam)"
-    />
-    <p className="mb-3.5 font-display text-display font-semibold text-kumo-strong">
-      12,480 contacts.
-      <br />
-      One campaign.
-      <br />
-      <span className="text-(--mq-accent-text)">$1.25 to send it.</span>
-    </p>
-    <figcaption className="text-base text-(--mq-body)">
-      Sent through your own Amazon SES at its list price of $0.10 per 1,000
-      emails. Mailquilt never charges per contact.
-    </figcaption>
-  </figure>
-);
+const CostLabelAtSesListPrice = () => {
+  const t = useT("homeAuth");
 
-const HostedValueLabel = () => (
-  <figure className="relative max-w-[26rem] rounded-quilt-label bg-kumo-base px-8 pt-7 pb-7 shadow-quilt-label">
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-[7px] rounded-xs border-2 border-dashed border-(--mq-seam)"
-    />
-    <p className="mb-3.5 font-display text-display font-semibold text-kumo-strong">
-      Unlimited subscribers.
-      <br />
-      One flat monthly bill.
-      <br />
-      <span className="text-(--mq-accent-text)">$19/mo on Starter.</span>
-    </p>
-    <figcaption className="text-base text-(--mq-body)">
-      Campaigns, automations, and transactional API through Amazon SES,
-      Lettermint (EU), Postmark, Mailgun, SendGrid, or SMTP. Zero sending
-      markup.
-    </figcaption>
-  </figure>
-);
+  return (
+    <figure className="relative max-w-[26rem] rounded-quilt-label bg-kumo-base px-8 pt-7 pb-7 shadow-quilt-label">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-[7px] rounded-xs border-2 border-dashed border-(--mq-seam)"
+      />
+      <p className="mb-3.5 font-display text-display font-semibold text-kumo-strong">
+        {t("layoutAuthCostLine1")}
+        <br />
+        {t("layoutAuthCostLine2")}
+        <br />
+        <span className="text-(--mq-accent-text)">
+          {t("layoutAuthCostLine3")}
+        </span>
+      </p>
+      <figcaption className="text-base text-(--mq-body)">
+        {t("layoutAuthCostCaption")}
+      </figcaption>
+    </figure>
+  );
+};
+
+const HostedValueLabel = () => {
+  const t = useT("homeAuth");
+
+  return (
+    <figure className="relative max-w-[26rem] rounded-quilt-label bg-kumo-base px-8 pt-7 pb-7 shadow-quilt-label">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-[7px] rounded-xs border-2 border-dashed border-(--mq-seam)"
+      />
+      <p className="mb-3.5 font-display text-display font-semibold text-kumo-strong">
+        {t("layoutAuthHostedLine1")}
+        <br />
+        {t("layoutAuthHostedLine2")}
+        <br />
+        <span className="text-(--mq-accent-text)">
+          {t("layoutAuthHostedLine3")}
+        </span>
+      </p>
+      <figcaption className="text-base text-(--mq-body)">
+        {t("layoutAuthHostedCaption")}
+      </figcaption>
+    </figure>
+  );
+};
 
 /**
  * Every signed-out page: one light block, the same one signed-in pages sit
@@ -64,6 +74,9 @@ export const AuthLayout = ({
   footerNote?: React.ReactNode;
   hosted?: boolean;
 }) => {
+  const tShell = useT("shell");
+  const t = useT("homeAuth");
+
   const showFooter =
     (footerNote !== undefined && footerNote !== null) || !hosted;
 
@@ -78,7 +91,7 @@ export const AuthLayout = ({
         <div className="mx-auto flex w-full max-w-auth-form flex-1 flex-col">
           <header>
             <Link
-              aria-label="Mailquilt home"
+              aria-label={tShell("mailquiltHome")}
               className="inline-block rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kumo-focus"
               to="/"
             >
@@ -104,15 +117,17 @@ export const AuthLayout = ({
               {footerNote}
               {hosted ? null : (
                 <p>
-                  Mailquilt is open source.{" "}
+                  {t("layoutAuthOpenSourcePrefix")}
                   <a
                     className="inline-flex min-h-6 items-center underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong"
                     href={REPOSITORY_URL}
                     rel="noopener noreferrer"
                     target="_blank"
                   >
-                    Read the code on GitHub
-                    <span className="sr-only"> (opens in a new tab)</span>
+                    {t("layoutAuthReadCodeOnGitHub")}
+                    <span className="sr-only">
+                      {t("layoutOpensInNewTabSr")}
+                    </span>
                   </a>
                 </p>
               )}

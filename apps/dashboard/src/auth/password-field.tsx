@@ -3,6 +3,7 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { EyeIcon, EyeSlashIcon } from "../icons/icons.tsx";
 
 /**
@@ -14,7 +15,7 @@ export const PasswordField = ({
   className,
   description,
   field,
-  label = "Password",
+  label,
   labelAction,
   ref,
   size,
@@ -30,6 +31,8 @@ export const PasswordField = ({
   ref?: React.Ref<HTMLInputElement>;
   size?: React.ComponentProps<typeof FormField>["size"];
 }) => {
+  const t = useT("homeAuth");
+  const resolvedLabel = label ?? t("authPasswordLabel");
   const [visible, setVisible] = useState(false);
   const Icon = visible ? EyeSlashIcon : EyeIcon;
 
@@ -37,7 +40,9 @@ export const PasswordField = ({
     <FormField
       addon={
         <InputGroup.Button
-          aria-label={`Show ${label.toLowerCase()}`}
+          aria-label={t("authShowFieldAria", {
+            field: resolvedLabel.toLowerCase(),
+          })}
           aria-pressed={visible}
           onClick={() => setVisible((shown) => !shown)}
           variant="ghost"
@@ -49,7 +54,7 @@ export const PasswordField = ({
       className={className}
       description={description}
       field={field}
-      label={label}
+      label={resolvedLabel}
       labelAction={labelAction}
       ref={ref}
       required

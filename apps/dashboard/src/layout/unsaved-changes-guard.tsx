@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { ActionDialog } from "./action-dialog.tsx";
 import { registerLeaveGuard } from "./leave-guard-registry.ts";
 
@@ -173,17 +174,18 @@ export const UnsavedChangesDialog = ({
 }: {
   readonly guard: UnsavedChangesGuard;
 }) => {
+  const t = useT("homeAuth");
   const formId = useId();
   const dialogId = useId();
   const [opening, setOpening] = useState(0);
 
   return (
     <ActionDialog
-      actionLabel="Leave page"
+      actionLabel={t("layoutUnsavedChangesLeave")}
       busy={false}
-      description="You have unsaved changes. If you leave now, your edits will be lost."
+      description={t("layoutUnsavedChangesDescription")}
       destructive
-      dismissLabel="Stay"
+      dismissLabel={t("layoutUnsavedChangesStay")}
       finalFocus={guard.returnFocus}
       formId={formId}
       key={`${dialogId}${opening}`}
@@ -194,7 +196,7 @@ export const UnsavedChangesDialog = ({
         }
       }}
       open={guard.isBlocked}
-      title="Leave without saving?"
+      title={t("layoutUnsavedChangesTitle")}
     >
       <form
         id={formId}

@@ -1,5 +1,6 @@
 import { Banner, Button } from "@cloudflare/kumo";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   InfoIcon,
   WarningCircleIcon,
@@ -64,13 +65,15 @@ export const NoticeBanner = ({
   actions,
   className,
   description,
-  dismissLabel = "Dismiss",
+  dismissLabel,
   icon,
   onDismiss,
   role,
   title,
   variant,
 }: NoticeBannerProps) => {
+  const t = useT("homeAuth");
+  const resolvedDismissLabel = dismissLabel ?? t("layoutDismissAria");
   const hasDescription = description !== undefined;
   const hasActions = actions !== undefined;
   const hasDismiss = onDismiss !== undefined;
@@ -128,7 +131,7 @@ export const NoticeBanner = ({
             className={`col-start-3 row-start-1 -mt-1 -mr-1.5 ${dismissColClass} sm:row-span-2 sm:row-start-1 sm:mt-0 sm:mr-0 sm:self-center`}
           >
             <Button
-              aria-label={dismissLabel}
+              aria-label={resolvedDismissLabel}
               className={`size-8 shrink-0 justify-center px-0 ${isDefault ? "text-kumo-subtle hover:text-kumo-strong" : "text-current"} max-sm:size-9`}
               onClick={onDismiss}
               size="xs"

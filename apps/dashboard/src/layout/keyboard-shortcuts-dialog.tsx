@@ -1,6 +1,7 @@
 import { Dialog } from "@cloudflare/kumo/primitives/dialog";
 import { useRef } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { XIcon } from "../icons/icons.tsx";
 import { isReachableFocusTarget } from "./dialog-helpers.ts";
 import { getActiveShortcuts, isMacPlatform } from "./keyboard-shortcuts.ts";
@@ -71,6 +72,8 @@ const KeyboardShortcutsDialog = ({
   open,
   skipRestoreFocusRef,
 }: KeyboardShortcutsDialogProps) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const isMac = isMacPlatform();
 
@@ -78,6 +81,7 @@ const KeyboardShortcutsDialog = ({
     canCreateCampaign,
     hasOrganization,
     isMac,
+    t,
   });
 
   return (
@@ -106,14 +110,14 @@ const KeyboardShortcutsDialog = ({
             <div className="flex items-start justify-between gap-4 border-b border-kumo-hairline px-6 pt-5 pb-4">
               <div className="min-w-0">
                 <Dialog.Title className="font-display text-display-sm font-semibold text-kumo-strong">
-                  Keyboard shortcuts
+                  {t("layoutShortcutsTitle")}
                 </Dialog.Title>
                 <Dialog.Description className="mt-1 text-sm text-kumo-subtle">
-                  Navigate and create anywhere in Mailquilt.
+                  {t("layoutShortcutsDescription")}
                 </Dialog.Description>
               </div>
               <Dialog.Close
-                aria-label="Close keyboard shortcuts"
+                aria-label={t("layoutShortcutsCloseAria")}
                 className="mq-press flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-kumo-line text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                 ref={closeButtonRef}
               >
@@ -122,17 +126,23 @@ const KeyboardShortcutsDialog = ({
             </div>
 
             <div className="grid grid-cols-1 gap-8 overflow-y-auto px-6 py-5 sm:grid-cols-2">
-              <ShortcutColumn items={navigation} title="Navigation" />
-              <ShortcutColumn items={actions} title="Actions" />
+              <ShortcutColumn
+                items={navigation}
+                title={t("layoutShortcutsNavigationHeading")}
+              />
+              <ShortcutColumn
+                items={actions}
+                title={t("layoutShortcutsActionsHeading")}
+              />
             </div>
 
             <div className="flex items-center justify-between gap-4 border-t border-kumo-hairline bg-kumo-elevated px-6 py-3">
               <p className="text-xs text-kumo-subtle">
-                Shortcuts pause automatically while typing in a text field.
+                {t("layoutShortcutsFooterNote")}
               </p>
               <Dialog.Close className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md text-xs text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
                 <ShortcutKeycap value="Esc" />
-                <span>Close</span>
+                <span>{tCommon("close")}</span>
               </Dialog.Close>
             </div>
           </Dialog.Popup>

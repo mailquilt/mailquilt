@@ -1,6 +1,7 @@
 import { Button, LinkButton } from "@cloudflare/kumo";
 import { useId } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { Breakable } from "./breakable.tsx";
 
@@ -15,12 +16,12 @@ const ACTION_BUTTON_CLASS =
 export const CopyableUrlRow = ({
   ariaLabelledBy,
   breakable = false,
-  copyLabel = "Copy",
+  copyLabel,
   label,
   onCopied,
   onCopyFailed,
   openHref,
-  openLabel = "Open",
+  openLabel,
   url,
 }: {
   readonly ariaLabelledBy?: string | undefined;
@@ -33,6 +34,10 @@ export const CopyableUrlRow = ({
   readonly openLabel?: string;
   readonly url: string;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
+  const resolvedCopyLabel = copyLabel ?? tCommon("copy");
+  const resolvedOpenLabel = openLabel ?? t("layoutCopyableOpen");
   const generatedLabelId = useId();
   const labelId = label === undefined ? undefined : generatedLabelId;
   const urlLabelledBy = ariaLabelledBy ?? labelId;
@@ -87,7 +92,7 @@ export const CopyableUrlRow = ({
             type="button"
             variant="secondary"
           >
-            {copyLabel}
+            {resolvedCopyLabel}
           </Button>
           {openHref === undefined ? null : (
             <LinkButton
@@ -98,8 +103,8 @@ export const CopyableUrlRow = ({
               target="_blank"
               variant="secondary"
             >
-              {openLabel}
-              <span className="sr-only"> (opens in a new tab)</span>
+              {resolvedOpenLabel}
+              <span className="sr-only">{t("layoutOpensInNewTabSr")}</span>
             </LinkButton>
           )}
         </div>

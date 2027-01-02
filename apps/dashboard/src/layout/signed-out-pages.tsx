@@ -1,5 +1,6 @@
 import { useLocation } from "@tanstack/react-router";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { SetupGate, useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthLayout } from "./auth-layout.tsx";
 
@@ -20,41 +21,45 @@ const SignUpLegalFooter = ({
   publicPagesOrigin,
 }: {
   readonly publicPagesOrigin: string;
-}) => (
-  <p className="text-sm text-kumo-subtle">
-    By signing up, you agree to our{" "}
-    <a
-      className={LEGAL_LINK_CLASS}
-      href={`${publicPagesOrigin}/legal/terms`}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      Terms
-      <span className="sr-only"> (opens in a new tab)</span>
-    </a>
-    ,{" "}
-    <a
-      className={LEGAL_LINK_CLASS}
-      href={`${publicPagesOrigin}/legal/privacy`}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      Privacy
-      <span className="sr-only"> (opens in a new tab)</span>
-    </a>
-    , and{" "}
-    <a
-      className={LEGAL_LINK_CLASS}
-      href={`${publicPagesOrigin}/legal/acceptable-use`}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      Acceptable Use
-      <span className="sr-only"> (opens in a new tab)</span>
-    </a>
-    .
-  </p>
-);
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <p className="text-sm text-kumo-subtle">
+      {t("layoutLegalPrefix")}
+      <a
+        className={LEGAL_LINK_CLASS}
+        href={`${publicPagesOrigin}/legal/terms`}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        {t("layoutLegalTerms")}
+        <span className="sr-only">{t("layoutOpensInNewTabSr")}</span>
+      </a>
+      ,{" "}
+      <a
+        className={LEGAL_LINK_CLASS}
+        href={`${publicPagesOrigin}/legal/privacy`}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        {t("layoutLegalPrivacy")}
+        <span className="sr-only">{t("layoutOpensInNewTabSr")}</span>
+      </a>
+      {t("layoutLegalAnd")}
+      <a
+        className={LEGAL_LINK_CLASS}
+        href={`${publicPagesOrigin}/legal/acceptable-use`}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        {t("layoutLegalAcceptableUse")}
+        <span className="sr-only">{t("layoutOpensInNewTabSr")}</span>
+      </a>
+      .
+    </p>
+  );
+};
 
 const SignedOutAuthLayout = ({ children }: { children: React.ReactNode }) => {
   const { pathname } = useLocation();

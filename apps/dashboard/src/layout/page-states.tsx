@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { QuiltSlot } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { AuthHeading, AuthLayout } from "./auth-layout.tsx";
 import { BusyButton } from "./busy-button.tsx";
 import { PatchLoader } from "./empty-state.tsx";
@@ -12,13 +13,17 @@ import { PatchLoader } from "./empty-state.tsx";
  * ink, because every page it leads to is ink around a light block, so the
  * first load never flashes white.
  */
-export const PageLoading = () => (
-  <div className="mq-frame-loading flex min-h-svh items-center justify-center">
-    <output aria-label="Loading">
-      <PatchLoader />
-    </output>
-  </div>
-);
+export const PageLoading = () => {
+  const tCommon = useT("common");
+
+  return (
+    <div className="mq-frame-loading flex min-h-svh items-center justify-center">
+      <output aria-label={tCommon("loading")}>
+        <PatchLoader />
+      </output>
+    </div>
+  );
+};
 
 /**
  * A signed-in page's area while what it needs is still loading. The sidebar
@@ -45,6 +50,8 @@ export const PageLoadFailed = ({
   title: string;
 }) => {
   const stateRef = useRef<HTMLDivElement>(null);
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
 
   // WARNING: runs before React detaches the focused Try again button so focus lands on the replacement page's landmark rather than dropping to document.body.
   useLayoutEffect(() => {
@@ -70,13 +77,13 @@ export const PageLoadFailed = ({
         </div>
         <BusyButton
           busy={retrying}
-          busyLabel="Trying again…"
+          busyLabel={t("layoutTryingAgainBusy")}
           className="w-full justify-center max-sm:h-11"
           onClick={onRetry}
           type="button"
           variant="primary"
         >
-          Try again
+          {tCommon("tryAgain")}
         </BusyButton>
       </div>
     </AuthLayout>

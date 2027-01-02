@@ -2,6 +2,8 @@ import { Banner, Link } from "@cloudflare/kumo";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
@@ -31,25 +33,27 @@ const twoFactorSearch = (next: string | undefined, active: boolean) => {
 const signInDescription = ({
   forInvitation,
   justSetUp,
+  t,
   verified,
 }: {
   readonly forInvitation: boolean;
   readonly justSetUp: boolean;
+  readonly t: NamespaceTranslator<"homeAuth">;
   readonly verified: boolean;
 }) => {
   if (justSetUp) {
-    return "Your admin account is ready. Sign in with it to continue.";
+    return t("authSignInDescriptionJustSetUp");
   }
 
   if (verified) {
-    return "Sign in to set up your organization and start sending.";
+    return t("authSignInDescriptionVerified");
   }
 
   if (forInvitation) {
-    return "Sign in with the email address your invitation was sent to.";
+    return t("authSignInDescriptionInvitation");
   }
 
-  return "Pick up your campaigns where you left them.";
+  return t("authSignInDescriptionDefault");
 };
 
 /**
@@ -69,6 +73,8 @@ export const SignInPage = ({
   readonly twoFactorRedirect?: boolean;
   readonly verified?: boolean;
 }) => {
+  const t = useT("homeAuth");
+
   const {
     authCaptchaProvider,
     hcaptchaSiteKey,
@@ -111,22 +117,25 @@ export const SignInPage = ({
       <AuthHeading
         description={
           twoFactorActive
-            ? "Confirm it’s you to finish signing in."
+            ? t("authSignInDescriptionTwoFactor")
             : signInDescription({
                 forInvitation: next === "/invitations/accept",
                 justSetUp: state.justSetUp === true,
+                t,
                 verified,
               })
         }
       >
-        {twoFactorActive ? "Two-factor verification" : "Sign in"}
+        {twoFactorActive
+          ? t("authSignInTwoFactorHeading")
+          : t("authSignInHeading")}
       </AuthHeading>
       {verified && !twoFactorActive ? (
         <div className="mb-5">
           <Banner
-            description="Your email address is confirmed."
+            description={t("authEmailVerifiedDescription")}
             icon={<CheckIcon />}
-            title="Email verified"
+            title={t("authEmailVerifiedTitle")}
           />
         </div>
       ) : null}
@@ -150,12 +159,12 @@ export const SignInPage = ({
       />
       {signUp === "open" && !twoFactorActive && !verified ? (
         <p className="mt-6 text-center text-base text-kumo-subtle">
-          New to Mailquilt?{" "}
+          {t("authNewToMailquilt")}{" "}
           <Link
             className="inline-flex min-h-6 items-center font-medium"
             href="/sign-up"
           >
-            Create an account
+            {t("authCreateAccountLink")}
           </Link>
         </p>
       ) : null}

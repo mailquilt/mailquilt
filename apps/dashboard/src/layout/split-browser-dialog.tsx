@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { XIcon } from "../icons/icons.tsx";
 import {
   DESKTOP,
@@ -131,6 +132,7 @@ interface SplitBrowserDialogProps {
 
 const DesktopWideLayout = ({
   busy,
+  cancelLabel,
   closeLabel,
   description,
   desktopBody,
@@ -156,7 +158,7 @@ const DesktopWideLayout = ({
   | "railContent"
   | "title"
   | "titleDetail"
->) => (
+> & { readonly cancelLabel: string }) => (
   <div className="flex min-h-0 flex-1">
     <div className="flex min-h-0 w-[256px] shrink-0 flex-col border-r border-kumo-hairline bg-kumo-base">
       <div className="flex h-[60px] shrink-0 items-center justify-between gap-2 border-b border-kumo-hairline px-4">
@@ -212,7 +214,7 @@ const DesktopWideLayout = ({
               <Button className="pointer-coarse:h-11" variant="secondary" />
             }
           >
-            Cancel
+            {cancelLabel}
           </Dialog.Close>
           {desktopFooterAction}
         </div>
@@ -223,6 +225,7 @@ const DesktopWideLayout = ({
 
 const DesktopCompactLayout = ({
   busy,
+  cancelLabel,
   closeLabel,
   compactPicker,
   compactTitleDetail,
@@ -250,7 +253,7 @@ const DesktopCompactLayout = ({
   | "paneTitle"
   | "title"
   | "titleDetail"
->) => {
+> & { readonly cancelLabel: string }) => {
   const headerDetail =
     compactTitleDetail === undefined ? titleDetail : compactTitleDetail;
 
@@ -310,7 +313,7 @@ const DesktopCompactLayout = ({
               <Button className="pointer-coarse:h-11" variant="secondary" />
             }
           >
-            Cancel
+            {cancelLabel}
           </Dialog.Close>
           {desktopFooterAction}
         </div>
@@ -351,6 +354,9 @@ export const SplitBrowserDialog = ({
   title,
   titleDetail,
 }: SplitBrowserDialogProps) => {
+  const tCommon = useT("common");
+  const cancelLabel = tCommon("cancel");
+
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -456,6 +462,7 @@ export const SplitBrowserDialog = ({
               {isWideDesktop ? (
                 <DesktopWideLayout
                   busy={busy}
+                  cancelLabel={cancelLabel}
                   closeLabel={closeLabel}
                   description={description}
                   desktopBody={desktopBody}
@@ -471,6 +478,7 @@ export const SplitBrowserDialog = ({
               ) : (
                 <DesktopCompactLayout
                   busy={busy}
+                  cancelLabel={cancelLabel}
                   closeLabel={closeLabel}
                   compactPicker={compactPicker}
                   compactTitleDetail={compactTitleDetail}
@@ -542,7 +550,7 @@ export const SplitBrowserDialog = ({
                   />
                 }
               >
-                Cancel
+                {cancelLabel}
               </Drawer.Close>
             </div>
           </Drawer.Popup>

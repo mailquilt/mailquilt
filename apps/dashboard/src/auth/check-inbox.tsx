@@ -2,13 +2,12 @@ import { Link, LinkButton } from "@cloudflare/kumo";
 import { VERIFICATION_EMAIL_SUBJECT } from "@repo/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
+import { CaptchaWidget } from "./captcha-widget.tsx";
 import { SendLinkForm } from "./send-link-form.tsx";
 import {
-  LINK_SENT_MESSAGE,
-  SEND_LINK_LABEL,
   useSendVerificationLink,
   verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
@@ -115,6 +114,7 @@ const ResendLink = ({
   readonly email: string;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
   const countdown = useCountdown(RESEND_COOLDOWN_SECONDS);
   const send = useSendVerificationLink();
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -139,10 +139,12 @@ const ResendLink = ({
   let status = "";
 
   if (send.isError) {
-    status = verificationLinkErrorMessage(send.error);
+    status = verificationLinkErrorMessage(send.error, t);
   } else if (send.isSuccess) {
-    status = LINK_SENT_MESSAGE(email);
+    status = t("authSendVerificationLinkSent", { email });
   }
+
+  const sendLabel = t("authSendVerificationLinkButton");
 
   return (
     <div className="flex flex-col gap-2">
@@ -157,7 +159,7 @@ const ResendLink = ({
       ) : null}
       <BusyButton
         busy={send.isPending}
-        busyLabel="Sending…"
+        busyLabel={t("authSendingBusy")}
         className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         disabled={waiting}
         onClick={() => {
@@ -166,7 +168,7 @@ const ResendLink = ({
           }
 
           if (turnstileSiteKey && !turnstileToken) {
-            setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
+            setTurnstileError(t("authCaptchaRequired"));
 
             return;
           }
@@ -199,8 +201,11 @@ const ResendLink = ({
         variant="secondary"
       >
         {waiting
-          ? `${SEND_LINK_LABEL} in ${countdown.remaining}s`
-          : SEND_LINK_LABEL}
+          ? t("authVerificationResendIn", {
+              label: sendLabel,
+              seconds: countdown.remaining,
+            })
+          : sendLabel}
       </BusyButton>
       <output
         className="block min-h-5 text-base wrap-anywhere text-kumo-subtle outline-none"
@@ -222,6 +227,7 @@ const Sent = ({
   readonly email: string;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
   const inbox = inboxFor(email, VERIFICATION_EMAIL_SUBJECT);
 
   return (
@@ -234,7 +240,7 @@ const Sent = ({
           target="_blank"
           variant="primary"
         >
-          Open {inbox.name}
+          {t("authOpenInbox", { inbox: inbox.name })}
         </LinkButton>
       ) : null}
       <ResendLink
@@ -261,49 +267,52 @@ export const CheckInbox = ({
   readonly email: string | undefined;
   readonly onSent: (email: string) => void;
   readonly turnstileSiteKey?: string | null | undefined;
-}) => (
-  <>
-    <AuthHeading
-      description={
-        email ? (
-          <>
-            We sent a link to{" "}
-            <strong className="font-semibold wrap-anywhere text-kumo-strong">
-              {email}
-            </strong>
-            . Open it to finish creating your account. The link works for one
-            hour.
-          </>
-        ) : (
-          "Open the link we sent to finish creating your account. Didn’t get it? Enter your email for a new one."
-        )
-      }
-    >
-      Check your inbox
-    </AuthHeading>
-    {email ? (
-      <Sent
-        captchaProvider={captchaProvider}
-        email={email}
-        turnstileSiteKey={turnstileSiteKey}
-      />
-    ) : (
-      <SendLinkForm
-        captchaProvider={captchaProvider}
-        onSent={onSent}
-        turnstileSiteKey={turnstileSiteKey}
-      />
-    )}
-    <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
-      Not there after a minute? Check your spam and promotions folders, or{" "}
-      <Link
-        className="inline-flex min-h-6 items-center font-medium"
-        href="/sign-up"
-        onClick={clearVerificationEmail}
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <>
+      <AuthHeading
+        description={
+          email ? (
+            <>
+              {t("authCheckInboxDescriptionBeforeEmail")}
+              <strong className="font-semibold wrap-anywhere text-kumo-strong">
+                {email}
+              </strong>
+              {t("authCheckInboxDescriptionAfterEmail")}
+            </>
+          ) : (
+            t("authCheckInboxDescriptionNoEmail")
+          )
+        }
       >
-        use a different address
-      </Link>
-      .
-    </p>
-  </>
-);
+        {t("authCheckInboxHeading")}
+      </AuthHeading>
+      {email ? (
+        <Sent
+          captchaProvider={captchaProvider}
+          email={email}
+          turnstileSiteKey={turnstileSiteKey}
+        />
+      ) : (
+        <SendLinkForm
+          captchaProvider={captchaProvider}
+          onSent={onSent}
+          turnstileSiteKey={turnstileSiteKey}
+        />
+      )}
+      <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
+        {t("authCheckInboxSpamPrefix")}
+        <Link
+          className="inline-flex min-h-6 items-center font-medium"
+          href="/sign-up"
+          onClick={clearVerificationEmail}
+        >
+          {t("authCheckInboxUseDifferentAddress")}
+        </Link>
+        .
+      </p>
+    </>
+  );
+};

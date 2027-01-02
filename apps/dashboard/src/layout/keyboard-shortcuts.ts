@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { EN_BASE_CATALOGS } from "../i18n/namespaces.ts";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { MIN_SM_QUERY } from "./virtual-list.tsx";
 
 const CHORD_TIMEOUT_MS = 1000;
@@ -209,39 +211,56 @@ export const getActiveShortcuts = ({
   canCreateCampaign,
   hasOrganization,
   isMac,
+  t,
 }: {
   readonly canCreateCampaign: boolean;
   readonly hasOrganization: boolean;
   readonly isMac: boolean;
+  readonly t?: NamespaceTranslator<"homeAuth">;
 }) => {
+  const labelOf = (
+    key:
+      | "layoutShortcutsCloseDialog"
+      | "layoutShortcutsGoToAutomations"
+      | "layoutShortcutsGoToCampaigns"
+      | "layoutShortcutsGoToContacts"
+      | "layoutShortcutsGoToHome"
+      | "layoutShortcutsGoToLists"
+      | "layoutShortcutsGoToSettings"
+      | "layoutShortcutsGoToTemplates"
+      | "layoutShortcutsNewCampaign"
+      | "layoutShortcutsOpenPalette"
+      | "layoutShortcutsShowSheet"
+  ) => (t ? t(key) : EN_BASE_CATALOGS.homeAuth[key]);
+
   const navigation: ShortcutDescriptor[] = [
     {
       keys: [isMac ? "⌘" : "Ctrl", "K"],
-      label: "Open command palette",
+      label: labelOf("layoutShortcutsOpenPalette"),
     },
-    { keys: ["G", "H"], label: "Go to Home" },
+    { keys: ["G", "H"], label: labelOf("layoutShortcutsGoToHome") },
   ];
 
   if (hasOrganization) {
     navigation.push(
-      { keys: ["G", "C"], label: "Go to Campaigns" },
-      { keys: ["G", "A"], label: "Go to Automations" },
-      { keys: ["G", "L"], label: "Go to Lists" },
-      { keys: ["G", "T"], label: "Go to Templates" },
-      { keys: ["G", "O"], label: "Go to Contacts" },
-      { keys: ["G", "S"], label: "Go to Settings" }
+      { keys: ["G", "C"], label: labelOf("layoutShortcutsGoToCampaigns") },
+      { keys: ["G", "A"], label: labelOf("layoutShortcutsGoToAutomations") },
+      { keys: ["G", "L"], label: labelOf("layoutShortcutsGoToLists") },
+      { keys: ["G", "T"], label: labelOf("layoutShortcutsGoToTemplates") },
+      { keys: ["G", "O"], label: labelOf("layoutShortcutsGoToContacts") },
+      { keys: ["G", "S"], label: labelOf("layoutShortcutsGoToSettings") }
     );
   }
 
   const actions: ShortcutDescriptor[] = [];
 
   if (hasOrganization && canCreateCampaign) {
-    actions.push({ keys: ["C"], label: "New campaign" });
+    actions.push({ keys: ["C"], label: labelOf("layoutShortcutsNewCampaign") });
   }
 
   actions.push(
-    { keys: ["?"], label: "Show keyboard shortcuts" },
-    { keys: ["Esc"], label: "Close drawer or dialog" }
+    { keys: ["?"], label: labelOf("layoutShortcutsShowSheet") },
+    { keys: ["Esc"], label: labelOf("layoutShortcutsCloseDialog") }
   );
 
   return { actions, navigation };

@@ -45,6 +45,9 @@ import {
 } from "../domains/dns-records.ts";
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import { EN_BASE_CATALOGS } from "../i18n/namespaces.ts";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { PlusIcon, XIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import {
@@ -94,11 +97,6 @@ const OPTIONAL_QUERY_OPTIONS = {
   staleTime: 30_000,
 } as const;
 
-const HOME_DESCRIPTION = "Audience, recent sends, and sending setup.";
-
-const TRANSACTIONAL_HOME_DESCRIPTION =
-  "API sends, delivery rate, and sending setup.";
-
 const LIST_STATUSES = ["subscribed", "pending", "unsubscribed"] as const;
 
 const ROW_LINK =
@@ -112,23 +110,26 @@ const isWhatsNextDismissed = (organizationId: string) =>
 const dismissWhatsNext = (organizationId: string) =>
   writeOrgStorage(organizationId, WHATS_NEXT_STORAGE_PREFIX, "1");
 
-const formatShortAgo = (value: DateTime.Utc) => {
+const formatShortAgo = (
+  value: DateTime.Utc,
+  t: NamespaceTranslator<"homeAuth">
+) => {
   const diff = Math.max(0, Date.now() - DateTime.toEpochMillis(value));
 
   if (diff < MS_PER_MINUTE) {
-    return "Just now";
+    return t("homeJustNow");
   }
 
   if (diff < MS_PER_HOUR) {
-    return `${Math.floor(diff / MS_PER_MINUTE)}m ago`;
+    return t("homeAgoMinutes", { count: Math.floor(diff / MS_PER_MINUTE) });
   }
 
   if (diff < MS_PER_DAY) {
-    return `${Math.floor(diff / MS_PER_HOUR)}h ago`;
+    return t("homeAgoHours", { count: Math.floor(diff / MS_PER_HOUR) });
   }
 
   if (diff < THIRTY_DAYS_MS) {
-    return `${Math.floor(diff / MS_PER_DAY)}d ago`;
+    return t("homeAgoDays", { count: Math.floor(diff / MS_PER_DAY) });
   }
 
   return formatDay(value);
@@ -145,9 +146,6 @@ const listTotalOf = (list: List) =>
 const listShare = (count: number, biggest: number) =>
   `${biggest === 0 ? 0 : (count / biggest) * ONE_HUNDRED}%`;
 
-const plural = (count: number, one: string, many: string) =>
-  `${formatCount(count)} ${count === 1 ? one : many}`;
-
 const deliveryRate = (sent: number, total: number) =>
   total === 0 ? "0%" : `${((sent / total) * ONE_HUNDRED).toFixed(1)}%`;
 
@@ -161,15 +159,22 @@ const RateSummary = ({
   connection,
 }: {
   readonly connection: ProviderConnection;
-}) =>
-  connection.emailsPerMinute === null ? (
-    <Breakable value={connection.from.email} />
-  ) : (
+}) => {
+  const t = useT("homeAuth");
+
+  if (connection.emailsPerMinute === null) {
+    return <Breakable value={connection.from.email} />;
+  }
+
+  return (
     <>
-      {formatCount(connection.emailsPerMinute)} / min,{" "}
+      {t("homeRatePerMinute", {
+        rate: formatCount(connection.emailsPerMinute),
+      })}
       <Breakable value={connection.from.email} />
     </>
   );
+};
 
 const listTailOf = (
   campaign: CampaignSummary,
@@ -194,22 +199,28 @@ const listTailOf = (
   return firstList;
 };
 
-const activeStatusLabel = (status: CampaignSummary["status"]) => {
+const activeStatusLabel = (
+  status: CampaignSummary["status"],
+  t: NamespaceTranslator<"homeAuth">
+) => {
   if (status === "preparing") {
-    return "Preparing";
+    return t("homeCampaignStatusPreparing");
   }
 
   if (status === "sending") {
-    return "Sending";
+    return t("homeCampaignStatusSending");
   }
 
-  return status === "paused" ? "Paused" : "Cancelled";
+  return status === "paused"
+    ? t("homeCampaignStatusPaused")
+    : t("homeCampaignStatusCancelled");
 };
 
 const campaignSubline = (
   campaign: CampaignSummary,
   providerNames: ReadonlyMap<string, string>,
-  listNames: ReadonlyMap<string, string>
+  listNames: ReadonlyMap<string, string>,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   const providerName =
     campaign.providerConnectionId === null
@@ -219,28 +230,31 @@ const campaignSubline = (
   const listTail = listTailOf(campaign, listNames);
 
   if (campaign.status === "scheduled" && campaign.schedule !== null) {
-    const when = `${formatDay(campaign.schedule.at)} at ${formatTime(campaign.schedule.at)}`;
+    const day = formatDay(campaign.schedule.at);
+    const time = formatTime(campaign.schedule.at);
 
     return listTail === undefined
-      ? `Scheduled, ${when}`
-      : `Scheduled, ${when}, ${listTail}`;
+      ? t("homeCampaignSublineScheduled", { day, time })
+      : t("homeCampaignSublineScheduledList", { day, list: listTail, time });
   }
 
   if (campaign.status === "draft") {
-    const created = formatDay(campaign.createdAt);
+    const day = formatDay(campaign.createdAt);
 
     return listTail === undefined
-      ? `Draft, ${created}`
-      : `Draft, ${created}, ${listTail}`;
+      ? t("homeCampaignSublineDraft", { day })
+      : t("homeCampaignSublineDraftList", { day, list: listTail });
   }
 
   if (campaign.status === "sent" && campaign.sentAt !== null) {
-    const sent = `Sent ${formatDay(campaign.sentAt)}`;
+    const day = formatDay(campaign.sentAt);
 
-    return providerName === undefined ? sent : `${sent}, ${providerName}`;
+    return providerName === undefined
+      ? t("homeCampaignSublineSent", { day })
+      : t("homeCampaignSublineSentProvider", { day, provider: providerName });
   }
 
-  const label = activeStatusLabel(campaign.status);
+  const status = activeStatusLabel(campaign.status, t);
 
   const when =
     campaign.sendingStartedAt === null
@@ -248,25 +262,33 @@ const campaignSubline = (
       : formatSince(campaign.sendingStartedAt);
 
   return providerName === undefined
-    ? `${label}, ${when}`
-    : `${label}, ${when}, ${providerName}`;
+    ? t("homeCampaignSublineActive", { status, when })
+    : t("homeCampaignSublineActiveProvider", {
+        provider: providerName,
+        status,
+        when,
+      });
 };
 
 const scheduleSummary = (
   nextScheduled: CampaignOverview["nextScheduled"],
-  draftCount: number
+  draftCount: number,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   if (nextScheduled !== null) {
     return {
       detail: `${formatTime(nextScheduled.schedule.at)}, ${nextScheduled.subject}`,
-      label: "Next scheduled",
+      label: t("homeNextScheduledLabel"),
       value: formatDay(nextScheduled.schedule.at),
     };
   }
 
   return {
-    detail: draftCount === 0 ? "No drafts waiting" : "Ready to edit or send",
-    label: "Drafts",
+    detail:
+      draftCount === 0
+        ? t("homeDraftsDetailEmpty")
+        : t("homeDraftsDetailReady"),
+    label: t("homeDraftsLabel"),
     value: formatCount(draftCount),
   };
 };
@@ -274,52 +296,61 @@ const scheduleSummary = (
 const domainSummary = (
   blockedCount: number,
   totalCount: number,
-  readyCount: number
+  readyCount: number,
+  t: NamespaceTranslator<"homeAuth">
 ) => {
   if (blockedCount > 0) {
-    return `${plural(blockedCount, "domain needs", "domains need")} DNS fixes`;
+    return blockedCount === 1
+      ? t("homeDomainNeedsFixesOne", { count: formatCount(blockedCount) })
+      : t("homeDomainNeedsFixesMany", { count: formatCount(blockedCount) });
   }
 
   if (totalCount === 0) {
-    return "No domains added";
+    return t("homeDomainNoneAdded");
   }
 
   const uncheckedCount = Math.max(0, totalCount - readyCount - blockedCount);
 
   if (uncheckedCount > 0) {
-    return `${plural(uncheckedCount, "domain", "domains")} not checked yet`;
+    return uncheckedCount === 1
+      ? t("homeDomainUncheckedOne", { count: formatCount(uncheckedCount) })
+      : t("homeDomainUncheckedMany", { count: formatCount(uncheckedCount) });
   }
 
-  return "All domains passing";
+  return t("homeDomainAllPassing");
 };
 
 const MissingProviderBanner = ({
   canManage,
 }: {
   readonly canManage: boolean;
-}) => (
-  <NoticeBanner
-    actions={
-      canManage ? (
-        <LinkButton
-          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
-          href="/providers/new"
-          size="sm"
-          variant="secondary"
-        >
-          Connect provider
-        </LinkButton>
-      ) : undefined
-    }
-    description={
-      canManage
-        ? "Connect a sending provider so campaigns and test emails can send."
-        : "Ask an organization admin or owner to connect a sending provider before sending campaigns."
-    }
-    title="No sending provider connected"
-    variant="alert"
-  />
-);
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <NoticeBanner
+      actions={
+        canManage ? (
+          <LinkButton
+            className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+            href="/providers/new"
+            size="sm"
+            variant="secondary"
+          >
+            {t("homeConnectProvider")}
+          </LinkButton>
+        ) : undefined
+      }
+      description={
+        canManage
+          ? t("homeMissingProviderDescriptionManage")
+          : t("homeMissingProviderDescriptionMember")
+      }
+      title={t("homeMissingProviderTitle")}
+      variant="alert"
+    />
+  );
+};
 
 const MissingPostalAddressBanner = ({
   canManage,
@@ -329,31 +360,35 @@ const MissingPostalAddressBanner = ({
   readonly canManage: boolean;
   readonly onAdd: () => void;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
-}) => (
-  <NoticeBanner
-    actions={
-      canManage ? (
-        <Button
-          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
-          onClick={onAdd}
-          ref={triggerRef}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Add postal address
-        </Button>
-      ) : undefined
-    }
-    description={
-      canManage
-        ? "Add your organization’s postal address. Campaigns can’t be sent without it."
-        : "Ask an organization admin or owner to add a postal address before sending campaigns."
-    }
-    title="Postal address required before sending"
-    variant="alert"
-  />
-);
+}) => {
+  const t = useT("homeAuth");
+
+  return (
+    <NoticeBanner
+      actions={
+        canManage ? (
+          <Button
+            className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+            onClick={onAdd}
+            ref={triggerRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {t("homeAddPostalAddress")}
+          </Button>
+        ) : undefined
+      }
+      description={
+        canManage
+          ? t("homeMissingPostalDescriptionManage")
+          : t("homeMissingPostalDescriptionMember")
+      }
+      title={t("homeMissingPostalTitle")}
+      variant="alert"
+    />
+  );
+};
 
 const DomainAlertBanner = ({
   blocked,
@@ -366,6 +401,8 @@ const DomainAlertBanner = ({
   readonly connections: readonly ProviderConnection[];
   readonly domainCount: number;
 }) => {
+  const t = useT("homeAuth");
+
   if (domainCount === 0) {
     return (
       <NoticeBanner
@@ -377,16 +414,16 @@ const DomainAlertBanner = ({
               size="sm"
               variant="secondary"
             >
-              Add sending domain
+              {t("homeAddSendingDomain")}
             </LinkButton>
           ) : undefined
         }
         description={
           canManage
-            ? "Add and verify a sending domain with passing DKIM and DMARC records so campaigns can send."
-            : "Ask an organization admin or owner to add and verify a sending domain before sending campaigns."
+            ? t("homeDomainBannerNoneDescriptionManage")
+            : t("homeDomainBannerNoneDescriptionMember")
         }
-        title="No sending domain added"
+        title={t("homeDomainBannerNoneTitle")}
         variant="alert"
       />
     );
@@ -403,19 +440,24 @@ const DomainAlertBanner = ({
 
   const title = single ? (
     <>
-      <Breakable value={first.domain} /> needs DNS fixes
+      <Breakable value={first.domain} />
+      {t("homeDomainBannerSingleTitleSuffix")}
     </>
   ) : (
-    `${formatCount(blocked.length)} sending domains need DNS fixes`
+    t("homeDomainBannerManyTitle", { count: formatCount(blocked.length) })
   );
 
   const description = single ? (
     <>
-      Fix {failing === "" ? "its DKIM and DMARC records" : failing} so campaigns
-      from <Breakable value={first.domain} /> can send.
+      {t("homeDomainBannerSingleDescriptionBefore", {
+        failing:
+          failing === "" ? t("homeDomainBannerSingleFallbackFailing") : failing,
+      })}
+      <Breakable value={first.domain} />
+      {t("homeDomainBannerSingleDescriptionAfter")}
     </>
   ) : (
-    "Campaigns from domains failing DKIM or DMARC checks are held until their DNS records pass."
+    t("homeDomainBannerManyDescription")
   );
 
   return (
@@ -427,7 +469,7 @@ const DomainAlertBanner = ({
           size="sm"
           variant="secondary"
         >
-          Fix DNS records
+          {t("homeFixDnsRecords")}
         </LinkButton>
       }
       description={description}
@@ -466,6 +508,8 @@ const CampaignRowRight = ({
 }: {
   readonly campaign: CampaignSummary;
 }) => {
+  const t = useT("homeAuth");
+
   if (campaign.status === "draft") {
     return (
       <LinkButton
@@ -473,7 +517,7 @@ const CampaignRowRight = ({
         size="sm"
         variant="secondary"
       >
-        Open draft
+        {t("homeOpenDraft")}
       </LinkButton>
     );
   }
@@ -484,10 +528,12 @@ const CampaignRowRight = ({
         <p className="text-base text-kumo-subtle">
           {campaign.recipients.total > 0
             ? formatCount(campaign.recipients.total)
-            : "Preparing…"}
+            : t("homeCampaignRowPreparing")}
         </p>
         {campaign.recipients.total > 0 ? (
-          <p className="text-sm text-kumo-subtle">prepared</p>
+          <p className="text-sm text-kumo-subtle">
+            {t("homeCampaignRowPrepared")}
+          </p>
         ) : null}
       </div>
     );
@@ -501,8 +547,12 @@ const CampaignRowRight = ({
           {formatCount(campaign.recipients.total)}
         </p>
         <p className="text-sm text-kumo-subtle">
-          {deliveryRate(campaign.recipients.sent, campaign.recipients.total)}{" "}
-          sent
+          {t("homeCampaignRowSentRate", {
+            rate: deliveryRate(
+              campaign.recipients.sent,
+              campaign.recipients.total
+            ),
+          })}
         </p>
       </div>
     );
@@ -533,7 +583,8 @@ const RecentCampaignRow = ({
   readonly listNames: ReadonlyMap<string, string>;
   readonly providerNames: ReadonlyMap<string, string>;
 }) => {
-  const subline = campaignSubline(campaign, providerNames, listNames);
+  const t = useT("homeAuth");
+  const subline = campaignSubline(campaign, providerNames, listNames, t);
 
   return (
     <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 last:border-b-0 max-sm:flex-wrap max-sm:gap-2.5">
@@ -592,6 +643,8 @@ const ListMakeUp = ({
 };
 
 const ListsSection = ({ lists }: { readonly lists: readonly List[] }) => {
+  const t = useT("homeAuth");
+
   const sorted = Arr.sort(
     lists,
     Order.mapInput(Order.Number, (list: List) => -list.subscriptions.subscribed)
@@ -606,15 +659,15 @@ const ListsSection = ({ lists }: { readonly lists: readonly List[] }) => {
           className="font-display text-display-xs font-semibold text-kumo-strong"
           id="home-lists-heading"
         >
-          Lists
+          {t("homeListsHeading")}
         </h2>
         <Link className={SECTION_LINK} to="/lists">
-          Manage
+          {t("homeManageLink")}
         </Link>
       </div>
       {sorted.length === 0 ? (
         <p className="border-t border-kumo-hairline py-5 text-base text-kumo-subtle">
-          No lists created yet.
+          {t("homeListsEmpty")}
         </p>
       ) : (
         <ul className="border-t border-kumo-hairline">
@@ -649,10 +702,12 @@ const DefaultProviderChips = ({
 }: {
   readonly connection: ProviderConnection;
 }) => {
+  const t = useT("homeAuth");
+
   if (connection.defaultForCampaigns && connection.defaultForTransactional) {
     return (
       <div className="flex max-w-full min-w-0 flex-wrap justify-start gap-1.5 sm:justify-end">
-        <SquareChip tone="strong">Default</SquareChip>
+        <SquareChip tone="strong">{t("homeDefaultChip")}</SquareChip>
       </div>
     );
   }
@@ -664,10 +719,10 @@ const DefaultProviderChips = ({
   return (
     <div className="flex max-w-full min-w-0 flex-wrap justify-start gap-1.5 sm:justify-end">
       {connection.defaultForCampaigns ? (
-        <SquareChip tone="strong">Campaigns default</SquareChip>
+        <SquareChip tone="strong">{t("homeDefaultChipCampaigns")}</SquareChip>
       ) : null}
       {connection.defaultForTransactional ? (
-        <SquareChip>Transactional default</SquareChip>
+        <SquareChip>{t("homeDefaultChipTransactional")}</SquareChip>
       ) : null}
     </div>
   );
@@ -682,6 +737,8 @@ const SendingSetupSection = ({
   readonly domains: readonly SendingDomain[];
   readonly preferTransactional?: boolean;
 }) => {
+  const t = useT("homeAuth");
+
   const defaultProvider = preferTransactional
     ? (connections.find((connection) => connection.defaultForTransactional) ??
       connections.find((connection) => connection.defaultForCampaigns) ??
@@ -698,15 +755,15 @@ const SendingSetupSection = ({
           className="font-display text-display-xs font-semibold text-kumo-strong"
           id="home-sending-setup-heading"
         >
-          Sending setup
+          {t("homeSendingSetupHeading")}
         </h2>
         <Link className={SECTION_LINK} to="/domains">
-          Domains
+          {t("homeDomainsLink")}
         </Link>
       </div>
       {defaultProvider === undefined && visibleDomains.length === 0 ? (
         <p className="border-t border-kumo-hairline py-5 text-base text-kumo-subtle">
-          No sending provider or domains configured yet.
+          {t("homeSendingSetupEmpty")}
         </p>
       ) : (
         <ul className="border-t border-kumo-hairline">
@@ -779,6 +836,8 @@ const WhatsNextStrip = ({
   readonly items: readonly WhatsNextItem[];
   readonly onDismiss: () => void;
 }) => {
+  const t = useT("homeAuth");
+
   if (items.length === 0) {
     return null;
   }
@@ -794,14 +853,14 @@ const WhatsNextStrip = ({
             className="text-sm font-semibold text-kumo-strong"
             id="home-whats-next-heading"
           >
-            What’s next
+            {t("homeWhatsNextHeading")}
           </h2>
           <p className="text-sm text-kumo-subtle">
-            Optional steps after your first send
+            {t("homeWhatsNextSubheading")}
           </p>
         </div>
         <Button
-          aria-label="Dismiss what’s next"
+          aria-label={t("homeWhatsNextDismissAria")}
           className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
           onClick={onDismiss}
           size="xs"
@@ -846,77 +905,118 @@ interface TransactionalStatusMeta {
   readonly tone: "accent" | "danger" | "grey" | "ink" | "slot" | "slot-warn";
 }
 
-const TRANSACTIONAL_STATUS_META: Record<
+type TransactionalStatusLabelKey =
+  | "homeTransactionalStatusBounced"
+  | "homeTransactionalStatusCancelled"
+  | "homeTransactionalStatusDelivered"
+  | "homeTransactionalStatusFailed"
+  | "homeTransactionalStatusQueued"
+  | "homeTransactionalStatusSandbox"
+  | "homeTransactionalStatusScheduled"
+  | "homeTransactionalStatusSending";
+
+const TRANSACTIONAL_STATUS_CONFIG: Record<
   TransactionalMessageStatus,
-  TransactionalStatusMeta
+  {
+    readonly isError: boolean;
+    readonly labelKey: TransactionalStatusLabelKey;
+    readonly pulse?: boolean;
+    readonly tone: "accent" | "danger" | "grey" | "ink" | "slot" | "slot-warn";
+  }
 > = {
   cancelled: {
     isError: false,
-    label: "Cancelled",
+    labelKey: "homeTransactionalStatusCancelled",
     tone: "grey",
   },
   failed: {
     isError: true,
-    label: "Failed",
+    labelKey: "homeTransactionalStatusFailed",
     tone: "danger",
   },
   queued: {
     isError: false,
-    label: "Queued",
+    labelKey: "homeTransactionalStatusQueued",
     tone: "slot",
   },
   sandbox: {
     isError: false,
-    label: "Sandbox",
+    labelKey: "homeTransactionalStatusSandbox",
     tone: "grey",
   },
   scheduled: {
     isError: false,
-    label: "Scheduled",
+    labelKey: "homeTransactionalStatusScheduled",
     tone: "slot-warn",
   },
   sending: {
     isError: false,
-    label: "Sending",
+    labelKey: "homeTransactionalStatusSending",
     pulse: true,
     tone: "accent",
   },
   sent: {
     isError: false,
-    label: "Delivered",
+    labelKey: "homeTransactionalStatusDelivered",
     tone: "ink",
   },
 };
 
 export const transactionalStatusMeta = (
-  message: Pick<TransactionalMessage, "hardBouncedAt" | "status">
+  message: Pick<TransactionalMessage, "hardBouncedAt" | "status">,
+  t?: NamespaceTranslator<"homeAuth">
 ) => {
+  const resolve = (key: TransactionalStatusLabelKey) =>
+    t ? t(key) : EN_BASE_CATALOGS.homeAuth[key];
+
   if (message.hardBouncedAt !== null) {
     return {
       isError: true,
-      label: "Bounced",
+      label: resolve("homeTransactionalStatusBounced"),
       tone: "danger",
     } satisfies TransactionalStatusMeta;
   }
 
-  return TRANSACTIONAL_STATUS_META[message.status];
+  const config = TRANSACTIONAL_STATUS_CONFIG[message.status];
+
+  if (config.pulse === undefined) {
+    return {
+      isError: config.isError,
+      label: resolve(config.labelKey),
+      tone: config.tone,
+    } satisfies TransactionalStatusMeta;
+  }
+
+  return {
+    isError: config.isError,
+    label: resolve(config.labelKey),
+    pulse: config.pulse,
+    tone: config.tone,
+  } satisfies TransactionalStatusMeta;
 };
 
-const transactionalTimestampLabel = (message: TransactionalMessage) => {
+const transactionalTimestampLabel = (
+  message: TransactionalMessage,
+  t: NamespaceTranslator<"homeAuth">
+) => {
   if (message.status === "scheduled" && message.scheduledFor !== null) {
-    return `${formatDay(message.scheduledFor)} at ${formatTime(message.scheduledFor)}`;
+    return t("homeTransactionalScheduledAt", {
+      day: formatDay(message.scheduledFor),
+      time: formatTime(message.scheduledFor),
+    });
   }
 
   if (message.status === "cancelled") {
-    return formatShortAgo(message.cancelledAt ?? message.createdAt);
+    return formatShortAgo(message.cancelledAt ?? message.createdAt, t);
   }
 
   if (message.status === "sandbox") {
-    return formatShortAgo(message.createdAt);
+    return formatShortAgo(message.createdAt, t);
   }
 
   return formatShortAgo(
-    message.failedAt ?? message.sentAt ?? message.createdAt
+    message.failedAt ?? message.sentAt ?? message.createdAt,
+    t
   );
 };
 
@@ -925,8 +1025,9 @@ const RecentTransactionalRow = ({
 }: {
   readonly message: TransactionalMessage;
 }) => {
-  const status = transactionalStatusMeta(message);
-  const timestampLabel = transactionalTimestampLabel(message);
+  const t = useT("homeAuth");
+  const status = transactionalStatusMeta(message, t);
+  const timestampLabel = transactionalTimestampLabel(message, t);
 
   return (
     <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 last:border-b-0 max-sm:flex-wrap max-sm:gap-2.5">
@@ -967,6 +1068,7 @@ const ApiAccessSection = ({
   readonly apiKeys: readonly ApiKey[] | undefined;
   readonly failed: boolean;
 }) => {
+  const t = useT("homeAuth");
   const activeKeys = (apiKeys ?? []).filter((key) => key.revokedAt === null);
   const shown = activeKeys.slice(0, MAX_API_KEYS);
 
@@ -982,18 +1084,18 @@ const ApiAccessSection = ({
             className="font-display text-display-xs font-semibold text-kumo-strong"
             id="home-api-access-heading"
           >
-            API access
+            {t("homeApiAccessHeading")}
           </h2>
           <Link
             className={SECTION_LINK}
             search={{ tab: "api-keys" }}
             to="/settings"
           >
-            Manage
+            {t("homeManageLink")}
           </Link>
         </div>
         <p className="border-t border-kumo-hairline py-5 text-sm text-kumo-subtle">
-          Couldn’t load API keys right now.
+          {t("homeApiKeysLoadFailed")}
         </p>
       </section>
     );
@@ -1006,31 +1108,35 @@ const ApiAccessSection = ({
           className="font-display text-display-xs font-semibold text-kumo-strong"
           id="home-api-access-heading"
         >
-          API access
+          {t("homeApiAccessHeading")}
         </h2>
         <Link
           className={SECTION_LINK}
           search={{ tab: "api-keys" }}
           to="/settings"
         >
-          Manage
+          {t("homeManageLink")}
         </Link>
       </div>
       {activeKeys.length === 0 ? (
         <div className="border-t border-kumo-hairline py-5">
-          <p className="text-sm text-kumo-subtle">No active API keys yet.</p>
+          <p className="text-sm text-kumo-subtle">{t("homeApiKeysNone")}</p>
           <Link
             className="mt-2 inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-kumo-focus"
             search={{ tab: "api-keys" }}
             to="/settings"
           >
-            Create API key
+            {t("homeCreateApiKey")}
           </Link>
         </div>
       ) : (
         <div className="border-t border-kumo-hairline">
           <p className="pt-3 text-sm text-kumo-subtle">
-            {plural(activeKeys.length, "active key", "active keys")}
+            {activeKeys.length === 1
+              ? t("homeActiveKeyOne", { count: formatCount(activeKeys.length) })
+              : t("homeActiveKeyMany", {
+                  count: formatCount(activeKeys.length),
+                })}
           </p>
           <ul>
             {shown.map((apiKey) => (
@@ -1044,8 +1150,10 @@ const ApiAccessSection = ({
                   </span>
                   <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">
                     {apiKey.lastUsedAt === null
-                      ? "Never used"
-                      : `Used ${formatShortAgo(apiKey.lastUsedAt)}`}
+                      ? t("homeKeyNeverUsed")
+                      : t("homeKeyUsedAgo", {
+                          when: formatShortAgo(apiKey.lastUsedAt, t),
+                        })}
                   </span>
                 </div>
                 <span className="mq-inline-mono text-xs text-kumo-subtle">
@@ -1094,19 +1202,43 @@ const EMPTY_DELIVERED = {
   total: 0,
 } as const;
 
-const deliveredDetailOf = (delivered: CampaignOverview["delivered"]) =>
-  delivered.campaigns === 0
-    ? "No sends yet"
-    : `${deliveryRate(delivered.sent, delivered.total)} across ${plural(delivered.campaigns, "campaign", "campaigns")}`;
+const deliveredDetailOf = (
+  delivered: CampaignOverview["delivered"],
+  t: NamespaceTranslator<"homeAuth">
+) => {
+  if (delivered.campaigns === 0) {
+    return t("homeNoSendsYet");
+  }
+
+  const campaigns =
+    delivered.campaigns === 1
+      ? t("homeCampaignCountOne", { count: formatCount(delivered.campaigns) })
+      : t("homeCampaignCountMany", { count: formatCount(delivered.campaigns) });
+
+  return t("homeDeliveredAcross", {
+    campaigns,
+    rate: deliveryRate(delivered.sent, delivered.total),
+  });
+};
 
 const audienceDetailOf = (
   listCount: number,
   suppressedTotal: number,
+  t: NamespaceTranslator<"homeAuth">,
   suppressedTotalCapped = false
-) =>
-  suppressedTotal > 0
-    ? `${plural(listCount, "list", "lists")}, ${formatCappedCount(suppressedTotal, suppressedTotalCapped)} suppressed`
-    : plural(listCount, "list", "lists");
+) => {
+  const lists =
+    listCount === 1
+      ? t("homeListCountOne", { count: formatCount(listCount) })
+      : t("homeListCountMany", { count: formatCount(listCount) });
+
+  return suppressedTotal > 0
+    ? t("homeAudienceWithSuppressed", {
+        lists,
+        suppressed: formatCappedCount(suppressedTotal, suppressedTotalCapped),
+      })
+    : lists;
+};
 
 const domainHealthOf = (domains: readonly SendingDomain[]) => {
   const blocked: SendingDomain[] = [];
@@ -1156,6 +1288,7 @@ const overviewDataOf = ({
   lists,
   suppressedTotal,
   suppressedTotalCapped,
+  t,
 }: {
   readonly campaignOverview: CampaignOverview | undefined;
   readonly campaigns:
@@ -1172,6 +1305,7 @@ const overviewDataOf = ({
   readonly lists: readonly List[];
   readonly suppressedTotal: number;
   readonly suppressedTotalCapped: boolean;
+  readonly t: NamespaceTranslator<"homeAuth">;
 }) => {
   const campaignList = campaigns?.campaigns ?? [];
 
@@ -1190,6 +1324,7 @@ const overviewDataOf = ({
     audienceDetail: audienceDetailOf(
       lists.length,
       suppressedTotal,
+      t,
       suppressedTotalCapped
     ),
     blockedDomains,
@@ -1199,11 +1334,12 @@ const overviewDataOf = ({
     contactTotal: contactsTotal,
     contactTotalCapped: contactsTotalCapped,
     delivered,
-    deliveredDetail: deliveredDetailOf(delivered),
+    deliveredDetail: deliveredDetailOf(delivered, t),
     domainDetail: domainSummary(
       blockedDomains.length,
       domains.length,
-      readyCount
+      readyCount,
+      t
     ),
     domains,
     listNames: new Map(lists.map((list) => [list.id, list.name])),
@@ -1213,7 +1349,7 @@ const overviewDataOf = ({
     ),
     readyCount,
     recentCampaigns: campaignList.slice(0, MAX_RECENT_CAMPAIGNS),
-    schedule: scheduleSummary(nextScheduled, draftCount),
+    schedule: scheduleSummary(nextScheduled, draftCount, t),
   };
 };
 
@@ -1222,28 +1358,30 @@ const whatsNextItemsFor = ({
   canManage,
   members,
   organization,
+  t,
 }: {
   readonly automations: readonly object[] | undefined;
   readonly canManage: boolean;
   readonly members: readonly object[] | undefined;
   readonly organization: Organization;
+  readonly t: NamespaceTranslator<"homeAuth">;
 }) => {
   const items: WhatsNextItem[] = [];
 
   if (automations !== undefined && automations.length === 0) {
     items.push({
-      description: "Send a welcome email when someone joins.",
+      description: t("homeWhatsNextAutomationsDesc"),
       id: "automations",
-      title: "Set up an automation",
+      title: t("homeWhatsNextAutomationsTitle"),
       to: "/automations",
     });
   }
 
   if (organization.trackingDomain === null && canManage) {
     items.push({
-      description: "Track opens and clicks on your subdomain.",
+      description: t("homeWhatsNextTrackingDesc"),
       id: "tracking-domain",
-      title: "Add a custom tracking domain",
+      title: t("homeWhatsNextTrackingTitle"),
       to: "/settings/tracking-domain",
     });
   }
@@ -1254,10 +1392,10 @@ const whatsNextItemsFor = ({
     members.length <= 1
   ) {
     items.push({
-      description: "Share drafts, reports, and domain setup.",
+      description: t("homeWhatsNextMembersDesc"),
       id: "members",
       search: { tab: "members" },
-      title: "Invite a teammate",
+      title: t("homeWhatsNextMembersTitle"),
       to: "/settings",
     });
   }
@@ -1332,6 +1470,7 @@ const TransactionalHomeOverview = ({
       }
     | undefined;
 }) => {
+  const t = useT("homeAuth");
   const recentTransactionalHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const txMessages = transactionalPage?.messages ?? [];
 
@@ -1358,7 +1497,7 @@ const TransactionalHomeOverview = ({
       ? "—"
       : deliveryRate(txStats.sent30d, txStats.settled30d);
 
-  const sliceDetail = txStats.hasMorePages ? "Latest 50 in 30d" : null;
+  const sliceDetail = txStats.hasMorePages ? t("homeLatest50In30d") : null;
 
   return (
     <PageFrame>
@@ -1367,17 +1506,17 @@ const TransactionalHomeOverview = ({
           <>
             {canManage ? (
               <LinkButton href="/settings?tab=api-keys" variant="secondary">
-                API keys
+                {t("homeApiKeysButton")}
               </LinkButton>
             ) : null}
             <LinkButton href="/transactional" variant="primary">
-              Send test email
+              {t("homeSendTestEmail")}
             </LinkButton>
           </>
         }
-        description={TRANSACTIONAL_HOME_DESCRIPTION}
+        description={t("homeDescriptionTransactional")}
         title={organization.name}
-        titleDetail="Overview"
+        titleDetail={t("homeOverviewTitleDetail")}
       />
 
       <div className="flex flex-col gap-6">
@@ -1393,24 +1532,28 @@ const TransactionalHomeOverview = ({
 
         <div className="mq-ledger-open">
           <KpiCell
-            detail={sliceDetail ?? "Via HTTP API"}
-            label={txStats.hasMorePages ? "Sent (recent)" : "Sent (30d)"}
+            detail={sliceDetail ?? t("homeViaHttpApi")}
+            label={
+              txStats.hasMorePages
+                ? t("homeSentRecentLabel")
+                : t("homeSent30dLabel")
+            }
             value={formatCount(txStats.sent30d)}
           />
           <KpiCell
-            detail={sliceDetail ?? "Last 30 days"}
-            label="Delivery rate"
+            detail={sliceDetail ?? t("homeLast30Days")}
+            label={t("homeDeliveryRateLabel")}
             value={deliveryRateValue}
           />
           <KpiCell
-            detail={sliceDetail ?? "Bounces and drops"}
-            label="Failed"
+            detail={sliceDetail ?? t("homeFailedDetail")}
+            label={t("homeFailedLabel")}
             value={formatCount(txStats.failed30d)}
           />
           <KpiCell
             detail={domainDetail}
             detailTone={blockedDomains.length > 0 ? "danger" : "subtle"}
-            label="Sending domains"
+            label={t("homeSendingDomainsLabel")}
             value={`${formatCount(readyCount)} / ${formatCount(domains.length)}`}
           />
         </div>
@@ -1427,15 +1570,15 @@ const TransactionalHomeOverview = ({
                 ref={recentTransactionalHeadingRef}
                 tabIndex={-1}
               >
-                Recent transactional
+                {t("homeRecentTransactionalHeading")}
               </h2>
               <Link className={SECTION_LINK} to="/transactional">
-                View all messages
+                {t("homeViewAllMessages")}
               </Link>
             </div>
             {recentTransactional.length === 0 ? (
               <p className="border-t border-kumo-hairline py-6 text-base text-kumo-subtle">
-                No transactional messages yet.
+                {t("homeNoTransactionalYet")}
               </p>
             ) : (
               <ul className="border-t border-kumo-hairline">
@@ -1487,6 +1630,7 @@ const CampaignHomeOverview = ({
   readonly showPostalBanner: boolean;
   readonly whatsNextPending: boolean;
 }) => {
+  const t = useT("homeAuth");
   const postalDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
   const recentCampaignsHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -1504,6 +1648,7 @@ const CampaignHomeOverview = ({
     canManage,
     members,
     organization,
+    t,
   });
 
   const showWhatsNext =
@@ -1537,16 +1682,16 @@ const CampaignHomeOverview = ({
         actions={
           <>
             <LinkButton href="/contacts/import" variant="secondary">
-              Import CSV
+              {t("homeImportCsv")}
             </LinkButton>
             <LinkButton href="/campaigns/new" icon={PlusIcon} variant="primary">
-              New campaign
+              {t("homeNewCampaign")}
             </LinkButton>
           </>
         }
-        description={HOME_DESCRIPTION}
+        description={t("homeCampaignDescription")}
         title={organization.name}
-        titleDetail="Overview"
+        titleDetail={t("homeOverviewTitleDetail")}
       />
 
       <div className="flex flex-col gap-6">
@@ -1570,7 +1715,7 @@ const CampaignHomeOverview = ({
         <div className="mq-ledger-open">
           <KpiCell
             detail={data.audienceDetail}
-            label="Audience"
+            label={t("homeAudienceLabel")}
             value={formatCappedCount(
               data.contactTotal,
               data.contactTotalCapped
@@ -1578,7 +1723,7 @@ const CampaignHomeOverview = ({
           />
           <KpiCell
             detail={data.deliveredDetail}
-            label="Emails sent"
+            label={t("homeEmailsSentLabel")}
             value={formatCount(data.delivered.sent)}
           />
           <KpiCell
@@ -1589,7 +1734,7 @@ const CampaignHomeOverview = ({
           <KpiCell
             detail={data.domainDetail}
             detailTone={data.blockedDomains.length > 0 ? "danger" : "subtle"}
-            label="Sending domains"
+            label={t("homeSendingDomainsLabel")}
             value={`${formatCount(data.readyCount)} / ${formatCount(data.domains.length)}`}
           />
         </div>
@@ -1613,19 +1758,20 @@ const CampaignHomeOverview = ({
                 ref={recentCampaignsHeadingRef}
                 tabIndex={-1}
               >
-                Recent campaigns
+                {t("homeRecentCampaignsHeading")}
               </h2>
               <Link className={SECTION_LINK} to="/campaigns">
-                View all{" "}
-                {formatCappedCount(
-                  data.campaignTotal,
-                  data.campaignTotalCapped
-                )}
+                {t("homeViewAllCount", {
+                  count: formatCappedCount(
+                    data.campaignTotal,
+                    data.campaignTotalCapped
+                  ),
+                })}
               </Link>
             </div>
             {data.recentCampaigns.length === 0 ? (
               <p className="border-t border-kumo-hairline py-6 text-base text-kumo-subtle">
-                No campaigns yet.
+                {t("homeNoCampaignsYet")}
               </p>
             ) : (
               <ul className="border-t border-kumo-hairline">
@@ -1867,6 +2013,7 @@ export const HomeOverview = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const t = useT("homeAuth");
   const account = useOptionalAccount();
   const instanceAdmin = account?.instanceAdmin === true;
   const instanceStatus = useInstanceStatus({ enabled: instanceAdmin });
@@ -1875,7 +2022,7 @@ export const HomeOverview = ({
   const state = useHomeOverviewData(organization);
 
   if (state.loading) {
-    return <PageAreaLoading label="Loading your overview" />;
+    return <PageAreaLoading label={t("homeLoadingLabel")} />;
   }
 
   if (state.failed) {
@@ -1884,16 +2031,16 @@ export const HomeOverview = ({
         <PageHeader
           description={
             state.isTransactionalGoal
-              ? TRANSACTIONAL_HOME_DESCRIPTION
-              : HOME_DESCRIPTION
+              ? t("homeDescriptionTransactional")
+              : t("homeCampaignDescription")
           }
           title={organization.name}
-          titleDetail="Overview"
+          titleDetail={t("homeOverviewTitleDetail")}
         />
         <LoadFailed
           onRetry={() => retryErroredQueries(state.queries)}
           retrying={state.queries.some((query) => query.isFetching)}
-          title="Your overview didn’t load"
+          title={t("homeLoadFailedTitle")}
         />
       </PageFrame>
     );
@@ -1909,6 +2056,7 @@ export const HomeOverview = ({
     lists: state.lists,
     suppressedTotal: state.suppressedTotal,
     suppressedTotalCapped: state.suppressedTotalCapped,
+    t,
   });
 
   if (state.isTransactionalMode) {
