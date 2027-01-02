@@ -372,7 +372,8 @@ const suppressionRemovableSentence = (
 const headerStatusSentence = (
   contact: Contact,
   now: DateTime.Utc,
-  t: NamespaceTranslator<"audience">
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
 ) => {
   const optedOut = contact.optedOutAt !== null;
   const suppressed = contact.suppression !== null;
@@ -387,6 +388,12 @@ const headerStatusSentence = (
 
   if (optedOut) {
     return t("contactDetailStatusOptedOut");
+  }
+
+  if (isContactSnoozed(contact, now) && contact.snoozedUntil !== null) {
+    return `${t("contactDetailSnoozedBannerTitle", {
+      date: formatDay(contact.snoozedUntil, locale),
+    })}.`;
   }
 
   if (contact.subscriptions.length === 0) {
@@ -412,7 +419,8 @@ const headerStatusSentence = (
 const deliverabilityValue = (
   contact: Contact,
   now: DateTime.Utc,
-  t: NamespaceTranslator<"audience">
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
 ) => {
   if (contact.suppression !== null) {
     return t("contactDetailDeliverabilitySuppressed");
@@ -420,6 +428,12 @@ const deliverabilityValue = (
 
   if (contact.optedOutAt !== null) {
     return t("contactDetailDeliverabilityOptedOut");
+  }
+
+  if (isContactSnoozed(contact, now) && contact.snoozedUntil !== null) {
+    return t("contactDetailEmailPrefsSnoozedChip", {
+      date: formatDay(contact.snoozedUntil, locale),
+    });
   }
 
   if (contact.subscriptions.length === 0) {
@@ -705,7 +719,11 @@ const deliverabilityTone = (contact: Contact, now: DateTime.Utc) => {
     return "danger" as const;
   }
 
-  if (contact.optedOutAt !== null || contact.addressFlags.length > 0) {
+  if (
+    contact.optedOutAt !== null ||
+    isContactSnoozed(contact, now) ||
+    contact.addressFlags.length > 0
+  ) {
     return "warn" as const;
   }
 
@@ -2354,7 +2372,7 @@ const ContactDetailContent = ({
             </h1>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <p className="text-base text-pretty text-(--mq-body)">
-                {headerStatusSentence(contact, now, t)}{" "}
+                {headerStatusSentence(contact, now, t, locale)}{" "}
                 {t("contactDetailAddedOn", {
                   date: formatDay(contact.createdAt, locale),
                 })}
@@ -2491,7 +2509,7 @@ const ContactDetailContent = ({
               <span className="flex h-lh shrink-0 items-center">
                 <QuiltStatusBlock tone={deliverabilityTone(contact, now)} />
               </span>
-              <span>{deliverabilityValue(contact, now, t)}</span>
+              <span>{deliverabilityValue(contact, now, t, locale)}</span>
             </dd>
             {deliverabilityNote === null ? null : (
               <dd className="text-sm text-kumo-subtle tabular-nums">

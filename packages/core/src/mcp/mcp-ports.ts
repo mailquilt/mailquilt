@@ -17,6 +17,7 @@ import type {
   McpOAuthScope,
   OrganizationId,
   OrganizationNotFound,
+  Role,
   UserId,
 } from "@repo/domain";
 import { Context } from "effect";
@@ -59,6 +60,7 @@ export interface ActiveMcpOAuthGrant {
   readonly organizationId: OrganizationId;
   readonly organizationName?: string | undefined;
   readonly requireTwoFactor?: boolean | undefined;
+  readonly role?: Role | undefined;
   readonly scopes: readonly [McpOAuthScope, ...McpOAuthScope[]];
   readonly suspended?: boolean | undefined;
   readonly twoFactorEnabled?: boolean | undefined;

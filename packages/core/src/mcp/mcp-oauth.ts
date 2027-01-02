@@ -5,6 +5,7 @@ import type {
   McpOAuthGrantId,
   McpOAuthScope,
   OrganizationId,
+  Role,
   UserId,
 } from "@repo/domain";
 import {
@@ -527,6 +528,7 @@ export interface AuthenticatedMcpCaller {
   readonly grantId?: McpOAuthGrantId | undefined;
   readonly organizationId: OrganizationId;
   readonly rateLimitKey: string;
+  readonly role?: Role | undefined;
   readonly scopes: readonly McpOAuthScope[];
   readonly suspended: boolean;
   readonly userId: UserId | null;
@@ -587,6 +589,7 @@ export const authenticateMcpBearerToken = (rawToken: string) =>
         grantId: grant.id,
         organizationId: grant.organizationId,
         rateLimitKey,
+        role: grant.role,
         scopes: grant.scopes,
         suspended: grant.suspended === true,
         userId: grant.userId,

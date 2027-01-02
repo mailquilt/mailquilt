@@ -1,6 +1,6 @@
 import { Contact, ContactIdSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -307,6 +307,46 @@ describe("contact quick-inspect helpers", () => {
         "4 campaigns sent, hard bounce on Mar 28, 2026. Excluded from all sends.",
     });
   });
+
+  it("surfaces active snooze and expired implied consent in status and summary helpers", () => {
+    const now = DateTime.makeUnsafe("2026-12-31T12:00:00.000Z");
+
+    const snoozed = decodeContactJson({
+      ...CHRIS,
+      snoozedUntil: "2027-01-30T12:00:00.000Z",
+    });
+
+    const expired = decodeContactJson({
+      ...CHRIS,
+      subscriptions: [
+        {
+          consentExpiresAt: "2026-01-01T00:00:00.000Z",
+          consentSource: "import",
+          consentedAt: "2025-07-01T00:00:00.000Z",
+          createdAt: "2025-07-01T00:00:00.000Z",
+          legalBasis: "implied_purchase",
+          listId: NEWS_ID,
+          listName: "Weekly Dispatch",
+          status: "subscribed",
+          updatedAt: "2025-07-01T00:00:00.000Z",
+        },
+      ],
+    });
+
+    expect({
+      expiredStatus: contactPrimaryStatus(expired, now),
+      expiredSummary: contactSummarySentence(expired, now),
+      snoozedStatus: contactPrimaryStatus(snoozed, now),
+      snoozedSummary: contactSummarySentence(snoozed, now),
+    }).toStrictEqual({
+      expiredStatus: { label: "Consent expired", tone: "danger" },
+      expiredSummary:
+        "12 campaigns sent. Implied consent expired. Excluded from marketing sends.",
+      snoozedStatus: { label: "Snoozed until Jan 30, 2027", tone: "warn" },
+      snoozedSummary:
+        "12 campaigns sent. Marketing campaigns and automations skip this contact until Jan 30, 2027. Transactional messages still send.",
+    });
+  });
 });
 
 describe("ContactQuickInspectDrawer", () => {
@@ -595,5 +635,42 @@ describe("ContactQuickInspectDrawer", () => {
     await expect(
       within(dialog).findByText(/Spring single-origin harvest/u)
     ).resolves.toBeDefined();
+  });
+
+  it("renders snooze pause details inside the quick-inspect drawer for a snoozed contact", async () => {
+    const snoozedChris = {
+      ...CHRIS,
+      snoozedUntil: "2099-07-15T12:00:00.000Z",
+    };
+
+    server.use(
+      ...baseHandlers([
+        http.get("*/api/organizations/:organizationId/contacts", () =>
+          HttpResponse.json({
+            contacts: [snoozedChris],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          })
+        ),
+      ])
+    );
+
+    renderWithOrganizations(<StatefulContacts />);
+
+    fireEvent.click(await screen.findByRole("link", { name: CHRIS.email }));
+
+    const dialog = await screen.findByRole("dialog", { name: CHRIS.email });
+
+    expect(
+      within(dialog).getAllByText(/Snoozed until Jul 15, 2099/u).length
+    ).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByText("Paused marketing emails")).toBeDefined();
+    expect(
+      within(dialog).getByText(
+        /Marketing campaigns and automations skip this contact until Jul 15, 2099\./u
+      )
+    ).toBeDefined();
   });
 });

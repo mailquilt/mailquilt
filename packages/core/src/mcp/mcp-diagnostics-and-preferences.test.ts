@@ -7,6 +7,9 @@ import {
   ListIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  SunsetPolicy,
+  SunsetPolicyIdSchema,
+  SunsetPolicyState,
   UserIdSchema,
 } from "@repo/domain";
 import type { OutboundWebhookEvent } from "@repo/domain";
@@ -38,11 +41,12 @@ import { ProviderConnections } from "../providers/provider-connections.ts";
 import { Queue } from "../queue/queue.ts";
 import { SignedTokens, signedTokensLayer } from "../security/signed-tokens.ts";
 import { SendingDomains } from "../sending-domains/sending-domains.ts";
+import { SunsetPolicies } from "../sunset/sunset-policies.ts";
 import { Templates } from "../templates/templates.ts";
 import { TransactionalMessages } from "../transactional/transactional-messages.ts";
 import type { AuthenticatedMcpCaller } from "./mcp-oauth.ts";
 import { McpApprovals } from "./mcp-ports.ts";
-import { callMcpTool } from "./mcp-tools.ts";
+import { callMcpTool, readMcpResource } from "./mcp-tools.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
@@ -73,6 +77,8 @@ const BASE_INSTANCE = Layer.mergeAll(
 const DiagnosedOutputSchema = Schema.Struct({
   contact: Schema.NullOr(
     Schema.Struct({
+      snoozed: Schema.Boolean,
+      snoozedUntil: Schema.NullOr(Schema.String),
       subscriptions: Schema.Array(
         Schema.Struct({
           consentExpired: Schema.Boolean,
@@ -373,6 +379,8 @@ describe("Preference Center outbound webhooks and MCP diagnostic tools", () => {
             email: "erased@example.com",
             exists: false,
             optedOut: false,
+            snoozed: false,
+            snoozedUntil: null,
             suppressed: true,
             suppressionReason: "unsubscribed",
           }
@@ -409,6 +417,415 @@ describe("Preference Center outbound webhooks and MCP diagnostic tools", () => {
             line.includes("expired implied consent")
           )
         );
+      })
+  );
+
+  it.effect(
+    "diagnose_delivery and inspect_automation_run surface active Contact snooze deadlines",
+    () =>
+      Effect.gen(function* mcpSnoozeDiagnosticsCheck() {
+        yield* TestClock.setTime(DateTime.toEpochMillis(NOW));
+        const snoozedUntil = DateTime.makeUnsafe("2027-01-30T12:00:00.000Z");
+
+        const snoozedContact = new Contact({
+          addressFlags: [],
+          addressVerificationStatus: null,
+          addressVerifiedAt: null,
+          clickProfilingAllowed: null,
+          createdAt: NOW,
+          email: "snoozed@example.com",
+          emailFrequency: "all",
+          engagement: {
+            bounced: 0,
+            clicked: 0,
+            complained: 0,
+            humanClicked: 0,
+            humanOpened: 0,
+            lastClickedAt: null,
+            lastHumanClickedAt: null,
+            lastHumanOpenedAt: null,
+            lastOpenedAt: null,
+            lastSentAt: null,
+            opened: 0,
+            sent: 0,
+            unsubscribed: 0,
+          },
+          fields: {},
+          id: CONTACT_1,
+          locale: null,
+          openPixelAllowed: null,
+          optedOutAt: null,
+          snoozedUntil,
+          subscriptions: [
+            {
+              consentExpiresAt: null,
+              consentSource: "member",
+              consentedAt: NOW,
+              createdAt: NOW,
+              legalBasis: "express",
+              listId: LIST_ID,
+              listName: "Updates",
+              status: "subscribed",
+              updatedAt: NOW,
+            },
+          ],
+          suppression: null,
+          tags: [],
+        });
+
+        const automation = new Automation({
+          createdAt: NOW,
+          draftDefinition: {
+            entryStepId: null,
+            goal: null,
+            steps: [],
+            trigger: {
+              eventName: "signed_up",
+              kind: "event_recorded",
+              reEntry: "once",
+            },
+          },
+          id: AUTOMATION_ID,
+          name: "Welcome Flow",
+          providerConnectionId: CONN_ID,
+          publishedVersion: null,
+          publishedVersionId: null,
+          status: "draft",
+          updatedAt: NOW,
+        });
+
+        const caller: AuthenticatedMcpCaller = {
+          authKind: "oauth",
+          billingReadOnly: false,
+          clientId: "cli_test",
+          clientName: "Test Client",
+          organizationId: ORG_ID,
+          rateLimitKey: "oauth:test",
+          role: "admin",
+          scopes: ["mcp:read"],
+          suspended: false,
+          userId: USER_ID,
+        };
+
+        const layer = Layer.mergeAll(
+          BASE_INSTANCE,
+          Layer.mock(Campaigns, {}),
+          Layer.mock(McpApprovals, {}),
+          Layer.mock(Organizations, {}),
+          Layer.mock(Lists, {}),
+          Layer.mock(Templates, {}),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([]),
+          }),
+          Layer.mock(SendingDomains, {
+            list: () => Effect.succeed([]),
+          }),
+          Layer.mock(TransactionalMessages, {
+            page: () =>
+              Effect.succeed({
+                messages: [],
+                next: null,
+                previous: null,
+                start: 0,
+                total: 0,
+                totalCapped: false,
+              }),
+          }),
+          Layer.mock(Contacts, {
+            page: () =>
+              Effect.succeed({
+                contacts: [snoozedContact],
+                next: null,
+                previous: null,
+                start: 0,
+                total: 1,
+                totalCapped: false,
+              }),
+          }),
+          Layer.mock(Suppressions, {
+            page: () =>
+              Effect.succeed({
+                next: null,
+                previous: null,
+                start: 0,
+                suppressions: [],
+                total: 0,
+                totalCapped: false,
+              }),
+            reasonByEmail: () => Effect.succeed(null),
+          }),
+          Layer.mock(Automations, {
+            get: () => Effect.succeed(automation),
+            listRuns: () =>
+              Effect.succeed({
+                next: null,
+                previous: null,
+                runs: [],
+                start: 0,
+                total: 0,
+                totalCapped: false,
+                versions: [],
+              }),
+          })
+        );
+
+        const diagnosis = yield* callMcpTool(caller, "diagnose_delivery", {
+          email: "snoozed@example.com",
+        }).pipe(Effect.provide(layer));
+
+        if (!("structuredContent" in diagnosis)) {
+          assert.fail("Expected structuredContent from diagnose_delivery");
+        }
+
+        const structured = decodeDiagnosedOutput(diagnosis.structuredContent);
+
+        assert.strictEqual(structured.contact?.snoozed, true);
+        assert.strictEqual(
+          structured.contact?.snoozedUntil,
+          "2027-01-30T12:00:00.000Z"
+        );
+        assert.isTrue(
+          structured.findings.some((line) =>
+            line.includes("snoozed until 2027-01-30T12:00:00.000Z")
+          )
+        );
+
+        const autoInspect = yield* callMcpTool(
+          caller,
+          "inspect_automation_run",
+          {
+            automationId: AUTOMATION_ID,
+            contactEmail: "snoozed@example.com",
+          }
+        ).pipe(Effect.provide(layer));
+
+        if (!("structuredContent" in autoInspect)) {
+          assert.fail("Expected structuredContent from inspect_automation_run");
+        }
+
+        assert.deepStrictEqual(
+          autoInspect.structuredContent.contactEligibility,
+          {
+            email: "snoozed@example.com",
+            exists: true,
+            optedOut: false,
+            snoozed: true,
+            snoozedUntil: "2027-01-30T12:00:00.000Z",
+            suppressed: false,
+            suppressionReason: null,
+          }
+        );
+      })
+  );
+
+  it.effect(
+    "gates sunsetPolicy in inspect_workspace_health and mailquilt://workspace/health behind admin/owner role and contacts:read API key scope",
+    () =>
+      Effect.gen(function* mcpWorkspaceHealthSunsetAuth() {
+        let sunsetStateCalls = 0;
+
+        const layer = Layer.mergeAll(
+          BASE_INSTANCE,
+          Layer.mock(Automations, {}),
+          Layer.mock(Contacts, {}),
+          Layer.mock(Lists, {}),
+          Layer.mock(McpApprovals, {}),
+          Layer.mock(Organizations, {}),
+          Layer.mock(Templates, {}),
+          Layer.mock(ProviderConnections, {
+            all: Effect.succeed([]),
+          }),
+          Layer.mock(SendingDomains, {
+            list: () => Effect.succeed([]),
+          }),
+          Layer.mock(Campaigns, {
+            overview: () =>
+              Effect.succeed({
+                delivered: { campaigns: 0, sent: 0, total: 0 },
+                drafts: 0,
+                hasActiveCampaign: false,
+                nextScheduled: null,
+                total: 0,
+              }),
+            page: () =>
+              Effect.succeed({
+                campaigns: [],
+                next: null,
+                previous: null,
+                start: 0,
+                total: 0,
+                totalCapped: false,
+              }),
+          }),
+          Layer.mock(TransactionalMessages, {
+            page: () =>
+              Effect.succeed({
+                messages: [],
+                next: null,
+                previous: null,
+                start: 0,
+                total: 0,
+                totalCapped: false,
+              }),
+          }),
+          Layer.mock(Suppressions, {
+            page: () =>
+              Effect.succeed({
+                next: null,
+                previous: null,
+                start: 0,
+                suppressions: [],
+                total: 0,
+                totalCapped: false,
+              }),
+          }),
+          Layer.mock(SunsetPolicies, {
+            getState: () =>
+              Effect.sync(() => {
+                sunsetStateCalls += 1;
+
+                return new SunsetPolicyState({
+                  policy: new SunsetPolicy({
+                    action: "unsubscribe_all_lists",
+                    createdAt: NOW,
+                    enabled: true,
+                    engagementBasis: "verified_human_clicks",
+                    excludedListIds: [],
+                    id: SunsetPolicyIdSchema.make(
+                      "sun_01h455vb4pex5vsknk084sn02q"
+                    ),
+                    inactivityDays: 90,
+                    lastRunAt: null,
+                    minEmailsDelivered: 5,
+                    organizationId: ORG_ID,
+                    tagId: null,
+                    updatedAt: NOW,
+                    warningDaysBefore: 14,
+                  }),
+                  recentRuns: [],
+                });
+              }),
+          })
+        );
+
+        const baseOAuth = {
+          authKind: "oauth" as const,
+          billingReadOnly: false,
+          clientId: "cli_test",
+          clientName: "Test Client",
+          organizationId: ORG_ID,
+          rateLimitKey: "oauth:test",
+          scopes: ["mcp:read"] as const,
+          suspended: false,
+          userId: USER_ID,
+        };
+
+        const memberCaller: AuthenticatedMcpCaller = {
+          ...baseOAuth,
+          role: "member",
+        };
+
+        const missingRoleCaller: AuthenticatedMcpCaller = {
+          ...baseOAuth,
+        };
+
+        const adminCaller: AuthenticatedMcpCaller = {
+          ...baseOAuth,
+          role: "admin",
+        };
+
+        const keyWithoutContactsRead: AuthenticatedMcpCaller = {
+          apiKeyScopes: [
+            "campaigns:read",
+            "transactional:read",
+            "suppressions:read",
+          ],
+          authKind: "api_key",
+          billingReadOnly: false,
+          clientId: "api-key:no-contacts",
+          clientName: "Health Key Without Contacts",
+          organizationId: ORG_ID,
+          rateLimitKey: "api-key:no-contacts",
+          scopes: ["mcp:read"],
+          suspended: false,
+          userId: null,
+        };
+
+        const keyWithContactsRead: AuthenticatedMcpCaller = {
+          ...keyWithoutContactsRead,
+          apiKeyScopes: [
+            "campaigns:read",
+            "transactional:read",
+            "suppressions:read",
+            "contacts:read",
+          ],
+        };
+
+        const memberHealth = yield* callMcpTool(
+          memberCaller,
+          "inspect_workspace_health",
+          {}
+        ).pipe(Effect.provide(layer));
+
+        assert.isTrue("structuredContent" in memberHealth);
+
+        if ("structuredContent" in memberHealth) {
+          assert.isNull(memberHealth.structuredContent.sunsetPolicy);
+        }
+
+        const missingRoleResource = yield* readMcpResource(
+          missingRoleCaller,
+          "mailquilt://workspace/health"
+        ).pipe(Effect.provide(layer));
+
+        assert.strictEqual(missingRoleResource._tag, "Some");
+
+        if (missingRoleResource._tag === "Some") {
+          assert.isNull(
+            JSON.parse(missingRoleResource.value.text).sunsetPolicy
+          );
+        }
+
+        const keyNoContactsHealth = yield* callMcpTool(
+          keyWithoutContactsRead,
+          "inspect_workspace_health",
+          {}
+        ).pipe(Effect.provide(layer));
+
+        assert.isTrue("structuredContent" in keyNoContactsHealth);
+
+        if ("structuredContent" in keyNoContactsHealth) {
+          assert.isNull(keyNoContactsHealth.structuredContent.sunsetPolicy);
+        }
+
+        assert.strictEqual(sunsetStateCalls, 0);
+
+        const adminHealth = yield* callMcpTool(
+          adminCaller,
+          "inspect_workspace_health",
+          {}
+        ).pipe(Effect.provide(layer));
+
+        assert.isTrue("structuredContent" in adminHealth);
+
+        if ("structuredContent" in adminHealth) {
+          assert.isNotNull(adminHealth.structuredContent.sunsetPolicy);
+        }
+
+        const keyWithContactsResource = yield* readMcpResource(
+          keyWithContactsRead,
+          "mailquilt://workspace/health"
+        ).pipe(Effect.provide(layer));
+
+        assert.strictEqual(keyWithContactsResource._tag, "Some");
+
+        if (keyWithContactsResource._tag === "Some") {
+          assert.isNotNull(
+            JSON.parse(keyWithContactsResource.value.text).sunsetPolicy
+          );
+        }
+
+        assert.strictEqual(sunsetStateCalls, 2);
       })
   );
 });

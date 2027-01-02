@@ -27,6 +27,7 @@ interface PreferenceRetentionCopy {
   readonly snoozeActiveHeading: string;
   readonly snoozeBody: string;
   readonly snoozeDaysButton: string;
+  readonly snoozeExtendDaysButton: string;
   readonly snoozeExtendLabel: string;
   readonly snoozeHeading: string;
   readonly snoozeResumeButton: string;
@@ -73,6 +74,7 @@ const ENGLISH_COPY: PreferenceRetentionStrings = {
   snoozeBody:
     "Pause marketing emails from {organization} without unsubscribing. Essential account messages still arrive.",
   snoozeDaysButton: "Pause {days} days",
+  snoozeExtendDaysButton: "+{days} days",
   snoozeExtendLabel: "Extend pause",
   snoozeHeading: "Need a break? Pause marketing emails",
   snoozeResumeButton: "Resume emails now",
@@ -116,6 +118,7 @@ const FRENCH_COPY: PreferenceRetentionStrings = {
   snoozeBody:
     "Mettez en pause les e-mails marketing de {organization} sans vous désabonner.",
   snoozeDaysButton: "Pause de {days} jours",
+  snoozeExtendDaysButton: "+{days} jours",
   snoozeExtendLabel: "Prolonger la pause",
   snoozeHeading: "Besoin d’une pause ? Suspendre les e-mails marketing",
   snoozeResumeButton: "Reprendre maintenant",
@@ -180,6 +183,7 @@ const GERMAN_COPY: PreferenceRetentionStrings = {
   snoozeBody:
     "Pausieren Sie Marketing-E-Mails von {organization}, ohne sich abzumelden.",
   snoozeDaysButton: "{days} Tage pausieren",
+  snoozeExtendDaysButton: "+{days} Tage",
   snoozeExtendLabel: "Pause verlängern",
   snoozeHeading: "Pause gefällig? Marketing-E-Mails pausieren",
   snoozeResumeButton: "E-Mails jetzt fortsetzen",
@@ -221,6 +225,7 @@ const SPANISH_COPY: PreferenceRetentionStrings = {
   snoozeBody:
     "Pausa los correos de marketing de {organization} sin cancelar tus suscripciones.",
   snoozeDaysButton: "Pausar {days} días",
+  snoozeExtendDaysButton: "+{days} días",
   snoozeExtendLabel: "Ampliar pausa",
   snoozeHeading: "¿Necesitas un descanso? Pausa los correos de marketing",
   snoozeResumeButton: "Reanudar correos ahora",
@@ -260,6 +265,7 @@ const ARABIC_COPY: PreferenceRetentionStrings = {
   snoozeActiveHeading: "رسائل التسويق متوقفة مؤقتاً",
   snoozeBody: "أوقف رسائل التسويق من {organization} مؤقتاً دون إلغاء اشتراكاتك.",
   snoozeDaysButton: "إيقاف {days} يوماً",
+  snoozeExtendDaysButton: "+{days} يوماً",
   snoozeExtendLabel: "تمديد الإيقاف المؤقت",
   snoozeHeading: "تحتاج إلى استراحة؟ أوقف رسائل التسويق مؤقتاً",
   snoozeResumeButton: "استئناف الرسائل الآن",
@@ -299,6 +305,7 @@ const HEBREW_COPY: PreferenceRetentionStrings = {
   snoozeActiveHeading: "דוא״ל שיווקי מושהה",
   snoozeBody: "השהה דוא״ל שיווקי מ-{organization} מבלי לבטל את המנוי.",
   snoozeDaysButton: "השהה ל-{days} ימים",
+  snoozeExtendDaysButton: "+{days} ימים",
   snoozeExtendLabel: "הארך השהיה",
   snoozeHeading: "צריך הפסקה? השהה דוא״ל שיווקי",
   snoozeResumeButton: "חדש הודעות עכשיו",
@@ -340,6 +347,7 @@ const PERSIAN_COPY: PreferenceRetentionStrings = {
   snoozeBody:
     "ایمیل‌های بازاریابی {organization} را بدون لغو اشتراک موقتاً متوقف کنید.",
   snoozeDaysButton: "توقف {days} روزه",
+  snoozeExtendDaysButton: "+{days} روز",
   snoozeExtendLabel: "تمدید توقف",
   snoozeHeading: "نیاز به استراحت دارید؟ ایمیل‌های بازاریابی را متوقف کنید",
   snoozeResumeButton: "ادامه ارسال از همین حالا",
@@ -381,6 +389,7 @@ const URDU_COPY: PreferenceRetentionStrings = {
   snoozeBody:
     "سبسکرپشن ختم کیے بغیر {organization} کی مارکیٹنگ ای میلز عارضی طور پر روکیں۔",
   snoozeDaysButton: "{days} دن کے لیے روکیں",
+  snoozeExtendDaysButton: "+{days} دن",
   snoozeExtendLabel: "وقفہ بڑھائیں",
   snoozeHeading: "وقفہ چاہیے؟ مارکیٹنگ ای میلز روکیں",
   snoozeResumeButton: "ابھی ای میلز بحال کریں",

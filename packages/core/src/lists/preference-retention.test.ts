@@ -105,7 +105,7 @@ describe("Preference retention use cases", () => {
                   capturedSource = options?.source;
 
                   return Effect.succeed(
-                    Option.some({ snoozedUntil: SNOOZE_UNTIL })
+                    Option.some({ changed: true, snoozedUntil: SNOOZE_UNTIL })
                   );
                 },
               }),
@@ -140,13 +140,86 @@ describe("Preference retention use cases", () => {
         assert.strictEqual(capturedDays, 30);
         assert.strictEqual(capturedSource, "preferences");
         assert.strictEqual(
-          DateTime.formatIso(result.snoozedUntil),
+          result.snoozedUntil === null
+            ? null
+            : DateTime.formatIso(result.snoozedUntil),
           "2026-07-15T12:00:00.000Z"
         );
         assert.strictEqual(emittedEvents.length, 1);
         assert.strictEqual(emittedEvents[0]?.event, "contact.snoozed");
         assert.strictEqual(emittedEvents[0]?.days, 30);
         assert.strictEqual(emittedEvents[0]?.source, "preferences");
+      })
+  );
+
+  it.effect(
+    "skips contact.snoozed outbound webhook when snooze reports changed=false (idempotent retry or opted-out contact)",
+    () =>
+      Effect.gen(function* testSnoozeNoOpSkipsWebhook() {
+        const tokensLayer = signedTokensLayer(SIGNING_KEYS);
+        const emittedEvents: EmittedWebhookEvent[] = [];
+
+        const prefToken = yield* Effect.gen(function* signPref() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens.sign("preferences", `${ORG_ID}.${CONTACT_ID}`);
+        }).pipe(Effect.provide(tokensLayer));
+
+        const unsubToken = yield* Effect.gen(function* signUnsub() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens.sign(
+            "unsubscribe",
+            `${ORG_ID}.${CAMPAIGN_ID}.${CONTACT_ID}`
+          );
+        }).pipe(Effect.provide(tokensLayer));
+
+        const deps = Layer.mergeAll(
+          tokensLayer,
+          Layer.mock(Unsubscribes, {
+            unsubscriptionOf: () =>
+              Effect.succeed(
+                Option.some({
+                  email: "reader@example.test",
+                  listNames: ["Weekly Digest"],
+                  optOutOnUnsubscribe: false,
+                  optedOut: false,
+                  organizationName: "Fernhill Coffee",
+                  recipientLocale: "en",
+                  snoozedUntil: null,
+                  subscribed: true,
+                })
+              ),
+          }),
+          Layer.mock(Preferences, {
+            snooze: () =>
+              Effect.succeed(
+                Option.some({ changed: false, snoozedUntil: null })
+              ),
+          }),
+          Layer.mock(Queue, {
+            enqueue: () => Effect.void,
+          }),
+          Layer.mock(OutboundWebhooks, {
+            createDeliveriesForEvent: (event) => {
+              emittedEvents.push({ days: undefined, event, source: undefined });
+
+              return Effect.succeed(1);
+            },
+          })
+        );
+
+        const prefResult = yield* snoozeFromPreferences(prefToken, 30).pipe(
+          Effect.provide(deps)
+        );
+
+        const unsubResult = yield* snoozeFromUnsubscribe(unsubToken, 30).pipe(
+          Effect.provide(deps)
+        );
+
+        assert.isFalse(prefResult.changed);
+        assert.isFalse(unsubResult.changed);
+        assert.strictEqual(emittedEvents.length, 0);
       })
   );
 
@@ -238,7 +311,7 @@ describe("Preference retention use cases", () => {
                   capturedSource = options?.source;
 
                   return Effect.succeed(
-                    Option.some({ snoozedUntil: SNOOZE_UNTIL })
+                    Option.some({ changed: true, snoozedUntil: SNOOZE_UNTIL })
                   );
                 },
               }),
@@ -272,7 +345,9 @@ describe("Preference retention use cases", () => {
 
         assert.strictEqual(capturedSource, "unsubscribe-link");
         assert.strictEqual(
-          DateTime.formatIso(outcome.snoozedUntil),
+          outcome.snoozedUntil === null
+            ? null
+            : DateTime.formatIso(outcome.snoozedUntil),
           "2026-07-15T12:00:00.000Z"
         );
         assert.strictEqual(emittedEvents.length, 1);

@@ -1,5 +1,10 @@
 import { Button, LinkButton } from "@cloudflare/kumo";
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
+import {
+  isContactSnoozed,
+  isSubscriptionActive,
+  isSubscriptionConsentExpired,
+} from "@repo/domain";
 import type {
   Contact,
   ContactField,
@@ -21,6 +26,8 @@ import {
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
+import { useT } from "../../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../../i18n/namespaces.ts";
 import { CaretDownIcon, CaretUpIcon, XIcon } from "../../icons/icons.tsx";
 import {
   DESKTOP,
@@ -95,24 +102,68 @@ export const contactDisplayName = (contact: Contact) => {
 };
 
 /** Resolves the primary status label and quilt tone for a Contact header. */
-export const contactPrimaryStatus = (contact: Contact) => {
+export const contactPrimaryStatus = (
+  contact: Contact,
+  now: DateTime.Utc = DateTime.nowUnsafe(),
+  t?: NamespaceTranslator<"audience">
+) => {
   if (contact.optedOutAt !== null) {
-    return { label: "Opted out", tone: "pale" as const };
+    return {
+      label: t ? t("contactDetailDeliverabilityOptedOut") : "Opted out",
+      tone: "pale" as const,
+    };
   }
 
-  if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
-    return { label: "Subscribed", tone: "ink" as const };
+  if (isContactSnoozed(contact, now) && contact.snoozedUntil !== null) {
+    const date = formatFullDay(contact.snoozedUntil);
+
+    return {
+      label: t
+        ? t("contactDetailEmailPrefsSnoozedChip", { date })
+        : `Snoozed until ${date}`,
+      tone: "warn" as const,
+    };
+  }
+
+  if (contact.subscriptions.some((sub) => isSubscriptionActive(sub, now))) {
+    return {
+      label: t ? t("statusSubscribed") : "Subscribed",
+      tone: "ink" as const,
+    };
+  }
+
+  if (
+    contact.subscriptions.some(
+      (sub) =>
+        sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
+    )
+  ) {
+    return {
+      label: t
+        ? t("contactDetailDeliverabilityConsentExpired")
+        : "Consent expired",
+      tone: "danger" as const,
+    };
   }
 
   if (contact.subscriptions.some((sub) => sub.status === "pending")) {
-    return { label: "Pending", tone: "slot" as const };
+    return {
+      label: t ? t("statusPending") : "Pending",
+      tone: "slot" as const,
+    };
   }
 
   if (contact.subscriptions.some((sub) => sub.status === "unsubscribed")) {
-    return { label: "Unsubscribed", tone: "pale" as const };
+    return {
+      label: t ? t("statusUnsubscribed") : "Unsubscribed",
+      tone: "pale" as const,
+    };
   }
 
-  return { label: "No lists", tone: "grey" as const };
+  return {
+    label: t ? t("contactDetailDeliverabilityNoLists") : "No lists",
+    tone: "grey" as const,
+  };
 };
 
 const suppressionExclusionSentence = (reason: SuppressionReason) =>
@@ -120,8 +171,49 @@ const suppressionExclusionSentence = (reason: SuppressionReason) =>
     ? "Excluded from campaigns and automations."
     : "Excluded from all sends.";
 
+const withSentLead = (sentPart: string | null, detail: string) =>
+  sentPart === null ? detail : `${sentPart}. ${detail}`;
+
+const pausedOrExpiredSummary = (
+  contact: Contact,
+  now: DateTime.Utc,
+  sentPart: string | null,
+  t?: NamespaceTranslator<"audience">
+) => {
+  if (isContactSnoozed(contact, now) && contact.snoozedUntil !== null) {
+    const date = formatFullDay(contact.snoozedUntil);
+
+    const snoozeDesc = t
+      ? t("contactDetailEmailPrefsSnoozedDesc", { date })
+      : `Marketing campaigns and automations skip this contact until ${date}. Transactional messages still send.`;
+
+    return withSentLead(sentPart, snoozeDesc);
+  }
+
+  const hasExpiredOnly =
+    !contact.subscriptions.some((sub) => isSubscriptionActive(sub, now)) &&
+    contact.subscriptions.some(
+      (sub) =>
+        sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
+    );
+
+  if (!hasExpiredOnly) {
+    return null;
+  }
+
+  const expiredDesc = t
+    ? t("contactDetailStatusConsentExpired")
+    : "Implied consent expired. Excluded from marketing sends.";
+
+  return withSentLead(sentPart, expiredDesc);
+};
+
 /** Builds a concise, truthful engagement and suppression summary from real Contact fields. */
-export const contactSummarySentence = (contact: Contact) => {
+export const contactSummarySentence = (
+  contact: Contact,
+  now: DateTime.Utc = DateTime.nowUnsafe(),
+  t?: NamespaceTranslator<"audience">
+) => {
   const { clicked, opened, sent } = contact.engagement;
 
   const sentPart =
@@ -152,6 +244,17 @@ export const contactSummarySentence = (contact: Contact) => {
         : `${sentPart}, ${optedOutPart}.`;
 
     return `${lead} Excluded from campaigns and automations.`;
+  }
+
+  const marketingPauseSummary = pausedOrExpiredSummary(
+    contact,
+    now,
+    sentPart,
+    t
+  );
+
+  if (marketingPauseSummary !== null) {
+    return marketingPauseSummary;
   }
 
   if (sent === 0) {
@@ -211,7 +314,9 @@ interface DetailEntry {
 
 const buildDetailEntries = (
   contact: Contact,
-  customFields: readonly ContactField[]
+  customFields: readonly ContactField[],
+  now: DateTime.Utc = DateTime.nowUnsafe(),
+  t?: NamespaceTranslator<"audience">
 ) => {
   const entries: DetailEntry[] = [];
 
@@ -235,6 +340,18 @@ const buildDetailEntries = (
       key: "__opted_out_at",
       label: "Opted out",
       value: formatFullDay(contact.optedOutAt),
+    });
+  }
+
+  if (isContactSnoozed(contact, now) && contact.snoozedUntil !== null) {
+    const date = formatFullDay(contact.snoozedUntil);
+
+    entries.push({
+      key: "__snoozed_until",
+      label: t ? t("consentActionSnoozed") : "Paused marketing emails",
+      value: t
+        ? t("contactDetailEmailPrefsSnoozedChip", { date })
+        : `Snoozed until ${date}`,
     });
   }
 
@@ -344,11 +461,14 @@ const DrawerHeader = ({
   readonly previousContactId: ContactId | undefined;
   readonly titleId: string;
 }) => {
+  const t = useT("audience");
+  const now = DateTime.nowUnsafe();
+
   const showRowStepper =
     previousContactId !== undefined || nextContactId !== undefined;
 
   const status = displayedContact
-    ? contactPrimaryStatus(displayedContact)
+    ? contactPrimaryStatus(displayedContact, now, t)
     : null;
 
   const subtitle = formatDrawerSubtitle(displayedContact);
@@ -542,15 +662,18 @@ const ContactDrawerDetails = ({
   readonly open: boolean;
   readonly organizationId: OrganizationId;
 }) => {
+  const t = useT("audience");
+  const now = DateTime.nowUnsafe();
+
   const details = useMemo(
-    () => buildDetailEntries(contact, customFields),
-    [contact, customFields]
+    () => buildDetailEntries(contact, customFields, now, t),
+    [contact, customFields, now, t]
   );
 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm leading-relaxed text-kumo-subtle">
-        {contactSummarySentence(contact)}
+        {contactSummarySentence(contact, now, t)}
       </p>
 
       <section className="flex flex-col gap-2.5 border-t border-kumo-hairline pt-4">
@@ -559,23 +682,35 @@ const ContactDrawerDetails = ({
           <p className="text-sm text-kumo-subtle">Not in any lists yet.</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {contact.subscriptions.map((subscription) => (
-              <li
-                className="flex items-baseline justify-between gap-3 text-sm"
-                key={subscription.listId}
-              >
-                <span className="flex min-w-0 items-center gap-2 text-kumo-default">
-                  <StatusBlock status={subscription.status} />
-                  <span className="min-w-0 break-words">
-                    {subscription.listName}
+            {contact.subscriptions.map((subscription) => {
+              const expired =
+                subscription.status === "subscribed" &&
+                isSubscriptionConsentExpired(subscription, now);
+
+              return (
+                <li
+                  className="flex items-baseline justify-between gap-3 text-sm"
+                  key={subscription.listId}
+                >
+                  <span className="flex min-w-0 items-center gap-2 text-kumo-default">
+                    {expired ? (
+                      <QuiltStatusBlock tone="danger" />
+                    ) : (
+                      <StatusBlock status={subscription.status} />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {subscription.listName}
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
-                  {STATUS_LABELS[subscription.status]}{" "}
-                  {formatDay(subscription.updatedAt)}
-                </span>
-              </li>
-            ))}
+                  <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
+                    {expired
+                      ? t("contactDetailSubExpiredChip")
+                      : STATUS_LABELS[subscription.status]}{" "}
+                    {formatDay(subscription.updatedAt)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

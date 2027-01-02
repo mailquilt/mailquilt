@@ -16,6 +16,7 @@ import {
   OrganizationIdSchema,
   organizationLimitFor,
   PlanSchema,
+  RoleSchema,
   UserIdSchema,
 } from "@repo/domain";
 import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
@@ -36,6 +37,7 @@ import {
 const decodeScopes = Schema.decodeUnknownEffect(McpOAuthScopes);
 const decodeBillingStatus = Schema.decodeUnknownEffect(BillingStatusSchema);
 const decodeBillingPlan = Schema.decodeUnknownEffect(PlanSchema);
+const decodeRole = Schema.decodeUnknownEffect(RoleSchema);
 const decodeGrant = Schema.decodeUnknownEffect(McpOAuthGrant);
 const decodeGrants = Schema.decodeUnknownEffect(Schema.Array(McpOAuthGrant));
 
@@ -373,6 +375,7 @@ export const McpOAuthStoreLive = Layer.effect(
               clientId: mcpOAuthTokens.clientId,
               clientName: mcpOAuthTokens.clientName,
               id: mcpOAuthTokens.id,
+              memberRole: members.role,
               organizationId: mcpOAuthTokens.organizationId,
               organizationName: organizations.name,
               rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
@@ -419,6 +422,7 @@ export const McpOAuthStoreLive = Layer.effect(
           }
 
           const scopes = yield* decodeScopes(row.scopes).pipe(Effect.orDie);
+          const role = yield* decodeRole(row.memberRole).pipe(Effect.orDie);
           let billingReadOnly = false;
 
           if (row.billingId !== null && row.billingStatus !== null) {
@@ -458,6 +462,7 @@ export const McpOAuthStoreLive = Layer.effect(
             organizationId: OrganizationIdSchema.make(row.organizationId),
             organizationName: row.organizationName,
             requireTwoFactor: row.requireTwoFactor,
+            role,
             scopes,
             suspended: row.suspendedAt !== null,
             twoFactorEnabled: row.twoFactorEnabled,

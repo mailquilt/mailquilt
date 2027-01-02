@@ -124,7 +124,10 @@ export class Preferences extends Context.Service<
         readonly source?: "preferences" | "unsubscribe-link" | undefined;
       }
     ) => Effect.Effect<
-      Option.Option<{ readonly snoozedUntil: DateTime.Utc }>,
+      Option.Option<{
+        readonly changed: boolean;
+        readonly snoozedUntil: DateTime.Utc | null;
+      }>,
       never,
       CurrentOrganizationTag
     >;
@@ -371,12 +374,14 @@ export const snoozeFromPreferences = (
       return yield* new InvalidToken();
     }
 
-    yield* enqueueOutboundWebhookEvent("contact.snoozed", {
-      contactId: target.contactId,
-      days: presetDays,
-      snoozedUntil: DateTime.formatIso(result.value.snoozedUntil),
-      source: "preferences",
-    }).pipe(inOrganizationOf(target));
+    if (result.value.changed && result.value.snoozedUntil !== null) {
+      yield* enqueueOutboundWebhookEvent("contact.snoozed", {
+        contactId: target.contactId,
+        days: presetDays,
+        snoozedUntil: DateTime.formatIso(result.value.snoozedUntil),
+        source: "preferences",
+      }).pipe(inOrganizationOf(target));
+    }
 
     return result.value;
   });
@@ -482,17 +487,21 @@ export const snoozeFromUnsubscribe = (
       return yield* new InvalidToken();
     }
 
-    yield* enqueueOutboundWebhookEvent("contact.snoozed", {
-      contactId: target.contactId,
-      days: presetDays,
-      snoozedUntil: DateTime.formatIso(result.value.snoozedUntil),
-      source: "unsubscribe-link",
-      ...("campaignId" in target
-        ? { campaignId: target.campaignId }
-        : { automationRunId: target.automationRunId }),
-    }).pipe(
-      Effect.provideService(CurrentOrganization, { id: target.organizationId })
-    );
+    if (result.value.changed && result.value.snoozedUntil !== null) {
+      yield* enqueueOutboundWebhookEvent("contact.snoozed", {
+        contactId: target.contactId,
+        days: presetDays,
+        snoozedUntil: DateTime.formatIso(result.value.snoozedUntil),
+        source: "unsubscribe-link",
+        ...("campaignId" in target
+          ? { campaignId: target.campaignId }
+          : { automationRunId: target.automationRunId }),
+      }).pipe(
+        Effect.provideService(CurrentOrganization, {
+          id: target.organizationId,
+        })
+      );
+    }
 
     return result.value;
   });
