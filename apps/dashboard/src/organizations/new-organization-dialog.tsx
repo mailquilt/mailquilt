@@ -1,6 +1,7 @@
 import type { BillingAccount, Organization } from "@repo/domain";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import { useCreateOrganization } from "./organizations.tsx";
@@ -31,6 +32,8 @@ const NewOrganizationDialog = ({
   readonly ownBillingOrg: Organization | null;
   readonly switcherButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const create = useCreateOrganization();
   const formId = useId();
   const nameField = useRef<HTMLInputElement>(null);
@@ -68,9 +71,10 @@ const NewOrganizationDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Create organization"
+      actionLabel={t("orgCreateAction")}
       busy={create.isPending}
-      description="Make one for each brand or newsletter you send for. Its contacts, campaigns and sending settings stay separate from your others."
+      description={t("orgNewDialogDescription")}
+      dismissLabel={tCommon("cancel")}
       finalFocus={leavingToBilling ? noFocus : switcherButton}
       formId={formId}
       initialFocus={nameField}
@@ -80,7 +84,7 @@ const NewOrganizationDialog = ({
       }}
       onOpenChange={onOpenChange}
       open={open && entered}
-      title="New organization"
+      title={t("orgNewDialogTitle")}
     >
       <CreateOrganizationForm
         billingAccount={billingAccount}

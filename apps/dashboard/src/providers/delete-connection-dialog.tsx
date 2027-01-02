@@ -11,18 +11,22 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useDeleteConnection } from "./providers-api.ts";
 
-const deleteFailureTitle = (error: Error, name: string) =>
+const deleteFailureTitle = (
+  error: Error,
+  name: string,
+  t: NamespaceTranslator<"settings">
+) =>
   matchApiError(error, {
-    fallback: `Mailquilt couldn’t confirm that ${name} was deleted. Try again.`,
+    fallback: t("providersDeleteErrorFallback", { name }),
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can delete a provider connection.",
-      ProviderConnectionNotFound:
-        "This connection no longer exists. Someone may have deleted it.",
+      InsufficientRole: t("providersDeleteErrorRole"),
+      ProviderConnectionNotFound: t("providersDeleteErrorNotFound"),
       RecentSignInRequired: recentSignInMessage(
         "Deleting a provider connection"
       ),
@@ -31,33 +35,34 @@ const deleteFailureTitle = (error: Error, name: string) =>
 
 const deletedDescription = (
   organization: string,
-  connection: ProviderConnection
+  connection: ProviderConnection,
+  t: NamespaceTranslator<"settings">
 ) => {
   if (connection.provider === "ses") {
     return connection.ses.authMode === "iam-role"
-      ? `${organization} can’t send through it any more. This can’t be undone.`
-      : `${organization} can’t send through it any more, and its saved access key is erased. This can’t be undone.`;
+      ? t("providersDeleteDescNoSecret", { organization })
+      : t("providersDeleteDescSesKey", { organization });
   }
 
   if (connection.provider === "mailgun") {
-    return `${organization} can’t send through it any more, and its saved API key and webhook signing key are erased. This can’t be undone.`;
+    return t("providersDeleteDescMailgun", { organization });
   }
 
   if (connection.provider === "postmark") {
-    return `${organization} can’t send through it any more, and its saved Server API token and webhook secret are erased. This can’t be undone.`;
+    return t("providersDeleteDescPostmark", { organization });
   }
 
   if (connection.provider === "sendgrid") {
-    return `${organization} can’t send through it any more, and its saved API key and Event Webhook verification key are erased. This can’t be undone.`;
+    return t("providersDeleteDescSendgrid", { organization });
   }
 
   if (connection.provider === "lettermint") {
-    return `${organization} can’t send through it any more, and its saved Lettermint API token and webhook signing secret are erased. This can’t be undone.`;
+    return t("providersDeleteDescLettermint", { organization });
   }
 
   return connection.signsIn
-    ? `${organization} can’t send through it any more, and its saved username and password are erased. This can’t be undone.`
-    : `${organization} can’t send through it any more. This can’t be undone.`;
+    ? t("providersDeleteDescSmtpAuth", { organization })
+    : t("providersDeleteDescNoSecret", { organization });
 };
 
 /**
@@ -83,6 +88,8 @@ export const DeleteConnectionDialog = ({
   open: boolean;
   organization: Organization;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const remove = useDeleteConnection(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -101,7 +108,9 @@ export const DeleteConnectionDialog = ({
     if (gone) {
       onOpenChange(false);
       onDeleted(connection.name);
-      toasts.add({ title: `Deleted ${connection.name}` });
+      toasts.add({
+        title: t("providersDeletedToast", { name: connection.name }),
+      });
     }
   };
 
@@ -110,7 +119,7 @@ export const DeleteConnectionDialog = ({
       return null;
     }
 
-    const message = deleteFailureTitle(remove.error, connection.name);
+    const message = deleteFailureTitle(remove.error, connection.name, t);
 
     return isApiErrorTag(remove.error, "RecentSignInRequired") ? (
       <RecentSignInErrorBanner message={message} />
@@ -121,16 +130,17 @@ export const DeleteConnectionDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Delete connection"
+      actionLabel={t("providersDeleteAction")}
       busy={remove.isPending}
-      description={deletedDescription(organization.name, connection)}
+      description={deletedDescription(organization.name, connection, t)}
       destructive
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Delete ${connection.name}?`}
+      title={t("providersDeleteTitle", { name: connection.name })}
     >
       <form
         className="flex flex-col gap-3"

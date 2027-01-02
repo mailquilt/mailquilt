@@ -356,7 +356,7 @@ const PostalAddressSection = ({
         {update.isError ? (
           <Banner
             role="alert"
-            title={postalAddressErrorMessage(update.error)}
+            title={postalAddressErrorMessage(update.error, t)}
             variant="error"
           />
         ) : null}

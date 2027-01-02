@@ -2,12 +2,11 @@ import { LinkButton } from "@cloudflare/kumo";
 import { Predicate } from "effect";
 
 import { detailFromError } from "../api-errors.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { EmptyState } from "../layout/empty-state.tsx";
 
 const BILLING_TWO_FACTOR_HREF = `/account?tab=two-factor&next=${encodeURIComponent("/billing")}`;
-
-const DEFAULT_BILLING_TWO_FACTOR_DETAIL =
-  "This billing account includes an organization that requires two-factor authentication. Set up 2FA on your account to continue.";
 
 const readEnforcingOrganizationName = (error: Error) =>
   Predicate.hasProperty(error, "organizationName") &&
@@ -16,12 +15,18 @@ const readEnforcingOrganizationName = (error: Error) =>
     ? error.organizationName.trim()
     : null;
 
-const billingTwoFactorDescription = (error: Error) => {
-  const detail = detailFromError(error, DEFAULT_BILLING_TWO_FACTOR_DETAIL);
+const billingTwoFactorDescription = (
+  error: Error,
+  t: NamespaceTranslator<"settings">
+) => {
+  const detail = detailFromError(error, t("billingTwoFactorDefaultDetail"));
   const organizationName = readEnforcingOrganizationName(error);
 
   if (organizationName !== null && !detail.includes(organizationName)) {
-    return `Required by ${organizationName}. ${detail}`;
+    return t("billingTwoFactorRequiredBy", {
+      detail,
+      organization: organizationName,
+    });
   }
 
   return detail;
@@ -36,15 +41,19 @@ export const BillingTwoFactorRequiredState = ({
   error,
 }: {
   readonly error: Error;
-}) => (
-  <EmptyState
-    actions={
-      <LinkButton href={BILLING_TWO_FACTOR_HREF} variant="primary">
-        Set up two-factor authentication
-      </LinkButton>
-    }
-    description={billingTwoFactorDescription(error)}
-    icon="slot"
-    title="Two-factor authentication required"
-  />
-);
+}) => {
+  const t = useT("settings");
+
+  return (
+    <EmptyState
+      actions={
+        <LinkButton href={BILLING_TWO_FACTOR_HREF} variant="primary">
+          {t("twoFactorSetUpAction")}
+        </LinkButton>
+      }
+      description={billingTwoFactorDescription(error, t)}
+      icon="slot"
+      title={t("twoFactorRequiredTitle")}
+    />
+  );
+};

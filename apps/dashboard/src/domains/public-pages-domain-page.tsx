@@ -21,6 +21,7 @@ import type { StepState } from "../brand/quilt-block.tsx";
 import { useFieldError } from "../forms/field-error.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -54,11 +55,17 @@ const PublicPagesDomainFormSchema = Schema.Struct({
   publicPagesDomain: PublicPagesDomainName,
 });
 
-const STEP_NOTE: Record<StepState, string> = {
-  done: ", done: ",
-  later: ": ",
-  next: ", next: ",
-  waiting: ", missing: ",
+const STEP_NOTE_KEY: Record<
+  StepState,
+  | "publicPagesDomainStepSrDone"
+  | "publicPagesDomainStepSrLater"
+  | "publicPagesDomainStepSrNext"
+  | "publicPagesDomainStepSrWaiting"
+> = {
+  done: "publicPagesDomainStepSrDone",
+  later: "publicPagesDomainStepSrLater",
+  next: "publicPagesDomainStepSrNext",
+  waiting: "publicPagesDomainStepSrWaiting",
 };
 
 const PUBLIC_PAGE_PATH_EXAMPLES = [
@@ -82,36 +89,39 @@ const useNow = () => {
   return now;
 };
 
-const saveErrorMessage = (error: Error, action: "remove" | "save") =>
+const saveErrorMessage = (
+  error: Error,
+  action: "remove" | "save",
+  t: NamespaceTranslator<"settings">
+) =>
   matchApiError(error, {
     fallback:
       action === "remove"
-        ? "Mailquilt couldn’t remove the public pages domain. Check your connection, then try again."
-        : "Mailquilt couldn’t save the public pages domain. Check your connection, then try again.",
+        ? t("publicPagesDomainRemoveErrorFallback")
+        : t("publicPagesDomainSaveErrorFallback"),
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can change the public pages domain.",
-      PublicPagesDomainMatchesTrackingDomain:
-        "Public pages domain must be different from your tracking domain. Choose a separate subdomain.",
-      PublicPagesDomainUnavailable:
-        "That domain isn’t available. It may be reserved or already used by another organization.",
+      InsufficientRole: t("publicPagesDomainMemberReadOnly"),
+      PublicPagesDomainMatchesTrackingDomain: t(
+        "publicPagesDomainMatchesTrackingError"
+      ),
+      PublicPagesDomainUnavailable: t("publicPagesDomainUnavailableError"),
       RateLimited: (failure) => rateLimitedMessage(failure),
     },
   });
 
-const verifyErrorMessage = (error: Error) => {
+const verifyErrorMessage = (
+  error: Error,
+  t: NamespaceTranslator<"settings">
+) => {
   if (error instanceof DnsLookupFailed) {
     return error.detail;
   }
 
   return matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t check DNS right now. Check your connection, then try again.",
+    fallback: t("publicPagesDomainVerifyErrorFallback"),
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can verify the public pages domain.",
-      PublicPagesDomainRequired:
-        "Save a public pages domain first, then verify DNS.",
+      InsufficientRole: t("publicPagesDomainVerifyRoleError"),
+      PublicPagesDomainRequired: t("publicPagesDomainVerifyRequiredError"),
       RateLimited: (failure) => rateLimitedMessage(failure),
     },
   });
@@ -183,40 +193,43 @@ const StepItem = ({
   readonly number: number;
   readonly state: StepState;
   readonly title: string;
-}) => (
-  <li
-    aria-current={state === "next" ? "step" : undefined}
-    className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-1 max-sm:gap-y-3 ${last ? "" : "pb-10 max-sm:pb-8"}`}
-  >
-    {last ? null : (
-      <span className="contents max-sm:hidden">
-        <StepSeam done={state === "done"} />
-      </span>
-    )}
-    <span className="contents max-sm:hidden">
-      <StepBlock number={number} state={state} />
-    </span>
-    <div className="flex min-w-0 flex-col gap-3.5 pt-1 max-sm:pt-0">
-      <div className="flex items-start gap-3">
-        <span className="hidden max-sm:flex max-sm:h-lh max-sm:shrink-0 max-sm:items-center">
-          <StepBlock number={number} state={state} />
+}) => {
+  const t = useT("settings");
+
+  return (
+    <li
+      aria-current={state === "next" ? "step" : undefined}
+      className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-1 max-sm:gap-y-3 ${last ? "" : "pb-10 max-sm:pb-8"}`}
+    >
+      {last ? null : (
+        <span className="contents max-sm:hidden">
+          <StepSeam done={state === "done"} />
         </span>
-        <h2
-          className={`font-display text-display-sm font-semibold ${mutedTitle ? "text-kumo-subtle" : "text-kumo-strong"}`}
-          ref={headingRef}
-          tabIndex={-1}
-        >
-          <span className="sr-only">
-            Step {number}
-            {STEP_NOTE[state]}
+      )}
+      <span className="contents max-sm:hidden">
+        <StepBlock number={number} state={state} />
+      </span>
+      <div className="flex min-w-0 flex-col gap-3.5 pt-1 max-sm:pt-0">
+        <div className="flex items-start gap-3">
+          <span className="hidden max-sm:flex max-sm:h-lh max-sm:shrink-0 max-sm:items-center">
+            <StepBlock number={number} state={state} />
           </span>
-          {title}
-        </h2>
+          <h2
+            className={`font-display text-display-sm font-semibold ${mutedTitle ? "text-kumo-subtle" : "text-kumo-strong"}`}
+            ref={headingRef}
+            tabIndex={-1}
+          >
+            <span className="sr-only">
+              {t(STEP_NOTE_KEY[state], { number })}
+            </span>
+            {title}
+          </h2>
+        </div>
+        {children}
       </div>
-      {children}
-    </div>
-  </li>
-);
+    </li>
+  );
+};
 
 const DomainInputField = ({
   actionLabel,
@@ -379,6 +392,7 @@ const DomainEntryForm = ({
   readonly wasVerified: boolean;
 }) => {
   const formId = useId();
+  const t = useT("settings");
 
   const form = useForm({
     defaultValues: { publicPagesDomain: defaultValue },
@@ -402,17 +416,17 @@ const DomainEntryForm = ({
 
   let fieldDescription: React.ReactNode =
     trackingDomain === null
-      ? "Use a dedicated subdomain like pages.yourdomain.com. Do not reuse your root domain or a hostname already serving a website."
-      : `Use a dedicated subdomain distinct from your tracking domain (${trackingDomain}).`;
+      ? t("publicPagesDomainFieldHelpNoTracking")
+      : t("publicPagesDomainFieldHelpDistinct", { trackingDomain });
 
   if (wasVerified && cnameTarget !== null) {
     fieldDescription = (
       <span>
-        Point the new subdomain to{" "}
+        {t("publicPagesDomainFieldHelpPointPrefix")}
         <span className="mq-inline-mono">
           <Breakable value={cnameTarget} />
-        </span>{" "}
-        after saving.
+        </span>
+        {t("publicPagesDomainFieldHelpPointSuffix")}
       </span>
     );
   }
@@ -423,15 +437,14 @@ const DomainEntryForm = ({
         <Banner
           description={
             <span>
-              Switching away from{" "}
+              {t("publicPagesDomainResetWarningPrefix")}
               <span className="mq-inline-mono">
                 <Breakable value={defaultValue} />
-              </span>{" "}
-              resets verification. New links fall back to Mailquilt’s default
-              public pages URL until the new subdomain verifies.
+              </span>
+              {t("publicPagesDomainResetWarningSuffix")}
             </span>
           }
-          title="Changing this domain resets verification"
+          title={t("publicPagesDomainResetWarningTitle")}
           variant="alert"
         />
       ) : null}
@@ -467,7 +480,7 @@ const DomainEntryForm = ({
         {error === null ? null : (
           <Banner
             role="alert"
-            title={saveErrorMessage(error, "save")}
+            title={saveErrorMessage(error, "save", t)}
             variant="error"
           />
         )}
@@ -491,6 +504,7 @@ const CnameRecordTable = ({
   readonly publicPagesDomain: string;
   readonly showFullName: boolean;
 }) => {
+  const t = useT("settings");
   const showWrongTargetBanner = lastCheck?.problem === "wrong-target";
 
   const showCloudflareProxyHint =
@@ -515,41 +529,46 @@ const CnameRecordTable = ({
             </span>
             <span>
               {firstCheckRunning
-                ? "Checking DNS records…"
-                : "Waiting for CNAME record. Not found yet."}
+                ? t("publicPagesDomainCheckingDns")
+                : t("publicPagesDomainWaitingCname")}
             </span>
           </p>
           {showCloudflareProxyHint ? (
             <p className="pl-5 text-xs text-pretty text-kumo-subtle">
-              Using Cloudflare? Set proxy status to{" "}
+              {t("publicPagesDomainCloudflareHintPrefix")}
               <strong className="font-medium text-kumo-default">
-                DNS only (grey cloud)
-              </strong>{" "}
-              so Mailquilt can verify the CNAME and provision HTTPS.
+                {t("publicPagesDomainCloudflareHintStrong")}
+              </strong>
+              {t("publicPagesDomainCloudflareHintSuffix")}
             </p>
           ) : null}
         </div>
       )}
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
-        <dt className="text-kumo-subtle">Type</dt>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsType")}</dt>
         <dd className="font-medium text-kumo-strong">CNAME</dd>
-        <dt className="text-kumo-subtle">Name</dt>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsName")}</dt>
         <dd className="min-w-0">
-          <CopyValue label="CNAME name" text={recordName} />
+          <CopyValue
+            label={t("publicPagesDomainCnameNameLabel")}
+            text={recordName}
+          />
         </dd>
-        <dt className="text-kumo-subtle">Target</dt>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsTarget")}</dt>
         <dd className="min-w-0">
           {cnameTarget === null ? (
             <span className="text-sm text-kumo-subtle">
-              Unavailable right now. Run Verify DNS or contact your instance
-              administrator.
+              {t("publicPagesDomainTargetUnavailable")}
             </span>
           ) : (
-            <CopyValue label="CNAME target" text={cnameTarget} />
+            <CopyValue
+              label={t("publicPagesDomainCnameTargetLabel")}
+              text={cnameTarget}
+            />
           )}
         </dd>
-        <dt className="text-kumo-subtle">Proxy status</dt>
-        <dd className="text-kumo-strong">DNS only</dd>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsProxy")}</dt>
+        <dd className="text-kumo-strong">{t("trackingDomainDnsOnly")}</dd>
       </dl>
     </div>
   );
@@ -678,18 +697,20 @@ const MemberPublicPagesDomainView = ({
         <p className="text-sm text-kumo-default">
           {verified
             ? verifiedHttpsCopy(hosted)
-            : "Public pages continue serving on Mailquilt’s default URL until DNS verification succeeds."}
+            : t("publicPagesDomainMemberPendingHelp")}
         </p>
 
         {cnameTarget === null ? null : (
           <p className="text-sm text-kumo-subtle">
-            Expected CNAME target:{" "}
+            {t("publicPagesDomainExpectedCnameTarget")}
             <span className="mq-inline-mono">
               <Breakable value={cnameTarget} />
             </span>
             {lastCheck === null
               ? ""
-              : `. Checked ${checkedWhen(lastCheck.checkedAt, now)}.`}
+              : t("publicPagesDomainCheckedSuffix", {
+                  when: checkedWhen(lastCheck.checkedAt, now),
+                })}
           </p>
         )}
 
@@ -761,7 +782,7 @@ const VerifiedPublicPagesDomainSection = ({
             <p className="text-sm text-kumo-subtle">
               {cnameTarget === null ? null : (
                 <>
-                  CNAME points to{" "}
+                  {t("publicPagesDomainCnamePointsTo")}
                   <span className="mq-inline-mono">
                     <Breakable value={cnameTarget} />
                   </span>
@@ -770,16 +791,18 @@ const VerifiedPublicPagesDomainSection = ({
               )}
               {lastCheck === null
                 ? null
-                : ` Checked ${checkedWhen(lastCheck.checkedAt, now)}.`}
+                : t("publicPagesDomainCheckedInline", {
+                    when: checkedWhen(lastCheck.checkedAt, now),
+                  })}
             </p>
           )}
         </div>
 
         {verifyError === null ? null : (
           <Banner
-            description={verifyErrorMessage(verifyError)}
+            description={verifyErrorMessage(verifyError, t)}
             role="alert"
-            title="DNS check failed"
+            title={t("publicPagesDomainDnsCheckFailedTitle")}
             variant="error"
           />
         )}
@@ -859,7 +882,7 @@ const PublicPagesDnsStepContent = ({
   const providerLabel =
     hostInfo !== null && lastCheck?.dnsHost !== "unknown"
       ? hostInfo.label
-      : "your DNS provider";
+      : t("publicPagesDomainYourDnsProvider");
 
   const hasZoneApex =
     lastCheck?.dnsZoneApex !== null && lastCheck?.dnsZoneApex !== undefined;
@@ -867,19 +890,18 @@ const PublicPagesDnsStepContent = ({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-pretty text-kumo-default">
-        Add this CNAME record at {providerLabel}. Until verified, recipient
-        links continue using Mailquilt’s default public pages URL.
+        {t("publicPagesDomainAddCnameHelp", { provider: providerLabel })}
       </p>
 
       {lastCheck?.problem === "wrong-target" ? (
         <Banner
           description={
             <span>
-              Found CNAME pointing to{" "}
+              {t("publicPagesDomainWrongTargetFoundPrefix")}
               <span className="mq-inline-mono">
                 <Breakable value={lastCheck.foundTargets.join(", ")} />
               </span>
-              . Update it to{" "}
+              {t("publicPagesDomainWrongTargetUpdatePrefix")}
               <span className="mq-inline-mono">
                 <Breakable value={lastCheck.cnameTarget} />
               </span>
@@ -887,7 +909,7 @@ const PublicPagesDnsStepContent = ({
             </span>
           }
           role="alert"
-          title="CNAME points to the wrong target"
+          title={t("publicPagesDomainWrongTargetTitle")}
           variant="alert"
         />
       ) : null}
@@ -917,9 +939,9 @@ const PublicPagesDnsStepContent = ({
 
       {verifyError === null ? null : (
         <Banner
-          description={verifyErrorMessage(verifyError)}
+          description={verifyErrorMessage(verifyError, t)}
           role="alert"
-          title="DNS check failed"
+          title={t("publicPagesDomainDnsCheckFailedTitle")}
           variant="error"
         />
       )}
@@ -950,8 +972,9 @@ const PublicPagesDnsStepContent = ({
 
       {lastCheck === null ? null : (
         <p className="text-xs text-kumo-subtle">
-          Checked {checkedWhen(lastCheck.checkedAt, now)}. Checks again every
-          minute while this page is open.
+          {t("publicPagesDomainCheckedRecheckNote", {
+            when: checkedWhen(lastCheck.checkedAt, now),
+          })}
         </p>
       )}
     </div>
@@ -1154,8 +1177,7 @@ export const PublicPagesDomainPage = ({
             });
           } else if (manual) {
             toasts.add({
-              description:
-                "CNAME record not matched yet. DNS updates can take a few minutes.",
+              description: t("publicPagesDomainNotVerifiedDesc"),
               title: t("publicPagesDomainNotVerifiedToast"),
             });
           }
@@ -1214,7 +1236,9 @@ export const PublicPagesDomainPage = ({
       onSuccess: () => {
         setEditing(false);
         toasts.add({
-          description: `Saved ${nextDomain}. Add the CNAME record below, then verify DNS.`,
+          description: t("publicPagesDomainSavedToastDesc", {
+            domain: nextDomain,
+          }),
           title: t("publicPagesDomainSavedToast"),
         });
       },
@@ -1233,8 +1257,7 @@ export const PublicPagesDomainPage = ({
         removeDialog.setOpen(false);
         setEditing(false);
         toasts.add({
-          description:
-            "Public pages now use Mailquilt’s default public pages URL.",
+          description: t("publicPagesDomainRemovedToastDesc"),
           title: t("publicPagesDomainRemovedToast"),
         });
       },
@@ -1351,8 +1374,8 @@ export const PublicPagesDomainPage = ({
         busyLabel={t("publicPagesDomainRemoving")}
         description={
           publicPagesDomain === null
-            ? "Remove this custom public pages domain?"
-            : `Public pages on ${publicPagesDomain} will stop serving immediately and new emails will use Mailquilt’s default public pages URL.`
+            ? t("publicPagesDomainRemoveFallbackDesc")
+            : t("publicPagesDomainRemoveDesc", { domain: publicPagesDomain })
         }
         destructive
         dismissLabel={tCommon("cancel")}
@@ -1368,7 +1391,7 @@ export const PublicPagesDomainPage = ({
           {removeDomain.error === null ? null : (
             <Banner
               role="alert"
-              title={saveErrorMessage(removeDomain.error, "remove")}
+              title={saveErrorMessage(removeDomain.error, "remove", t)}
               variant="error"
             />
           )}

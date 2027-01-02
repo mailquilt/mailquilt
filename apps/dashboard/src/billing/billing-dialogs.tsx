@@ -28,6 +28,8 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import {
   MinusIcon,
   PlusIcon,
@@ -93,6 +95,7 @@ const QuantityStepperField = ({
   readonly onChange: (next: string) => void;
   readonly value: string;
 }) => {
+  const t = useT("settings");
   const inputId = useId();
   const labelId = useId();
   const descriptionId = useId();
@@ -118,7 +121,7 @@ const QuantityStepperField = ({
       </label>
       <div className="flex items-center gap-2">
         <Button
-          aria-label={`Decrease ${lowerLabel}`}
+          aria-label={t("billingStepperDecreaseAria", { label: lowerLabel })}
           className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11 pointer-coarse:size-11"
           disabled={decreaseDisabled}
           onClick={() => {
@@ -152,7 +155,7 @@ const QuantityStepperField = ({
           value={value}
         />
         <Button
-          aria-label={`Increase ${lowerLabel}`}
+          aria-label={t("billingStepperIncreaseAria", { label: lowerLabel })}
           className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11 pointer-coarse:size-11"
           disabled={increaseDisabled}
           onClick={() => {
@@ -403,13 +406,18 @@ const resolveReactivationExcessWarning = (input: {
 
 const resolveChangePlanActionLabel = (
   isCheckoutFlow: boolean,
-  unchanged: boolean
+  unchanged: boolean,
+  t?: NamespaceTranslator<"settings">
 ) => {
   if (isCheckoutFlow) {
-    return "Continue to checkout";
+    return t ? t("billingContinueCheckoutAction") : "Continue to checkout";
   }
 
-  return unchanged ? "Done" : "Update plan";
+  if (unchanged) {
+    return t ? t("billingDialogDoneAction") : "Done";
+  }
+
+  return t ? t("billingDialogUpdatePlanAction") : "Update plan";
 };
 
 const resolveNextPlanAddOns = (
@@ -474,12 +482,79 @@ const resolveNextPlanAddOns = (
   };
 };
 
+const resolveChangePlanCopy = (
+  isCheckoutFlow: boolean,
+  t?: NamespaceTranslator<"settings">
+) => {
+  if (t !== undefined) {
+    return {
+      description: isCheckoutFlow
+        ? t("billingDialogCheckoutDesc")
+        : t("billingDialogChangeDesc"),
+      errorFallback: isCheckoutFlow
+        ? t("billingDialogCheckoutErrorFallback")
+        : t("billingDialogUpdatePlanErrorFallback"),
+      title: isCheckoutFlow
+        ? t("billingBannerChoosePaidPlan")
+        : t("billingChangePlanAction"),
+      totalLabel: isCheckoutFlow
+        ? t("billingDialogCheckoutTotalLabel")
+        : t("billingDialogNewTotalLabel"),
+    };
+  }
+
+  return {
+    description: isCheckoutFlow
+      ? "Pick a hosted plan and billing cadence. You’ll finish checkout in Creem."
+      : "Changes apply immediately and prorate through Creem.",
+    errorFallback: isCheckoutFlow
+      ? "Mailquilt couldn’t start checkout. Check your connection, then try again."
+      : "Mailquilt couldn’t update your plan. Check your connection, then try again.",
+    title: isCheckoutFlow ? "Choose a paid plan" : "Change plan",
+    totalLabel: isCheckoutFlow ? "Checkout total" : "New total",
+  };
+};
+
+const resolveOrgLimitError = ({
+  isCheckoutFlow,
+  nextOrgLimit,
+  organizationCount,
+  planName,
+  selectedPlan,
+  t,
+}: {
+  readonly isCheckoutFlow: boolean;
+  readonly nextOrgLimit: number;
+  readonly organizationCount: number;
+  readonly planName: string;
+  readonly selectedPlan: Plan;
+  readonly t?: NamespaceTranslator<"settings">;
+}) => {
+  if (
+    (isCheckoutFlow && planSupportsExtraOrganizations(selectedPlan)) ||
+    organizationCount <= nextOrgLimit
+  ) {
+    return null;
+  }
+
+  if (t !== undefined) {
+    return t("billingDialogOrgLimitError", {
+      count: formatCount(organizationCount),
+      limit: formatCount(nextOrgLimit),
+      plan: planName,
+    });
+  }
+
+  return `This billing account has ${formatCount(organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planName}.`;
+};
+
 /** Computes derived totals, validation errors, and downgrade warnings for the Change plan dialog. */
 export const resolveChangePlanState = (
   account: BillingAccount,
   selectedPlan: Plan,
   selectedInterval: BillingInterval,
-  usage: OrganizationBillingUsage | null
+  usage: OrganizationBillingUsage | null,
+  t?: NamespaceTranslator<"settings">
 ) => {
   const isCheckoutFlow =
     !account.hasProviderSubscription ||
@@ -511,11 +586,14 @@ export const resolveChangePlanState = (
 
   const planName = planDefinition(selectedPlan).name;
 
-  const orgLimitError =
-    (!isCheckoutFlow || !planSupportsExtraOrganizations(selectedPlan)) &&
-    account.organizationCount > nextOrgLimit
-      ? `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planName}.`
-      : null;
+  const orgLimitError = resolveOrgLimitError({
+    isCheckoutFlow,
+    nextOrgLimit,
+    organizationCount: account.organizationCount,
+    planName,
+    selectedPlan,
+    t,
+  });
 
   const nextMonthlySendLimit = monthlySendLimitFor({
     betaMonthlyLimit: null,
@@ -560,7 +638,11 @@ export const resolveChangePlanState = (
       selectedPlan,
     });
 
-  const actionLabel = resolveChangePlanActionLabel(isCheckoutFlow, unchanged);
+  const actionLabel = resolveChangePlanActionLabel(
+    isCheckoutFlow,
+    unchanged,
+    t
+  );
 
   const showAddOnNote =
     isCheckoutFlow &&
@@ -569,14 +651,12 @@ export const resolveChangePlanState = (
       account.extraBurstBlocks > 0 ||
       account.extraVolumeBlocks > 0);
 
+  const copy = resolveChangePlanCopy(isCheckoutFlow, t);
+
   return {
     actionLabel,
-    description: isCheckoutFlow
-      ? "Pick a hosted plan and billing cadence. You’ll finish checkout in Creem."
-      : "Changes apply immediately and prorate through Creem.",
-    errorFallback: isCheckoutFlow
-      ? "Mailquilt couldn’t start checkout. Check your connection, then try again."
-      : "Mailquilt couldn’t update your plan. Check your connection, then try again.",
+    description: copy.description,
+    errorFallback: copy.errorFallback,
     isCheckoutFlow,
     nextExtraBurstBlocks,
     nextExtraOrganizations,
@@ -586,8 +666,8 @@ export const resolveChangePlanState = (
     reactivationExcessWarning,
     removedAddOnsWarning,
     showAddOnNote,
-    title: isCheckoutFlow ? "Choose a paid plan" : "Change plan",
-    totalLabel: isCheckoutFlow ? "Checkout total" : "New total",
+    title: copy.title,
+    totalLabel: copy.totalLabel,
     unchanged,
     usageCapWarning,
   };
@@ -649,6 +729,8 @@ export const ChangePlanDialog = ({
   readonly organizationId: OrganizationId;
   readonly usage?: OrganizationBillingUsage | null;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const update = useUpdateBillingPlan(organizationId);
   const checkout = useCreateBillingCheckout(organizationId);
   const toasts = useConfirmationToast();
@@ -678,7 +760,8 @@ export const ChangePlanDialog = ({
     account,
     selectedPlan,
     selectedInterval,
-    usage
+    usage,
+    t
   );
 
   const displayedError = validationError ?? state.orgLimitError;
@@ -718,9 +801,7 @@ export const ChangePlanDialog = ({
         {
           onSuccess: ({ checkoutUrl }) => {
             if (!navigateToBillingUrl(checkoutUrl)) {
-              setValidationError(
-                "Mailquilt received an invalid checkout link from the billing provider."
-              );
+              setValidationError(t("billingDialogInvalidCheckoutLink"));
             }
           },
         }
@@ -741,7 +822,7 @@ export const ChangePlanDialog = ({
         onSuccess: () => {
           toasts.add({
             description: `${planDefinition(selectedPlan).name}, ${intervalLabel(selectedInterval)} (${state.nextTotal.formattedTotal})`,
-            title: "Updated your plan",
+            title: t("billingDialogUpdatedPlanToast"),
           });
           onOpenChange(false);
         },
@@ -754,6 +835,7 @@ export const ChangePlanDialog = ({
       actionLabel={state.actionLabel}
       busy={busy}
       description={state.description}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
@@ -770,7 +852,7 @@ export const ChangePlanDialog = ({
         <PlanChooser
           disabled={busy}
           interval={selectedInterval}
-          legend="Plan"
+          legend={t("billingPlanTitle")}
           onIntervalChange={(next) => {
             setPickedInterval(next);
             setValidationError(null);
@@ -801,8 +883,7 @@ export const ChangePlanDialog = ({
           </div>
           {state.showAddOnNote ? (
             <p className="text-xs text-pretty text-kumo-subtle">
-              Extra organizations, +1M burst packs, or +10M volume blocks can be
-              added after checkout under Add-ons.
+              {t("billingDialogAddOnNote")}
             </p>
           ) : null}
         </div>
@@ -905,6 +986,8 @@ export const AdjustExtraOrganizationsDialog = ({
   readonly open: boolean;
   readonly organizationId: OrganizationId;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const update = useUpdateBillingPlan(organizationId);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -940,8 +1023,10 @@ export const AdjustExtraOrganizationsDialog = ({
             const totalOrgs = baseOrganizations + parsed;
 
             toasts.add({
-              description: `${formatCount(totalOrgs)} total organizations included`,
-              title: "Updated extra organizations",
+              description: t("billingExtraOrgsUpdatedToastDesc", {
+                total: formatCount(totalOrgs),
+              }),
+              title: t("billingExtraOrgsUpdatedToastTitle"),
             });
             onOpenChange(false);
           },
@@ -988,18 +1073,46 @@ export const AdjustExtraOrganizationsDialog = ({
     plan: account.plan,
   });
 
+  let extraOrgsStepperDescription = t("billingExtraOrgsStepperDescUsage", {
+    count: formatCount(account.organizationCount),
+    limit: formatCount(account.organizationLimit),
+  });
+
+  if (minExtra === 1) {
+    extraOrgsStepperDescription = t("billingExtraOrgsStepperDescMinOne", {
+      count: formatCount(account.organizationCount),
+      min: formatCount(minExtra),
+    });
+  } else if (minExtra > 1) {
+    extraOrgsStepperDescription = t("billingExtraOrgsStepperDescMinMany", {
+      count: formatCount(account.organizationCount),
+      min: formatCount(minExtra),
+    });
+  }
+
   return (
     <ActionDialog
-      actionLabel="Save organizations"
+      actionLabel={t("billingExtraOrgsSaveAction")}
       busy={update.isPending}
-      description={`${planName} includes ${formatCount(baseOrganizations)} isolated ${baseOrganizations === 1 ? "organization" : "organizations"}. Add or remove extra organizations at $15/month ($150/year) each, prorated through Creem.`}
+      description={
+        baseOrganizations === 1
+          ? t("billingExtraOrgsDescOne", {
+              base: formatCount(baseOrganizations),
+              plan: planName,
+            })
+          : t("billingExtraOrgsDescMany", {
+              base: formatCount(baseOrganizations),
+              plan: planName,
+            })
+      }
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={inputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Extra organizations"
+      title={t("billingExtraOrgsTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -1020,14 +1133,10 @@ export const AdjustExtraOrganizationsDialog = ({
           {(field) => (
             <QuantityStepperField
               busy={update.isPending}
-              description={
-                minExtra > 0
-                  ? `You currently have ${formatCount(account.organizationCount)} organizations, so at least ${formatCount(minExtra)} extra ${minExtra === 1 ? "organization is" : "organizations are"} required.`
-                  : `Currently using ${formatCount(account.organizationCount)} of ${formatCount(account.organizationLimit)} included organizations.`
-              }
+              description={extraOrgsStepperDescription}
               error={firstFieldErrorMessage(field.state.meta.errors)}
               inputRef={inputRef}
-              label="Extra organizations"
+              label={t("billingExtraOrgsTitle")}
               max={MAX_EXTRA_ORGANIZATIONS}
               min={minExtra}
               name={field.name}
@@ -1041,25 +1150,33 @@ export const AdjustExtraOrganizationsDialog = ({
           {parsedCount !== null && parsedCount < minExtra ? (
             <Banner icon={<WarningIcon />} variant="alert">
               <p className="text-sm leading-snug text-pretty">
-                You currently have {formatCount(account.organizationCount)}{" "}
-                organizations, which exceeds the{" "}
-                {formatCount(baseOrganizations + parsedCount)}
-                -organization limit. Keep at least {formatCount(
-                  minExtra
-                )} extra{" "}
-                {minExtra === 1 ? "organization" : "organizations"}.
+                {minExtra === 1
+                  ? t("billingExtraOrgsWarnBelowMinOne", {
+                      count: formatCount(account.organizationCount),
+                      limit: formatCount(baseOrganizations + parsedCount),
+                      min: formatCount(minExtra),
+                    })
+                  : t("billingExtraOrgsWarnBelowMinMany", {
+                      count: formatCount(account.organizationCount),
+                      limit: formatCount(baseOrganizations + parsedCount),
+                      min: formatCount(minExtra),
+                    })}
               </p>
             </Banner>
           ) : null}
         </div>
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
-          <dt className="text-kumo-subtle">Total organizations</dt>
+          <dt className="text-kumo-subtle">
+            {t("billingExtraOrgsTotalLabel")}
+          </dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
-            {formatCount(baseOrganizations + previewExtra)} (
-            {formatCount(baseOrganizations)} base + {formatCount(previewExtra)}{" "}
-            extra)
+            {t("billingExtraOrgsTotalValue", {
+              base: formatCount(baseOrganizations),
+              extra: formatCount(previewExtra),
+              total: formatCount(baseOrganizations + previewExtra),
+            })}
           </dd>
-          <dt className="text-kumo-subtle">Updated total</dt>
+          <dt className="text-kumo-subtle">{t("billingUpdatedTotalLabel")}</dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {previewTotal.formattedTotal}
           </dd>
@@ -1070,7 +1187,7 @@ export const AdjustExtraOrganizationsDialog = ({
             role="alert"
             title={billingActionErrorMessage(
               update.error,
-              "Mailquilt couldn’t update extra organizations. Check your connection, then try again."
+              t("billingExtraOrgsErrorFallback")
             )}
             variant="error"
           />
@@ -1122,6 +1239,8 @@ export const AdjustBurstBlocksDialog = ({
   readonly organizationId: OrganizationId;
   readonly usage?: OrganizationBillingUsage | null;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const update = useUpdateBillingPlan(organizationId);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -1180,8 +1299,10 @@ export const AdjustBurstBlocksDialog = ({
             });
 
             toasts.add({
-              description: `Monthly send cap is now ${formatCount(totalSends)} emails/month`,
-              title: "Updated burst send capacity",
+              description: t("billingSendCapUpdatedDesc", {
+                count: formatCount(totalSends),
+              }),
+              title: t("billingBurstUpdatedToastTitle"),
             });
             onOpenChange(false);
           },
@@ -1247,28 +1368,39 @@ export const AdjustBurstBlocksDialog = ({
   let usageWarningMessage: string | null = null;
 
   if (reducingVolume && currentSentCount >= previewSoftBufferLimit) {
-    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which is at or above the ${formatCount(previewSoftBufferLimit)} soft buffer (${formatCount(previewSends)} allowance + 10% buffer). New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations will be blocked until the next billing period.`;
+    usageWarningMessage = t("billingSoftBufferReachedDesc", {
+      allowance: formatCount(previewSends),
+      buffer: formatCount(previewSoftBufferLimit),
+      sent: formatCount(currentSentCount),
+    });
   } else if (reducingVolume && currentSentCount >= previewSends) {
-    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which has reached the ${formatCount(previewSends)} monthly allowance. Starting or scheduling new campaigns will be paused while transactional emails and active automations continue through the 10% soft buffer up to ${formatCount(previewSoftBufferLimit)} emails until the next billing period.`;
+    usageWarningMessage = t("billingAllowanceReachedDesc", {
+      allowance: formatCount(previewSends),
+      buffer: formatCount(previewSoftBufferLimit),
+      sent: formatCount(currentSentCount),
+    });
   }
 
   const stepperDescription =
     account.highVolumeVerifiedAt === null
-      ? `Adds 1,000,000 emails/month per pack (up to 10,000,000/month self-serve without verification).`
-      : `Number of additional 1M/month burst packs above your ${formatCount(baseSendsWithoutBursts)} allowance.`;
+      ? t("billingBurstStepperDescUnverified")
+      : t("billingBurstStepperDescVerified", {
+          base: formatCount(baseSendsWithoutBursts),
+        });
 
   return (
     <ActionDialog
-      actionLabel="Save burst packs"
+      actionLabel={t("billingBurstSaveAction")}
       busy={update.isPending}
-      description="Each burst pack adds 1,000,000 emails/month at $25/month ($250/year), prorated through Creem."
+      description={t("billingBurstDesc")}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={inputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Extra send volume (+1M burst packs)"
+      title={t("billingBurstTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -1292,7 +1424,7 @@ export const AdjustBurstBlocksDialog = ({
               description={stepperDescription}
               error={firstFieldErrorMessage(field.state.meta.errors)}
               inputRef={inputRef}
-              label="Extra 1M burst packs"
+              label={t("billingBurstLabel")}
               max={maxBlocks}
               min={0}
               name={field.name}
@@ -1312,11 +1444,13 @@ export const AdjustBurstBlocksDialog = ({
           )}
         </div>
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
-          <dt className="text-kumo-subtle">Monthly allowance</dt>
+          <dt className="text-kumo-subtle">
+            {t("billingMonthlyAllowanceLabel")}
+          </dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
-            {formatCount(previewSends)} emails/month
+            {t("billingEmailsPerMonth", { count: formatCount(previewSends) })}
           </dd>
-          <dt className="text-kumo-subtle">Updated total</dt>
+          <dt className="text-kumo-subtle">{t("billingUpdatedTotalLabel")}</dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {previewTotal.formattedTotal}
           </dd>
@@ -1327,7 +1461,7 @@ export const AdjustBurstBlocksDialog = ({
             role="alert"
             title={billingActionErrorMessage(
               update.error,
-              "Mailquilt couldn’t update burst packs. Check your connection, then try again."
+              t("billingBurstErrorFallback")
             )}
             variant="error"
           />
@@ -1398,6 +1532,8 @@ export const AdjustVolumeBlocksDialog = ({
   readonly organizationId: OrganizationId;
   readonly usage?: OrganizationBillingUsage | null;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const update = useUpdateBillingPlan(organizationId);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -1445,8 +1581,10 @@ export const AdjustVolumeBlocksDialog = ({
             });
 
             toasts.add({
-              description: `Monthly send cap is now ${formatCount(totalSends)} emails/month`,
-              title: "Updated send volume capacity",
+              description: t("billingSendCapUpdatedDesc", {
+                count: formatCount(totalSends),
+              }),
+              title: t("billingVolumeUpdatedToastTitle"),
             });
             onOpenChange(false);
           },
@@ -1514,23 +1652,32 @@ export const AdjustVolumeBlocksDialog = ({
   let usageWarningMessage: string | null = null;
 
   if (reducingVolume && currentSentCount >= previewSoftBufferLimit) {
-    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which is at or above the ${formatCount(previewSoftBufferLimit)} soft buffer (${formatCount(previewSends)} allowance + 10% buffer). New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations will be blocked until the next billing period.`;
+    usageWarningMessage = t("billingSoftBufferReachedDesc", {
+      allowance: formatCount(previewSends),
+      buffer: formatCount(previewSoftBufferLimit),
+      sent: formatCount(currentSentCount),
+    });
   } else if (reducingVolume && currentSentCount >= previewSends) {
-    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which has reached the ${formatCount(previewSends)} monthly allowance. Starting or scheduling new campaigns will be paused while transactional emails and active automations continue through the 10% soft buffer up to ${formatCount(previewSoftBufferLimit)} emails until the next billing period.`;
+    usageWarningMessage = t("billingAllowanceReachedDesc", {
+      allowance: formatCount(previewSends),
+      buffer: formatCount(previewSoftBufferLimit),
+      sent: formatCount(currentSentCount),
+    });
   }
 
   return (
     <ActionDialog
-      actionLabel="Save send volume"
+      actionLabel={t("billingVolumeSaveAction")}
       busy={update.isPending}
-      description="Each extra block adds 10,000,000 emails/month at $150/month ($1,500/year), prorated through Creem."
+      description={t("billingVolumeDesc")}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={inputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Extra send volume (+10M blocks)"
+      title={t("billingVolumeTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -1553,12 +1700,14 @@ export const AdjustVolumeBlocksDialog = ({
               busy={update.isPending}
               description={
                 isVerified
-                  ? `Number of additional 10M/month blocks above your ${formatCount(baseSendsWithoutVolumeBlocks)} allowance.`
-                  : "High-volume verification is required to keep or add +10M blocks. Set this to 0 to remove existing blocks."
+                  ? t("billingVolumeStepperDescVerified", {
+                      base: formatCount(baseSendsWithoutVolumeBlocks),
+                    })
+                  : t("billingVolumeStepperDescUnverified")
               }
               error={firstFieldErrorMessage(field.state.meta.errors)}
               inputRef={inputRef}
-              label="Extra 10M blocks"
+              label={t("billingVolumeLabel")}
               max={maxVolumeBlocks}
               min={0}
               name={field.name}
@@ -1578,11 +1727,13 @@ export const AdjustVolumeBlocksDialog = ({
           )}
         </div>
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
-          <dt className="text-kumo-subtle">Monthly allowance</dt>
+          <dt className="text-kumo-subtle">
+            {t("billingMonthlyAllowanceLabel")}
+          </dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
-            {formatCount(previewSends)} emails/month
+            {t("billingEmailsPerMonth", { count: formatCount(previewSends) })}
           </dd>
-          <dt className="text-kumo-subtle">Updated total</dt>
+          <dt className="text-kumo-subtle">{t("billingUpdatedTotalLabel")}</dt>
           <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {previewTotal.formattedTotal}
           </dd>
@@ -1593,7 +1744,7 @@ export const AdjustVolumeBlocksDialog = ({
             role="alert"
             title={billingActionErrorMessage(
               update.error,
-              "Mailquilt couldn’t update send volume blocks. Check your connection, then try again."
+              t("billingVolumeErrorFallback")
             )}
             variant="error"
           />

@@ -9,6 +9,8 @@ import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
@@ -21,17 +23,16 @@ import {
 import type { DmarcPolicy } from "./dns-records.ts";
 import { usePublishCloudflareDns } from "./domains-api.ts";
 
-const errorDetailOf = (error: Error) => {
+const errorDetailOf = (error: Error, t: NamespaceTranslator<"settings">) => {
   if (error instanceof SendFailed) {
     return error.detail;
   }
 
   return matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t reach Cloudflare DNS. Check the token and try again.",
+    fallback: t("cloudflareErrorFallback"),
     overrides: {
       RateLimited: (failure) => rateLimitedMessage(failure),
-      SendingDomainNotFound: "This domain no longer exists.",
+      SendingDomainNotFound: t("cloudflareDnsDomainNotFound"),
     },
   });
 };
@@ -65,6 +66,8 @@ export const CloudflareDnsDialog = ({
   open: boolean;
   organization: Organization;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const publish = usePublishCloudflareDns(organization.id, domain.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -97,7 +100,10 @@ export const CloudflareDnsDialog = ({
       return;
     }
 
-    const validated = validateCloudflareApiToken(token);
+    const validated = validateCloudflareApiToken(
+      token,
+      t("cloudflareTokenRequiredError")
+    );
 
     if (!validated.ok) {
       setTokenError(validated.message);
@@ -144,17 +150,30 @@ export const CloudflareDnsDialog = ({
             setPreview(undefined);
             onApplied?.();
             onOpenChange(false);
-            toasts.add(
-              result.appliedCount === 0
-                ? {
-                    description: `No new records were needed in ${result.zoneName}.`,
-                    title: "No DNS changes needed",
-                  }
-                : {
-                    description: `Added ${result.appliedCount} DNS ${result.appliedCount === 1 ? "record" : "records"} to ${result.zoneName} and re-checked ${domain.domain}.`,
-                    title: "Cloudflare DNS updated",
-                  }
-            );
+
+            if (result.appliedCount === 0) {
+              toasts.add({
+                description: t("cloudflareDnsNoChangesToastDesc", {
+                  zone: result.zoneName,
+                }),
+                title: t("cloudflareDnsNoChangesToastTitle"),
+              });
+            } else {
+              toasts.add({
+                description:
+                  result.appliedCount === 1
+                    ? t("cloudflareDnsUpdatedToastDescOne", {
+                        domain: domain.domain,
+                        zone: result.zoneName,
+                      })
+                    : t("cloudflareDnsUpdatedToastDescMany", {
+                        count: result.appliedCount,
+                        domain: domain.domain,
+                        zone: result.zoneName,
+                      }),
+                title: t("cloudflareDnsUpdatedToastTitle"),
+              });
+            }
           }
         },
       }
@@ -169,32 +188,35 @@ export const CloudflareDnsDialog = ({
     onOpenChange(nextOpen);
   };
 
-  let actionLabel = "Preview changes";
+  let actionLabel = t("cloudflarePreviewChangesAction");
 
   if (preview !== undefined) {
-    actionLabel =
-      creatableCount === 0
-        ? "Re-check DNS"
-        : `Add ${creatableCount} ${creatableCount === 1 ? "record" : "records"}`;
+    if (creatableCount === 0) {
+      actionLabel = t("cloudflareDnsRecheckAction");
+    } else if (creatableCount === 1) {
+      actionLabel = t("cloudflareDnsAddRecordOne");
+    } else {
+      actionLabel = t("cloudflareDnsAddRecordMany", { count: creatableCount });
+    }
   }
 
   const description = isSes
-    ? `Add missing DNS records for ${domain.domain} to Cloudflare with a one-time token. Mailquilt never saves this token, sets every record to DNS only, and never overwrites existing DMARC, SPF, or apex MX records.`
-    : `Add Mailquilt’s DMARC record for ${domain.domain} to Cloudflare with a one-time token. Mailquilt never saves this token, sets every record to DNS only, and never overwrites existing records; copy your provider’s DKIM keys separately.`;
+    ? t("cloudflareDnsDialogDescSes", { domain: domain.domain })
+    : t("cloudflareDnsDialogDescNonSes", { domain: domain.domain });
 
   return (
     <ActionDialog
       actionLabel={actionLabel}
       busy={publish.isPending}
       description={description}
-      dismissLabel="Cancel"
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={tokenInput}
       onExited={onExited}
       onOpenChange={handleOpenChange}
       open={open}
-      title="Add records to Cloudflare"
+      title={t("cloudflareDnsDialogTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -204,7 +226,7 @@ export const CloudflareDnsDialog = ({
       >
         <CardRadioGroup
           disabled={publish.isPending}
-          legend="DMARC policy (when creating a new record)"
+          legend={t("cloudflareDnsDmarcLegend")}
           name={`${formId}-dmarc-policy`}
           onValueChange={(value) => {
             if (publish.isPending) {
@@ -216,13 +238,13 @@ export const CloudflareDnsDialog = ({
           value={dmarcPolicy}
         >
           <Radio.Item
-            description="v=DMARC1; p=none. Safe start that won’t quarantine existing office mail."
-            label="Monitor only (recommended safe start)"
+            description={t("cloudflareDnsDmarcNoneDesc")}
+            label={t("cloudflareDnsDmarcNoneLabel")}
             value="none"
           />
           <Radio.Item
-            description="v=DMARC1; p=quarantine. Asks inboxes to send failing mail to spam."
-            label="Quarantine failing mail"
+            description={t("cloudflareDnsDmarcQuarantineDesc")}
+            label={t("cloudflareDnsDmarcQuarantineLabel")}
             value="quarantine"
           />
         </CardRadioGroup>
@@ -253,9 +275,9 @@ export const CloudflareDnsDialog = ({
 
         {publish.error === null ? null : (
           <Banner
-            description={errorDetailOf(publish.error)}
+            description={errorDetailOf(publish.error, t)}
             role="alert"
-            title="Cloudflare DNS request failed"
+            title={t("cloudflareRequestFailedTitle")}
             variant="error"
           />
         )}
@@ -264,7 +286,9 @@ export const CloudflareDnsDialog = ({
           <div className="flex flex-col gap-2.5 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium text-kumo-strong">
-                Planned changes for zone {preview.zoneName}
+                {t("cloudflareDnsPlannedChangesZone", {
+                  zone: preview.zoneName,
+                })}
               </p>
               <Button
                 disabled={publish.isPending}
@@ -281,7 +305,7 @@ export const CloudflareDnsDialog = ({
                 type="button"
                 variant="ghost"
               >
-                Clear preview
+                {t("cloudflareClearPreviewAction")}
               </Button>
             </div>
             <ul className="flex flex-col gap-2">
@@ -297,12 +321,16 @@ export const CloudflareDnsDialog = ({
                       <span className="mq-inline-mono min-w-0 text-kumo-strong">
                         {item.type} <Breakable value={item.name} />
                       </span>
-                      <SquareChip tone={badge.tone}>{badge.label}</SquareChip>
+                      <SquareChip tone={badge.tone}>
+                        {t(badge.labelKey)}
+                      </SquareChip>
                     </div>
                     <p className="text-sm text-kumo-default">
                       {item.priority === null ? null : (
                         <span className="mr-2 text-kumo-subtle">
-                          Priority {item.priority}
+                          {t("cloudflareDnsPriority", {
+                            priority: item.priority,
+                          })}
                         </span>
                       )}
                       <span className="mq-inline-mono">

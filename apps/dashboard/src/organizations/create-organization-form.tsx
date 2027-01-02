@@ -29,6 +29,8 @@ import {
 import { planDefinition } from "../billing/billing-plans.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { Radio } from "../layout/radio.tsx";
@@ -51,35 +53,28 @@ const NewOrganization = Schema.Struct({
   selfReportedSource: OptionalSelfReportedSource,
 });
 
-const NAME_HINT = "Usually the brand or newsletter’s name.";
-const HEARD_ABOUT_HINT = "Optional. Helps us know what to keep building.";
-
-const ONBOARDING_GOAL_CHOICES: readonly {
-  readonly description: string;
-  readonly label: string;
-  readonly value: OnboardingGoal;
-}[] = [
+const ONBOARDING_GOAL_CHOICES = [
   {
-    description: "Bring contacts over from another tool.",
-    label: "Migrate a list",
+    descriptionKey: "orgCreateGoalMigrateDesc",
+    labelKey: "orgCreateGoalMigrateLabel",
     value: "migrate_list",
   },
   {
-    description: "Publish recurring issues to readers.",
-    label: "Start a newsletter",
+    descriptionKey: "orgCreateGoalNewsletterDesc",
+    labelKey: "orgCreateGoalNewsletterLabel",
     value: "start_newsletter",
   },
   {
-    description: "Separate organizations per brand.",
-    label: "Client brands",
+    descriptionKey: "orgCreateGoalClientBrandsDesc",
+    labelKey: "orgCreateGoalClientBrandsLabel",
     value: "client_brands",
   },
   {
-    description: "Send receipts, resets, and alerts by API.",
-    label: "Transactional API",
+    descriptionKey: "orgCreateGoalTransactionalDesc",
+    labelKey: "orgCreateGoalTransactionalLabel",
     value: "transactional_api",
   },
-];
+] as const;
 
 const decodeOnboardingGoal = Schema.decodeUnknownOption(OnboardingGoalSchema);
 
@@ -87,29 +82,36 @@ const isBillingActionError = (error: Error) =>
   isApiErrorTag(error, "OrganizationLimitReached") ||
   isApiErrorTag(error, "BillingAccountReadOnly");
 
-const switchOrgPhrase = (ownBillingOrgName?: string) =>
+const switchOrgPhrase = (
+  t: NamespaceTranslator<"settings">,
+  ownBillingOrgName?: string
+) =>
   ownBillingOrgName === undefined
-    ? "Switch to an organization on your own billing account and open Billing"
-    : `Switch to ${ownBillingOrgName} and open Billing`;
+    ? t("orgCreateSwitchPhraseGeneric")
+    : t("orgCreateSwitchPhraseNamed", { organization: ownBillingOrgName });
 
 const readOnlyErrorMessage = (
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) => {
   if (billingAction === "open") {
-    return "Your billing account is read-only, so you can’t create a new organization right now. Go to Billing to pick or reactivate a plan.";
+    return t("orgCreateReadOnlyOpenError");
   }
 
   if (billingAction === "switch-org") {
-    return `Your billing account is read-only, so you can’t create a new organization right now. ${switchOrgPhrase(ownBillingOrgName)} to pick or reactivate a plan.`;
+    return t("orgCreateReadOnlySwitch", {
+      switchPhrase: switchOrgPhrase(t, ownBillingOrgName),
+    });
   }
 
-  return "Your billing account is read-only, so you can’t create a new organization right now. Contact support to pick or reactivate a plan.";
+  return t("orgCreateReadOnlySupport");
 };
 
 const organizationLimitNextStep = (
   billingAction: BillingAction,
   plan: Plan | null,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string,
   status?: string
 ) => {
@@ -121,59 +123,62 @@ const organizationLimitNextStep = (
 
   if (billingAction === "open") {
     if (canAddExtraOrgs) {
-      return "Go to Billing to add extra organizations.";
+      return t("orgCreateNextStepOpenExtra");
     }
 
     if (status === "trialing" || status === "beta") {
-      return "Go to Billing to choose a paid plan for more organizations.";
+      return t("orgCreateNextStepOpenPaid");
     }
 
     if (plan === null) {
-      return "Go to Billing to upgrade or add extra organizations.";
+      return t("orgCreateNextStepOpenUpgradeOrExtra");
     }
 
-    return "Go to Billing to upgrade for more organizations.";
+    return t("orgCreateNextStepOpenUpgrade");
   }
 
   if (billingAction === "switch-org") {
+    const switchPhrase = switchOrgPhrase(t, ownBillingOrgName);
+
     if (canAddExtraOrgs) {
-      return `${switchOrgPhrase(ownBillingOrgName)} to add extra organizations.`;
+      return t("orgCreateNextStepSwitchExtra", { switchPhrase });
     }
 
     if (status === "trialing" || status === "beta") {
-      return `${switchOrgPhrase(ownBillingOrgName)} to choose a paid plan for more organizations.`;
+      return t("orgCreateNextStepSwitchPaid", { switchPhrase });
     }
 
     if (plan === null) {
-      return `${switchOrgPhrase(ownBillingOrgName)} to upgrade or add extra organizations.`;
+      return t("orgCreateNextStepSwitchUpgradeOrExtra", { switchPhrase });
     }
 
-    return `${switchOrgPhrase(ownBillingOrgName)} to upgrade for more organizations.`;
+    return t("orgCreateNextStepSwitchUpgrade", { switchPhrase });
   }
 
   if (canAddExtraOrgs) {
-    return "Contact support to add extra organizations.";
+    return t("orgCreateNextStepSupportExtra");
   }
 
-  return "Contact support to upgrade or adjust your plan limit.";
+  return t("orgCreateNextStepSupportUpgrade");
 };
 
 const createOrganizationErrorMessage = (
   error: Error,
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) =>
   matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t create the organization. Check your connection, then try again.",
+    fallback: t("orgCreateErrorFallback"),
     overrides: {
       BillingAccountReadOnly: () =>
-        readOnlyErrorMessage(billingAction, ownBillingOrgName),
+        readOnlyErrorMessage(billingAction, t, ownBillingOrgName),
       OrganizationLimitReached: (limitError) =>
         organizationLimitReachedMessage(limitError, (plan, status) =>
           organizationLimitNextStep(
             billingAction,
             plan,
+            t,
             ownBillingOrgName,
             status
           )
@@ -183,84 +188,102 @@ const createOrganizationErrorMessage = (
 
 const readOnlyNoticeMessage = (
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) => {
   if (billingAction === "open") {
-    return "Your billing account is read-only, so you can’t create a new organization until you pick or reactivate a plan.";
+    return t("orgCreateReadOnlyOpenNotice");
   }
 
   if (billingAction === "switch-org") {
-    return `Your billing account is read-only, so you can’t create a new organization right now. ${switchOrgPhrase(ownBillingOrgName)} to pick or reactivate a plan.`;
+    return t("orgCreateReadOnlySwitch", {
+      switchPhrase: switchOrgPhrase(t, ownBillingOrgName),
+    });
   }
 
-  return "Your billing account is read-only, so you can’t create a new organization right now. Contact support to pick or reactivate a plan.";
+  return t("orgCreateReadOnlySupport");
 };
 
 const billingScopePhrase = (
   billingAccount: Pick<BillingAccount, "plan" | "status">,
-  mode: "limit" | "available"
+  mode: "limit" | "available",
+  t: NamespaceTranslator<"settings">
 ) => {
   if (billingAccount.status === "trialing") {
-    return mode === "limit" ? "included in your trial" : "in your trial";
+    return mode === "limit"
+      ? t("orgCreateScopeTrialLimit")
+      : t("orgCreateScopeTrialAvail");
   }
 
   if (billingAccount.status === "beta") {
     return mode === "limit"
-      ? "included in your beta access"
-      : "in your beta access";
+      ? t("orgCreateScopeBetaLimit")
+      : t("orgCreateScopeBetaAvail");
   }
 
-  return `on your ${planDefinition(billingAccount.plan).name} plan`;
+  return t("orgCreateScopePlan", {
+    plan: planDefinition(billingAccount.plan).name,
+  });
 };
 
 const betaLimitNextStep = (
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) => {
   if (billingAction === "open") {
-    return "Choose a paid plan in Billing to create more.";
+    return t("orgCreateNoticeNextStepBetaOpen");
   }
 
   if (billingAction === "switch-org") {
-    return `${switchOrgPhrase(ownBillingOrgName)} to choose a paid plan.`;
+    return t("orgCreateNoticeNextStepBetaSwitch", {
+      switchPhrase: switchOrgPhrase(t, ownBillingOrgName),
+    });
   }
 
-  return "Contact support to adjust your plan limit.";
+  return t("orgCreateNoticeNextStepBetaSupport");
 };
 
 const agencyLimitNextStep = (
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) => {
   if (billingAction === "open") {
-    return "Add extra organizations in Billing to create another.";
+    return t("orgCreateNoticeNextStepAgencyOpen");
   }
 
   if (billingAction === "switch-org") {
-    return `${switchOrgPhrase(ownBillingOrgName)} to add extra organizations.`;
+    return t("orgCreateNextStepSwitchExtra", {
+      switchPhrase: switchOrgPhrase(t, ownBillingOrgName),
+    });
   }
 
-  return "Contact support to add extra organizations.";
+  return t("orgCreateNextStepSupportExtra");
 };
 
 const upgradeLimitNextStep = (
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) => {
   if (billingAction === "open") {
-    return "Upgrade your plan in Billing to create more.";
+    return t("orgCreateNoticeNextStepUpgradeOpen");
   }
 
   if (billingAction === "switch-org") {
-    return `${switchOrgPhrase(ownBillingOrgName)} to upgrade for more organizations.`;
+    return t("orgCreateNextStepSwitchUpgrade", {
+      switchPhrase: switchOrgPhrase(t, ownBillingOrgName),
+    });
   }
 
-  return "Contact support to upgrade or adjust your plan limit.";
+  return t("orgCreateNextStepSupportUpgrade");
 };
 
 const resolveBillingNotice = (
   billingAccount: BillingAccount | null | undefined,
   billingAction: BillingAction,
+  t: NamespaceTranslator<"settings">,
   ownBillingOrgName?: string
 ) => {
   if (billingAccount === null || billingAccount === undefined) {
@@ -271,32 +294,38 @@ const resolveBillingNotice = (
   const limit = formatCount(billingAccount.organizationLimit);
 
   const orgNoun =
-    billingAccount.organizationLimit === 1 ? "organization" : "organizations";
+    billingAccount.organizationLimit === 1 ? t("orgNounOne") : t("orgNounMany");
 
   if (billingAccount.status === "read_only") {
     return {
       kind: "read_only",
-      message: readOnlyNoticeMessage(billingAction, ownBillingOrgName),
+      message: readOnlyNoticeMessage(billingAction, t, ownBillingOrgName),
     } as const;
   }
 
   if (billingAccount.organizationCount >= billingAccount.organizationLimit) {
-    const scopePhrase = billingScopePhrase(billingAccount, "limit");
+    const scopePhrase = billingScopePhrase(billingAccount, "limit", t);
 
-    let nextStep = upgradeLimitNextStep(billingAction, ownBillingOrgName);
+    let nextStep = upgradeLimitNextStep(billingAction, t, ownBillingOrgName);
 
     if (
       billingAccount.status === "beta" ||
       billingAccount.status === "trialing"
     ) {
-      nextStep = betaLimitNextStep(billingAction, ownBillingOrgName);
+      nextStep = betaLimitNextStep(billingAction, t, ownBillingOrgName);
     } else if (planSupportsExtraOrganizations(billingAccount.plan)) {
-      nextStep = agencyLimitNextStep(billingAction, ownBillingOrgName);
+      nextStep = agencyLimitNextStep(billingAction, t, ownBillingOrgName);
     }
 
     return {
       kind: "limit",
-      message: `You’re using ${count} of ${limit} ${orgNoun} ${scopePhrase}. ${nextStep}`,
+      message: t("orgCreateBillingLimitReached", {
+        count,
+        limit,
+        nextStep,
+        orgNoun,
+        scope: scopePhrase,
+      }),
     } as const;
   }
 
@@ -304,11 +333,17 @@ const resolveBillingNotice = (
     billingAccount.organizationLimit - billingAccount.organizationCount
   );
 
-  const scopePhrase = billingScopePhrase(billingAccount, "available");
+  const scopePhrase = billingScopePhrase(billingAccount, "available", t);
 
   return {
     kind: "available",
-    message: `${count} of ${limit} ${orgNoun} used (${remaining} remaining ${scopePhrase}).`,
+    message: t("orgCreateBillingAvailable", {
+      count,
+      limit,
+      orgNoun,
+      remaining,
+      scope: scopePhrase,
+    }),
   } as const;
 };
 
@@ -332,67 +367,73 @@ const BillingActionBanner = ({
   readonly showLink: boolean;
   readonly showSwitchButton: boolean;
   readonly variant: "alert" | "error";
-}) => (
-  <Banner
-    icon={
-      variant === "error" ? (
-        <WarningCircleIcon weight="regular" />
-      ) : (
-        <WarningIcon weight="regular" />
-      )
-    }
-    role={role}
-    variant={variant}
-  >
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
-      <p className="text-sm leading-snug text-pretty">{message}</p>
-      {showLink ? (
-        <LinkButton
-          className="max-sm:h-10 max-sm:text-base"
-          disabled={busy}
-          href="/billing"
-          onClick={(event) => {
-            if (busy) {
-              event.preventDefault();
+}) => {
+  const t = useT("settings");
 
-              return;
-            }
+  return (
+    <Banner
+      icon={
+        variant === "error" ? (
+          <WarningCircleIcon weight="regular" />
+        ) : (
+          <WarningIcon weight="regular" />
+        )
+      }
+      role={role}
+      variant={variant}
+    >
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
+        <p className="text-sm leading-snug text-pretty">{message}</p>
+        {showLink ? (
+          <LinkButton
+            className="max-sm:h-10 max-sm:text-base"
+            disabled={busy}
+            href="/billing"
+            onClick={(event) => {
+              if (busy) {
+                event.preventDefault();
 
-            if (
-              event.metaKey ||
-              event.ctrlKey ||
-              event.shiftKey ||
-              event.altKey ||
-              event.button !== 0
-            ) {
-              return;
-            }
+                return;
+              }
 
-            onOpenBilling?.();
-          }}
-          size="sm"
-          variant="secondary"
-        >
-          Open billing
-        </LinkButton>
-      ) : null}
-      {showSwitchButton ? (
-        <Button
-          className="max-sm:h-10 max-sm:text-base"
-          disabled={busy}
-          onClick={onSwitchToOwnBillingOrg}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          {ownBillingOrgName === undefined
-            ? "Switch organization & open billing"
-            : `Switch to ${ownBillingOrgName} & open billing`}
-        </Button>
-      ) : null}
-    </div>
-  </Banner>
-);
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey ||
+                event.button !== 0
+              ) {
+                return;
+              }
+
+              onOpenBilling?.();
+            }}
+            size="sm"
+            variant="secondary"
+          >
+            {t("orgCreateOpenBillingAction")}
+          </LinkButton>
+        ) : null}
+        {showSwitchButton ? (
+          <Button
+            className="max-sm:h-10 max-sm:text-base"
+            disabled={busy}
+            onClick={onSwitchToOwnBillingOrg}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {ownBillingOrgName === undefined
+              ? t("orgCreateSwitchBillingGeneric")
+              : t("orgCreateSwitchBillingNamed", {
+                  organization: ownBillingOrgName,
+                })}
+          </Button>
+        ) : null}
+      </div>
+    </Banner>
+  );
+};
 
 /**
  * Names a new Organization. The person becomes its owner, and this tab
@@ -431,6 +472,8 @@ export const CreateOrganizationForm = ({
   selectedGoal?: OnboardingGoal | null;
   submitVariant?: "primary" | "secondary";
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const goalGroupRef = useRef<HTMLDivElement | null>(null);
   const captureAttribution = hosted && layout === "step";
 
@@ -481,7 +524,7 @@ export const CreateOrganizationForm = ({
 
   const billingNotice = create.isError
     ? null
-    : resolveBillingNotice(billingAccount, billingAction, ownBillingOrgName);
+    : resolveBillingNotice(billingAccount, billingAction, t, ownBillingOrgName);
 
   const renderFeedback = () => {
     const showLink = billingAction === "open";
@@ -493,6 +536,7 @@ export const CreateOrganizationForm = ({
       const errorMessage = createOrganizationErrorMessage(
         create.error,
         billingAction,
+        t,
         ownBillingOrgName
       );
 
@@ -572,10 +616,10 @@ export const CreateOrganizationForm = ({
           <FormField
             autoComplete="organization"
             className="w-full max-sm:h-11 pointer-coarse:h-11"
-            description={layout === "step" ? NAME_HINT : undefined}
+            description={layout === "step" ? t("orgCreateNameHint") : undefined}
             disabled={create.isPending}
             field={field}
-            label="Organization name"
+            label={t("orgNameFieldLabel")}
             placeholder="Acme Weekly"
             ref={fieldRef}
           />
@@ -588,8 +632,10 @@ export const CreateOrganizationForm = ({
               aria-hidden="true"
               className="text-sm font-medium text-kumo-strong"
             >
-              What are you starting with?{" "}
-              <span className="font-normal text-kumo-subtle">(optional)</span>
+              {t("orgCreateGoalPrompt")}{" "}
+              <span className="font-normal text-kumo-subtle">
+                {t("orgCreateGoalOptional")}
+              </span>
             </span>
             {selectedGoal === null ? null : (
               <button
@@ -603,7 +649,7 @@ export const CreateOrganizationForm = ({
                 }}
                 type="button"
               >
-                Clear
+                {tCommon("clear")}
               </button>
             )}
           </div>
@@ -619,7 +665,7 @@ export const CreateOrganizationForm = ({
             value={selectedGoal ?? ""}
           >
             <Radio.Legend className="sr-only">
-              What are you starting with? (optional)
+              {t("orgCreateGoalLegend")}
             </Radio.Legend>
             <div
               className="grid grid-cols-1 gap-2 max-sm:gap-1.5 sm:grid-cols-2 sm:gap-2.5"
@@ -629,9 +675,9 @@ export const CreateOrganizationForm = ({
                 <Radio.Item
                   appearance="card"
                   className="rounded-lg border border-kumo-line bg-kumo-base p-3 has-data-checked:border-kumo-brand has-data-checked:bg-kumo-tint max-sm:px-3 max-sm:py-2"
-                  description={choice.description}
+                  description={t(choice.descriptionKey)}
                   key={choice.value}
-                  label={choice.label}
+                  label={t(choice.labelKey)}
                   value={choice.value}
                 />
               ))}
@@ -653,11 +699,11 @@ export const CreateOrganizationForm = ({
           {(field) => (
             <FormField
               className="w-full max-sm:h-11 pointer-coarse:h-11"
-              description={HEARD_ABOUT_HINT}
+              description={t("orgCreateHeardAboutHint")}
               disabled={create.isPending}
               field={field}
-              label="How did you hear about Mailquilt?"
-              placeholder="ChatGPT, Google, GitHub, or a friend"
+              label={t("orgCreateHeardAboutLabel")}
+              placeholder={t("orgCreateHeardAboutPlaceholder")}
             />
           )}
         </form.Field>
@@ -666,12 +712,12 @@ export const CreateOrganizationForm = ({
         <div className="pt-1">
           <BusyButton
             busy={create.isPending}
-            busyLabel="Creating…"
+            busyLabel={t("orgCreateBusy")}
             className="w-fit min-w-[10.5rem] justify-center max-sm:h-11 max-sm:w-full pointer-coarse:h-11"
             type="submit"
             variant={submitVariant}
           >
-            Create organization
+            {t("orgCreateAction")}
           </BusyButton>
         </div>
       ) : null}

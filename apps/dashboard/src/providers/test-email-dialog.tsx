@@ -19,6 +19,8 @@ import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { useSendTestEmail } from "./providers-api.ts";
@@ -44,8 +46,6 @@ interface Failure {
   readonly detailLabel?: string;
   readonly canEdit: boolean;
 }
-
-const SERVER_SAID = "What the server said";
 
 const whereItSends = (connection: ProviderConnection) => {
   if (connection.provider === "ses") {
@@ -95,24 +95,27 @@ const whereItSends = (connection: ProviderConnection) => {
 const sendFailure = (
   connection: ProviderConnection,
   reason: SendFailureReason,
-  detail: string
+  detail: string,
+  t: NamespaceTranslator<"settings">
 ) => {
   if (reason === "failed" && detail.includes("credentials couldn't be read")) {
     return {
       canEdit: true,
       detail,
-      detailLabel: "What went wrong",
-      fix: "Re-enter the connection’s credentials, then try again. No email was sent.",
-      title: "Mailquilt couldn’t read the saved credentials",
+      detailLabel: t("providersTestDetailWentWrong"),
+      fix: t("providersTestCredsUnreadableFix"),
+      title: t("providersTestCredsUnreadableTitle"),
     } satisfies Failure;
   }
 
   const { host, server } = whereItSends(connection);
+  const serverSaid = t("providersTestDetailServerSaid");
+  const wentWrong = t("providersTestDetailWentWrong");
 
   const byReason: Record<SendFailureReason, Omit<Failure, "detail">> = {
     auth: {
       canEdit: true,
-      detailLabel: SERVER_SAID,
+      detailLabel: serverSaid,
       fix: "Copy them again from your provider’s SMTP settings, then edit this connection.",
       title: "The server refused the username or password",
     },
@@ -123,7 +126,7 @@ const sendFailure = (
     },
     failed: {
       canEdit: true,
-      detailLabel: SERVER_SAID,
+      detailLabel: serverSaid,
       title: "The server didn’t accept the email",
     },
     "host-not-found": {
@@ -133,13 +136,13 @@ const sendFailure = (
     },
     rejected: {
       canEdit: true,
-      detailLabel: SERVER_SAID,
+      detailLabel: serverSaid,
       fix: "Often the sender address isn’t one your provider lets you send from. Check it’s verified there.",
       title: "The server refused the email",
     },
     tls: {
       canEdit: true,
-      detailLabel: "What went wrong",
+      detailLabel: wentWrong,
       fix: "Check the encryption matches the port: STARTTLS is usually on 587, TLS on 465.",
       title: "The connection couldn’t be encrypted",
     },
@@ -149,7 +152,7 @@ const sendFailure = (
     },
     unreachable: {
       canEdit: true,
-      detailLabel: "What went wrong",
+      detailLabel: wentWrong,
       fix: "Check the host and port, and that the server accepts connections from this Mailquilt server.",
       title: `Mailquilt couldn’t reach ${server}`,
     },
@@ -179,7 +182,7 @@ const sendFailure = (
       },
       failed: {
         ...byReason.failed,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "Mailgun didn’t confirm it sent the email",
       },
@@ -195,7 +198,7 @@ const sendFailure = (
       tls: tlsFailureFor("Mailgun"),
       unavailable: {
         canEdit: false,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "Mailgun is temporarily unavailable or rate limiting requests. Try again shortly.",
         title: "Mailgun couldn’t accept the email right now",
       },
@@ -223,7 +226,7 @@ const sendFailure = (
       },
       failed: {
         ...byReason.failed,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "Postmark didn’t confirm it sent the email",
       },
@@ -240,7 +243,7 @@ const sendFailure = (
       tls: tlsFailureFor("Postmark"),
       unavailable: {
         canEdit: false,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "Postmark is temporarily unavailable or rate limiting requests. Try again shortly.",
         title: "Postmark couldn’t accept the email right now",
       },
@@ -268,7 +271,7 @@ const sendFailure = (
       },
       failed: {
         ...byReason.failed,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "Lettermint didn’t confirm it sent the email",
       },
@@ -285,7 +288,7 @@ const sendFailure = (
       tls: tlsFailureFor("Lettermint"),
       unavailable: {
         canEdit: false,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "Lettermint is temporarily unavailable or rate limiting requests. Try again shortly.",
         title: "Lettermint couldn’t accept the email right now",
       },
@@ -313,7 +316,7 @@ const sendFailure = (
       },
       failed: {
         ...byReason.failed,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "SendGrid didn’t confirm it sent the email",
       },
@@ -330,7 +333,7 @@ const sendFailure = (
       tls: tlsFailureFor("SendGrid"),
       unavailable: {
         canEdit: false,
-        detailLabel: "What went wrong",
+        detailLabel: wentWrong,
         fix: "SendGrid is temporarily unavailable or rate limiting requests. Try again shortly.",
         title: "SendGrid couldn’t accept the email right now",
       },
@@ -351,7 +354,7 @@ const sendFailure = (
     auth: isSesIamRole
       ? {
           canEdit: false,
-          detailLabel: SERVER_SAID,
+          detailLabel: serverSaid,
           fix: "Check that the IAM role trust policy and permissions allow sending through SES, and that sending isn’t paused in the SES console.",
           title: "SES refused to send for this IAM role",
         }
@@ -366,7 +369,7 @@ const sendFailure = (
     },
     failed: {
       ...byReason.failed,
-      detailLabel: "What went wrong",
+      detailLabel: wentWrong,
       fix: "It may still arrive. Check the inbox before you send again.",
       title: "SES didn’t confirm it sent the email",
     },
@@ -382,7 +385,7 @@ const sendFailure = (
     tls: tlsFailureFor("Amazon SES"),
     unavailable: {
       canEdit: false,
-      detailLabel: "What went wrong",
+      detailLabel: wentWrong,
       fix: "Amazon SES is temporarily unavailable or throttling requests. Try again shortly.",
       title: "Amazon SES couldn’t accept the email right now",
     },
@@ -395,50 +398,67 @@ const sendFailure = (
   return { ...sesByReason[reason], detail } satisfies Failure;
 };
 
-const SEND_FAILURE_COPY = new Map<
+const SEND_FAILURE_COPY_KEYS = new Map<
   string,
-  { readonly fix: string; readonly title: string }
+  {
+    readonly fix:
+      | "providersTestNotFoundFix"
+      | "providersTestReadOnlyFix"
+      | "providersTestRoleFix"
+      | "providersTestSignedOutFix"
+      | "providersTestSuspendedFix";
+    readonly title:
+      | "providersTestNotFoundTitle"
+      | "providersTestReadOnlyTitle"
+      | "providersTestRoleTitle"
+      | "providersTestSignedOutTitle"
+      | "providersTestSuspendedTitle";
+  }
 >([
   [
     "BillingAccountReadOnly",
     {
-      fix: "Go to Billing to pick or reactivate a plan, then try sending test emails again.",
-      title: "This organization is read-only",
+      fix: "providersTestReadOnlyFix",
+      title: "providersTestReadOnlyTitle",
     },
   ],
   [
     "InsufficientRole",
     {
-      fix: "Ask an organization admin or owner to send test emails through this provider.",
-      title: "Only an organization owner or admin can send test emails",
+      fix: "providersTestRoleFix",
+      title: "providersTestRoleTitle",
     },
   ],
   [
     "OrganizationSuspended",
     {
-      fix: "Contact your instance administrator to lift the suspension before sending test emails.",
-      title: "Sending for this organization is suspended",
+      fix: "providersTestSuspendedFix",
+      title: "providersTestSuspendedTitle",
     },
   ],
   [
     "ProviderConnectionNotFound",
     {
-      fix: "Someone deleted it. Reload the page to see your connections.",
-      title: "This connection no longer exists",
+      fix: "providersTestNotFoundFix",
+      title: "providersTestNotFoundTitle",
     },
   ],
   [
     "SignInRequired",
     {
-      fix: "Sign in again, then try again.",
-      title: "You’ve been signed out",
+      fix: "providersTestSignedOutFix",
+      title: "providersTestSignedOutTitle",
     },
   ],
 ]);
 
-const failureOf = (connection: ProviderConnection, error: Error) => {
+const failureOf = (
+  connection: ProviderConnection,
+  error: Error,
+  t: NamespaceTranslator<"settings">
+) => {
   if (error instanceof SendFailed) {
-    return sendFailure(connection, error.reason, error.detail);
+    return sendFailure(connection, error.reason, error.detail, t);
   }
 
   if (isApiErrorTag(error, "RateLimited")) {
@@ -455,8 +475,14 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
 
     return {
       canEdit: false,
-      fix: `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
-      title: `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes`,
+      fix:
+        minutes === 1
+          ? t("providersTestRateLimitedFixOne")
+          : t("providersTestRateLimitedFixMany", { minutes }),
+      title: t("providersTestRateLimitedTitle", {
+        max: TEST_EMAIL_LIMIT.max,
+        minutes: TEST_EMAIL_LIMIT.minutes,
+      }),
     } satisfies Failure;
   }
 
@@ -474,18 +500,18 @@ const failureOf = (connection: ProviderConnection, error: Error) => {
   if (matched === "") {
     return {
       canEdit: false,
-      fix: "Check your connection, then try again.",
-      title: "Mailquilt couldn’t reach the server",
+      fix: t("providersTestServerUnreachableFix"),
+      title: t("providersTestServerUnreachableTitle"),
     } satisfies Failure;
   }
 
-  const copy = SEND_FAILURE_COPY.get(matched);
+  const copyKeys = SEND_FAILURE_COPY_KEYS.get(matched);
 
-  if (copy !== undefined) {
+  if (copyKeys !== undefined) {
     return {
       canEdit: false,
-      fix: copy.fix,
-      title: copy.title,
+      fix: t(copyKeys.fix),
+      title: t(copyKeys.title),
     } satisfies Failure;
   }
 
@@ -506,34 +532,41 @@ const Sent = ({
   connection: ProviderConnection;
   sent: TestEmailSent;
   to: string;
-}) => (
-  <div className={RESULT} ref={revealOnMount} tabIndex={-1}>
-    <span aria-hidden="true" className="mq-done-block" />
-    <div className="min-w-0 flex-1">
-      <output className="flex flex-col gap-0.5 text-base">
-        <strong className="font-medium text-kumo-strong">
-          {connection.name} accepted the email
-        </strong>
-        <span className="text-pretty text-kumo-subtle">
-          It should reach <Breakable value={to} /> within a minute, titled “
-          {TEST_EMAIL_SUBJECT}”. If it doesn’t, check the spam folder.
-        </span>
-      </output>
-      <Collapsible className="mt-1">
-        <Collapsible.DefaultTrigger>Message ID</Collapsible.DefaultTrigger>
-        <Collapsible.DefaultPanel>
-          <div className="w-0 min-w-full">
-            <ClipboardText
-              className="w-full"
-              labels={{ copyAction: "Copy message ID" }}
-              text={sent.messageId}
-            />
-          </div>
-        </Collapsible.DefaultPanel>
-      </Collapsible>
+}) => {
+  const t = useT("settings");
+
+  return (
+    <div className={RESULT} ref={revealOnMount} tabIndex={-1}>
+      <span aria-hidden="true" className="mq-done-block" />
+      <div className="min-w-0 flex-1">
+        <output className="flex flex-col gap-0.5 text-base">
+          <strong className="font-medium text-kumo-strong">
+            {t("providersTestAcceptedTitle", { name: connection.name })}
+          </strong>
+          <span className="text-pretty text-kumo-subtle">
+            {t("providersTestAcceptedPrefix")}
+            <Breakable value={to} />
+            {t("providersTestAcceptedSuffix", { subject: TEST_EMAIL_SUBJECT })}
+          </span>
+        </output>
+        <Collapsible className="mt-1">
+          <Collapsible.DefaultTrigger>
+            {t("providersTestMessageIdTrigger")}
+          </Collapsible.DefaultTrigger>
+          <Collapsible.DefaultPanel>
+            <div className="w-0 min-w-full">
+              <ClipboardText
+                className="w-full"
+                labels={{ copyAction: t("providersTestCopyMessageId") }}
+                text={sent.messageId}
+              />
+            </div>
+          </Collapsible.DefaultPanel>
+        </Collapsible>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 const NotSent = ({
   connection,
@@ -541,37 +574,43 @@ const NotSent = ({
 }: {
   connection: ProviderConnection;
   failure: Failure;
-}) => (
-  <div className={RESULT} ref={revealOnMount} role="alert" tabIndex={-1}>
-    <QuiltSlot className="mt-0.5 size-4.5 shrink-0" />
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <h3 className="text-base font-semibold text-kumo-strong">
-        {failure.title}
-      </h3>
-      {failure.fix === undefined ? null : (
-        <p className="text-base text-(--mq-body)">{failure.fix}</p>
-      )}
-      {failure.detail === undefined ||
-      failure.detailLabel === undefined ? null : (
-        <>
-          <p className="mt-2 text-sm text-kumo-subtle">{failure.detailLabel}</p>
-          <p className="mq-inline-mono rounded-lg bg-kumo-recessed px-3 py-2 text-kumo-strong">
-            {failure.detail}
-          </p>
-        </>
-      )}
-      {failure.canEdit ? (
-        <LinkButton
-          className="mt-3 w-fit max-sm:w-full max-sm:justify-center"
-          href={`/providers/${connection.id}/edit`}
-          variant="secondary"
-        >
-          Edit connection
-        </LinkButton>
-      ) : null}
+}) => {
+  const t = useT("settings");
+
+  return (
+    <div className={RESULT} ref={revealOnMount} role="alert" tabIndex={-1}>
+      <QuiltSlot className="mt-0.5 size-4.5 shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h3 className="text-base font-semibold text-kumo-strong">
+          {failure.title}
+        </h3>
+        {failure.fix === undefined ? null : (
+          <p className="text-base text-(--mq-body)">{failure.fix}</p>
+        )}
+        {failure.detail === undefined ||
+        failure.detailLabel === undefined ? null : (
+          <>
+            <p className="mt-2 text-sm text-kumo-subtle">
+              {failure.detailLabel}
+            </p>
+            <p className="mq-inline-mono rounded-lg bg-kumo-recessed px-3 py-2 text-kumo-strong">
+              {failure.detail}
+            </p>
+          </>
+        )}
+        {failure.canEdit ? (
+          <LinkButton
+            className="mt-3 w-fit max-sm:w-full max-sm:justify-center"
+            href={`/providers/${connection.id}/edit`}
+            variant="secondary"
+          >
+            {t("providersEditPageTitle")}
+          </LinkButton>
+        ) : null}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 type Outcome =
   | {
@@ -615,6 +654,8 @@ export const TestEmailDialog = ({
   open: boolean;
   organization: Organization;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const send = useSendTestEmail(organization.id, connection.id);
   const formId = useId();
   const sendTo = useRef<HTMLInputElement>(null);
@@ -641,20 +682,25 @@ export const TestEmailDialog = ({
 
   return (
     <ActionDialog
-      actionLabel={done ? "Send again" : "Send"}
+      actionLabel={
+        done ? t("providersTestSendAgainAction") : t("providersTestSendAction")
+      }
       busy={send.isPending}
       description={
         intro ??
-        `One email through ${connection.name}, from ${connection.from.email}, so you can check it arrives.`
+        t("providersTestDescription", {
+          email: connection.from.email,
+          name: connection.name,
+        })
       }
-      dismissLabel={done ? "Close" : "Cancel"}
+      dismissLabel={done ? tCommon("close") : tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={sendTo}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Send a test email"
+      title={t("providersTestTitle")}
     >
       <div className="flex flex-col gap-4">
         <form
@@ -669,7 +715,7 @@ export const TestEmailDialog = ({
                 className="w-full max-sm:h-11 pointer-coarse:h-11"
                 field={field}
                 inputMode="email"
-                label="Send to"
+                label={t("providersTestSendToLabel")}
                 ref={sendTo}
                 size="base"
                 type="email"
@@ -691,7 +737,7 @@ export const TestEmailDialog = ({
           {outcome?.kind === "failed" ? (
             <NotSent
               connection={connection}
-              failure={failureOf(connection, outcome.error)}
+              failure={failureOf(connection, outcome.error, t)}
               key={outcome.attempt}
             />
           ) : null}

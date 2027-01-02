@@ -5,6 +5,8 @@ import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -16,19 +18,16 @@ import {
   validateCloudflareApiToken,
 } from "../providers/cloudflare-token-field.tsx";
 
-const errorDetailOf = (error: Error) => {
+const errorDetailOf = (error: Error, t: NamespaceTranslator<"settings">) => {
   if (error instanceof SendFailed) {
     return error.detail;
   }
 
   return matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t reach Cloudflare DNS. Check the token and try again.",
+    fallback: t("cloudflareErrorFallback"),
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can update Cloudflare DNS.",
-      PublicPagesDomainRequired:
-        "Save a public pages domain first, then try again.",
+      InsufficientRole: t("cloudflareErrorInsufficientRole"),
+      PublicPagesDomainRequired: t("cloudflareErrorPublicPagesRequired"),
       RateLimited: (failure) => rateLimitedMessage(failure),
     },
   });
@@ -59,6 +58,8 @@ export const PublicPagesDomainCloudflareDialog = ({
   readonly organization: Organization;
   readonly publicPagesDomain: string;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const publish = usePublishPublicPagesDomainCloudflareDns(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -79,7 +80,10 @@ export const PublicPagesDomainCloudflareDialog = ({
       return;
     }
 
-    const validated = validateCloudflareApiToken(token);
+    const validated = validateCloudflareApiToken(
+      token,
+      t("cloudflareTokenRequiredError")
+    );
 
     if (!validated.ok) {
       setTokenError(validated.message);
@@ -128,17 +132,21 @@ export const PublicPagesDomainCloudflareDialog = ({
             if (result.organization.publicPagesDomainVerifiedAt !== null) {
               toasts.add({
                 description: verifiedHttpsCopy(hosted),
-                title: "Public pages domain verified",
+                title: t("publicPagesDomainVerifiedToast"),
               });
             } else if (result.appliedCount === 0) {
               toasts.add({
-                description: `No new records were added in ${result.zoneName}.`,
-                title: "No DNS changes made",
+                description: t("cloudflareNoChangesToastDesc", {
+                  zone: result.zoneName,
+                }),
+                title: t("cloudflareNoChangesToastTitle"),
               });
             } else {
               toasts.add({
-                description: `Added CNAME in ${result.zoneName}. Mailquilt will check DNS again automatically.`,
-                title: "CNAME added to Cloudflare",
+                description: t("cloudflareCnameAddedToastDesc", {
+                  zone: result.zoneName,
+                }),
+                title: t("cloudflareCnameAddedToastTitle"),
               });
             }
           }
@@ -155,25 +163,30 @@ export const PublicPagesDomainCloudflareDialog = ({
     onOpenChange(nextOpen);
   };
 
-  let actionLabel = "Preview changes";
+  let actionLabel = t("cloudflarePreviewChangesAction");
 
   if (preview !== undefined) {
-    actionLabel = creatableCount === 0 ? "Check DNS now" : "Add CNAME & verify";
+    actionLabel =
+      creatableCount === 0
+        ? t("cloudflareCheckDnsNowAction")
+        : t("cloudflareAddCnameVerifyAction");
   }
 
   return (
     <ActionDialog
       actionLabel={actionLabel}
       busy={publish.isPending}
-      description={`Add the CNAME record for ${publicPagesDomain} with a one-time token. Mailquilt never saves this token, sets the record to DNS only, and never overwrites an existing conflicting record.`}
-      dismissLabel="Cancel"
+      description={t("cloudflareCnameDialogDesc", {
+        domain: publicPagesDomain,
+      })}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={tokenInput}
       onExited={onExited}
       onOpenChange={handleOpenChange}
       open={open}
-      title="Add CNAME to Cloudflare"
+      title={t("publicPagesDomainAddCloudflare")}
     >
       <form
         className="flex flex-col gap-4"
@@ -207,9 +220,9 @@ export const PublicPagesDomainCloudflareDialog = ({
 
         {publish.error === null ? null : (
           <Banner
-            description={errorDetailOf(publish.error)}
+            description={errorDetailOf(publish.error, t)}
             role="alert"
-            title="Cloudflare DNS request failed"
+            title={t("cloudflareRequestFailedTitle")}
             variant="error"
           />
         )}
@@ -218,7 +231,7 @@ export const PublicPagesDomainCloudflareDialog = ({
           <div className="flex flex-col gap-2.5 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium text-kumo-strong">
-                Planned change for zone {preview.zoneName}
+                {t("cloudflarePlannedChangeZone", { zone: preview.zoneName })}
               </p>
               <Button
                 disabled={publish.isPending}
@@ -235,7 +248,7 @@ export const PublicPagesDomainCloudflareDialog = ({
                 type="button"
                 variant="ghost"
               >
-                Clear preview
+                {t("cloudflareClearPreviewAction")}
               </Button>
             </div>
             <ul className="flex flex-col gap-2">
@@ -251,10 +264,12 @@ export const PublicPagesDomainCloudflareDialog = ({
                       <span className="mq-inline-mono min-w-0 text-kumo-strong">
                         {item.type} <Breakable value={item.name} />
                       </span>
-                      <SquareChip tone={badge.tone}>{badge.label}</SquareChip>
+                      <SquareChip tone={badge.tone}>
+                        {t(badge.labelKey)}
+                      </SquareChip>
                     </div>
                     <p className="text-sm text-kumo-default">
-                      Target:{" "}
+                      {t("cloudflareTargetPrefix")}
                       <span className="mq-inline-mono">
                         <Breakable value={item.content} />
                       </span>
