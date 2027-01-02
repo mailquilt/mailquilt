@@ -12,6 +12,11 @@ import { DateTime } from "effect";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../../i18n/namespaces.ts";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import {
   EmptyState,
@@ -23,45 +28,51 @@ import { formatDateTime } from "../format.ts";
 
 const CATEGORY_OPTIONS: readonly {
   readonly id: ContactTimelineCategory;
-  readonly label: string;
+  readonly labelKey: PlainMessageKey<"audience">;
 }[] = [
-  { id: "all", label: "All" },
-  { id: "sends", label: "Sends" },
-  { id: "engagement", label: "Engagement" },
-  { id: "consent", label: "Consent" },
-  { id: "events", label: "Events" },
+  { id: "all", labelKey: "timelineCategoryAll" },
+  { id: "sends", labelKey: "timelineCategorySends" },
+  { id: "engagement", labelKey: "timelineCategoryEngagement" },
+  { id: "consent", labelKey: "timelineCategoryConsent" },
+  { id: "events", labelKey: "timelineCategoryEvents" },
 ];
 
-const EMPTY_CATEGORY_NOUN: Record<
+const EMPTY_CATEGORY_TITLE_KEYS: Record<
   Exclude<ContactTimelineCategory, "all">,
-  string
+  PlainMessageKey<"audience">
 > = {
-  consent: "consent activity",
-  engagement: "engagement activity",
-  events: "custom events",
-  sends: "sends",
+  consent: "timelineEmptyCategoryConsent",
+  engagement: "timelineEmptyCategoryEngagement",
+  events: "timelineEmptyCategoryEvents",
+  sends: "timelineEmptyCategorySends",
 };
 
-const EVENT_SOURCE_LABELS: Record<ContactEventSource, string> = {
-  api: "API",
-  "incoming-webhook": "Incoming webhook",
+const EVENT_SOURCE_KEYS: Record<
+  ContactEventSource,
+  PlainMessageKey<"audience">
+> = {
+  api: "eventSourceApi",
+  "incoming-webhook": "eventSourceIncomingWebhook",
 };
 
-const CONSENT_SOURCE_LABELS: Record<ConsentEventSource, string> = {
-  api: "API key",
-  automation: "Automation",
-  "consent-manager": "Consent Manager",
-  "double-opt-in": "Double opt-in",
-  import: "CSV import",
-  "incoming-webhook": "Incoming webhook",
-  member: "Team member",
-  "one-click": "One-click header",
-  preferences: "Preferences page",
-  "reconfirm-link": "Re-confirmation link",
-  "signup-form": "Signup form",
-  sunset: "Automated sunset",
-  system: "Automatic expiry",
-  "unsubscribe-link": "Unsubscribe link",
+const CONSENT_SOURCE_KEYS: Record<
+  ConsentEventSource,
+  PlainMessageKey<"audience">
+> = {
+  api: "consentSourceApiKey",
+  automation: "consentSourceAutomation",
+  "consent-manager": "consentSourceConsentManager",
+  "double-opt-in": "consentSourceDoubleOptIn",
+  import: "consentSourceCsvImport",
+  "incoming-webhook": "consentSourceIncomingWebhook",
+  member: "consentSourceTeamMember",
+  "one-click": "consentSourceOneClick",
+  preferences: "consentSourcePreferencesPage",
+  "reconfirm-link": "consentSourceReconfirmLink",
+  "signup-form": "consentSourceSignupForm",
+  sunset: "consentSourceAutomatedSunset",
+  system: "consentSourceAutoExpiry",
+  "unsubscribe-link": "consentSourceUnsubscribeLink",
 };
 
 const transactionalTimelineTone = (status: string) => {
@@ -138,24 +149,26 @@ export const timelineItemTone = (item: ContactTimelineItem) => {
 };
 
 const TransactionalStatusChip = ({ status }: { readonly status: string }) => {
+  const t = useT("audience");
+
   if (status === "failed") {
-    return <SquareChip tone="danger">Failed</SquareChip>;
+    return <SquareChip tone="danger">{t("timelineChipFailed")}</SquareChip>;
   }
 
   if (status === "queued" || status === "sending") {
-    return <SquareChip>Sending</SquareChip>;
+    return <SquareChip>{t("timelineChipSending")}</SquareChip>;
   }
 
   if (status === "scheduled") {
-    return <SquareChip>Scheduled</SquareChip>;
+    return <SquareChip>{t("timelineChipScheduled")}</SquareChip>;
   }
 
   if (status === "cancelled") {
-    return <SquareChip tone="warn">Cancelled</SquareChip>;
+    return <SquareChip tone="warn">{t("timelineChipCancelled")}</SquareChip>;
   }
 
   if (status === "sandbox") {
-    return <SquareChip>Sandbox</SquareChip>;
+    return <SquareChip>{t("timelineChipSandbox")}</SquareChip>;
   }
 
   return null;
@@ -166,18 +179,20 @@ const TimelineItemChips = ({
 }: {
   readonly item: ContactTimelineItem;
 }) => {
+  const t = useT("audience");
+
   if (item.kind === "campaign_sent") {
-    return <SquareChip>Campaign</SquareChip>;
+    return <SquareChip>{t("timelineChipCampaign")}</SquareChip>;
   }
 
   if (item.kind === "automation_sent") {
-    return <SquareChip>Automation</SquareChip>;
+    return <SquareChip>{t("timelineChipAutomation")}</SquareChip>;
   }
 
   if (item.kind === "transactional_sent") {
     return (
       <>
-        <SquareChip>Transactional</SquareChip>
+        <SquareChip>{t("timelineChipTransactional")}</SquareChip>
         <TransactionalStatusChip status={item.status} />
       </>
     );
@@ -185,21 +200,25 @@ const TimelineItemChips = ({
 
   if (item.kind === "email_opened") {
     return item.likelyMachineOpen === true ? (
-      <SquareChip>Machine open</SquareChip>
+      <SquareChip>{t("timelineChipMachineOpen")}</SquareChip>
     ) : null;
   }
 
   if (item.kind === "link_clicked") {
     if (item.clickClassification === "human") {
-      return <SquareChip tone="strong">Verified human</SquareChip>;
+      return (
+        <SquareChip tone="strong">{t("timelineChipVerifiedHuman")}</SquareChip>
+      );
     }
 
     if (item.clickClassification === "bot") {
-      return <SquareChip>Filtered bot</SquareChip>;
+      return <SquareChip>{t("timelineChipFilteredBot")}</SquareChip>;
     }
 
     if (item.clickClassification === "review") {
-      return <SquareChip tone="warn">Under review</SquareChip>;
+      return (
+        <SquareChip tone="warn">{t("timelineChipUnderReview")}</SquareChip>
+      );
     }
 
     return null;
@@ -208,23 +227,25 @@ const TimelineItemChips = ({
   if (item.kind === "bounced") {
     return (
       <SquareChip tone={item.bounceType === "hard" ? "danger" : "warn"}>
-        {item.bounceType === "hard" ? "Hard bounce" : "Soft bounce"}
+        {item.bounceType === "hard"
+          ? t("timelineChipHardBounce")
+          : t("timelineChipSoftBounce")}
       </SquareChip>
     );
   }
 
   if (item.kind === "complained") {
-    return <SquareChip tone="danger">Complaint</SquareChip>;
+    return <SquareChip tone="danger">{t("timelineChipComplaint")}</SquareChip>;
   }
 
   if (item.kind === "unsubscribed") {
-    return <SquareChip tone="warn">Unsubscribed</SquareChip>;
+    return <SquareChip tone="warn">{t("timelineChipUnsubscribed")}</SquareChip>;
   }
 
   if (item.kind === "consent_event") {
     return (
       <>
-        <SquareChip>{CONSENT_SOURCE_LABELS[item.source]}</SquareChip>
+        <SquareChip>{t(CONSENT_SOURCE_KEYS[item.source])}</SquareChip>
         {item.consentArtifactId === null ? null : (
           <SquareChip className="font-mono">
             {item.consentArtifactId}
@@ -234,7 +255,7 @@ const TimelineItemChips = ({
     );
   }
 
-  return <SquareChip>{EVENT_SOURCE_LABELS[item.source]}</SquareChip>;
+  return <SquareChip>{t(EVENT_SOURCE_KEYS[item.source])}</SquareChip>;
 };
 
 const TimelineOriginLink = ({
@@ -248,6 +269,8 @@ const TimelineOriginLink = ({
   readonly campaignId: string | null;
   readonly campaignSubject: string | null;
 }) => {
+  const t = useT("audience");
+
   if (campaignId !== null) {
     return (
       <Link
@@ -255,7 +278,7 @@ const TimelineOriginLink = ({
         params={{ campaignId }}
         to="/campaigns/$campaignId"
       >
-        {campaignSubject ?? "View campaign"}
+        {campaignSubject ?? t("timelineViewCampaign")}
       </Link>
     );
   }
@@ -267,7 +290,7 @@ const TimelineOriginLink = ({
         params={{ automationId }}
         to="/automations/$automationId"
       >
-        {automationName ?? "View automation"}
+        {automationName ?? t("timelineViewAutomation")}
       </Link>
     );
   }
@@ -275,7 +298,10 @@ const TimelineOriginLink = ({
   return null;
 };
 
-const renderTimelineItemDetails = (item: ContactTimelineItem) => {
+const renderTimelineItemDetails = (
+  item: ContactTimelineItem,
+  t: NamespaceTranslator<"audience">
+) => {
   if (item.kind === "campaign_sent") {
     if (item.campaignId !== null) {
       return (
@@ -399,7 +425,11 @@ const renderTimelineItemDetails = (item: ContactTimelineItem) => {
   const propEntries = Object.entries(item.properties);
 
   if (propEntries.length === 0) {
-    return <p className="text-sm text-kumo-subtle">No properties</p>;
+    return (
+      <p className="text-sm text-kumo-subtle">
+        {t("contactDetailNoProperties")}
+      </p>
+    );
   }
 
   return (
@@ -428,6 +458,7 @@ const TimelineLoadMore = ({
   readonly onLoadMore: () => void;
   readonly onUnmountWhileFocused: () => void;
 }) => {
+  const t = useT("audience");
   const wrapRef = useRef<HTMLDivElement>(null);
   const onUnmountRef = useRef(onUnmountWhileFocused);
 
@@ -453,13 +484,13 @@ const TimelineLoadMore = ({
     >
       <BusyButton
         busy={busy}
-        busyLabel="Loading more…"
+        busyLabel={t("timelineLoadingMore")}
         className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
         onClick={onLoadMore}
         type="button"
         variant="secondary"
       >
-        Load more activity
+        {t("timelineLoadMore")}
       </BusyButton>
     </div>
   );
@@ -478,6 +509,9 @@ export const ContactTimelinePanel = ({
   readonly contactId: ContactId;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const headingId = useId();
   const [kind, setKind] = useState<ContactTimelineCategory>("all");
   const allFilterButtonRef = useRef<HTMLButtonElement>(null);
@@ -537,7 +571,7 @@ export const ContactTimelinePanel = ({
     body = (
       <div className="flex flex-col items-center justify-center border-t border-kumo-hairline py-12">
         <PatchLoader />
-        <span className="sr-only">Loading activity</span>
+        <span className="sr-only">{t("timelineLoading")}</span>
       </div>
     );
   } else if (timelineQuery.isError && items.length === 0) {
@@ -548,7 +582,7 @@ export const ContactTimelinePanel = ({
             void timelineQuery.refetch();
           }}
           retrying={timelineQuery.isFetching}
-          title="Activity didn’t load"
+          title={t("timelineLoadFailed")}
         />
       </div>
     );
@@ -557,9 +591,9 @@ export const ContactTimelinePanel = ({
       <div className="border-t border-kumo-hairline pt-2">
         {kind === "all" ? (
           <EmptyState
-            description="Campaign, automation, and transactional sends, opens, verified clicks, consent changes, and custom events appear here in chronological order."
+            description={t("timelineEmptyAllDesc")}
             icon="slot"
-            title="No activity recorded yet"
+            title={t("timelineEmptyAllTitle")}
           />
         ) : (
           <EmptyState
@@ -572,12 +606,12 @@ export const ContactTimelinePanel = ({
                 type="button"
                 variant="secondary"
               >
-                Show all activity
+                {t("actionShowAllActivity")}
               </Button>
             }
-            description="Switch back to All to view every activity recorded for this contact."
+            description={t("timelineEmptyCategoryDesc")}
             icon="slot"
-            title={`No ${EMPTY_CATEGORY_NOUN[kind]} recorded yet`}
+            title={t(EMPTY_CATEGORY_TITLE_KEYS[kind])}
           />
         )}
       </div>
@@ -590,7 +624,7 @@ export const ContactTimelinePanel = ({
             action={
               <BusyButton
                 busy={timelineQuery.isFetching}
-                busyLabel="Retrying…"
+                busyLabel={t("actionRetrying")}
                 onClick={() => {
                   void (timelineQuery.isFetchNextPageError
                     ? timelineQuery.fetchNextPage()
@@ -600,21 +634,21 @@ export const ContactTimelinePanel = ({
                 type="button"
                 variant="secondary"
               >
-                Try again
+                {tCommon("tryAgain")}
               </BusyButton>
             }
             className="[&>div]:flex-wrap"
             role="alert"
-            title="Couldn’t load the latest activity"
+            title={t("timelinePartialError")}
             variant="error"
           />
         ) : null}
         <ol
-          aria-label="Contact activity timeline"
+          aria-label={t("timelineListAria")}
           className="divide-y divide-kumo-hairline border-t border-kumo-hairline"
         >
           {items.map((item) => {
-            const details = renderTimelineItemDetails(item);
+            const details = renderTimelineItemDetails(item, t);
 
             return (
               <li
@@ -650,7 +684,7 @@ export const ContactTimelinePanel = ({
                       className="shrink-0 text-sm text-kumo-subtle tabular-nums"
                       dateTime={DateTime.formatIso(item.occurredAt)}
                     >
-                      {formatDateTime(item.occurredAt)}
+                      {formatDateTime(item.occurredAt, locale)}
                     </time>
                   </div>
                   {details === null ? null : (
@@ -681,11 +715,11 @@ export const ContactTimelinePanel = ({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 className="sr-only" id={headingId}>
-        Activity timeline
+        {t("timelineHeading")}
       </h2>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <fieldset
-          aria-label="Filter activity by category"
+          aria-label={t("timelineFilterAria")}
           className="mq-consent-seg m-0 max-sm:flex max-sm:w-full"
         >
           {CATEGORY_OPTIONS.map((option) => (
@@ -697,13 +731,13 @@ export const ContactTimelinePanel = ({
               ref={option.id === "all" ? allFilterButtonRef : undefined}
               type="button"
             >
-              {option.label}
+              {t(option.labelKey)}
             </button>
           ))}
         </fieldset>
         <BusyButton
           busy={timelineQuery.isFetching && !timelineQuery.isFetchingNextPage}
-          busyLabel="Refreshing…"
+          busyLabel={t("actionRefreshing")}
           className="h-8 rounded-lg px-3 text-sm max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
           onClick={() => {
             pendingAppendIndexRef.current = null;
@@ -715,7 +749,7 @@ export const ContactTimelinePanel = ({
           type="button"
           variant="secondary"
         >
-          Refresh
+          {t("actionRefresh")}
         </BusyButton>
       </div>
       {body}

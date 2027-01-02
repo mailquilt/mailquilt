@@ -1,7 +1,11 @@
+import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
   formatCappedCount,
+  formatCount,
+  formatDateTime,
+  formatDay,
   formatRows,
   formatSize,
   WRAP_POINT,
@@ -40,6 +44,33 @@ describe(formatCappedCount, () => {
     expect(formatCappedCount(1204)).toBe("1,204");
     expect(formatCappedCount(10_000, false)).toBe("10,000");
     expect(formatCappedCount(10_000, true)).toBe("10,000+");
+  });
+
+  it("supports non-English dashboard UI locales without changing English defaults", () => {
+    const instant = DateTime.makeUnsafe("2025-11-22T09:18:00.000Z");
+
+    expect({
+      cappedDe: formatCappedCount(10_000, true, "de"),
+      countDe: formatCount(1204, "de"),
+      dateTimeDe: formatDateTime(instant, "de"),
+      dayDe: formatDay(instant, "de"),
+    }).toStrictEqual({
+      cappedDe: `${(10_000).toLocaleString("de")}+`,
+      countDe: (1204).toLocaleString("de"),
+      dateTimeDe: DateTime.toDate(instant).toLocaleString("de", {
+        day: "numeric",
+        hour: "2-digit",
+        hour12: false,
+        minute: "2-digit",
+        month: "short",
+        year: "numeric",
+      }),
+      dayDe: DateTime.toDate(instant).toLocaleDateString("de", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+    });
   });
 });
 

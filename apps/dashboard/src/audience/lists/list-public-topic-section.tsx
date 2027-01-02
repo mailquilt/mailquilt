@@ -5,6 +5,7 @@ import { useId } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
+import { useT } from "../../i18n/i18n-context.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { SettingsSection } from "../../layout/settings-section.tsx";
 import { useConfirmationToast } from "../../layout/toast.tsx";
@@ -41,6 +42,7 @@ export const ListPublicTopicSection = ({
   readonly list: List;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
   const update = useUpdateList(organization.id, list.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -80,7 +82,7 @@ export const ListPublicTopicSection = ({
             description: updated.publicTopicDescription ?? "",
             enabled: updated.publicTopicEnabled,
           });
-          toasts.add({ title: "Saved public topic settings" });
+          toasts.add({ title: t("publicTopicSavedToast") });
         },
       }
     );
@@ -88,19 +90,19 @@ export const ListPublicTopicSection = ({
 
   return (
     <SettingsSection
-      about="Show this list as a public topic on the preference center so recipients can opt in or out themselves. Lists with this off stay hidden from recipients who aren’t already subscribed."
+      about={t("publicTopicAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving topic settings…"
+          busyLabel={t("publicTopicSavingButton")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save topic settings
+          {t("publicTopicSaveButton")}
         </BusyButton>
       }
-      title="Public topic"
+      title={t("publicTopicTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -110,7 +112,7 @@ export const ListPublicTopicSection = ({
       >
         <Switch
           checked={synced.draft.enabled}
-          label="Show as a public topic on the preference center"
+          label={t("publicTopicSwitchLabel")}
           onCheckedChange={(checked) => {
             if (update.isError) {
               update.reset();
@@ -125,7 +127,7 @@ export const ListPublicTopicSection = ({
               className="text-base font-medium text-kumo-strong"
               htmlFor={descriptionId}
             >
-              Topic description
+              {t("publicTopicDescLabel")}
             </label>
             <span
               className="text-xs text-kumo-subtle tabular-nums"
@@ -155,14 +157,11 @@ export const ListPublicTopicSection = ({
                 description: next,
               }));
             }}
-            placeholder="Describe what recipients get when they subscribe to this topic (optional)."
+            placeholder={t("publicTopicDescPlaceholder")}
             rows={3}
             value={synced.draft.description}
           />
-          <p className="text-xs text-kumo-subtle">
-            Shown below the topic name on the preference center. Leave blank to
-            show only the list name.
-          </p>
+          <p className="text-xs text-kumo-subtle">{t("publicTopicDescHelp")}</p>
         </div>
         {update.isError ? (
           <Banner

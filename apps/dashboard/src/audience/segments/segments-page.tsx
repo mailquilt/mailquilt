@@ -13,6 +13,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../../api.ts";
 import { useCampaignPage } from "../../campaigns/campaigns-api.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
 import {
   CopySimpleIcon,
   DotsThreeIcon,
@@ -68,6 +69,9 @@ const SegmentRow = ({
   onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
   row: SegmentRowData;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const { segment, summary } = row;
 
@@ -89,7 +93,9 @@ const SegmentRow = ({
         </Link>
         <p className="mt-0.5 truncate text-sm text-kumo-subtle">{summary}</p>
         <span className="mt-1 block text-xs text-kumo-subtle tabular-nums sm:hidden">
-          Updated {formatDay(segment.updatedAt)}
+          {t("segmentsUpdatedDate", {
+            date: formatDay(segment.updatedAt, locale),
+          })}
         </span>
       </div>
 
@@ -97,7 +103,7 @@ const SegmentRow = ({
         className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
         role="cell"
       >
-        {formatDay(segment.updatedAt)}
+        {formatDay(segment.updatedAt, locale)}
       </div>
 
       <div className="flex justify-end" role="cell">
@@ -106,7 +112,10 @@ const SegmentRow = ({
             className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
             ref={menuTriggerRef}
             render={
-              <button aria-label={`More for ${segment.name}`} type="button" />
+              <button
+                aria-label={t("segmentsMoreForAria", { name: segment.name })}
+                type="button"
+              />
             }
           >
             <DotsThreeIcon
@@ -120,13 +129,13 @@ const SegmentRow = ({
               href={`/campaigns/new?segmentId=${segment.id}`}
               icon={PaperPlaneTiltIcon}
             >
-              Use in campaign
+              {t("actionUseInCampaign")}
             </DropdownMenu.Item>
             <DropdownMenu.Item
               href={`/segments/${segment.id}`}
               icon={PencilSimpleIcon}
             >
-              Edit rules
+              {t("actionEditRules")}
             </DropdownMenu.Item>
             {onClone === undefined ? null : (
               <DropdownMenu.Item
@@ -137,7 +146,7 @@ const SegmentRow = ({
                   }
                 }}
               >
-                Clone to another organization
+                {t("actionCloneToOrg")}
               </DropdownMenu.Item>
             )}
             <DropdownMenu.Separator />
@@ -150,7 +159,7 @@ const SegmentRow = ({
               }}
               variant="danger"
             >
-              Delete
+              {tCommon("delete")}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu>
@@ -168,11 +177,12 @@ const SegmentsVirtualTable = ({
   onDelete: (segment: Segment, trigger: HTMLButtonElement) => void;
   rows: readonly SegmentRowData[];
 }) => {
+  const t = useT("audience");
   const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
     <VirtualList
-      aria-label="Segments"
+      aria-label={t("segmentsTitle")}
       aria-rowcount={rows.length + 1}
       estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
       getItemKey={(row) => row.segment.id}
@@ -182,12 +192,12 @@ const SegmentsVirtualTable = ({
           role="rowgroup"
         >
           <div className="contents" role="row">
-            <div role="columnheader">Segment</div>
+            <div role="columnheader">{t("colSegment")}</div>
             <div className="text-right" role="columnheader">
-              Updated
+              {t("colUpdated")}
             </div>
             <div role="columnheader">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("colActions")}</span>
             </div>
           </div>
         </div>
@@ -217,6 +227,9 @@ export const SegmentsPage = ({
 }: {
   organization: Organization;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const segments = useSegments(organization.id);
   const lists = useLists(organization.id);
   const tags = useTags(organization.id);
@@ -302,7 +315,7 @@ export const SegmentsPage = ({
     loadingFirstTime(campaignsPage) ||
     hydratedCampaigns.isPending
   ) {
-    return <PageAreaLoading label="Loading segments" />;
+    return <PageAreaLoading label={t("segmentsLoading")} />;
   }
 
   const startDeleting = (segment: Segment, trigger: HTMLButtonElement) => {
@@ -324,7 +337,7 @@ export const SegmentsPage = ({
 
   const newSegmentButton = (
     <LinkButton href="/segments/new" icon={PlusIcon} variant="primary">
-      New segment
+      {t("actionNewSegment")}
     </LinkButton>
   );
 
@@ -373,11 +386,11 @@ export const SegmentsPage = ({
   const body = () => {
     if (segments.data === undefined) {
       return (
-        <TableRegion bordered label="Segments">
+        <TableRegion bordered label={t("segmentsTitle")}>
           <LoadFailed
             onRetry={() => segments.refetch()}
             retrying={segments.isFetching}
-            title="Your segments didn’t load"
+            title={t("segmentsLoadFailed")}
           />
         </TableRegion>
       );
@@ -385,7 +398,7 @@ export const SegmentsPage = ({
 
     if (missingNames.length > 0) {
       return (
-        <TableRegion bordered label="Segments">
+        <TableRegion bordered label={t("segmentsTitle")}>
           <LoadFailed
             onRetry={retryMissing}
             retrying={retryingMissing}
@@ -397,11 +410,11 @@ export const SegmentsPage = ({
 
     if (segments.data.length === 0) {
       return (
-        <TableRegion bordered label="Segments">
+        <TableRegion bordered label={t("segmentsTitle")}>
           <EmptyState
             actions={newSegmentButton}
-            description="Combine lists, tags, custom fields, and engagement rules into live audiences you can browse or target in campaigns."
-            title="No segments yet"
+            description={t("segmentsEmptyDesc")}
+            title={t("segmentsEmptyTitle")}
           />
         </TableRegion>
       );
@@ -416,13 +429,13 @@ export const SegmentsPage = ({
             action={
               <BusyButton
                 busy={hydratedCampaigns.isFetching}
-                busyLabel="Retrying…"
+                busyLabel={t("actionRetrying")}
                 onClick={() => hydratedCampaigns.retryFailed()}
                 size="sm"
                 type="button"
                 variant="secondary"
               >
-                Try again
+                {tCommon("tryAgain")}
               </BusyButton>
             }
             className="mb-4 [&>div]:flex-wrap"
@@ -430,7 +443,7 @@ export const SegmentsPage = ({
             title={
               failedCampaignCount === 1
                 ? "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
-                : `Couldn’t load ${formatCount(failedCampaignCount)} referenced campaigns. Their IDs are shown until they load.`
+                : `Couldn’t load ${formatCount(failedCampaignCount, locale)} referenced campaigns. Their IDs are shown until they load.`
             }
             variant="alert"
           />
@@ -443,17 +456,17 @@ export const SegmentsPage = ({
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
               />
               <Input
-                aria-label="Search segments"
+                aria-label={t("segmentsSearchPlaceholder")}
                 className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search segments"
+                placeholder={t("segmentsSearchPlaceholder")}
                 ref={searchInputRef}
                 type="search"
                 value={search}
               />
               {search === "" ? null : (
                 <button
-                  aria-label="Clear segment search"
+                  aria-label={t("segmentsClearSearchAria")}
                   className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
                   onClick={() => {
                     setSearch("");
@@ -467,7 +480,7 @@ export const SegmentsPage = ({
             </div>
           </search>
         </Toolbar>
-        <TableRegion bordered label="Segments">
+        <TableRegion bordered label={t("segmentsTitle")}>
           {filteredRows.length === 0 ? (
             <EmptyState
               actions={
@@ -478,11 +491,11 @@ export const SegmentsPage = ({
                   }}
                   variant="secondary"
                 >
-                  Clear search
+                  {t("actionClearSearch")}
                 </Button>
               }
-              description="Try a different search term or clear the filter."
-              title="No matching segments"
+              description={t("segmentsEmptyMatchDesc")}
+              title={t("segmentsEmptyMatchTitle")}
             />
           ) : (
             <SegmentsVirtualTable
@@ -503,12 +516,12 @@ export const SegmentsPage = ({
           ? undefined
           : newSegmentButton
       }
-      description="Saved contact rules evaluated live whenever you browse or start a campaign."
-      title="Segments"
+      description={t("segmentsDescription")}
+      title={t("segmentsTitle")}
       titleDetail={
         segments.data === undefined || segments.data.length === 0
           ? undefined
-          : formatCount(segments.data.length)
+          : formatCount(segments.data.length, locale)
       }
     >
       {body()}

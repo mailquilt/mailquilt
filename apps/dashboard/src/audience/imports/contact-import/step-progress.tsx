@@ -10,6 +10,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { failedWithoutRealData } from "../../../api.ts";
 import { QuiltStatusBlock } from "../../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../../../i18n/namespaces.ts";
 import { DownloadSimpleIcon } from "../../../icons/icons.tsx";
 import { BusyButton } from "../../../layout/busy-button.tsx";
 import { CursorPager } from "../../../layout/cursor-pager.tsx";
@@ -52,46 +54,50 @@ const progressToneFor = (isDone: boolean, isFailed: boolean) => {
 const consentSubnoteFor = ({
   isInProgress,
   listCount,
+  locale,
   optOutUnsubscribed,
   optedOutCount,
   previewOptedOut,
   previewUnsubscribed,
+  t,
   unsubscribedCount,
 }: {
   readonly isInProgress: boolean;
   readonly listCount: number;
+  readonly locale: ReturnType<typeof useI18n>["locale"];
   readonly optOutUnsubscribed: boolean;
   readonly optedOutCount: number;
   readonly previewOptedOut: number;
   readonly previewUnsubscribed: number;
+  readonly t: NamespaceTranslator<"audience">;
   readonly unsubscribedCount: number;
 }) => {
   if (unsubscribedCount > 0 && optedOutCount > 0) {
-    return `${formatCount(unsubscribedCount)} unsubscribed, ${formatCount(optedOutCount)} opted out`;
+    return `${formatCount(unsubscribedCount, locale)} unsubscribed, ${formatCount(optedOutCount, locale)} opted out`;
   }
 
   if (optedOutCount > 0) {
-    return `${formatCount(optedOutCount)} opted out`;
+    return `${formatCount(optedOutCount, locale)} opted out`;
   }
 
   if (unsubscribedCount > 0) {
-    return `${formatCount(unsubscribedCount)} unsubscribed`;
+    return `${formatCount(unsubscribedCount, locale)} unsubscribed`;
   }
 
   if (previewUnsubscribed > 0 || previewOptedOut > 0) {
     if (isInProgress) {
-      return "Pending";
+      return t("statusPending");
     }
 
     return listCount === 0 &&
       !optOutUnsubscribed &&
       previewUnsubscribed > 0 &&
       previewOptedOut === 0
-      ? "Not recorded (no list selected)"
-      : "None newly recorded";
+      ? t("importsProgressConsentUnrecorded")
+      : t("importsProgressNoneNewlyRecorded");
   }
 
-  return "Consent preserved";
+  return t("importsProgressConsentPreserved");
 };
 
 const SkippedRowsCard = ({
@@ -108,6 +114,8 @@ const SkippedRowsCard = ({
   readonly organizationId: Organization["id"];
   readonly skippedQuery: ReturnType<typeof useContactImportSkippedRows>;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | undefined>();
   const exportAbortRef = useRef<AbortController | null>(null);
@@ -181,12 +189,16 @@ const SkippedRowsCard = ({
     }
   };
 
+  const skippedHeading = t("importsSkippedHeading", {
+    count: formatCount(job.skippedCount, locale),
+  });
+
   if (failedWithoutRealData(skippedQuery)) {
     return (
       <LayerCard>
         <LayerCard.Secondary className="flex-wrap justify-between gap-2">
           <h3 className="text-sm font-semibold text-kumo-strong">
-            Skipped rows ({formatCount(job.skippedCount)})
+            {skippedHeading}
           </h3>
         </LayerCard.Secondary>
         <LayerCard.Primary className="gap-0 overflow-hidden p-0">
@@ -198,7 +210,7 @@ const SkippedRowsCard = ({
               }
             }}
             retrying={skippedQuery.isFetching}
-            title="Skipped rows didn’t load"
+            title={t("importsSkippedLoadFailed")}
           />
         </LayerCard.Primary>
       </LayerCard>
@@ -210,13 +222,13 @@ const SkippedRowsCard = ({
       <LayerCard>
         <LayerCard.Secondary className="flex-wrap justify-between gap-2">
           <h3 className="text-sm font-semibold text-kumo-strong">
-            Skipped rows ({formatCount(job.skippedCount)})
+            {skippedHeading}
           </h3>
         </LayerCard.Secondary>
         <LayerCard.Primary className="px-4 py-3.5">
           <output className="flex items-center justify-center py-2">
             <PatchLoader />
-            <span className="sr-only">Loading skipped rows…</span>
+            <span className="sr-only">{t("importsSkippedLoading")}</span>
           </output>
         </LayerCard.Primary>
       </LayerCard>
@@ -227,11 +239,11 @@ const SkippedRowsCard = ({
     <LayerCard>
       <LayerCard.Secondary className="flex-wrap justify-between gap-2">
         <h3 className="text-sm font-semibold text-kumo-strong">
-          Skipped rows ({formatCount(job.skippedCount)})
+          {skippedHeading}
         </h3>
         <BusyButton
           busy={exporting}
-          busyLabel="Preparing CSV…"
+          busyLabel={t("importsSkippedPreparingCsv")}
           onClick={() => {
             void handleDownloadCsv();
           }}
@@ -240,7 +252,7 @@ const SkippedRowsCard = ({
           variant="secondary"
         >
           <DownloadSimpleIcon aria-hidden="true" className="size-4" />
-          Download skipped rows CSV
+          {t("importsSkippedDownloadCsv")}
         </BusyButton>
       </LayerCard.Secondary>
       <LayerCard.Primary className="gap-0 overflow-hidden p-0">
@@ -256,7 +268,9 @@ const SkippedRowsCard = ({
               key={item.rowNumber}
             >
               <span className="mq-inline-mono min-w-0 text-kumo-strong">
-                Row {formatCount(item.rowNumber)}
+                {t("importsSkippedRowLabel", {
+                  number: formatCount(item.rowNumber, locale),
+                })}
                 {item.email === null ? "" : `: ${item.email}`}
               </span>
               <span className="min-w-0 text-kumo-subtle sm:max-w-[55%] sm:text-right">
@@ -269,7 +283,7 @@ const SkippedRowsCard = ({
         skippedQuery.data.previous !== null ? (
           <div className="border-t border-kumo-hairline px-4 py-2">
             <CursorPager
-              label="Pages of skipped rows"
+              label={t("importsSkippedPagerLabel")}
               loading={skippedQuery.isPlaceholderData}
               next={skippedQuery.data.next}
               onPage={onPage}
@@ -297,6 +311,9 @@ export const StepProgress = ({
   readonly initialJob: ContactImport;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const queryClient = useQueryClient();
   const toasts = useConfirmationToast();
   const jobQuery = useContactImport(organization.id, importId);
@@ -381,14 +398,16 @@ export const StepProgress = ({
   const progressTone = progressToneFor(isDone, isFailed);
 
   const consentSubnote = hasOverlappingConsentCounts
-    ? "Counts may overlap"
+    ? t("importsProgressConsentOverlap")
     : consentSubnoteFor({
         isInProgress: !isDone && !isFailed,
         listCount: job.listIds.length,
+        locale,
         optOutUnsubscribed: job.optOutUnsubscribed,
         optedOutCount: job.optedOutCount,
         previewOptedOut: job.previewSummary.optedOut,
         previewUnsubscribed: job.previewSummary.unsubscribed,
+        t,
         unsubscribedCount: job.unsubscribedCount,
       });
 
@@ -408,13 +427,17 @@ export const StepProgress = ({
               <QuiltStatusBlock tone={progressTone} />
             </span>
             <span className="tabular-nums">
-              {formatCount(job.processedRows)} of {formatCount(job.totalRows)}{" "}
-              rows processed
+              {t("importsProgressProcessed", {
+                processed: formatCount(job.processedRows, locale),
+                total: formatCount(job.totalRows, locale),
+              })}
             </span>
           </h2>
           <span className="text-sm font-normal text-kumo-subtle tabular-nums">
             {job.taggedCount > 0
-              ? `${formatCount(job.taggedCount)} contacts tagged`
+              ? t("importsProgressTagged", {
+                  count: formatCount(job.taggedCount, locale),
+                })
               : `${percentage}%`}
           </span>
         </div>
@@ -422,7 +445,7 @@ export const StepProgress = ({
         <div className="flex flex-col gap-3">
           <div>
             <progress
-              aria-label="Import progress"
+              aria-label={t("importsProgressAria")}
               className="sr-only"
               max={100}
               value={percentage}
@@ -448,35 +471,43 @@ export const StepProgress = ({
 
           <dl className="mq-meta-row">
             <div className="mq-meta-item">
-              <dt className="text-sm text-kumo-subtle">Created</dt>
+              <dt className="text-sm text-kumo-subtle">
+                {t("importsProgressCreated")}
+              </dt>
               <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-                {formatCount(job.createdCount)}
-              </dd>
-            </div>
-            <div className="mq-meta-item">
-              <dt className="text-sm text-kumo-subtle">Updated</dt>
-              <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-                {formatCount(job.updatedCount)}
+                {formatCount(job.createdCount, locale)}
               </dd>
             </div>
             <div className="mq-meta-item">
               <dt className="text-sm text-kumo-subtle">
-                Unsubscribed / Opted out
+                {t("importsProgressUpdated")}
+              </dt>
+              <dd className="text-base font-semibold text-kumo-strong tabular-nums">
+                {formatCount(job.updatedCount, locale)}
+              </dd>
+            </div>
+            <div className="mq-meta-item">
+              <dt className="text-sm text-kumo-subtle">
+                {t("importsProgressUnsubOptOut")}
               </dt>
               <dd className="text-base font-semibold text-kumo-strong tabular-nums">
                 {hasOverlappingConsentCounts
-                  ? `${formatCount(job.unsubscribedCount)} unsubscribed, ${formatCount(job.optedOutCount)} opted out`
-                  : formatCount(consentPreservedTotal)}
+                  ? `${formatCount(job.unsubscribedCount, locale)} unsubscribed, ${formatCount(job.optedOutCount, locale)} opted out`
+                  : formatCount(consentPreservedTotal, locale)}
               </dd>
               <dd className="text-sm text-kumo-subtle">{consentSubnote}</dd>
             </div>
             <div className="mq-meta-item">
-              <dt className="text-sm text-kumo-subtle">Suppressed</dt>
+              <dt className="text-sm text-kumo-subtle">
+                {t("importsProgressSuppressed")}
+              </dt>
               <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-                {formatCount(job.suppressedCount)}
+                {formatCount(job.suppressedCount, locale)}
               </dd>
               <dd className="text-sm text-kumo-subtle">
-                {job.suppressedCount > 0 ? "Hard-bounce and complaint" : "None"}
+                {job.suppressedCount > 0
+                  ? t("importsProgressSuppressedDetail")
+                  : tCommon("none")}
               </dd>
             </div>
           </dl>
@@ -485,20 +516,22 @@ export const StepProgress = ({
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-kumo-hairline pb-3">
               <div className="flex flex-col gap-0.5">
                 <span className="text-sm text-kumo-subtle">
-                  Pending confirmation
+                  {t("importsProgressPendingLabel")}
                 </span>
                 <span className="text-xs text-kumo-subtle">
-                  Waiting for double opt-in confirmation
+                  {t("importsProgressPendingSub")}
                 </span>
               </div>
               <span className="text-sm font-semibold text-kumo-strong tabular-nums">
-                {formatCount(job.pendingCount)}
+                {formatCount(job.pendingCount, locale)}
               </span>
             </div>
           ) : null}
 
           {job.skippedCount === 0 ? (
-            <p className="text-sm text-kumo-subtle">No rows skipped.</p>
+            <p className="text-sm text-kumo-subtle">
+              {t("importsProgressNoRowsSkipped")}
+            </p>
           ) : null}
         </div>
       </div>
@@ -519,7 +552,7 @@ export const StepProgress = ({
           action={
             <BusyButton
               busy={jobQuery.isFetching}
-              busyLabel="Retrying…"
+              busyLabel={t("actionRetrying")}
               onClick={() => {
                 jobQuery.refetch();
               }}
@@ -527,7 +560,7 @@ export const StepProgress = ({
               type="button"
               variant="secondary"
             >
-              Try again
+              {tCommon("tryAgain")}
             </BusyButton>
           }
           className="[&>div]:flex-wrap"

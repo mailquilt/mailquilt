@@ -21,6 +21,8 @@ import { Predicate, Schema } from "effect";
 import { useId } from "react";
 
 import { matchApiError } from "../../../api-errors.ts";
+import { useT } from "../../../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../../../i18n/namespaces.ts";
 import { WarningIcon, XIcon } from "../../../icons/icons.tsx";
 import { ActionDialog } from "../../../layout/action-dialog.tsx";
 import {
@@ -53,41 +55,42 @@ export const SuppressionsFirstCallout = ({
   onDismiss,
 }: {
   readonly onDismiss: () => void;
-}) => (
-  <div className="mb-6">
-    <Banner icon={<WarningIcon />} variant="alert">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-w-0 flex-1 text-sm leading-snug text-pretty">
-          <span className="font-semibold">
-            Importing a CSV of active subscribers only?
-          </span>{" "}
-          Import your unsubscribes and bounces first so opted-out contacts stay
-          suppressed.
-        </p>
-        <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
-          <LinkButton
-            className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base"
-            href="/suppressions"
-            size="sm"
-            variant="secondary"
-          >
-            Import suppressions
-          </LinkButton>
-          <Button
-            aria-label="Dismiss suppressions reminder"
-            className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
-            onClick={onDismiss}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <XIcon aria-hidden="true" className="size-4" />
-          </Button>
+}) => {
+  const t = useT("audience");
+
+  return (
+    <div className="mb-6">
+      <Banner icon={<WarningIcon />} variant="alert">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 flex-1 text-sm leading-snug text-pretty">
+            <span className="font-semibold">{t("importsCalloutLead")}</span>{" "}
+            {t("importsCalloutBody")}
+          </p>
+          <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
+            <LinkButton
+              className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base"
+              href="/suppressions"
+              size="sm"
+              variant="secondary"
+            >
+              {t("actionImportSuppressions")}
+            </LinkButton>
+            <Button
+              aria-label={t("importsCalloutDismissAria")}
+              className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
+              onClick={onDismiss}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <XIcon aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
         </div>
-      </div>
-    </Banner>
-  </div>
-);
+      </Banner>
+    </div>
+  );
+};
 
 export const SKIP_COLUMN = "__skip__";
 export const EMAIL_TARGET = "__email__";
@@ -161,40 +164,61 @@ export const createInlineFieldErrorMessage = (error: Error) =>
     },
   });
 
-export const importStatusChipFor = (status: ContactImport["status"]) => {
+export const importStatusChipFor = (
+  status: ContactImport["status"],
+  t?: NamespaceTranslator<"audience">
+) => {
   switch (status) {
     case "pending_mapping": {
-      return { label: "Needs mapping", tone: "warn" as const };
+      return {
+        label: t ? t("importsStatusNeedsMapping") : "Needs mapping",
+        tone: "warn" as const,
+      };
     }
 
     case "queued": {
-      return { label: "Queued", tone: "ink" as const };
+      return {
+        label: t ? t("importsStatusQueued") : "Queued",
+        tone: "ink" as const,
+      };
     }
 
     case "processing": {
-      return { label: "Processing", tone: "ink" as const };
+      return {
+        label: t ? t("importsStatusProcessing") : "Processing",
+        tone: "ink" as const,
+      };
     }
 
     case "completed": {
-      return { label: "Completed", tone: "ok" as const };
+      return {
+        label: t ? t("importsStatusCompleted") : "Completed",
+        tone: "ok" as const,
+      };
     }
 
     default: {
-      return { label: "Failed", tone: "danger" as const };
+      return {
+        label: t ? t("importsStatusFailed") : "Failed",
+        tone: "danger" as const,
+      };
     }
   }
 };
 
-export const importActionLabelFor = (status: ContactImport["status"]) => {
+export const importActionLabelFor = (
+  status: ContactImport["status"],
+  t?: NamespaceTranslator<"audience">
+) => {
   if (status === "pending_mapping") {
-    return "Continue mapping";
+    return t ? t("importsActionContinueMapping") : "Continue mapping";
   }
 
   if (status === "queued" || status === "processing") {
-    return "View progress";
+    return t ? t("importsActionViewProgress") : "View progress";
   }
 
-  return "View summary";
+  return t ? t("importsActionViewSummary") : "View summary";
 };
 
 const JsonObjectSchema = Schema.Record(Schema.String, Schema.Unknown);

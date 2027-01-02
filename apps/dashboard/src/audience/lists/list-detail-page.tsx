@@ -29,6 +29,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { SquareChip } from "../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../../i18n/namespaces.ts";
 import {
   CopyIcon,
   DotsThreeIcon,
@@ -72,9 +74,9 @@ import { EmailSearchInput } from "../email-search-input.tsx";
 import { formatCount, formatDay } from "../format.ts";
 import {
   ContactStatusBadges,
-  STATUS_LABELS,
   StatusBlock,
   SubscriptionStatusLabel,
+  subscriptionStatusLabel,
 } from "../subscription-status.tsx";
 import { BulkTagsDialog } from "../tags/bulk-tags-dialog.tsx";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
@@ -135,34 +137,106 @@ const helper = createColumnHelper<typeof features, ScopedContactRow>();
 const CHECKBOX_TARGET_LIKE_KUMO_TABLE =
   "relative flex leading-none before:absolute before:-inset-3 before:content-['']";
 
+const ColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"audience">;
+}) => {
+  const t = useT("audience");
+
+  return <>{t(messageKey)}</>;
+};
+
+const SrColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"audience">;
+}) => {
+  const t = useT("audience");
+
+  return <span className="sr-only">{t(messageKey)}</span>;
+};
+
+const SelectRowCell = ({
+  checked,
+  email,
+  onCheckedChange,
+}: {
+  readonly checked: boolean;
+  readonly email: string;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) => {
+  const t = useT("audience");
+
+  return (
+    <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
+      <Checkbox
+        aria-label={t("contactsSelectContactAria", { email })}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+      />
+    </span>
+  );
+};
+
+const SelectAllHeader = ({
+  checked,
+  indeterminate,
+  onCheckedChange,
+}: {
+  readonly checked: boolean;
+  readonly indeterminate: boolean;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) => {
+  const t = useT("audience");
+
+  return (
+    <span className="flex items-center gap-3">
+      <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
+        <Checkbox
+          aria-label={t("contactsSelectAllAria")}
+          checked={checked}
+          indeterminate={indeterminate}
+          onCheckedChange={onCheckedChange}
+        />
+      </span>
+      <span aria-hidden="true" className="text-sm text-kumo-subtle sm:hidden">
+        {t("contactsSelectAll")}
+      </span>
+    </span>
+  );
+};
+
+const JoinedDateCell = ({
+  date,
+}: {
+  readonly date: Subscription["createdAt"];
+}) => {
+  const { locale } = useI18n();
+
+  return (
+    <span className="text-sm text-kumo-subtle tabular-nums">
+      {formatDay(date, locale)}
+    </span>
+  );
+};
+
 // WARNING: TanStack renders each cell as a component, so COLUMNS stays module-level and callbacks ride on row data so refetches never remount an open row DropdownMenu.
 const SCOPED_COLUMNS = helper.columns([
   helper.display({
     cell: ({ row }) => (
-      <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
-        <Checkbox
-          aria-label={`Select ${row.original.contact.email}`}
-          checked={row.getIsSelected()}
-          onCheckedChange={(checked) => row.toggleSelected(checked)}
-        />
-      </span>
+      <SelectRowCell
+        checked={row.getIsSelected()}
+        email={row.original.contact.email}
+        onCheckedChange={(checked) => row.toggleSelected(checked)}
+      />
     ),
     header: ({ table }) => (
-      <span className="flex items-center gap-3">
-        <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
-          <Checkbox
-            aria-label="Select every contact on this page"
-            checked={table.getIsAllPageRowsSelected()}
-            indeterminate={table.getIsSomePageRowsSelected()}
-            onCheckedChange={(checked) =>
-              table.toggleAllPageRowsSelected(checked)
-            }
-          />
-        </span>
-        <span aria-hidden="true" className="text-sm text-kumo-subtle sm:hidden">
-          Select all
-        </span>
-      </span>
+      <SelectAllHeader
+        checked={table.getIsAllPageRowsSelected()}
+        indeterminate={table.getIsSomePageRowsSelected()}
+        onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)}
+      />
     ),
     id: "select",
   }),
@@ -184,7 +258,7 @@ const SCOPED_COLUMNS = helper.columns([
         </Link>
       );
     },
-    header: "Email",
+    header: () => <ColumnHeaderLabel messageKey="colEmail" />,
     id: "email",
   }),
   helper.display({
@@ -200,7 +274,7 @@ const SCOPED_COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Status",
+    header: () => <ColumnHeaderLabel messageKey="colStatus" />,
     id: "status",
   }),
   helper.display({
@@ -210,12 +284,10 @@ const SCOPED_COLUMNS = helper.columns([
       );
 
       return subscription === undefined ? null : (
-        <span className="text-sm text-kumo-subtle tabular-nums">
-          {formatDay(subscription.createdAt)}
-        </span>
+        <JoinedDateCell date={subscription.createdAt} />
       );
     },
-    header: "Joined list",
+    header: () => <ColumnHeaderLabel messageKey="colJoinedList" />,
     id: "joined",
   }),
   helper.display({
@@ -245,7 +317,7 @@ const SCOPED_COLUMNS = helper.columns([
         />
       );
     },
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <SrColumnHeaderLabel messageKey="colActions" />,
     id: "actions",
   }),
 ]);
@@ -271,20 +343,22 @@ const STRIP_LINK_CLASS =
   "inline-flex min-h-6 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
 const ListIntakeStrip = ({ list }: { list: List }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
   const toasts = useConfirmationToast();
   const isLive = list.signupFormUrl !== null;
 
   return (
     <section
-      aria-label="List settings summary"
+      aria-label={t("listDetailIntakeAria")}
       className="mb-5 grid grid-cols-2 divide-x divide-kumo-hairline overflow-hidden rounded-xl bg-kumo-base ring-1 ring-kumo-hairline max-sm:grid-cols-1 max-sm:divide-x-0 max-sm:divide-y"
     >
       <div className="flex min-w-0 flex-col justify-center gap-1.5 px-4 py-3.5">
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-sm text-kumo-subtle">
-            Signup form
+            {t("listDetailSignupForm")}
             <SquareChip tone={isLive ? "strong" : "default"}>
-              {isLive ? "Live" : "Off"}
+              {isLive ? t("listDetailStatusLive") : t("listDetailStatusOff")}
             </SquareChip>
           </span>
           <Link
@@ -292,12 +366,12 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
             params={{ listId: list.id }}
             to="/lists/$listId/signup-form"
           >
-            {isLive ? "Edit" : "Set up"}
+            {isLive ? tCommon("edit") : t("actionSetUp")}
           </Link>
         </div>
         {list.signupFormUrl === null ? (
           <p className="text-sm text-kumo-subtle">
-            Turn on to publish a hosted signup page.
+            {t("listDetailSignupFormOffDesc")}
           </p>
         ) : (
           <div className="min-w-0">
@@ -305,7 +379,7 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
               className="-ml-1 max-w-full rounded-sm px-1 py-1 text-sm hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus [&_svg]:opacity-75 hover:[&_svg]:opacity-100"
               labels={{
                 copied: "Copied signup link",
-                copyAction: "Copy signup link",
+                copyAction: t("actionCopySignupLink"),
               }}
               onCopy={() => {
                 toasts.add({ title: "Copied signup link" });
@@ -322,9 +396,11 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
       <div className="flex min-w-0 flex-col justify-center gap-1.5 px-4 py-3.5">
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-sm text-kumo-subtle">
-            Double opt-in
+            {t("listDetailDoubleOptIn")}
             <SquareChip tone={list.doubleOptIn ? "strong" : "default"}>
-              {list.doubleOptIn ? "On" : "Off"}
+              {list.doubleOptIn
+                ? t("listDetailStatusOn")
+                : t("listDetailStatusOff")}
             </SquareChip>
           </span>
           <Link
@@ -332,13 +408,13 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
             params={{ listId: list.id }}
             to="/lists/$listId/double-opt-in"
           >
-            Settings
+            {tCommon("settings")}
           </Link>
         </div>
         <p className="text-sm text-kumo-subtle">
           {list.doubleOptIn
-            ? "7-day confirmation link required"
-            : "Contacts are subscribed immediately"}
+            ? t("listDetailDoubleOptInOnDesc")
+            : t("listDetailDoubleOptInOffDesc")}
         </p>
       </div>
     </section>
@@ -478,6 +554,8 @@ const ListDetailContactsSection = ({
   tags: readonly Tag[];
   untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [selectionFor, setSelectionFor] = useState(shownSearchKey);
 
@@ -528,15 +606,18 @@ const ListDetailContactsSection = ({
 
   const emptyDescription =
     list.signupFormUrl === null
-      ? "Add a contact to this list, or turn on its signup form so people can subscribe themselves."
-      : "Add a contact to this list, or share its signup form link so people can subscribe themselves.";
+      ? t("listDetailEmptyNoFormDesc")
+      : t("listDetailEmptyWithFormDesc");
 
   const completelyEmpty =
     totalCount === 0 && page.total === 0 && !hasActiveFilter(shownSearch);
 
   if (completelyEmpty) {
     return (
-      <TableRegion bordered label={`Contacts on ${list.name}`}>
+      <TableRegion
+        bordered
+        label={t("contactsTableOnListLabel", { name: list.name })}
+      >
         <EmptyState
           actions={
             <>
@@ -546,27 +627,27 @@ const ListDetailContactsSection = ({
                 ref={addContactButton}
                 variant="primary"
               >
-                Add contact
+                {t("actionAddContact")}
               </Button>
               <LinkButton
                 href="/contacts/import"
                 icon={FileArrowUpIcon}
                 variant="secondary"
               >
-                Import CSV
+                {t("actionImportCsv")}
               </LinkButton>
               <LinkButton
                 href={`/lists/${list.id}/signup-form`}
                 variant="secondary"
               >
                 {list.signupFormUrl === null
-                  ? "Set up signup form"
-                  : "Edit signup form"}
+                  ? t("actionSetUpSignupForm")
+                  : t("actionEditSignupForm")}
               </LinkButton>
             </>
           }
           description={emptyDescription}
-          title={`No one is on ${list.name} yet`}
+          title={t("contactsEmptyListTitle", { name: list.name })}
         />
       </TableRegion>
     );
@@ -576,8 +657,10 @@ const ListDetailContactsSection = ({
     {
       label: (
         <span className="inline-flex items-center gap-1.5 tabular-nums">
-          <span>All</span>
-          <span className="text-kumo-subtle">{formatCount(totalCount)}</span>
+          <span>{t("contactsFilterAll")}</span>
+          <span className="text-kumo-subtle">
+            {formatCount(totalCount, locale)}
+          </span>
         </span>
       ),
       value: ALL_STATUSES,
@@ -586,9 +669,9 @@ const ListDetailContactsSection = ({
       label: (
         <span className="inline-flex items-center gap-1.5 tabular-nums">
           <StatusBlock status={status} />
-          <span>{STATUS_LABELS[status]}</span>
+          <span>{subscriptionStatusLabel(t, status)}</span>
           <span className="text-kumo-subtle">
-            {formatCount(list.subscriptions[status])}
+            {formatCount(list.subscriptions[status], locale)}
           </span>
         </span>
       ),
@@ -608,27 +691,33 @@ const ListDetailContactsSection = ({
               }}
               variant="secondary"
             >
-              Clear search
+              {t("actionClearSearch")}
             </Button>
           }
-          description={`No contacts on ${list.name} match your email search.`}
-          title="No matching contacts"
+          description={t("listDetailSearchEmptyDesc", { name: list.name })}
+          title={t("contactsEmptyMatchTitle")}
         />
       );
     }
 
     if (shownSearch.status !== undefined) {
-      const label = STATUS_LABELS[shownSearch.status].toLowerCase();
+      const label = subscriptionStatusLabel(
+        t,
+        shownSearch.status
+      ).toLowerCase();
 
       return (
         <EmptyState
           actions={
             <Button onClick={() => onSearch({})} variant="secondary">
-              Show everyone on {list.name}
+              {t("actionShowEveryoneOnList", { name: list.name })}
             </Button>
           }
-          description={`Nobody on ${list.name} is ${label} right now.`}
-          title={`No ${label} contacts`}
+          description={t("contactsEmptyStatusDesc", {
+            name: list.name,
+            status: label,
+          })}
+          title={t("contactsEmptyStatusTitle", { status: label })}
         />
       );
     }
@@ -642,11 +731,11 @@ const ListDetailContactsSection = ({
             ref={addContactButton}
             variant="primary"
           >
-            Add contact
+            {t("actionAddContact")}
           </Button>
         }
         description={emptyDescription}
-        title={`No one is on ${list.name} yet`}
+        title={t("contactsEmptyListTitle", { name: list.name })}
       />
     );
   };
@@ -668,7 +757,7 @@ const ListDetailContactsSection = ({
         />
         <div className="max-sm:w-full xl:ml-auto">
           <EmailSearchInput
-            ariaLabel={`Search contacts on ${list.name}`}
+            ariaLabel={t("listDetailSearchAria", { name: list.name })}
             onApply={(emailQuery) => {
               const base = withoutCursors(search);
 
@@ -695,7 +784,7 @@ const ListDetailContactsSection = ({
               ref={addToListButton}
               type="button"
             >
-              Add to list
+              {t("actionAddToList")}
             </button>
             <button
               className="mq-selbar-button"
@@ -705,7 +794,7 @@ const ListDetailContactsSection = ({
               ref={tagButton}
               type="button"
             >
-              Tag
+              {t("actionTag")}
             </button>
             <button
               className="mq-selbar-button"
@@ -714,19 +803,21 @@ const ListDetailContactsSection = ({
               ref={untagButton}
               type="button"
             >
-              Untag
+              {t("actionUntag")}
             </button>
           </>
         }
         count={selected.length}
-        label="Selected contacts"
+        label={t("contactsSelectedLabel")}
         onClear={() => {
           setRowSelection({});
-          document
-            .querySelector<HTMLElement>(
-              '[aria-label="Select every contact on this page"]'
-            )
-            ?.focus();
+          const selectAllAria = t("contactsSelectAllAria");
+
+          const target = [
+            ...document.querySelectorAll<HTMLElement>("[aria-label]"),
+          ].find((el) => el.getAttribute("aria-label") === selectAllAria);
+
+          target?.focus();
         }}
       />
 
@@ -736,7 +827,7 @@ const ListDetailContactsSection = ({
         footer={
           page.total === 0 ? undefined : (
             <CursorPager
-              label={`Pages of contacts on ${list.name}`}
+              label={t("listDetailPagerLabel", { name: list.name })}
               loading={query.isPlaceholderData}
               next={page.next}
               onPage={(cursor) =>
@@ -753,7 +844,7 @@ const ListDetailContactsSection = ({
             />
           )
         }
-        label={`Contacts on ${list.name}`}
+        label={t("contactsTableOnListLabel", { name: list.name })}
       >
         {page.total === 0 ? (
           renderEmptyTable()
@@ -762,7 +853,7 @@ const ListDetailContactsSection = ({
             areas={AREAS}
             columnClassNames={COLUMN_CLASSES}
             isSelected={(id) => rowSelection[id] === true}
-            label={`Contacts on ${list.name}`}
+            label={t("contactsTableOnListLabel", { name: list.name })}
             table={table}
           />
         )}
@@ -794,6 +885,7 @@ const ListDetailHeaderActions = ({
   onExport: () => void;
   onRename: () => void;
 }) => {
+  const t = useT("audience");
   const toasts = useConfirmationToast();
 
   return (
@@ -805,7 +897,7 @@ const ListDetailHeaderActions = ({
             icon={FileArrowUpIcon}
             variant="secondary"
           >
-            Import CSV
+            {t("actionImportCsv")}
           </LinkButton>
           <Button
             icon={PlusIcon}
@@ -813,7 +905,7 @@ const ListDetailHeaderActions = ({
             ref={addContactButton}
             variant="primary"
           >
-            Add contact
+            {t("actionAddContact")}
           </Button>
         </>
       )}
@@ -821,13 +913,15 @@ const ListDetailHeaderActions = ({
         <DropdownMenu.Trigger
           className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
           ref={moreActionsButton}
-          render={<button aria-label="More list actions" type="button" />}
+          render={
+            <button aria-label={t("listDetailMoreActionsAria")} type="button" />
+          }
         >
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
           <DropdownMenu.Item icon={PencilSimpleIcon} onClick={onRename}>
-            Rename list
+            {t("actionRenameList")}
           </DropdownMenu.Item>
           {list.signupFormUrl === null ? null : (
             <DropdownMenu.Item
@@ -838,7 +932,7 @@ const ListDetailHeaderActions = ({
                 }
               }}
             >
-              Copy signup link
+              {t("actionCopySignupLink")}
             </DropdownMenu.Item>
           )}
           {canExport ? (
@@ -847,7 +941,7 @@ const ListDetailHeaderActions = ({
               icon={DownloadSimpleIcon}
               onClick={onExport}
             >
-              Export CSV
+              {t("actionExportCsv")}
             </DropdownMenu.Item>
           ) : null}
           <DropdownMenu.Separator />
@@ -856,7 +950,7 @@ const ListDetailHeaderActions = ({
             onClick={onDelete}
             variant="danger"
           >
-            Delete list
+            {t("actionDeleteList")}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu>
@@ -925,6 +1019,8 @@ export const ListDetailPage = ({
   organization: Organization;
   search: ListDetailSearch;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const navigate = useNavigate();
   const listQuery = useList(organization.id, listId);
   const listsQuery = useLists(organization.id);
@@ -1058,7 +1154,7 @@ export const ListDetailPage = ({
   ] as const;
 
   if (queries.some(loadingFirstTime)) {
-    return <PageAreaLoading label="Loading list" />;
+    return <PageAreaLoading label={t("listDetailLoading")} />;
   }
 
   if (listQuery.data === null || pageQuery.data === null) {
@@ -1068,12 +1164,14 @@ export const ListDetailPage = ({
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
-                Back to lists
+                {t("actionBackToLists")}
               </LinkButton>
             }
-            description="It may have been deleted, belong to another organization, or the link is out of date."
+            description={t("listDetailMissingDesc")}
             headingLevel="h1"
-            title={`That list isn’t in ${organization.name}`}
+            title={t("contactsMissingListTitle", {
+              organization: organization.name,
+            })}
           />
         </div>
       </PageFrame>
@@ -1135,7 +1233,7 @@ export const ListDetailPage = ({
               );
             }}
             retrying={queries.some((query) => query.isFetching)}
-            title="This list didn’t load"
+            title={t("listDetailLoadFailed")}
           />
         </div>
       </PageFrame>
@@ -1175,10 +1273,14 @@ export const ListDetailPage = ({
             onRename={() => renamingList.setOpen(true)}
           />
         }
-        crumbs={[{ href: "/lists", label: "Lists" }]}
-        description={`Created ${formatDay(list.createdAt)}. Campaigns sent to this list go to its subscribed contacts.`}
+        crumbs={[{ href: "/lists", label: t("listsTitle") }]}
+        description={t("listDetailCreatedDesc", {
+          date: formatDay(list.createdAt, locale),
+        })}
         title={list.name}
-        titleDetail={totalCount === 0 ? undefined : formatCount(totalCount)}
+        titleDetail={
+          totalCount === 0 ? undefined : formatCount(totalCount, locale)
+        }
         titleRunsToActions
       />
 

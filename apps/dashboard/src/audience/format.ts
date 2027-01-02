@@ -1,45 +1,53 @@
+import type { DashboardUiLocale } from "@repo/domain";
 import { DateTime } from "effect";
 
 const BYTES_PER_KB = 1024;
 const BYTES_PER_MB = BYTES_PER_KB * BYTES_PER_KB;
 
 /** A whole number as people read it: 1,204. */
-export const formatCount = (value: number) => value.toLocaleString("en");
+export const formatCount = (value: number, locale: DashboardUiLocale = "en") =>
+  value.toLocaleString(locale);
 
 /** A paginated total as people read it: "1,204", or "10,000+" when capped (ADR 0008). */
-export const formatCappedCount = (count: number, capped = false) =>
-  capped ? `${formatCount(count)}+` : formatCount(count);
+export const formatCappedCount = (
+  count: number,
+  capped = false,
+  locale: DashboardUiLocale = "en"
+) => (capped ? `${formatCount(count, locale)}+` : formatCount(count, locale));
 
 /**
  * A file size as people read it: "0 B", "1 KB", "10.1 MB". Megabyte values
  * round up to the tenth so a file slightly over a limit (such as 10 MiB)
  * never displays as the limit itself.
  */
-export const formatSize = (bytes: number) => {
+export const formatSize = (bytes: number, locale: DashboardUiLocale = "en") => {
   if (bytes <= 0) {
     return "0 B";
   }
 
   if (bytes < BYTES_PER_MB) {
-    return `${formatCount(Math.max(1, Math.round(bytes / BYTES_PER_KB)))} KB`;
+    return `${formatCount(Math.max(1, Math.round(bytes / BYTES_PER_KB)), locale)} KB`;
   }
 
   const megabytes = Math.ceil((bytes / BYTES_PER_MB) * 10) / 10;
 
-  return `${megabytes.toLocaleString("en", { maximumFractionDigits: 1 })} MB`;
+  return `${megabytes.toLocaleString(locale, { maximumFractionDigits: 1 })} MB`;
 };
 
 /** "1 row", "1,204 rows". */
-export const formatRows = (count: number) =>
-  `${formatCount(count)} ${count === 1 ? "row" : "rows"}`;
+export const formatRows = (count: number, locale: DashboardUiLocale = "en") =>
+  `${formatCount(count, locale)} ${count === 1 ? "row" : "rows"}`;
 
 /** A day as the audience tables show it: "Nov 22", with the year when it isn't this one. */
-export const formatDay = (date: DateTime.Utc) => {
+export const formatDay = (
+  date: DateTime.Utc,
+  locale: DashboardUiLocale = "en"
+) => {
   const value = DateTime.toDate(date);
 
   return value.getFullYear() === new Date().getFullYear()
-    ? value.toLocaleDateString("en", { day: "numeric", month: "short" })
-    : value.toLocaleDateString("en", {
+    ? value.toLocaleDateString(locale, { day: "numeric", month: "short" })
+    : value.toLocaleDateString(locale, {
         day: "numeric",
         month: "short",
         year: "numeric",
@@ -47,8 +55,11 @@ export const formatDay = (date: DateTime.Utc) => {
 };
 
 /** A date and 24-hour time for audit ledgers: "Dec 14, 2026, 09:18". */
-export const formatDateTime = (date: DateTime.Utc) =>
-  DateTime.toDate(date).toLocaleString("en-US", {
+export const formatDateTime = (
+  date: DateTime.Utc,
+  locale: DashboardUiLocale = "en"
+) =>
+  DateTime.toDate(date).toLocaleString(locale === "en" ? "en-US" : locale, {
     day: "numeric",
     hour: "2-digit",
     hour12: false,

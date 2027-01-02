@@ -1,5 +1,7 @@
 import { enAccount } from "./locales/en/account.ts";
 import type { AccountMessages } from "./locales/en/account.ts";
+import { enAudience } from "./locales/en/audience.ts";
+import type { AudienceMessages } from "./locales/en/audience.ts";
 import { enCommon } from "./locales/en/common.ts";
 import type { CommonMessages } from "./locales/en/common.ts";
 import { enSending } from "./locales/en/sending.ts";
@@ -17,6 +19,7 @@ export const I18N_NAMESPACES = [
   "common",
   "shell",
   "account",
+  "audience",
   "sending",
 ] as const;
 
@@ -25,6 +28,7 @@ export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
 /** Synchronous English source catalogs used as the zero-flash baseline. */
 export const EN_BASE_CATALOGS = {
   account: enAccount,
+  audience: enAudience,
   common: enCommon,
   sending: enSending,
   shell: enShell,
@@ -32,6 +36,7 @@ export const EN_BASE_CATALOGS = {
 
 export interface NamespaceMessagesMap {
   readonly account: AccountMessages;
+  readonly audience: AudienceMessages;
   readonly common: CommonMessages;
   readonly sending: SendingMessages;
   readonly shell: ShellMessages;

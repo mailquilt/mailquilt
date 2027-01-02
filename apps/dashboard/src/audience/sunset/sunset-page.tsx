@@ -37,6 +37,11 @@ import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { QuiltStatusBlock } from "../../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../../i18n/namespaces.ts";
 import {
   ArrowsClockwise,
   PlusIcon,
@@ -86,19 +91,16 @@ const NONE_SENTINEL = "__none__";
 
 const decodeTagIdOption = Schema.decodeUnknownOption(TagIdSchema);
 
-const ACTION_ITEMS: Record<SunsetAction, string> = {
-  opt_out: "Opt out of all marketing email",
-  tag_only: "Apply tag only",
-  unsubscribe_all_lists: "Unsubscribe from all lists",
-};
-
 const RUN_STATUS_META: Record<
   SunsetPolicyRunStatus,
-  { readonly label: string; readonly tone: QuiltStatusTone }
+  {
+    readonly labelKey: PlainMessageKey<"audience">;
+    readonly tone: QuiltStatusTone;
+  }
 > = {
-  completed: { label: "Completed", tone: "ok" },
-  failed: { label: "Failed", tone: "danger" },
-  running: { label: "Running", tone: "slot" },
+  completed: { labelKey: "sunsetRunCompleted", tone: "ok" },
+  failed: { labelKey: "sunsetRunFailed", tone: "danger" },
+  running: { labelKey: "sunsetRunRunning", tone: "slot" },
 };
 
 const policyToDraft = (policy: SunsetPolicy) =>
@@ -219,16 +221,19 @@ const resolveSaveSuccessTitle = (wasEnabled: boolean, isEnabled: boolean) => {
   return "Sunset policy saved";
 };
 
-const policyStatusIndicator = (policy: SunsetPolicy) => {
+const policyStatusIndicator = (
+  policy: SunsetPolicy,
+  t: NamespaceTranslator<"audience">
+) => {
   if (policy.enabled) {
-    return { label: "Enabled", tone: "ok" as const };
+    return { label: t("sunsetStatusEnabled"), tone: "ok" as const };
   }
 
   if (policy.id === null) {
-    return { label: "Not configured", tone: "grey" as const };
+    return { label: t("sunsetStatusNotConfigured"), tone: "grey" as const };
   }
 
-  return { label: "Paused", tone: "slot" as const };
+  return { label: t("sunsetStatusPaused"), tone: "slot" as const };
 };
 
 const SunsetPolicyHeaderDescription = ({
@@ -236,20 +241,20 @@ const SunsetPolicyHeaderDescription = ({
 }: {
   readonly policy: SunsetPolicy;
 }) => {
-  const statusMeta = policyStatusIndicator(policy);
+  const t = useT("audience");
+  const statusMeta = policyStatusIndicator(policy, t);
 
   return (
     <span className="flex flex-col gap-2">
-      <span>
-        Automatically warn and remove or tag inactive contacts using verified
-        engagement signals.
-      </span>
+      <span>{t("sunsetDescription")}</span>
       <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
         <QuiltStatusBlock tone={statusMeta.tone} />
         <span className="font-medium text-kumo-strong">{statusMeta.label}</span>
         {policy.lastRunAt === null ? null : (
           <span className="text-kumo-subtle tabular-nums">
-            Last run {formatUtcTimestamp(policy.lastRunAt)}
+            {t("sunsetLastRun", {
+              timestamp: formatUtcTimestamp(policy.lastRunAt),
+            })}
           </span>
         )}
       </span>
@@ -263,51 +268,80 @@ const SunsetDryRunBand = ({
 }: {
   readonly preview: SunsetDryRunPreview | undefined;
   readonly requiresBlastRadius: boolean;
-}) => (
-  <dl
-    aria-label="Sunset dry-run impact preview"
-    className="grid grid-cols-2 border-y border-kumo-hairline sm:grid-cols-4 sm:divide-x sm:divide-kumo-hairline"
-  >
-    <div className="py-4 pr-4 max-sm:border-r max-sm:border-kumo-hairline sm:pr-6">
-      <dt className="text-xs text-kumo-subtle">Matching inactive</dt>
-      <dd className="mt-1.5 font-display text-2xl font-semibold text-kumo-strong tabular-nums">
-        {preview === undefined ? "0" : formatCount(preview.matchingCount)}
-      </dd>
-      <dd className="mt-1 text-xs text-kumo-subtle">Eligible on next run</dd>
-    </div>
+}) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
 
-    <div className="py-4 pl-4 sm:px-6">
-      <dt className="text-xs text-kumo-subtle">Share of subscribed</dt>
-      <dd
-        className={`mt-1.5 font-display text-2xl font-semibold tabular-nums ${
-          requiresBlastRadius ? "text-kumo-danger" : "text-kumo-strong"
-        }`}
-      >
-        {preview === undefined ? "0%" : formatPercentage(preview.percentage)}
-      </dd>
-      <dd className="mt-1 text-xs text-kumo-subtle tabular-nums">
-        of {preview === undefined ? "0" : formatCount(preview.subscribedTotal)}{" "}
-        subscribed
-      </dd>
-    </div>
+  return (
+    <dl
+      aria-label={t("sunsetDryRunAria")}
+      className="grid grid-cols-2 border-y border-kumo-hairline sm:grid-cols-4 sm:divide-x sm:divide-kumo-hairline"
+    >
+      <div className="py-4 pr-4 max-sm:border-r max-sm:border-kumo-hairline sm:pr-6">
+        <dt className="text-xs text-kumo-subtle">
+          {t("sunsetMetricMatchingLabel")}
+        </dt>
+        <dd className="mt-1.5 font-display text-2xl font-semibold text-kumo-strong tabular-nums">
+          {preview === undefined
+            ? "0"
+            : formatCount(preview.matchingCount, locale)}
+        </dd>
+        <dd className="mt-1 text-xs text-kumo-subtle">
+          {t("sunsetMetricMatchingSub")}
+        </dd>
+      </div>
 
-    <div className="py-4 pr-4 max-sm:border-t max-sm:border-r max-sm:border-kumo-hairline sm:px-6">
-      <dt className="text-xs text-kumo-subtle">In win-back window</dt>
-      <dd className="mt-1.5 font-display text-2xl font-semibold text-kumo-strong tabular-nums">
-        {preview === undefined ? "0" : formatCount(preview.inWinBackWindow)}
-      </dd>
-      <dd className="mt-1 text-xs text-kumo-subtle">Warned, awaiting click</dd>
-    </div>
+      <div className="py-4 pl-4 sm:px-6">
+        <dt className="text-xs text-kumo-subtle">
+          {t("sunsetMetricShareLabel")}
+        </dt>
+        <dd
+          className={`mt-1.5 font-display text-2xl font-semibold tabular-nums ${
+            requiresBlastRadius ? "text-kumo-danger" : "text-kumo-strong"
+          }`}
+        >
+          {preview === undefined ? "0%" : formatPercentage(preview.percentage)}
+        </dd>
+        <dd className="mt-1 text-xs text-kumo-subtle tabular-nums">
+          {t("sunsetMetricShareSub", {
+            total:
+              preview === undefined
+                ? "0"
+                : formatCount(preview.subscribedTotal, locale),
+          })}
+        </dd>
+      </div>
 
-    <div className="py-4 pl-4 max-sm:border-t max-sm:border-kumo-hairline sm:pl-6">
-      <dt className="text-xs text-kumo-subtle">Skipped (snoozed)</dt>
-      <dd className="mt-1.5 font-display text-2xl font-semibold text-kumo-strong tabular-nums">
-        {preview === undefined ? "0" : formatCount(preview.skippedSnoozed)}
-      </dd>
-      <dd className="mt-1 text-xs text-kumo-subtle">Paused by recipient</dd>
-    </div>
-  </dl>
-);
+      <div className="py-4 pr-4 max-sm:border-t max-sm:border-r max-sm:border-kumo-hairline sm:px-6">
+        <dt className="text-xs text-kumo-subtle">
+          {t("sunsetMetricWinBackLabel")}
+        </dt>
+        <dd className="mt-1.5 font-display text-2xl font-semibold text-kumo-strong tabular-nums">
+          {preview === undefined
+            ? "0"
+            : formatCount(preview.inWinBackWindow, locale)}
+        </dd>
+        <dd className="mt-1 text-xs text-kumo-subtle">
+          {t("sunsetMetricWinBackSub")}
+        </dd>
+      </div>
+
+      <div className="py-4 pl-4 max-sm:border-t max-sm:border-kumo-hairline sm:pl-6">
+        <dt className="text-xs text-kumo-subtle">
+          {t("sunsetMetricSnoozedLabel")}
+        </dt>
+        <dd className="mt-1.5 font-display text-2xl font-semibold text-kumo-strong tabular-nums">
+          {preview === undefined
+            ? "0"
+            : formatCount(preview.skippedSnoozed, locale)}
+        </dd>
+        <dd className="mt-1 text-xs text-kumo-subtle">
+          {t("sunsetMetricSnoozedSub")}
+        </dd>
+      </div>
+    </dl>
+  );
+};
 
 const SunsetBlastRadiusBanner = ({
   confirmBlastRadius,
@@ -321,70 +355,80 @@ const SunsetBlastRadiusBanner = ({
   readonly onConfirmChange: (checked: boolean) => void;
   readonly onWidenTo180Days: () => void;
   readonly preview: SunsetDryRunPreview;
-}) => (
-  <Banner role="alert" variant="error">
-    <div className="grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2.5 sm:grid-cols-[1rem_minmax(0,1fr)_auto]">
-      <WarningCircleIcon
-        aria-hidden="true"
-        className="col-start-1 row-start-1 mt-0.5 size-4 shrink-0 sm:row-span-2 sm:self-start"
-      />
-      <p className="col-start-2 row-start-1 text-base leading-snug font-semibold wrap-anywhere">
-        High impact: over 50% of subscribed contacts match
-      </p>
-      <div className="col-start-2 -col-end-1 row-start-2 mt-1 flex flex-col gap-3 text-sm leading-snug text-pretty wrap-anywhere sm:col-span-1 sm:col-start-2 sm:row-start-2">
-        <p>
-          {formatCount(preview.matchingCount)} of{" "}
-          {formatCount(preview.subscribedTotal)} subscribed contacts (
-          {formatPercentage(preview.percentage)}) match these rules. Confirm
-          before enabling so you do not remove active subscribers by mistake.
-        </p>
-        <Checkbox
-          checked={confirmBlastRadius}
-          label="I understand this policy matches more than 50% of subscribed contacts"
-          onCheckedChange={onConfirmChange}
+}) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
+  return (
+    <Banner role="alert" variant="error">
+      <div className="grid min-w-0 flex-1 grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2.5 sm:grid-cols-[1rem_minmax(0,1fr)_auto]">
+        <WarningCircleIcon
+          aria-hidden="true"
+          className="col-start-1 row-start-1 mt-0.5 size-4 shrink-0 sm:row-span-2 sm:self-start"
         />
-      </div>
-      {inactivityDays < DEFAULT_SUNSET_INACTIVITY_DAYS ? (
-        <div className="col-span-full row-start-3 mt-3 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:ml-4 sm:self-center">
-          <Button
-            className={BANNER_SINGLE_ACTION_CLASS}
-            onClick={onWidenTo180Days}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Widen to 180 days
-          </Button>
+        <p className="col-start-2 row-start-1 text-base leading-snug font-semibold wrap-anywhere">
+          {t("sunsetBlastTitle")}
+        </p>
+        <div className="col-start-2 -col-end-1 row-start-2 mt-1 flex flex-col gap-3 text-sm leading-snug text-pretty wrap-anywhere sm:col-span-1 sm:col-start-2 sm:row-start-2">
+          <p>
+            {t("sunsetBlastDesc", {
+              matching: formatCount(preview.matchingCount, locale),
+              percent: formatPercentage(preview.percentage),
+              total: formatCount(preview.subscribedTotal, locale),
+            })}
+          </p>
+          <Checkbox
+            checked={confirmBlastRadius}
+            label={t("sunsetBlastCheckbox")}
+            onCheckedChange={onConfirmChange}
+          />
         </div>
-      ) : null}
-    </div>
-  </Banner>
-);
+        {inactivityDays < DEFAULT_SUNSET_INACTIVITY_DAYS ? (
+          <div className="col-span-full row-start-3 mt-3 flex flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:ml-4 sm:self-center">
+            <Button
+              className={BANNER_SINGLE_ACTION_CLASS}
+              onClick={onWidenTo180Days}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {t("sunsetBlastWiden")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Banner>
+  );
+};
 
 const RecentRunsTable = ({
   runs,
 }: {
   readonly runs: readonly SunsetPolicyRun[];
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
   if (runs.length === 0) {
     return (
       <div className="rounded-lg border border-kumo-hairline bg-kumo-elevated px-4 py-5 text-sm text-kumo-subtle">
-        No runs yet. Once enabled, Mailquilt evaluates this policy daily at
-        04:00 UTC.
+        {t("sunsetRecentRunsEmpty")}
       </div>
     );
   }
 
   return (
-    <TableRegion label="Recent sunset runs">
+    <TableRegion label={t("sunsetRecentRunsAria")}>
       <Table>
         <Table.Header>
           <Table.Row>
-            <Table.Head>Date (UTC)</Table.Head>
-            <Table.Head className="text-right">Evaluated</Table.Head>
-            <Table.Head className="text-right">Warned</Table.Head>
-            <Table.Head className="text-right">Action taken</Table.Head>
-            <Table.Head>Status</Table.Head>
+            <Table.Head>{t("colDateUtc")}</Table.Head>
+            <Table.Head className="text-right">{t("colEvaluated")}</Table.Head>
+            <Table.Head className="text-right">{t("colWarned")}</Table.Head>
+            <Table.Head className="text-right">
+              {t("colActionTaken")}
+            </Table.Head>
+            <Table.Head>{t("colStatus")}</Table.Head>
           </Table.Row>
         </Table.Header>
         <Table.Body>
@@ -397,18 +441,18 @@ const RecentRunsTable = ({
                   {formatUtcTimestamp(run.startedAt)}
                 </Table.Cell>
                 <Table.Cell className="text-right tabular-nums">
-                  {formatCount(run.evaluatedCount)}
+                  {formatCount(run.evaluatedCount, locale)}
                 </Table.Cell>
                 <Table.Cell className="text-right tabular-nums">
-                  {formatCount(run.warnedCount)}
+                  {formatCount(run.warnedCount, locale)}
                 </Table.Cell>
                 <Table.Cell className="text-right tabular-nums">
-                  {formatCount(run.sunsettedCount)}
+                  {formatCount(run.sunsettedCount, locale)}
                 </Table.Cell>
                 <Table.Cell className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
                     <QuiltStatusBlock tone={statusMeta.tone} />
-                    <span>{statusMeta.label}</span>
+                    <span>{t(statusMeta.labelKey)}</span>
                   </span>
                 </Table.Cell>
               </Table.Row>
@@ -449,6 +493,8 @@ const SunsetRulesForm = ({
   readonly tags: readonly Tag[];
   readonly updatePending: boolean;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
   const inactivitySelectId = useId();
   const warningSelectId = useId();
   const actionSelectId = useId();
@@ -457,11 +503,17 @@ const SunsetRulesForm = ({
   const minEmailsLabelId = useId();
   const minEmailsErrorId = useId();
 
+  const actionItems: Record<SunsetAction, string> = {
+    opt_out: t("sunsetActionOptOut"),
+    tag_only: t("sunsetActionTagOnly"),
+    unsubscribe_all_lists: t("sunsetActionUnsubscribeAll"),
+  };
+
   const inactivityValues = new Set<number>(INACTIVITY_WINDOW_PRESETS);
   inactivityValues.add(draft.inactivityDays);
 
   const inactivityOptions = Arr.sort([...inactivityValues], Order.Number).map(
-    (days) => ({ label: `${days} days`, value: String(days) })
+    (days) => ({ label: t("sunsetDaysOption", { days }), value: String(days) })
   );
 
   const inactivityItems = Object.fromEntries(
@@ -475,9 +527,9 @@ const SunsetRulesForm = ({
   }
 
   const warningOptions = [
-    { label: "No warning (act immediately)", value: NONE_SENTINEL },
+    { label: t("sunsetWarningNone"), value: NONE_SENTINEL },
     ...Arr.sort([...warningValues], Order.Number).map((days) => ({
-      label: `${days} days before sunset`,
+      label: t("sunsetWarningDaysOption", { days }),
       value: String(days),
     })),
   ];
@@ -487,7 +539,10 @@ const SunsetRulesForm = ({
   );
 
   const tagItems = Object.fromEntries([
-    [NONE_SENTINEL, tags.length === 0 ? "No tags available" : "Select a tag"],
+    [
+      NONE_SENTINEL,
+      tags.length === 0 ? t("sunsetNoTagsAvailable") : t("sunsetSelectTag"),
+    ],
     ...tags.map((tag) => [tag.id, tag.name] as const),
   ]);
 
@@ -497,7 +552,7 @@ const SunsetRulesForm = ({
     secondaryFooterButton = (
       <BusyButton
         busy={updatePending}
-        busyLabel="Pausing policy"
+        busyLabel={t("sunsetPausingPolicy")}
         className="max-sm:w-full max-sm:justify-center"
         onClick={() => {
           onSave(false);
@@ -505,14 +560,14 @@ const SunsetRulesForm = ({
         type="button"
         variant="secondary"
       >
-        Pause policy
+        {t("sunsetPausePolicy")}
       </BusyButton>
     );
   } else if (isDirty) {
     secondaryFooterButton = (
       <BusyButton
         busy={updatePending}
-        busyLabel="Saving draft"
+        busyLabel={t("sunsetSavingDraft")}
         className="max-sm:w-full max-sm:justify-center"
         disabled={minEmailsInvalid}
         onClick={() => {
@@ -521,7 +576,7 @@ const SunsetRulesForm = ({
         type="button"
         variant="secondary"
       >
-        Save draft
+        {t("sunsetSaveDraft")}
       </BusyButton>
     );
   }
@@ -548,32 +603,36 @@ const SunsetRulesForm = ({
       }}
     >
       <SettingsSection
-        about="Choose when inactive subscribers are warned and what happens if they do not re-engage. Freshly subscribed and snoozed contacts are always skipped."
+        about={t("sunsetRulesAbout")}
         footer={
           <>
             {secondaryFooterButton}
             <BusyButton
               busy={updatePending}
               busyLabel={
-                policy.enabled ? "Saving changes" : "Enabling sunset policy"
+                policy.enabled
+                  ? t("sunsetSavingChanges")
+                  : t("sunsetEnablingPolicy")
               }
               className="max-sm:w-full max-sm:justify-center"
               disabled={!canEnableOrSaveEnabled}
               type="submit"
               variant="primary"
             >
-              {policy.enabled ? "Save changes" : "Enable sunset policy"}
+              {policy.enabled
+                ? tCommon("saveChanges")
+                : t("sunsetEnablePolicy")}
             </BusyButton>
           </>
         }
-        title="Inactivity rules"
+        title={t("sunsetRulesTitle")}
       >
         <div className="flex flex-col gap-1.5">
           <label
             className="text-sm font-medium text-kumo-strong"
             htmlFor={inactivitySelectId}
           >
-            Inactivity window
+            {t("sunsetInactivityLabel")}
           </label>
           <LabeledSelect
             className="w-full"
@@ -603,8 +662,7 @@ const SunsetRulesForm = ({
             ))}
           </LabeledSelect>
           <p className="text-xs text-kumo-subtle">
-            Contacts whose newest subscription is younger than this window are
-            never sunsetted.
+            {t("sunsetInactivityDesc")}
           </p>
         </div>
 
@@ -614,7 +672,7 @@ const SunsetRulesForm = ({
             htmlFor={minEmailsInputId}
             id={minEmailsLabelId}
           >
-            Minimum emails delivered
+            {t("sunsetMinEmailsLabel")}
           </label>
           <Input
             aria-describedby={minEmailsInvalid ? minEmailsErrorId : undefined}
@@ -640,13 +698,14 @@ const SunsetRulesForm = ({
               id={minEmailsErrorId}
               role="alert"
             >
-              Enter a whole number between {SUNSET_MIN_EMAILS_DELIVERED_MIN} and{" "}
-              {SUNSET_MIN_EMAILS_DELIVERED_MAX}.
+              {t("sunsetMinEmailsError", {
+                max: SUNSET_MIN_EMAILS_DELIVERED_MAX,
+                min: SUNSET_MIN_EMAILS_DELIVERED_MIN,
+              })}
             </p>
           ) : (
             <p className="text-xs text-kumo-subtle">
-              Require at least this many delivered emails before considering a
-              contact inactive.
+              {t("sunsetMinEmailsDesc")}
             </p>
           )}
         </div>
@@ -656,7 +715,7 @@ const SunsetRulesForm = ({
             className="text-sm font-medium text-kumo-strong"
             htmlFor={warningSelectId}
           >
-            Pre-sunset warning window
+            {t("sunsetWarningLabel")}
           </label>
           <LabeledSelect
             className="w-full"
@@ -686,10 +745,7 @@ const SunsetRulesForm = ({
               </LabeledSelect.Option>
             ))}
           </LabeledSelect>
-          <p className="text-xs text-kumo-subtle">
-            Give inactive contacts time to click a win-back email before the
-            final sunset action runs.
-          </p>
+          <p className="text-xs text-kumo-subtle">{t("sunsetWarningDesc")}</p>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -697,12 +753,12 @@ const SunsetRulesForm = ({
             className="text-sm font-medium text-kumo-strong"
             htmlFor={actionSelectId}
           >
-            Final sunset action
+            {t("sunsetFinalActionLabel")}
           </label>
           <LabeledSelect
             className="w-full"
             id={actionSelectId}
-            items={ACTION_ITEMS}
+            items={actionItems}
             onValueChange={(value) => {
               if (
                 value === "unsubscribe_all_lists" ||
@@ -719,13 +775,13 @@ const SunsetRulesForm = ({
             value={draft.action}
           >
             <LabeledSelect.Option value="unsubscribe_all_lists">
-              {ACTION_ITEMS.unsubscribe_all_lists}
+              {actionItems.unsubscribe_all_lists}
             </LabeledSelect.Option>
             <LabeledSelect.Option value="opt_out">
-              {ACTION_ITEMS.opt_out}
+              {actionItems.opt_out}
             </LabeledSelect.Option>
             <LabeledSelect.Option value="tag_only">
-              {ACTION_ITEMS.tag_only}
+              {actionItems.tag_only}
             </LabeledSelect.Option>
           </LabeledSelect>
         </div>
@@ -736,7 +792,7 @@ const SunsetRulesForm = ({
               className="text-sm font-medium text-kumo-strong"
               htmlFor={tagSelectId}
             >
-              Tag to apply
+              {t("sunsetTagToApplyLabel")}
             </label>
             <LabeledSelect
               className="w-full"
@@ -761,7 +817,9 @@ const SunsetRulesForm = ({
               value={draft.tagId ?? NONE_SENTINEL}
             >
               <LabeledSelect.Option value={NONE_SENTINEL}>
-                {tags.length === 0 ? "No tags available" : "Select a tag"}
+                {tags.length === 0
+                  ? t("sunsetNoTagsAvailable")
+                  : t("sunsetSelectTag")}
               </LabeledSelect.Option>
               {tags.map((tag) => (
                 <LabeledSelect.Option key={tag.id} value={tag.id}>
@@ -776,7 +834,7 @@ const SunsetRulesForm = ({
                   className="font-medium text-kumo-strong underline underline-offset-2"
                   to="/tags"
                 >
-                  Tags
+                  {t("tagsTitle")}
                 </Link>{" "}
                 page before enabling a tag-only policy.
               </p>
@@ -786,7 +844,7 @@ const SunsetRulesForm = ({
 
         <div className="flex flex-col gap-2">
           <CardRadioGroup
-            legend="Engagement signal basis"
+            legend={t("sunsetBasisLegend")}
             onValueChange={(value) => {
               if (
                 value === "verified_human_clicks" ||
@@ -802,18 +860,18 @@ const SunsetRulesForm = ({
             value={draft.engagementBasis}
           >
             <Radio.Item
-              description="Ignores security scanner bot clicks and Apple Mail Privacy Protection machine opens."
-              label="Verified human clicks (recommended)"
+              description={t("sunsetBasisVerifiedDesc")}
+              label={t("sunsetBasisVerifiedLabel")}
               value="verified_human_clicks"
             />
             <Radio.Item
-              description="Keeps contacts active if they have a verified human click or an open not flagged as machine prefetch."
-              label="Verified human clicks or non-machine opens"
+              description={t("sunsetBasisClicksOrOpensDesc")}
+              label={t("sunsetBasisClicksOrOpensLabel")}
               value="human_clicks_or_non_machine_opens"
             />
             <Radio.Item
-              description="Broadest retention. Apple Mail Privacy Protection machine opens will keep contacts active."
-              label="Any click or open (includes Apple MPP)"
+              description={t("sunsetBasisAllDesc")}
+              label={t("sunsetBasisAllLabel")}
               value="clicks_or_opens_with_mpp_caveat"
             />
           </CardRadioGroup>
@@ -822,11 +880,10 @@ const SunsetRulesForm = ({
         {lists.length > 0 ? (
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium text-kumo-strong">
-              Excluded lists (optional)
+              {t("sunsetExcludedListsLegend")}
             </legend>
             <p className="text-xs text-kumo-subtle">
-              Contacts subscribed to any selected list are never warned or
-              sunsetted.
+              {t("sunsetExcludedListsDesc")}
             </p>
             <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {lists.map((list) => (
@@ -847,7 +904,7 @@ const SunsetRulesForm = ({
           actions={
             <BusyButton
               busy={createWinBackPending}
-              busyLabel="Creating win-back automation"
+              busyLabel={t("sunsetWinBackCreating")}
               className={BANNER_SINGLE_ACTION_CLASS}
               onClick={onCreateWinBack}
               size="sm"
@@ -855,11 +912,13 @@ const SunsetRulesForm = ({
               variant="secondary"
             >
               <PlusIcon aria-hidden="true" className="size-4" />
-              Create win-back automation
+              {t("sunsetWinBackAction")}
             </BusyButton>
           }
-          description={`When a warning window is set, Mailquilt emits the ${SUNSET_WARNING_EVENT_NAME} event once per inactivity cycle and cancels the warning automatically if the contact records a verified human click.`}
-          title="Send a win-back email before sunsetting"
+          description={t("sunsetWinBackDesc", {
+            event: SUNSET_WARNING_EVENT_NAME,
+          })}
+          title={t("sunsetWinBackTitle")}
           variant="default"
         />
       </SettingsSection>
@@ -873,6 +932,7 @@ export const SunsetPolicyPage = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
   const canManage = hasRole(organization.role, "admin");
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
@@ -941,12 +1001,12 @@ export const SunsetPolicyPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            description="Automatically warn and remove or tag inactive contacts using verified engagement signals."
-            title="Automated sunset"
+            description={t("sunsetDescription")}
+            title={t("sunsetTitle")}
           />
           <EmptyState
-            description="Only organization admins and owners can view or configure automated sunset policies."
-            title="Admin access required"
+            description={t("sunsetAdminRequiredDesc")}
+            title={t("sunsetAdminRequiredTitle")}
           />
         </div>
       </PageFrame>
@@ -954,7 +1014,7 @@ export const SunsetPolicyPage = ({
   }
 
   if (loadingFirstTime(policyQuery)) {
-    return <PageAreaLoading label="Loading automated sunset policy" />;
+    return <PageAreaLoading label={t("sunsetLoading")} />;
   }
 
   if (
@@ -966,15 +1026,15 @@ export const SunsetPolicyPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            description="Automatically warn and remove or tag inactive contacts using verified engagement signals."
-            title="Automated sunset"
+            description={t("sunsetDescription")}
+            title={t("sunsetTitle")}
           />
           <LoadFailed
             onRetry={() => {
               void policyQuery.refetch();
             }}
             retrying={policyQuery.isFetching}
-            title="Couldn’t load automated sunset policy"
+            title={t("sunsetLoadFailed")}
           />
         </div>
       </PageFrame>
@@ -1087,7 +1147,7 @@ export const SunsetPolicyPage = ({
           actions={
             <BusyButton
               busy={previewQuery.isFetching}
-              busyLabel="Refreshing preview"
+              busyLabel={t("sunsetRefreshingPreview")}
               onClick={() => {
                 void previewQuery.refetch();
               }}
@@ -1095,11 +1155,11 @@ export const SunsetPolicyPage = ({
               variant="secondary"
             >
               <ArrowsClockwise aria-hidden="true" className="size-4" />
-              Refresh preview
+              {t("sunsetRefreshPreview")}
             </BusyButton>
           }
           description={<SunsetPolicyHeaderDescription policy={policy} />}
-          title="Automated sunset"
+          title={t("sunsetTitle")}
         />
 
         <div className="flex flex-col gap-6">
@@ -1149,8 +1209,8 @@ export const SunsetPolicyPage = ({
         />
 
         <SettingsSection
-          about="Daily sunset evaluations run automatically at 04:00 UTC when enabled."
-          title="Recent runs"
+          about={t("sunsetRecentRunsAbout")}
+          title={t("sunsetRecentRunsTitle")}
         >
           <RecentRunsTable runs={recentRuns} />
         </SettingsSection>

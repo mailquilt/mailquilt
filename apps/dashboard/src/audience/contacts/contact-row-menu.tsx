@@ -2,6 +2,7 @@ import { DropdownMenu } from "@cloudflare/kumo";
 import type { Contact } from "@repo/domain";
 import { useRef } from "react";
 
+import { useT } from "../../i18n/i18n-context.tsx";
 import {
   DotsThreeIcon,
   EnvelopeBlockIcon,
@@ -31,6 +32,7 @@ export const ContactRowMenu = ({
   onEdit: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onUnsubscribe?: (contact: Contact, trigger: HTMLButtonElement | null) => void;
 }) => {
+  const t = useT("audience");
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -39,34 +41,37 @@ export const ContactRowMenu = ({
         className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
         ref={triggerRef}
         render={
-          <button aria-label={`More for ${contact.email}`} type="button" />
+          <button
+            aria-label={t("contactRowMoreAria", { email: contact.email })}
+            type="button"
+          />
         }
       >
         <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
         <DropdownMenu.Item href={`/contacts/${contact.id}`} icon={EyeIcon}>
-          View contact
+          {t("actionViewContact")}
         </DropdownMenu.Item>
         <DropdownMenu.Item
           icon={PencilSimpleIcon}
           onClick={() => onEdit(contact, triggerRef.current)}
         >
-          Edit contact
+          {t("actionEditContact")}
         </DropdownMenu.Item>
         <DropdownMenu.Item
           disabled={!canAddToList}
           icon={ListBulletsIcon}
           onClick={() => onAddToList(contact, triggerRef.current)}
         >
-          Add to list
+          {t("actionAddToList")}
         </DropdownMenu.Item>
         {onUnsubscribe === undefined ? null : (
           <DropdownMenu.Item
             icon={EnvelopeBlockIcon}
             onClick={() => onUnsubscribe(contact, triggerRef.current)}
           >
-            Unsubscribe from list
+            {t("actionUnsubscribeFromList")}
           </DropdownMenu.Item>
         )}
         <DropdownMenu.Separator />
@@ -75,7 +80,7 @@ export const ContactRowMenu = ({
           onClick={() => onDelete(contact, triggerRef.current)}
           variant="danger"
         >
-          Delete contact
+          {t("actionDeleteContact")}
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu>

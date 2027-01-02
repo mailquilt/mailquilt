@@ -7,6 +7,7 @@ import type { Contact, Organization, Tag, TagId } from "@repo/domain";
 import { useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
+import { useT } from "../../i18n/i18n-context.tsx";
 import { PlusIcon, XIcon } from "../../icons/icons.tsx";
 import { SearchablePicker } from "../../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
@@ -85,6 +86,7 @@ export const ContactTagsCard = ({
   tags: readonly Tag[];
   variant?: "card" | "embedded";
 }) => {
+  const t = useT("audience");
   const attach = useAttachTag(organization.id);
   const detach = useDetachTag(organization.id);
   const create = useCreateTag(organization.id);
@@ -160,11 +162,11 @@ export const ContactTagsCard = ({
       tags
         .filter((item) => !attachedIds.has(item.id))
         .map((item) => ({
-          detail: "Add",
+          detail: t("contactTagsAddLabel"),
           id: item.id,
           label: item.name,
         })),
-    [attachedIds, tags]
+    [attachedIds, t, tags]
   );
 
   const totalDisplayed = displayedTags.length + pendingNewNames.length;
@@ -269,14 +271,15 @@ export const ContactTagsCard = ({
   const header = (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <span className="text-base font-medium text-kumo-strong">
-        Tags{" "}
+        {t("contactTagsHeading")}{" "}
         <span className="font-normal text-kumo-subtle tabular-nums">
-          {totalDisplayed} of {MAX_TAGS_PER_CONTACT}
+          {t("contactTagsCountOf", {
+            count: totalDisplayed,
+            max: MAX_TAGS_PER_CONTACT,
+          })}
         </span>
       </span>
-      <span className="text-sm text-kumo-subtle">
-        Labels only, no consent meaning
-      </span>
+      <span className="text-sm text-kumo-subtle">{t("contactTagsNote")}</span>
     </div>
   );
 
@@ -286,7 +289,7 @@ export const ContactTagsCard = ({
         <span className="mq-tag-chip" key={tag.id}>
           <span className="truncate">{tag.name}</span>
           <button
-            aria-label={`Remove ${tag.name} tag`}
+            aria-label={t("contactTagsRemoveAria", { name: tag.name })}
             className="mq-tag-chip-remove"
             disabled={disabled || pendingTagId === tag.id}
             onClick={(event) => {
@@ -303,7 +306,7 @@ export const ContactTagsCard = ({
         <span className="mq-tag-chip" key={`pending:${name.toLowerCase()}`}>
           <span className="truncate">{name}</span>
           <button
-            aria-label={`Remove ${name} tag`}
+            aria-label={t("contactTagsRemoveAria", { name })}
             className="mq-tag-chip-remove"
             disabled={disabled}
             onClick={(event) => {
@@ -333,19 +336,19 @@ export const ContactTagsCard = ({
           return {
             disabled: busy || atLimit,
             hint: "Enter",
-            label: `+ Create “${trimmed}”`,
+            label: t("contactTagsCreateAction", { name: trimmed }),
             onSelect: () => handleCreateAndAttach(trimmed),
           };
         }}
         disabled={atLimit || busy}
         emptyMessage={
           tags.length === 0
-            ? "No tags yet. Type a name to create one."
-            : "No matching tags"
+            ? t("contactTagsEmptyCreate")
+            : t("contactTagsEmptyMatch")
         }
         itemPlural="tags"
         itemSingular="tag"
-        label="Add tag"
+        label={t("actionAddTag")}
         maxHeight={220}
         mode="single"
         onOpenChange={setPickerOpen}
@@ -358,18 +361,18 @@ export const ContactTagsCard = ({
         }}
         open={pickerOpen}
         options={availableOptions}
-        searchPlaceholder="Search or create tag"
+        searchPlaceholder={t("contactTagsSearchPlaceholder")}
         side="bottom"
         trigger={
           <button
-            aria-label="Add tag"
+            aria-label={t("actionAddTag")}
             className="mq-press inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-sm border border-(--mq-control-border) bg-kumo-control px-2.5 text-sm font-medium text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-50"
             disabled={atLimit || busy}
             ref={addButtonRef}
             type="button"
           >
             <PlusIcon aria-hidden="true" className="size-3.5" />
-            Add tag
+            {t("actionAddTag")}
           </button>
         }
       />
@@ -379,7 +382,7 @@ export const ContactTagsCard = ({
   if (variant === "embedded") {
     return (
       <section
-        aria-label="Contact tags"
+        aria-label={t("contactTagsSectionAria")}
         className="flex flex-col gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-base px-4 py-3"
       >
         {header}
@@ -390,21 +393,22 @@ export const ContactTagsCard = ({
 
   return (
     <section
-      aria-label="Contact tags"
+      aria-label={t("contactTagsSectionAria")}
       className="flex flex-col gap-3 border-t border-kumo-hairline pt-6"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div className="flex items-baseline gap-2">
           <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-            Tags
+            {t("contactTagsHeading")}
           </h2>
           <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-            {totalDisplayed} of {MAX_TAGS_PER_CONTACT}
+            {t("contactTagsCountOf", {
+              count: totalDisplayed,
+              max: MAX_TAGS_PER_CONTACT,
+            })}
           </span>
         </div>
-        <span className="text-sm text-kumo-subtle">
-          Labels only, no consent meaning
-        </span>
+        <span className="text-sm text-kumo-subtle">{t("contactTagsNote")}</span>
       </div>
       {chips}
     </section>
