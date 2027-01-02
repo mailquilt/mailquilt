@@ -9,6 +9,8 @@ import { flushSync } from "react-dom";
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -21,9 +23,6 @@ import {
 
 const FIELD = "w-full max-sm:h-11 pointer-coarse:h-11";
 const MAX_DNS_NAME_LENGTH = 253;
-
-const TOO_LONG_FOR_DNS =
-  "This domain and its selectors are too long for DNS to look up.";
 
 const DOMAIN_CHECK = Schema.toStandardSchemaV1(DomainName);
 const SELECTOR_CHECK = Schema.toStandardSchemaV1(DkimSelector);
@@ -46,7 +45,8 @@ const firstIssue = (
 const selectorIssue = (
   value: string,
   selectors: readonly string[],
-  domain: string
+  domain: string,
+  t: NamespaceTranslator<"settings">
 ) => {
   const issue = firstIssue(SELECTOR_CHECK, value);
 
@@ -59,23 +59,26 @@ const selectorIssue = (
   );
 
   if (same.length > 1) {
-    return { message: "Enter each selector once." };
+    return { message: t("domainsEditDuplicateSelectorError") };
   }
 
   if (`${value.trim()}._domainkey.${domain}`.length > MAX_DNS_NAME_LENGTH) {
-    return { message: TOO_LONG_FOR_DNS };
+    return { message: t("domainsEditTooLongError") };
   }
 };
 
-const updateDomainError = (error: Error, domain: string) =>
+const updateDomainError = (
+  error: Error,
+  domain: string,
+  t: NamespaceTranslator<"settings">
+) =>
   matchApiError(error, {
-    fallback: `Mailquilt couldn’t update ${domain}. Check your connection, then try again.`,
+    fallback: t("domainsEditErrorFallback", { domain }),
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can edit a domain.",
+      InsufficientRole: t("domainsEditErrorRole"),
       RateLimited: (failure) => rateLimitedMessage(failure),
-      SendingDomainNameTooLong: TOO_LONG_FOR_DNS,
-      SendingDomainNotFound: `${domain} no longer exists. Someone may have removed it.`,
+      SendingDomainNameTooLong: t("domainsEditTooLongError"),
+      SendingDomainNotFound: t("domainsNotFoundError", { domain }),
     },
   });
 
@@ -100,6 +103,8 @@ export const EditDomainDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const update = useUpdateSendingDomain(organization.id, domain.id);
   const check = useCheckSendingDomain(organization.id, domain.id);
   const [rechecking, setRechecking] = useState(false);
@@ -157,13 +162,16 @@ export const EditDomainDialog = ({
       toasts.add(
         checked
           ? {
-              description: "DNS records were re-checked.",
-              title: `Updated ${domain.domain}`,
+              description: t("domainsEditUpdatedRecheckedDesc"),
+              title: t("domainsEditUpdatedToastTitle", {
+                domain: domain.domain,
+              }),
             }
           : {
-              description:
-                "Saved changes. Open the domain to retry the DNS check.",
-              title: `Updated ${domain.domain}`,
+              description: t("domainsEditUpdatedRetryDesc"),
+              title: t("domainsEditUpdatedToastTitle", {
+                domain: domain.domain,
+              }),
             }
       );
     },
@@ -173,17 +181,17 @@ export const EditDomainDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Save changes"
+      actionLabel={tCommon("saveChanges")}
       busy={busy}
-      description={`Update the DKIM selectors or return path for ${domain.domain}. Saving clears the previous check and re-checks DNS.`}
-      dismissLabel="Cancel"
+      description={t("domainsEditDescription", { domain: domain.domain })}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={firstInput}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={`Edit ${domain.domain}`}
+      title={t("domainsEditTitle", { domain: domain.domain })}
     >
       <form
         className="flex flex-col gap-5"
@@ -198,7 +206,7 @@ export const EditDomainDialog = ({
               ref={selectorList}
             >
               <legend className="mb-1 text-sm font-medium text-kumo-strong">
-                DKIM selectors
+                {t("domainsAddSectionDkimTitle")}
               </legend>
               {selectors.state.value.map((_, index) => (
                 <div
@@ -214,7 +222,8 @@ export const EditDomainDialog = ({
                           selectorIssue(
                             value,
                             fieldApi.form.state.values.selectors,
-                            domain.domain
+                            domain.domain,
+                            t
                           ),
                       }}
                     >
@@ -225,11 +234,15 @@ export const EditDomainDialog = ({
                           className={`${FIELD} font-mono`}
                           description={
                             index === 0
-                              ? `Only the part before ._domainkey. ${DKIM_SELECTOR_EXAMPLES}`
+                              ? t("domainsEditSelectorHelp", {
+                                  examples: DKIM_SELECTOR_EXAMPLES,
+                                })
                               : undefined
                           }
                           field={field}
-                          label={`Selector ${index + 1}`}
+                          label={t("domainsEditSelectorLabel", {
+                            index: index + 1,
+                          })}
                           ref={index === 0 ? firstInput : undefined}
                           size="base"
                           spellCheck={false}
@@ -239,7 +252,9 @@ export const EditDomainDialog = ({
                   </div>
                   {index === 0 ? null : (
                     <button
-                      aria-label={`Remove selector ${index + 1}`}
+                      aria-label={t("domainsEditRemoveSelectorAria", {
+                        index: index + 1,
+                      })}
                       className={`${ICON_BUTTON} mt-7 size-9 max-sm:size-11 pointer-coarse:size-11`}
                       disabled={busy}
                       onClick={() => {
@@ -267,11 +282,13 @@ export const EditDomainDialog = ({
                   type="button"
                   variant="secondary"
                 >
-                  Add another selector
+                  {t("domainsEditAddSelectorAction")}
                 </Button>
               ) : (
                 <p className="text-sm text-kumo-subtle">
-                  A domain can have up to {MAX_DKIM_SELECTORS} selectors.
+                  {t("domainsEditMaxSelectorsNote", {
+                    max: MAX_DKIM_SELECTORS,
+                  })}
                 </p>
               )}
             </fieldset>
@@ -290,10 +307,10 @@ export const EditDomainDialog = ({
               autoCapitalize="none"
               autoComplete="off"
               className={FIELD}
-              description="Leave empty to remove the return path."
+              description={t("domainsEditReturnPathHelp")}
               field={field}
               inputMode="url"
-              label="Return path domain (optional)"
+              label={t("domainsEditReturnPathLabel")}
               placeholder="mail.example.com"
               size="base"
               spellCheck={false}
@@ -304,7 +321,7 @@ export const EditDomainDialog = ({
         {update.isError ? (
           <Banner
             role="alert"
-            title={updateDomainError(update.error, domain.domain)}
+            title={updateDomainError(update.error, domain.domain, t)}
             variant="error"
           />
         ) : null}

@@ -14,6 +14,8 @@ import {
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { CheckIcon, CopyIcon, LockSimpleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { CopyableUrlRow } from "../layout/copyable-url-row.tsx";
@@ -24,13 +26,11 @@ import {
   useRotateConsentManagerSecret,
 } from "./consent-manager-api.ts";
 
-const rotateErrorMessage = (error: Error) =>
+const rotateErrorMessage = (error: Error, t: NamespaceTranslator<"settings">) =>
   matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t rotate the signing secret. Check your connection, then try again.",
+    fallback: t("consentRotateErrorFallback"),
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can rotate the Consent Manager signing secret.",
+      InsufficientRole: t("consentRotateErrorRole"),
     },
   });
 
@@ -50,11 +50,13 @@ const MaskedSecretDisplay = ({
   readonly configured: boolean;
   readonly prefix: string | null;
 }) => {
+  const t = useT("settings");
+
   if (!configured || prefix === null) {
     return (
       <div className="flex h-9 min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed px-3 text-sm text-kumo-subtle ring ring-kumo-hairline max-sm:h-11 sm:flex-1 pointer-coarse:h-11">
         <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="truncate">Not configured</span>
+        <span className="truncate">{t("orgTrackingNotConfigured")}</span>
       </div>
     );
   }
@@ -65,9 +67,7 @@ const MaskedSecretDisplay = ({
       <span aria-hidden="true" className="truncate font-mono">
         {prefix}••••••••••
       </span>
-      <span className="sr-only">
-        Consent Manager signing secret set ({prefix})
-      </span>
+      <span className="sr-only">{t("consentSecretSetSr", { prefix })}</span>
     </div>
   );
 };
@@ -83,6 +83,8 @@ export const ConsentWithdrawalSection = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const canManage = hasRole(organization.role, "admin");
   const urlLabelId = useId();
   const rotateFormId = useId();
@@ -101,16 +103,13 @@ export const ConsentWithdrawalSection = ({
       <div className="flex flex-col gap-3">
         <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <dt className="text-kumo-subtle">Consent Manager webhook</dt>
+            <dt className="text-kumo-subtle">{t("consentWebhookLabel")}</dt>
             <dd>
-              <SquareChip>Admin managed</SquareChip>
+              <SquareChip>{t("consentAdminManaged")}</SquareChip>
             </dd>
           </div>
         </dl>
-        <p className="text-sm text-kumo-subtle">
-          Only organization owners and admins can view or rotate the Consent
-          Manager signing secret.
-        </p>
+        <p className="text-sm text-kumo-subtle">{t("consentReadOnlyNote")}</p>
       </div>
     );
   }
@@ -121,10 +120,10 @@ export const ConsentWithdrawalSection = ({
     try {
       await navigator.clipboard.writeText(secret);
       setSecretCopied(true);
-      toasts.add({ title: "Copied signing secret" });
+      toasts.add({ title: t("consentCopiedSecretToast") });
     } catch {
       problemToast.show({
-        title: "Couldn’t copy the signing secret. Select it manually.",
+        title: t("consentCopySecretFailed"),
       });
     }
   };
@@ -134,10 +133,10 @@ export const ConsentWithdrawalSection = ({
   if (loadingFirstTime(statusQuery)) {
     secretContent = (
       <div className="flex items-center gap-2 text-sm text-kumo-subtle">
-        <output aria-label="Loading Consent Manager webhook status">
+        <output aria-label={t("consentLoadingStatusAria")}>
           <PatchLoader />
         </output>
-        <span>Loading signing secret status…</span>
+        <span>{t("consentLoadingStatusText")}</span>
       </div>
     );
   } else if (failedWithoutRealData(statusQuery)) {
@@ -147,7 +146,7 @@ export const ConsentWithdrawalSection = ({
           void statusQuery.refetch();
         }}
         retrying={statusQuery.isFetching}
-        title="Signing secret status didn’t load"
+        title={t("consentLoadFailedTitle")}
       />
     );
   } else {
@@ -167,7 +166,7 @@ export const ConsentWithdrawalSection = ({
           type="button"
           variant="secondary"
         >
-          Rotate secret
+          {t("consentRotateAction")}
         </Button>
       </div>
     );
@@ -182,34 +181,31 @@ export const ConsentWithdrawalSection = ({
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-kumo-strong" id={urlLabelId}>
-          Consent Manager withdrawal endpoint
+          {t("consentEndpointLabel")}
         </span>
         <CopyableUrlRow
           ariaLabelledBy={urlLabelId}
-          copyLabel="Copy URL"
+          copyLabel={t("consentCopyUrlLabel")}
           onCopied={() => {
-            toasts.add({ title: "Copied withdrawal endpoint URL" });
+            toasts.add({ title: t("consentCopiedUrlToast") });
           }}
           onCopyFailed={() => {
             problemToast.show({
-              title: "Couldn’t copy the URL. Select it manually.",
+              title: t("consentCopyUrlFailed"),
             });
           }}
           url={endpointUrl}
         />
-        <p className="text-sm text-kumo-subtle">
-          Accepts HMAC-SHA256 signed requests (x-mailquilt-signature and
-          x-mailquilt-timestamp) or a scoped contacts:write API key.
-        </p>
+        <p className="text-sm text-kumo-subtle">{t("consentEndpointHelp")}</p>
       </div>
 
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-kumo-strong">
-          Signing secret
+          {t("consentSigningSecretLabel")}
         </span>
         {secretContent}
         <p className="text-sm text-kumo-subtle">
-          Secrets are encrypted at rest and shown only once when rotated.
+          {t("consentSigningSecretHelp")}
         </p>
       </div>
 
@@ -219,7 +215,7 @@ export const ConsentWithdrawalSection = ({
             description={
               <div className="flex w-full flex-col gap-3">
                 <p className="text-sm text-kumo-strong">
-                  Copy this signing secret now. Mailquilt won’t show it again.
+                  {t("consentNewSecretNote")}
                 </p>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <code className="min-w-0 flex-1 overflow-x-auto rounded-lg bg-kumo-base px-3 py-2 font-mono text-xs text-kumo-strong ring ring-kumo-line select-all">
@@ -239,7 +235,11 @@ export const ConsentWithdrawalSection = ({
                     ) : (
                       <CopyIcon aria-hidden="true" className="size-4" />
                     )}
-                    <span>{secretCopied ? "Copied" : "Copy secret"}</span>
+                    <span>
+                      {secretCopied
+                        ? tCommon("copied")
+                        : t("consentCopySecretAction")}
+                    </span>
                   </Button>
                 </div>
                 <div>
@@ -253,29 +253,30 @@ export const ConsentWithdrawalSection = ({
                     type="button"
                     variant="secondary"
                   >
-                    Done
+                    {t("billingDialogDoneAction")}
                   </Button>
                 </div>
               </div>
             }
-            title="New Consent Manager signing secret"
+            title={t("consentNewSecretTitle")}
             variant="default"
           />
         </output>
       )}
 
       <ActionDialog
-        actionLabel="Rotate secret"
+        actionLabel={t("consentRotateAction")}
         busy={rotate.isPending}
-        busyLabel="Rotating…"
-        description="Rotating generates a new signing secret immediately. Any Consent Manager using the previous secret will receive 401 until updated."
+        busyLabel={t("consentRotating")}
+        description={t("consentRotateDialogDesc")}
+        dismissLabel={tCommon("cancel")}
         finalFocus={rotateButtonRef}
         formId={rotateFormId}
         key={rotateDialog.key}
         onExited={rotateDialog.handleExited}
         onOpenChange={rotateDialog.handleOpenChange}
         open={rotateDialog.open}
-        title="Rotate Consent Manager signing secret?"
+        title={t("consentRotateDialogTitle")}
       >
         <form
           className="flex flex-col gap-3"
@@ -295,7 +296,7 @@ export const ConsentWithdrawalSection = ({
                 setSecretCopied(false);
                 rotateDialog.setOpen(false);
                 toasts.add({
-                  title: "Rotated Consent Manager signing secret",
+                  title: t("consentRotatedToast"),
                 });
               },
             });
@@ -312,7 +313,7 @@ export const ConsentWithdrawalSection = ({
           {rotate.isError && !recentSignInBlocked ? (
             <Banner
               role="alert"
-              title={rotateErrorMessage(rotate.error)}
+              title={rotateErrorMessage(rotate.error, t)}
               variant="error"
             />
           ) : null}

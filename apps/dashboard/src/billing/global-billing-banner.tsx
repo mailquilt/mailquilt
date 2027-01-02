@@ -8,6 +8,8 @@ import type {
 import { Link, useLocation } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -37,28 +39,31 @@ import {
 } from "./billing-usage.ts";
 import type { UsageAlert, UsageCtaKind } from "./billing-usage.ts";
 
-const globalUsage100ActionLabel = (kind: UsageCtaKind) => {
+const globalUsage100ActionLabel = (
+  kind: UsageCtaKind,
+  t: NamespaceTranslator<"settings">
+) => {
   if (kind === "upgrade-to-pro") {
-    return "Upgrade to Pro";
+    return t("billingBannerUpgradePro");
   }
 
   if (kind === "add-burst-block") {
-    return "Add +1M burst";
+    return t("billingBannerAddBurst");
   }
 
   if (kind === "add-volume-block") {
-    return "Add 10M block";
+    return t("billingBannerAddVolume");
   }
 
   if (kind === "choose-trial-plan") {
-    return "Choose a plan";
+    return t("billingChoosePlanTitle");
   }
 
   if (kind === "choose-paid-plan") {
-    return "Choose a paid plan";
+    return t("billingBannerChoosePaidPlan");
   }
 
-  return "Review billing";
+  return t("billingBannerReviewBilling");
 };
 
 const BILLING_BANNER_QUERY_OPTIONS = {
@@ -69,14 +74,17 @@ const BILLING_BANNER_QUERY_OPTIONS = {
 const TRIAL_ENDING_BANNER_DAYS = 3;
 const TRIAL_EXTEND_BANNER_DAYS = 2;
 
-const formatTrialDaysRemaining = (days: number) => {
+const formatTrialDaysRemaining = (
+  days: number,
+  t: NamespaceTranslator<"settings">
+) => {
   if (days <= 0) {
-    return "Your trial ends today";
+    return t("billingBannerTrialEndsToday");
   }
 
   return days === 1
-    ? "Your trial ends in 1 day"
-    : `Your trial ends in ${days} days`;
+    ? t("billingBannerTrialEndsOneDay")
+    : t("billingBannerTrialEndsManyDays", { days });
 };
 
 type GlobalBillingNotice =
@@ -253,23 +261,25 @@ const TrialEndedReadOnlyBanner = ({
   readonly onOpenFeedback: (trigger: HTMLButtonElement) => void;
   readonly role: Organization["role"];
 }) => {
+  const t = useT("settings");
   const eligible = canExtendTrial(account, role);
 
   const isSharedAccount = account.organizationCount > 1;
 
   let title = isOwner
-    ? "Your 14-day free trial has ended"
-    : "Your organization’s 14-day free trial has ended";
+    ? t("billingBannerTrialEndedOwnerTitle")
+    : t("billingBannerTrialEndedMemberTitle");
 
   if (isSharedAccount) {
-    title = `This billing account’s 14-day free trial has ended (${account.organizationCount} organizations)`;
+    title = t("billingBannerTrialEndedSharedTitle", {
+      count: account.organizationCount,
+    });
   }
 
   const deletionPhrase =
     deleteShortDate === null ? null : (
       <>
-        {" "}
-        and data will be deleted on{" "}
+        {t("billingBannerDeletionPrefix")}
         <strong className="font-semibold">{deleteShortDate}</strong>
       </>
     );
@@ -280,7 +290,7 @@ const TrialEndedReadOnlyBanner = ({
       onClick={(event) => onOpenFeedback(event.currentTarget)}
       type="button"
     >
-      share why you didn’t upgrade
+      {t("billingBannerFeedbackLink")}
     </button>
   );
 
@@ -291,14 +301,14 @@ const TrialEndedReadOnlyBanner = ({
           <>
             <BusyButton
               busy={extending}
-              busyLabel="Extending…"
+              busyLabel={t("billingBannerExtending")}
               className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
               onClick={onExtendTrial}
               size="sm"
               type="button"
               variant="secondary"
             >
-              Extend 7 days
+              {t("billingBannerExtend7Days")}
             </BusyButton>
             <LinkButton
               className={BANNER_ACTION_CLASS}
@@ -306,21 +316,23 @@ const TrialEndedReadOnlyBanner = ({
               size="sm"
               variant="primary"
             >
-              Choose a plan
+              {t("billingChoosePlanTitle")}
             </LinkButton>
           </>
         }
         description={
           <>
-            Sending is paused{deletionPhrase}. You haven’t sent any emails yet,
-            so you can extend once by 7 days,{" "}
+            {t("billingBannerTrialEndedSendingPaused")}
+            {deletionPhrase}
+            {t("billingBannerTrialEndedEligibleMiddle")}
             <Link
               className="inline-flex min-h-6 items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
               to="/contacts"
             >
-              export contacts
+              {t("billingBannerTrialEndedExportLink")}
             </Link>
-            , or {feedbackTrigger}.
+            {t("billingBannerTrialEndedOr")}
+            {feedbackTrigger}.
           </>
         }
         role="alert"
@@ -340,7 +352,7 @@ const TrialEndedReadOnlyBanner = ({
             size="sm"
             variant="secondary"
           >
-            Export contacts
+            {t("billingExportContactsAction")}
           </LinkButton>
           {isOwner ? (
             <LinkButton
@@ -349,21 +361,22 @@ const TrialEndedReadOnlyBanner = ({
               size="sm"
               variant="primary"
             >
-              Choose a plan
+              {t("billingChoosePlanTitle")}
             </LinkButton>
           ) : null}
         </>
       }
       description={
         <>
-          Sending is paused{deletionPhrase}.{" "}
+          {t("billingBannerTrialEndedSendingPaused")}
+          {deletionPhrase}.{" "}
           {isOwner ? (
             <>
-              Choose a plan to keep your data and resume sending, or{" "}
+              {t("billingBannerTrialEndedOwnerResumePrefix")}
               {feedbackTrigger}.
             </>
           ) : (
-            "Ask the billing account owner to choose a plan."
+            t("billingBannerTrialEndedMemberAsk")
           )}
         </>
       }
@@ -389,19 +402,19 @@ const TrialEndingBanner = ({
   readonly onExtendTrial: () => void;
   readonly role: Organization["role"];
 }) => {
+  const t = useT("settings");
+
   const eligible =
     daysLeft <= TRIAL_EXTEND_BANNER_DAYS && canExtendTrial(account, role);
 
-  const title = formatTrialDaysRemaining(daysLeft);
+  const title = formatTrialDaysRemaining(daysLeft, t);
 
-  let description =
-    "Ask the billing account owner to choose a plan to keep sending.";
+  let description = t("billingBannerTrialEndingMemberDesc");
 
   if (eligible) {
-    description =
-      "You haven’t sent any emails yet, so you can extend once by 7 days or choose a plan to keep sending.";
+    description = t("billingBannerTrialEndingEligibleDesc");
   } else if (isOwner) {
-    description = "Choose a plan to keep sending after your trial.";
+    description = t("billingBannerTrialEndingOwnerDesc");
   }
 
   return (
@@ -412,14 +425,14 @@ const TrialEndingBanner = ({
             {eligible ? (
               <BusyButton
                 busy={extending}
-                busyLabel="Extending…"
+                busyLabel={t("billingBannerExtending")}
                 className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
                 onClick={onExtendTrial}
                 size="sm"
                 type="button"
                 variant="secondary"
               >
-                Extend 7 days
+                {t("billingBannerExtend7Days")}
               </BusyButton>
             ) : null}
             <LinkButton
@@ -432,7 +445,7 @@ const TrialEndingBanner = ({
               size="sm"
               variant="secondary"
             >
-              Choose a plan
+              {t("billingChoosePlanTitle")}
             </LinkButton>
           </>
         ) : undefined
@@ -453,65 +466,77 @@ const OverOrgLimitBanner = ({
   readonly canAddExtraOrgs: boolean;
   readonly excessCount: number;
   readonly limit: number;
-}) => (
-  <ShellBanner
-    actions={
-      <LinkButton
-        className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
-        href="/billing"
-        size="sm"
-        variant="secondary"
-      >
-        {canAddExtraOrgs ? "Add extra organizations" : "Review billing"}
-      </LinkButton>
-    }
-    description={`Sending and writes stay paused for organizations above your ${limit}-organization limit until you add extra organizations in Billing or remove excess organizations.`}
-    role="alert"
-    title={
-      excessCount === 1
-        ? "1 organization is over your plan limit and read-only"
-        : `${excessCount} organizations are over your plan limit and read-only`
-    }
-    variant="alert"
-  />
-);
+}) => {
+  const t = useT("settings");
+
+  return (
+    <ShellBanner
+      actions={
+        <LinkButton
+          className={`text-kumo-strong ${BANNER_SINGLE_ACTION_CLASS}`}
+          href="/billing"
+          size="sm"
+          variant="secondary"
+        >
+          {canAddExtraOrgs
+            ? t("billingBannerAddExtraOrgs")
+            : t("billingBannerReviewBilling")}
+        </LinkButton>
+      }
+      description={t("billingBannerOverOrgLimitDesc", { limit })}
+      role="alert"
+      title={
+        excessCount === 1
+          ? t("billingBannerOverOrgLimitTitleOne")
+          : t("billingBannerOverOrgLimitTitleMany", { count: excessCount })
+      }
+      variant="alert"
+    />
+  );
+};
 
 const OrganizationReadOnlyBanner = ({
   showUpdatePayment,
 }: {
   readonly showUpdatePayment: boolean;
-}) => (
-  <ShellBanner
-    actions={
-      <>
-        <LinkButton
-          className={`text-kumo-strong ${
-            showUpdatePayment ? BANNER_ACTION_CLASS : BANNER_SINGLE_ACTION_CLASS
-          }`}
-          href="/contacts"
-          size="sm"
-          variant="secondary"
-        >
-          Export contacts
-        </LinkButton>
-        {showUpdatePayment ? (
+}) => {
+  const t = useT("settings");
+
+  return (
+    <ShellBanner
+      actions={
+        <>
           <LinkButton
-            className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
-            href="/billing"
+            className={`text-kumo-strong ${
+              showUpdatePayment
+                ? BANNER_ACTION_CLASS
+                : BANNER_SINGLE_ACTION_CLASS
+            }`}
+            href="/contacts"
             size="sm"
             variant="secondary"
           >
-            Update payment
+            {t("billingExportContactsAction")}
           </LinkButton>
-        ) : null}
-      </>
-    }
-    description="This organization exceeds the billing account’s plan limit. Sending and writes stay paused until the billing account owner updates the plan or removes excess organizations."
-    role="alert"
-    title="This organization is read-only"
-    variant="alert"
-  />
-);
+          {showUpdatePayment ? (
+            <LinkButton
+              className={`text-kumo-strong ${BANNER_ACTION_CLASS}`}
+              href="/billing"
+              size="sm"
+              variant="secondary"
+            >
+              {t("billingBannerUpdatePayment")}
+            </LinkButton>
+          ) : null}
+        </>
+      }
+      description={t("billingBannerOrgReadOnlyDesc")}
+      role="alert"
+      title={t("billingBannerOrgReadOnlyTitle")}
+      variant="alert"
+    />
+  );
+};
 
 const OrganizationLimitBanner = ({
   canAddExtraOrgs,
@@ -559,6 +584,8 @@ const AccountReadOnlyBanner = ({
   readonly organizationName: string;
   readonly role: Organization["role"];
 }) => {
+  const t = useT("settings");
+
   if (isTrialEndedReadOnly(account)) {
     return (
       <TrialEndedReadOnlyBanner
@@ -589,7 +616,7 @@ const AccountReadOnlyBanner = ({
             size="sm"
             variant="secondary"
           >
-            Export contacts
+            {t("billingExportContactsAction")}
           </LinkButton>
           {isOwner ? (
             <LinkButton
@@ -598,7 +625,7 @@ const AccountReadOnlyBanner = ({
               size="sm"
               variant="primary"
             >
-              Reactivate plan
+              {t("billingReactivateAction")}
             </LinkButton>
           ) : null}
         </>
@@ -678,6 +705,8 @@ const HostedOrganizationBillingBanner = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
+
   const billing = useOrganizationBilling(
     organization.id,
     BILLING_BANNER_QUERY_OPTIONS
@@ -720,9 +749,9 @@ const HostedOrganizationBillingBanner = ({
         problemToast.show({
           description: billingActionErrorMessage(
             err,
-            "Mailquilt couldn’t extend your trial. Check your connection, then try again."
+            t("billingBannerExtendErrorFallback")
           ),
-          title: "Couldn’t extend trial",
+          title: t("billingBannerExtendErrorTitle"),
         });
       },
       onSuccess: (updated) => {
@@ -732,8 +761,10 @@ const HostedOrganizationBillingBanner = ({
           description:
             nextEnd === null
               ? undefined
-              : `Your trial now ends on ${formatShortBillingDate(nextEnd)}.`,
-          title: "Trial extended by 7 days",
+              : t("billingBannerExtendedToastDesc", {
+                  date: formatShortBillingDate(nextEnd),
+                }),
+          title: t("billingBannerExtendedToastTitle"),
         });
         focusPageAfterDismiss();
       },
@@ -795,7 +826,7 @@ const HostedOrganizationBillingBanner = ({
               size="sm"
               variant="secondary"
             >
-              Update payment
+              {t("billingBannerUpdatePayment")}
             </LinkButton>
           ) : undefined
         }
@@ -825,8 +856,8 @@ const HostedOrganizationBillingBanner = ({
       organizationName: organization.name,
     });
 
-    const linkLabel = globalUsage100ActionLabel(cta.kind);
-    const usePrimaryEmphasis = isOwner && linkLabel !== "Review billing";
+    const linkLabel = globalUsage100ActionLabel(cta.kind, t);
+    const usePrimaryEmphasis = isOwner && cta.kind !== "review-billing";
 
     return (
       <ShellBanner
@@ -887,11 +918,11 @@ const HostedOrganizationBillingBanner = ({
           size="sm"
           variant="secondary"
         >
-          Review billing
+          {t("billingBannerReviewBilling")}
         </LinkButton>
       }
       description={copy.description}
-      dismissLabel="Dismiss usage warning"
+      dismissLabel={t("billingBannerDismissUsage")}
       onDismiss={handleDismiss}
       title={copy.title}
       variant="alert"

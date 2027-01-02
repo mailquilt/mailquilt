@@ -6,6 +6,7 @@ import { useId, useRef, useState } from "react";
 import { formatCount } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -49,6 +50,8 @@ export const SetOrgQuotaDialog = ({
   readonly organization: OrganizationHealthRow;
   readonly plan: Plan;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
   const softInputRef = useRef<HTMLInputElement>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -57,7 +60,10 @@ export const SetOrgQuotaDialog = ({
 
   const badge = resolveOrganizationHealthBadge(organization);
   const poolRemaining = Math.max(0, combinedAllowance - combinedSentCount);
-  const poolLabel = `${planDefinition(plan).name} pool`;
+
+  const poolLabel = t("billingQuotaPoolLabel", {
+    plan: planDefinition(plan).name,
+  });
 
   const form = useForm({
     defaultValues: {
@@ -90,8 +96,12 @@ export const SetOrgQuotaDialog = ({
           title:
             checked.payload.monthlySoftSendQuota === null &&
             checked.payload.monthlyHardSendQuota === null
-              ? `Cleared monthly send quotas for ${organization.organizationName}.`
-              : `Updated monthly send quota for ${organization.organizationName}.`,
+              ? t("billingQuotaClearedToast", {
+                  organization: organization.organizationName,
+                })
+              : t("billingQuotaUpdatedToast", {
+                  organization: organization.organizationName,
+                }),
         });
 
         onOpenChange(false);
@@ -99,7 +109,7 @@ export const SetOrgQuotaDialog = ({
         setServerError(
           billingActionErrorMessage(
             error instanceof Error ? error : new Error("Quota update failed."),
-            "Monthly send quota couldn’t be saved. Try again."
+            t("billingQuotaSaveErrorFallback")
           )
         );
       }
@@ -130,18 +140,18 @@ export const SetOrgQuotaDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Save quota"
+      actionLabel={t("billingQuotaSaveAction")}
       busy={mutation.isPending}
-      busyLabel="Saving quota…"
-      description="Hard caps stop sends for one organization without affecting sibling organizations."
-      dismissLabel="Cancel"
+      busyLabel={t("billingQuotaSaving")}
+      description={t("billingQuotaDescription")}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={softInputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Monthly send quota"
+      title={t("billingQuotaTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -175,9 +185,12 @@ export const SetOrgQuotaDialog = ({
           </div>
 
           <p className="text-xs text-kumo-subtle tabular-nums">
-            {formatCount(organization.monthlySentCount)} sent this month (
-            {formatCount(poolRemaining)} of {formatCount(combinedAllowance)}{" "}
-            left in {poolLabel})
+            {t("billingQuotaSentSummary", {
+              allowance: formatCount(combinedAllowance),
+              pool: poolLabel,
+              remaining: formatCount(poolRemaining),
+              sent: formatCount(organization.monthlySentCount),
+            })}
           </p>
         </div>
 
@@ -186,12 +199,12 @@ export const SetOrgQuotaDialog = ({
             <FormField
               autoComplete="off"
               className="w-full"
-              description="Sends one email to the billing account owner per billing period. Does not block sending."
+              description={t("billingQuotaSoftDesc")}
               disabled={mutation.isPending}
               field={field}
               inputMode="numeric"
-              label="Monthly soft alert threshold"
-              placeholder="e.g. 40000"
+              label={t("billingQuotaSoftLabel")}
+              placeholder={t("billingQuotaSoftPlaceholder")}
               ref={softInputRef}
               required={false}
             />
@@ -203,12 +216,12 @@ export const SetOrgQuotaDialog = ({
             <FormField
               autoComplete="off"
               className="w-full"
-              description="Stops campaign and transactional sends for this organization once reached. Leave blank to draw from the shared pool."
+              description={t("billingQuotaHardDesc")}
               disabled={mutation.isPending}
               field={field}
               inputMode="numeric"
-              label="Monthly hard send cap"
-              placeholder="e.g. 50000"
+              label={t("billingQuotaHardLabel")}
+              placeholder={t("billingQuotaHardPlaceholder")}
               required={false}
             />
           )}

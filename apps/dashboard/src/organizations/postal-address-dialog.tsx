@@ -15,6 +15,8 @@ import { Fragment, useId, useRef } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useUpdatePostalAddress } from "./organizations.tsx";
@@ -22,13 +24,18 @@ import { useUpdatePostalAddress } from "./organizations.tsx";
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
 
 /** Maps API errors from saving an Organization's postal address to user-facing copy. */
-export const postalAddressErrorMessage = (error: Error) =>
+export const postalAddressErrorMessage = (
+  error: Error,
+  t?: NamespaceTranslator<"settings">
+) =>
   matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t save the postal address. Check your connection, then try again.",
+    fallback: t
+      ? t("orgPostalSaveErrorFallback")
+      : "Mailquilt couldn’t save the postal address. Check your connection, then try again.",
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can change the postal address.",
+      InsufficientRole: t
+        ? t("orgPostalReadOnlyNote")
+        : "Only an organization owner or admin can change the postal address.",
     },
   });
 
@@ -61,7 +68,7 @@ const renderFooterPreviewLine = (locale: RecipientLocale) => {
 
 /** Live preview of the campaign footer showing the selected locale, direction, postal address, and optional legal footer. */
 export const PostalAddressFooterPreview = ({
-  caption = "How it ends every campaign",
+  caption,
   legalFooter,
   locale = DEFAULT_RECIPIENT_LOCALE,
   name,
@@ -73,13 +80,14 @@ export const PostalAddressFooterPreview = ({
   readonly name: string;
   readonly postalAddress: string;
 }) => {
+  const t = useT("settings");
   const dir = textDirectionOf(locale);
   const legalLines = normalizeLegalFooter(legalFooter);
 
   return (
     <figure className="m-0 flex flex-col gap-2">
       <figcaption className="text-xs font-medium text-kumo-subtle">
-        {caption}
+        {caption ?? t("orgPostalPreviewCaption")}
       </figcaption>
       <div
         className="flex flex-col items-center gap-1.5 rounded-xl bg-kumo-recessed px-4 py-5 text-center text-sm text-pretty break-words text-kumo-subtle"
@@ -91,9 +99,8 @@ export const PostalAddressFooterPreview = ({
           <p
             className="rounded-md border border-dashed border-(--mq-logo-slot) px-2.5 py-0.5"
             dir="ltr"
-            lang="en"
           >
-            Your postal address goes here
+            {t("orgPostalPreviewPlaceholder")}
           </p>
         ) : (
           <p className="max-w-full">{postalAddressLine(name, postalAddress)}</p>
@@ -127,6 +134,8 @@ export const PostalAddressDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const update = useUpdatePostalAddress(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -143,7 +152,7 @@ export const PostalAddressDialog = ({
 
       update.mutate(postalAddress, {
         onSuccess: (saved) => {
-          toasts.add({ title: "Saved the postal address" });
+          toasts.add({ title: t("orgPostalSavedToast") });
           onSaved?.(saved);
           onOpenChange(false);
         },
@@ -156,16 +165,17 @@ export const PostalAddressDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Save postal address"
+      actionLabel={t("orgPostalDialogSaveAction")}
       busy={update.isPending}
-      description="Anti-spam laws ask every marketing email to include where you can be reached by post. Line breaks become commas in the footer."
+      description={t("orgPostalDialogDescription")}
+      dismissLabel={tCommon("cancel")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={areaRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Add postal address"
+      title={t("orgPostalDialogTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -187,9 +197,9 @@ export const PostalAddressDialog = ({
             <FormField
               areaRef={areaRef}
               className="resize-none"
-              description="A street address, PO box or registered mailbox."
+              description={t("orgPostalDialogFieldHelp")}
               field={field}
-              label="Postal address"
+              label={t("orgPostalFieldLabel")}
               rows={3}
             />
           )}
@@ -203,7 +213,7 @@ export const PostalAddressDialog = ({
         {update.isError ? (
           <Banner
             role="alert"
-            title={postalAddressErrorMessage(update.error)}
+            title={postalAddressErrorMessage(update.error, t)}
             variant="error"
           />
         ) : null}

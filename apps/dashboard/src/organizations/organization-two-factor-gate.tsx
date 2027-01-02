@@ -9,6 +9,8 @@ import { authClient, authErrorMessage } from "../auth/auth-client.ts";
 import { clearSignInReturnPath } from "../auth/next-path.ts";
 import { MailquiltLogo } from "../brand/logo.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { CaretUpDownIcon, SignOutIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import type { Account } from "../layout/session-gates.tsx";
@@ -36,7 +38,10 @@ class GateSignOutError extends Error {
   }
 }
 
-const signOutErrorMessage = (error: Error) => {
+const signOutErrorMessage = (
+  error: Error,
+  t: NamespaceTranslator<"settings">
+) => {
   if (error instanceof GateSignOutError) {
     const mapped = authErrorMessage(error.authError);
 
@@ -45,7 +50,7 @@ const signOutErrorMessage = (error: Error) => {
     }
   }
 
-  return "Couldn’t sign out. Check your connection, then try again.";
+  return t("orgTwoFactorGateSignOutError");
 };
 
 const firstCodePoint = (value: string | undefined) =>
@@ -59,13 +64,14 @@ const initialsOf = (account: Account) => {
   return `${first}${last}`.toUpperCase();
 };
 
-const leaveOrganizationErrorMessage = (error: Error) =>
+const leaveOrganizationErrorMessage = (
+  error: Error,
+  t: NamespaceTranslator<"settings">
+) =>
   matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t remove you from this organization. Check your connection, then try again.",
+    fallback: t("orgTwoFactorGateLeaveErrorFallback"),
     overrides: {
-      LastOwnerRequired:
-        "You can’t leave because you’re the last owner or the billing account owner for this organization. Set up 2FA to manage ownership or transfer billing first.",
+      LastOwnerRequired: t("orgTwoFactorGateLeaveErrorLastOwner"),
     },
   });
 
@@ -88,6 +94,7 @@ export const OrganizationTwoFactorGate = ({
   readonly organization: Organization;
   readonly organizations: readonly Organization[];
 }) => {
+  const t = useT("settings");
   const location = useLocation();
   const toasts = useConfirmationToast();
   const signOutProblem = useProblemToast("gate-sign-out");
@@ -109,7 +116,7 @@ export const OrganizationTwoFactorGate = ({
     },
     onError: (error) => {
       signOutProblem.show({
-        title: signOutErrorMessage(error),
+        title: signOutErrorMessage(error, t),
       });
     },
   });
@@ -125,12 +132,12 @@ export const OrganizationTwoFactorGate = ({
   const returnPath = location.href || "/";
   const enrollHref = `/account?tab=two-factor&next=${encodeURIComponent(returnPath)}`;
 
-  let otherOrgsSummary = "No other organizations on this account";
+  let otherOrgsSummary = t("orgTwoFactorGateNoOtherOrgs");
 
   if (otherOrganizations.length > 0) {
     otherOrgsSummary = hasAccessibleOtherOrg
-      ? "Still accessible without 2FA"
-      : "Also require 2FA";
+      ? t("orgTwoFactorGateAccessibleNo2fa")
+      : t("orgTwoFactorGateAlsoRequire2fa");
   }
 
   return (
@@ -154,7 +161,7 @@ export const OrganizationTwoFactorGate = ({
             type="button"
             variant="ghost"
           >
-            Sign out
+            {t("orgTwoFactorGateSignOut")}
           </Button>
         </div>
       </header>
@@ -176,30 +183,35 @@ export const OrganizationTwoFactorGate = ({
             </div>
             <div className="flex flex-col gap-1.5">
               <h1 className="font-display text-2xl font-semibold text-kumo-strong">
-                Two-factor authentication required
+                {t("twoFactorRequiredTitle")}
               </h1>
               <p className="text-sm text-kumo-subtle">
-                This organization requires authenticator app two-factor
-                authentication for browser sessions and MCP OAuth grants.
+                {t("orgTwoFactorGateDescription")}
               </p>
             </div>
           </div>
 
           <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <dt className="text-kumo-subtle">Signed in as</dt>
+              <dt className="text-kumo-subtle">
+                {t("orgTwoFactorGateSignedInAs")}
+              </dt>
               <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere] text-kumo-strong">
                 {account.email}
               </dd>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <dt className="text-kumo-subtle">Your 2FA status</dt>
+              <dt className="text-kumo-subtle">
+                {t("orgTwoFactorGateYourStatus")}
+              </dt>
               <dd>
-                <SquareChip>Not enrolled</SquareChip>
+                <SquareChip>{t("securityNotEnrolled")}</SquareChip>
               </dd>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <dt className="text-kumo-subtle">Other organizations</dt>
+              <dt className="text-kumo-subtle">
+                {t("orgTwoFactorGateOtherOrgs")}
+              </dt>
               <dd className="text-right text-kumo-strong">
                 {otherOrgsSummary}
               </dd>
@@ -212,7 +224,7 @@ export const OrganizationTwoFactorGate = ({
               href={enrollHref}
               variant="primary"
             >
-              Set up two-factor authentication
+              {t("twoFactorSetUpAction")}
             </LinkButton>
             <div className="flex flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
               {otherOrganizations.length > 0 ? (
@@ -228,7 +240,7 @@ export const OrganizationTwoFactorGate = ({
                           aria-hidden="true"
                           className="size-4"
                         />
-                        Switch organization
+                        {t("orgTwoFactorGateSwitchOrg")}
                       </Button>
                     }
                   />
@@ -265,19 +277,21 @@ export const OrganizationTwoFactorGate = ({
                 variant="secondary-destructive"
               >
                 <SignOutIcon aria-hidden="true" className="size-4" />
-                Leave organization
+                {t("orgTwoFactorGateLeaveAction")}
               </Button>
             </div>
           </div>
         </div>
       </main>
       <ActionDialog
-        actionLabel="Leave organization"
+        actionLabel={t("orgTwoFactorGateLeaveAction")}
         busy={leave.isPending}
-        busyLabel="Leaving…"
-        description={`You will lose access to ${organization.name} immediately. An owner will need to invite you again if you want to rejoin.`}
+        busyLabel={t("orgTwoFactorGateLeaving")}
+        description={t("orgTwoFactorGateLeaveDesc", {
+          organization: organization.name,
+        })}
         destructive
-        dismissLabel="Stay in organization"
+        dismissLabel={t("orgTwoFactorGateStayAction")}
         finalFocus={leaveButtonRef}
         formId={leaveFormId}
         key={leaveDialog.key}
@@ -290,7 +304,9 @@ export const OrganizationTwoFactorGate = ({
           leaveDialog.handleOpenChange(open);
         }}
         open={leaveDialog.open}
-        title={`Leave ${organization.name}?`}
+        title={t("orgTwoFactorGateLeaveTitle", {
+          organization: organization.name,
+        })}
       >
         <form
           id={leaveFormId}
@@ -305,7 +321,11 @@ export const OrganizationTwoFactorGate = ({
             leave.mutate(undefined, {
               onSuccess: () => {
                 leaveDialog.setOpen(false);
-                toasts.add({ title: `Left ${organization.name}` });
+                toasts.add({
+                  title: t("orgTwoFactorGateLeftToast", {
+                    organization: organization.name,
+                  }),
+                });
                 onLeftOrganization?.();
               },
             });
@@ -314,7 +334,7 @@ export const OrganizationTwoFactorGate = ({
           {leave.isError ? (
             <Banner
               role="alert"
-              title={leaveOrganizationErrorMessage(leave.error)}
+              title={leaveOrganizationErrorMessage(leave.error, t)}
               variant="error"
             />
           ) : null}

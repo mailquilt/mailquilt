@@ -3,26 +3,35 @@ import { DateTime } from "effect";
 import { useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import { useAcceptPendingInvitation } from "./members-api.ts";
 import { NewPatchSlot, OrganizationPatch } from "./organization-patch.tsx";
 import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
-import { ROLE_LABELS } from "./roles.ts";
+
+const ROLE_LABEL_KEYS = {
+  admin: "roleAdmin",
+  member: "roleMember",
+  owner: "roleOwner",
+} as const;
 
 const formatExpiry = (dt: DateTime.Utc) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
     DateTime.toDateUtc(dt)
   );
 
-const pendingAcceptErrorMessage = (error: Error) =>
+const pendingAcceptErrorMessage = (
+  error: Error,
+  t: NamespaceTranslator<"settings">
+) =>
   matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t accept this invitation. Check your connection, then try again.",
+    fallback: t("pendingInvitesErrorFallback"),
     overrides: {
-      InvitationNotFound: "This invitation has expired or been revoked.",
-      MemberAlreadyExists: "You’re already a member of this organization.",
+      InvitationNotFound: t("pendingInvitesErrorExpired"),
+      MemberAlreadyExists: t("pendingInvitesErrorAlreadyMember"),
     },
   });
 
@@ -47,6 +56,7 @@ export const PendingInvitationsHome = ({
   readonly hosted?: boolean;
   readonly invitations: readonly PendingInvitation[];
 }) => {
+  const t = useT("settings");
   const { switchTo } = useOrganizations();
   const accept = useAcceptPendingInvitation();
   const create = useCreateOrganization();
@@ -58,15 +68,17 @@ export const PendingInvitationsHome = ({
 
   return (
     <div className="mx-auto max-w-[40rem] pt-6 max-sm:pt-1">
-      <p className="mb-3 text-base text-kumo-subtle">Welcome, {firstName}.</p>
+      <p className="mb-3 text-base text-kumo-subtle">
+        {t("pendingInvitesWelcome", { firstName })}
+      </p>
       <h1 className="font-display text-display-lg font-semibold text-balance text-kumo-strong max-sm:text-3xl max-sm:leading-8.5">
         {count === 1
-          ? "You have an invitation "
-          : `You have ${count} invitations `}
-        <span className="mq-tone">waiting</span>
+          ? t("pendingInvitesHeadingOnePrefix")
+          : t("pendingInvitesHeadingManyPrefix", { count })}
+        <span className="mq-tone">{t("pendingInvitesHeadingTone")}</span>
       </h1>
       <p className="mt-3.5 max-w-[36rem] text-base text-pretty text-(--mq-body)">
-        Accept to join right away, or create your own organization below.
+        {t("pendingInvitesSubtitle")}
       </p>
 
       <ul className="mt-6 divide-y divide-kumo-hairline overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
@@ -91,15 +103,19 @@ export const PendingInvitationsHome = ({
                     {invitation.organizationName}
                   </p>
                   <p className="text-sm text-kumo-subtle">
-                    {ROLE_LABELS[invitation.role]}, expires{" "}
-                    {formatExpiry(invitation.expiresAt)}
+                    {t("pendingInvitesRoleExpires", {
+                      date: formatExpiry(invitation.expiresAt),
+                      role: t(ROLE_LABEL_KEYS[invitation.role]),
+                    })}
                   </p>
                 </div>
               </div>
               <BusyButton
-                aria-label={`Accept invitation to ${invitation.organizationName}`}
+                aria-label={t("pendingInvitesAcceptAria", {
+                  organization: invitation.organizationName,
+                })}
                 busy={isThisPending}
-                busyLabel="Joining…"
+                busyLabel={t("pendingInvitesJoining")}
                 className="w-full shrink-0 justify-center max-sm:h-11 sm:w-auto"
                 disabled={accept.isPending && !isThisPending}
                 onClick={() => {
@@ -112,8 +128,10 @@ export const PendingInvitationsHome = ({
                   accept.mutate(invitation.id, {
                     onError: (error) => {
                       acceptProblem.show({
-                        description: pendingAcceptErrorMessage(error),
-                        title: `Couldn’t join ${invitation.organizationName}`,
+                        description: pendingAcceptErrorMessage(error, t),
+                        title: t("pendingInvitesJoinErrorTitle", {
+                          organization: invitation.organizationName,
+                        }),
                       });
                     },
                     onSettled: () => setAcceptingId(null),
@@ -121,14 +139,18 @@ export const PendingInvitationsHome = ({
                       acceptProblem.clear();
                       switchTo(joined.id);
                       focusMain();
-                      toasts.add({ title: `Joined ${joined.name}` });
+                      toasts.add({
+                        title: t("pendingInvitesJoinedToast", {
+                          organization: joined.name,
+                        }),
+                      });
                     },
                   });
                 }}
                 type="button"
                 variant="primary"
               >
-                Accept invitation
+                {t("pendingInvitesAcceptAction")}
               </BusyButton>
             </li>
           );
@@ -142,10 +164,10 @@ export const PendingInvitationsHome = ({
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold text-kumo-strong">
-              Or create your own organization
+              {t("pendingInvitesCreateHeading")}
             </h2>
             <p className="mt-1 text-sm text-kumo-subtle">
-              It holds one brand’s contacts, campaigns and sending settings.
+              {t("pendingInvitesCreateSubtitle")}
             </p>
           </div>
         </div>

@@ -9,6 +9,8 @@ import { useOrganizationBilling } from "../../billing/billing-api.ts";
 import { planDefinition } from "../../billing/billing-plans.ts";
 import { OrganizationBillingTab } from "../../billing/organization-billing-tab.tsx";
 import { OrganizationsHealthTab } from "../../billing/organizations-health-tab.tsx";
+import { useT } from "../../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../../i18n/namespaces.ts";
 import { useInstanceStatus } from "../../instance/instance-api.ts";
 import { LoadFailed } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
@@ -117,42 +119,46 @@ const BillingOwnerTabsView = ({
   readonly onCheckoutConfirmed: () => void;
   readonly onSelectTab: (tab: "health" | "plan") => void;
   readonly titleDetail: string | undefined;
-}) => (
-  <PageFrame>
-    <PageHeader
-      description={headerDescription}
-      title="Billing"
-      titleDetail={titleDetail}
-    />
-    <UnderlineTabs
-      onValueChange={(next) => {
-        if (next === "health" || next === "plan") {
-          onSelectTab(next);
-        }
-      }}
-      tabs={[
-        { label: "Organizations health", value: "health" },
-        { label: "Plan & billing", value: "plan" },
-      ]}
-      value={activeTab}
-    />
-    {activeTab === "health" ? (
-      <OrganizationsHealthTab
-        key={`health-${active.id}`}
-        organizationId={active.id}
+}) => {
+  const t = useT("settings");
+
+  return (
+    <PageFrame>
+      <PageHeader
+        description={headerDescription}
+        title={t("billingRegionLabel")}
+        titleDetail={titleDetail}
       />
-    ) : (
-      <div className="mt-6 max-w-(--mq-form-width)">
-        <OrganizationBillingTab
-          checkoutConfirming={checkoutConfirming}
-          key={active.id}
-          onCheckoutConfirmed={onCheckoutConfirmed}
-          organization={active}
+      <UnderlineTabs
+        onValueChange={(next) => {
+          if (next === "health" || next === "plan") {
+            onSelectTab(next);
+          }
+        }}
+        tabs={[
+          { label: t("billingHealthRegionLabel"), value: "health" },
+          { label: t("billingTabPlanAndBilling"), value: "plan" },
+        ]}
+        value={activeTab}
+      />
+      {activeTab === "health" ? (
+        <OrganizationsHealthTab
+          key={`health-${active.id}`}
+          organizationId={active.id}
         />
-      </div>
-    )}
-  </PageFrame>
-);
+      ) : (
+        <div className="mt-6 max-w-(--mq-form-width)">
+          <OrganizationBillingTab
+            checkoutConfirming={checkoutConfirming}
+            key={active.id}
+            onCheckoutConfirmed={onCheckoutConfirmed}
+            organization={active}
+          />
+        </div>
+      )}
+    </PageFrame>
+  );
+};
 
 const BillingInstanceLoadFailed = ({
   onRetry,
@@ -160,25 +166,29 @@ const BillingInstanceLoadFailed = ({
 }: {
   readonly onRetry: () => void;
   readonly retrying: boolean;
-}) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <PageHeader
-        description="Plan, monthly send allowance, and invoices for the billing account linked to this organization."
-        title="Billing"
-      />
-      <div className="mt-6">
-        <TableRegion label="Billing">
-          <LoadFailed
-            onRetry={onRetry}
-            retrying={retrying}
-            title="Billing details didn’t load"
-          />
-        </TableRegion>
+}) => {
+  const t = useT("settings");
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          description={t("billingHeaderDescSingle")}
+          title={t("billingRegionLabel")}
+        />
+        <div className="mt-6">
+          <TableRegion label={t("billingRegionLabel")}>
+            <LoadFailed
+              onRetry={onRetry}
+              retrying={retrying}
+              title={t("billingLoadFailed")}
+            />
+          </TableRegion>
+        </div>
       </div>
-    </div>
-  </PageFrame>
-);
+    </PageFrame>
+  );
+};
 
 const billingHeaderProps = (
   account:
@@ -189,14 +199,15 @@ const billingHeaderProps = (
       }
     | null
     | undefined,
-  role: NonNullable<ReturnType<typeof useOrganizations>["active"]>["role"]
+  role: NonNullable<ReturnType<typeof useOrganizations>["active"]>["role"],
+  t: NamespaceTranslator<"settings">
 ) => {
   const isOwner = role === "owner" && account?.isBillingAccountOwner === true;
 
   return {
     description: isOwner
-      ? `Plan, shared send pool, and organization health across your ${planDefinition(account.plan).name} billing account.`
-      : "Plan, monthly send allowance, and invoices for the billing account linked to this organization.",
+      ? t("billingHeaderDescOwner", { plan: planDefinition(account.plan).name })
+      : t("billingHeaderDescSingle"),
     isOwner,
     titleDetail:
       isOwner && account.organizationCount > 0
@@ -231,7 +242,8 @@ const BillingReadyView = ({
   readonly onSelectTab: (tab: "health" | "plan") => void;
   readonly requestedTab: "health" | "plan" | undefined;
 }) => {
-  const header = billingHeaderProps(account, active.role);
+  const t = useT("settings");
+  const header = billingHeaderProps(account, active.role, t);
 
   if (header.isOwner && !checkoutConfirming) {
     const activeTab =
@@ -257,7 +269,7 @@ const BillingReadyView = ({
       <div className="mq-capped">
         <PageHeader
           description={header.description}
-          title="Billing"
+          title={t("billingRegionLabel")}
           titleDetail={header.titleDetail}
         />
         <div className="mt-6">
@@ -274,6 +286,7 @@ const BillingReadyView = ({
 };
 
 const Billing = () => {
+  const t = useT("settings");
   const { active } = useOrganizations();
   const instanceStatus = useInstanceStatus();
   const navigate = Route.useNavigate();
@@ -314,14 +327,14 @@ const Billing = () => {
     selfHostedConfirmed ||
     waitingForBilling
   ) {
-    return <PageAreaLoading label="Loading billing" />;
+    return <PageAreaLoading label={t("billingLoading")} />;
   }
 
   if (!active) {
     return (
       <NeedsOrganization
-        description="Billing belongs to your organization’s billing account. Name an organization on Home first."
-        title="Billing"
+        description={t("billingNeedsOrgDesc")}
+        title={t("billingRegionLabel")}
       />
     );
   }

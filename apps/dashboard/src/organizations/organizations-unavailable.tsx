@@ -1,3 +1,4 @@
+import { useT } from "../i18n/i18n-context.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
 import { useOrganizationsStatus } from "./organizations.tsx";
 
@@ -8,16 +9,17 @@ import { useOrganizationsStatus } from "./organizations.tsx";
  * retries by itself when the connection returns or the tab regains focus.
  */
 export const OrganizationsUnavailable = () => {
+  const t = useT("settings");
   const { retry, retrying } = useOrganizationsStatus();
 
   return (
     <div className="mq-page-body flex min-h-full flex-1 flex-col items-center justify-center pt-8 pb-20">
-      <h1 className="sr-only">Organizations</h1>
+      <h1 className="sr-only">{t("instanceOrgsTitle")}</h1>
       <LoadFailed
-        description="Nothing in your account has changed. Check your connection, then try again."
+        description={t("orgsUnavailableDescription")}
         onRetry={retry}
         retrying={retrying}
-        title="Your organizations didn’t load"
+        title={t("orgsUnavailableTitle")}
       />
     </div>
   );
