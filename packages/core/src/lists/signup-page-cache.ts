@@ -13,29 +13,29 @@ import {
 import type { PublicSignupPage } from "./signup-forms.ts";
 
 const DEFAULT_SIGNUP_PAGE_CACHE_MAX_ENTRIES = 10_000;
+const DEFAULT_SIGNUP_PAGE_NOT_FOUND_MAX_ENTRIES = 2048;
 const DEFAULT_SIGNUP_PAGE_CACHE_TTL_MS = 20_000;
 const DEFAULT_SIGNUP_PAGE_NOT_FOUND_TTL_MS = 15_000;
 
 /** Optional sizing and TTL settings for `SignupPageCache`. */
 export interface SignupPageCacheOptions {
   readonly maxEntries?: number;
+  readonly maxNotFoundEntries?: number;
   readonly notFoundTtlMs?: number;
   readonly ttlMs?: number;
 }
 
-type CacheEntry =
-  | {
-      readonly expiresAtMs: number;
-      readonly kind: "found";
-      readonly organizationId: OrganizationId;
-      readonly page: PublicSignupPage;
-      readonly slug: string;
-    }
-  | {
-      readonly expiresAtMs: number;
-      readonly kind: "not_found";
-      readonly slug: string;
-    };
+interface FoundCacheEntry {
+  readonly expiresAtMs: number;
+  readonly organizationId: OrganizationId;
+  readonly page: PublicSignupPage;
+  readonly slug: string;
+}
+
+interface NotFoundCacheEntry {
+  readonly expiresAtMs: number;
+  readonly slug: string;
+}
 
 type InFlightOutcome =
   | { readonly kind: "value"; readonly value: Option.Option<PublicSignupPage> }
@@ -49,6 +49,15 @@ type InFlightOutcome =
  */
 export interface SignupPageCacheService {
   readonly clear: () => void;
+  /**
+   * Returns a fresh cached result without invoking a backend loader:
+   * `Option.none()` on a miss, `Option.some(Option.some(page))` on a positive
+   * hit, or `Option.some(Option.none())` on a cached 404.
+   */
+  readonly getCached?: (
+    slug: string,
+    hostKey?: string
+  ) => Effect.Effect<Option.Option<Option.Option<PublicSignupPage>>>;
   readonly getOrLoad: <R>(
     slug: string,
     load: () => Effect.Effect<Option.Option<PublicSignupPage>, never, R>,
@@ -82,6 +91,12 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
     options?.maxEntries ?? DEFAULT_SIGNUP_PAGE_CACHE_MAX_ENTRIES
   );
 
+  const maxNotFoundEntries = Math.max(
+    0,
+    options?.maxNotFoundEntries ??
+      (maxEntries === 0 ? 0 : DEFAULT_SIGNUP_PAGE_NOT_FOUND_MAX_ENTRIES)
+  );
+
   const ttlMs = Math.max(0, options?.ttlMs ?? DEFAULT_SIGNUP_PAGE_CACHE_TTL_MS);
 
   const notFoundTtlMs = Math.max(
@@ -89,27 +104,98 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
     options?.notFoundTtlMs ?? DEFAULT_SIGNUP_PAGE_NOT_FOUND_TTL_MS
   );
 
-  const entries = new Map<string, CacheEntry>();
+  const foundEntries = new Map<string, FoundCacheEntry>();
+  const notFoundEntries = new Map<string, NotFoundCacheEntry>();
   const inFlight = new Map<string, Deferred.Deferred<InFlightOutcome>>();
   const orgInvalidatedAt = new Map<OrganizationId, number>();
   let orgInvalidationEpoch = 0;
 
-  const setEntry = (key: string, entry: CacheEntry) => {
+  const setFoundEntry = (key: string, entry: FoundCacheEntry) => {
     if (maxEntries <= 0) {
       return;
     }
 
-    if (entries.has(key)) {
-      entries.delete(key);
-    } else if (entries.size >= maxEntries) {
-      const oldestKey = entries.keys().next().value;
+    notFoundEntries.delete(key);
+
+    if (foundEntries.has(key)) {
+      foundEntries.delete(key);
+    } else if (foundEntries.size >= maxEntries) {
+      const oldestKey = foundEntries.keys().next().value;
 
       if (oldestKey !== undefined) {
-        entries.delete(oldestKey);
+        foundEntries.delete(oldestKey);
       }
     }
 
-    entries.set(key, entry);
+    foundEntries.set(key, entry);
+  };
+
+  const setNotFoundEntry = (key: string, entry: NotFoundCacheEntry) => {
+    if (maxNotFoundEntries <= 0) {
+      return;
+    }
+
+    foundEntries.delete(key);
+
+    if (notFoundEntries.has(key)) {
+      notFoundEntries.delete(key);
+    } else if (notFoundEntries.size >= maxNotFoundEntries) {
+      const oldestKey = notFoundEntries.keys().next().value;
+
+      if (oldestKey !== undefined) {
+        notFoundEntries.delete(oldestKey);
+      }
+    }
+
+    notFoundEntries.set(key, entry);
+  };
+
+  const lookupFreshEntry = (key: string, now: number) => {
+    const existingFound = foundEntries.get(key);
+
+    if (existingFound !== undefined) {
+      if (now < existingFound.expiresAtMs) {
+        foundEntries.delete(key);
+        foundEntries.set(key, existingFound);
+
+        return Option.some(Option.some(existingFound.page));
+      }
+
+      foundEntries.delete(key);
+    }
+
+    const existingNotFound = notFoundEntries.get(key);
+
+    if (existingNotFound !== undefined) {
+      if (now < existingNotFound.expiresAtMs) {
+        notFoundEntries.delete(key);
+        notFoundEntries.set(key, existingNotFound);
+
+        return Option.some(Option.none<PublicSignupPage>());
+      }
+
+      notFoundEntries.delete(key);
+    }
+
+    return Option.none<Option.Option<PublicSignupPage>>();
+  };
+
+  const getCached: NonNullable<SignupPageCacheService["getCached"]> = (
+    slug,
+    hostKey
+  ) => {
+    if (
+      (maxEntries <= 0 || ttlMs <= 0) &&
+      (maxNotFoundEntries <= 0 || notFoundTtlMs <= 0)
+    ) {
+      return Effect.succeed(Option.none<Option.Option<PublicSignupPage>>());
+    }
+
+    const key = cacheKeyOf(normalizeSlug(slug), hostKey);
+
+    return Clock.currentTimeMillis.pipe(
+      Effect.map((now) => lookupFreshEntry(key, now))
+    );
   };
 
   const getOrLoad: SignupPageCacheService["getOrLoad"] = (
@@ -120,25 +206,19 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
     const normalizedSlug = normalizeSlug(slug);
     const key = cacheKeyOf(normalizedSlug, hostKey);
 
-    if (maxEntries <= 0 || (ttlMs <= 0 && notFoundTtlMs <= 0)) {
+    if (
+      (maxEntries <= 0 || ttlMs <= 0) &&
+      (maxNotFoundEntries <= 0 || notFoundTtlMs <= 0)
+    ) {
       return load();
     }
 
     return Effect.gen(function* lookupOrLoadSignupPage() {
       const now = yield* Clock.currentTimeMillis;
-      const existing = entries.get(key);
+      const fresh = lookupFreshEntry(key, now);
 
-      if (existing !== undefined) {
-        if (now < existing.expiresAtMs) {
-          entries.delete(key);
-          entries.set(key, existing);
-
-          return existing.kind === "found"
-            ? Option.some(existing.page)
-            : Option.none<PublicSignupPage>();
-        }
-
-        entries.delete(key);
+      if (Option.isSome(fresh)) {
+        return fresh.value;
       }
 
       const pending = inFlight.get(key);
@@ -177,9 +257,8 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
                   const invalidatedAt = orgInvalidatedAt.get(orgId) ?? 0;
 
                   if (ttlMs > 0 && invalidatedAt <= startedEpoch) {
-                    setEntry(key, {
+                    setFoundEntry(key, {
                       expiresAtMs: completedAt + ttlMs,
-                      kind: "found",
                       organizationId: orgId,
                       page: exit.value.value,
                       slug: normalizedSlug,
@@ -189,9 +268,8 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
                   notFoundTtlMs > 0 &&
                   orgInvalidationEpoch === startedEpoch
                 ) {
-                  setEntry(key, {
+                  setNotFoundEntry(key, {
                     expiresAtMs: completedAt + notFoundTtlMs,
-                    kind: "not_found",
                     slug: normalizedSlug,
                   });
                 }
@@ -238,18 +316,22 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
 
   return {
     clear: () => {
-      entries.clear();
+      foundEntries.clear();
+      notFoundEntries.clear();
       inFlight.clear();
       orgInvalidatedAt.clear();
     },
+    getCached,
     getOrLoad,
     invalidateOrganization: (organizationId) => {
-      for (const [key, entry] of entries) {
-        if (
-          entry.kind === "not_found" ||
-          entry.organizationId === organizationId
-        ) {
-          entries.delete(key);
+      for (const key of notFoundEntries.keys()) {
+        notFoundEntries.delete(key);
+        inFlight.delete(key);
+      }
+
+      for (const [key, entry] of foundEntries) {
+        if (entry.organizationId === organizationId) {
+          foundEntries.delete(key);
           inFlight.delete(key);
         }
       }
@@ -263,9 +345,15 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
       const normalized = normalizeSlug(slug);
       const suffix = `\0${normalized}`;
 
-      for (const [key, entry] of entries) {
+      for (const [key, entry] of foundEntries) {
         if (entry.slug === normalized) {
-          entries.delete(key);
+          foundEntries.delete(key);
+        }
+      }
+
+      for (const [key, entry] of notFoundEntries) {
+        if (entry.slug === normalized) {
+          notFoundEntries.delete(key);
         }
       }
 

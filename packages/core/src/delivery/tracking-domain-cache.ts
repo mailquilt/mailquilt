@@ -30,6 +30,12 @@ export interface TlsAllowSnapshot {
   readonly domains: ReadonlySet<string>;
 }
 
+/** Snapshot of configured `public_pages_domain` hostnames for zero-SQL host routing. */
+export interface PublicPagesDomainSnapshot {
+  readonly complete: boolean;
+  readonly hosts: ReadonlyMap<string, PublicPagesDomainHostLookup>;
+}
+
 interface CacheEntry<V> {
   readonly expiresAtMs: number;
   readonly value: V;
@@ -186,6 +192,9 @@ export interface TrackingDomainCacheService {
     hostname: string,
     load: () => Effect.Effect<PublicPagesDomainHostLookup, never, R>
   ) => Effect.Effect<PublicPagesDomainHostLookup, never, R>;
+  readonly getOrLoadPublicPagesDomainSnapshot?: <R>(
+    load: () => Effect.Effect<PublicPagesDomainSnapshot, never, R>
+  ) => Effect.Effect<PublicPagesDomainSnapshot, never, R>;
   readonly getOrLoadTlsAllowed: <R>(
     hostname: string,
     load: () => Effect.Effect<boolean, never, R>
@@ -247,17 +256,25 @@ export const makeTrackingDomainCache = (
     PublicPagesDomainHostLookup
   >(maxTlsAllowEntries, tlsAllowTtlMs);
 
+  const publicPagesSnapshotCache = makeTtlLruCache<
+    "snapshot",
+    PublicPagesDomainSnapshot
+  >(1, tlsAllowTtlMs);
+
   return {
     clear: () => {
       orgCache.clear();
       tlsAllowCache.clear();
       tlsAllowSnapshotCache.clear();
       publicPagesHostCache.clear();
+      publicPagesSnapshotCache.clear();
     },
     getOrLoadOrgTrackingDomain: (organizationId, load) =>
       orgCache.getOrLoad(organizationId, load),
     getOrLoadPublicPagesDomainHost: (hostname, load) =>
       publicPagesHostCache.getOrLoad(normalizeDnsHostname(hostname), load),
+    getOrLoadPublicPagesDomainSnapshot: (load) =>
+      publicPagesSnapshotCache.getOrLoad("snapshot", load),
     getOrLoadTlsAllowed: (hostname, load) =>
       tlsAllowCache.getOrLoad(hostname, load),
     getOrLoadTlsAllowedSnapshot: (load) =>
@@ -268,12 +285,14 @@ export const makeTrackingDomainCache = (
       tlsAllowCache.evict(normalized);
       publicPagesHostCache.evict(normalized);
       tlsAllowSnapshotCache.clear();
+      publicPagesSnapshotCache.clear();
     },
     invalidateOrganization: (organizationId) => {
       orgCache.evict(organizationId);
       tlsAllowCache.clear();
       tlsAllowSnapshotCache.clear();
       publicPagesHostCache.clear();
+      publicPagesSnapshotCache.clear();
     },
   } satisfies TrackingDomainCacheService;
 };

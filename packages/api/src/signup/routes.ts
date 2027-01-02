@@ -1,5 +1,6 @@
 import {
   ALTCHA_FIELD_NAME,
+  consumeRateLimit,
   createPublicAltchaChallenge,
   HCAPTCHA_RESPONSE_FIELD,
   HONEYPOT_FIELD_NAME,
@@ -23,7 +24,7 @@ import type {
   EmailTypoSuggestion,
   RecipientLocale,
 } from "@repo/domain";
-import { Cause, Effect, Layer, Option, Predicate } from "effect";
+import { Cause, Duration, Effect, Layer, Option, Predicate } from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -369,9 +370,15 @@ const challengeCspMode = (challenge: PublicSignupPage["challenge"]) => {
   return "none" as const;
 };
 
+const SIGNUP_PAGE_MISS_RATE_LIMIT = {
+  max: 60,
+  window: Duration.minutes(1),
+} as const;
+
 const showPage = Effect.gen(function* showSignupPage() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const slug = yield* slugParam;
+  const authConfig = yield* AuthConfig;
   const footer = yield* publicPageFooter;
   const customHost = yield* CustomPublicPagesHost;
   const parsedUrl = URL.parse(request.url, "http://mailquilt.local");
@@ -381,9 +388,35 @@ const showPage = Effect.gen(function* showSignupPage() {
     ? customHost.value.hostname
     : undefined;
 
-  const loadPage = submitted
-    ? publicSignupPage(slug)
-    : publicSignupPageCached(slug, hostKey);
+  const cache = yield* Effect.serviceOption(SignupPageCache);
+
+  const cached =
+    Option.isSome(cache) && cache.value.getCached !== undefined
+      ? yield* cache.value.getCached(slug, hostKey)
+      : Option.none<Option.Option<PublicSignupPage>>();
+
+  if (Option.isSome(cached) && Option.isNone(cached.value)) {
+    return Option.isSome(customHost)
+      ? customDomainNotFoundResponse
+      : notFoundResponse(request, footer);
+  }
+
+  const loadPage =
+    Option.isSome(cached) && Option.isSome(cached.value)
+      ? Effect.succeed(cached.value.value)
+      : Effect.gen(function* rateLimitAndLoadSignupPage() {
+          const ip = Option.getOrElse(
+            clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader),
+            () => "unknown"
+          );
+
+          yield* consumeRateLimit(
+            `signup-page:ip:${ip}`,
+            SIGNUP_PAGE_MISS_RATE_LIMIT
+          );
+
+          return yield* publicSignupPageCached(slug, hostKey);
+        });
 
   return yield* loadPage.pipe(
     Effect.map((loaded) => {
@@ -426,6 +459,11 @@ const showPage = Effect.gen(function* showSignupPage() {
         captchaMode: challengeCspMode(loaded.challenge),
       });
     }),
+    Effect.catchTag("RateLimited", (limited) =>
+      Effect.succeed(
+        rateLimitedResponse(request, footer, limited.retryAfterSeconds)
+      )
+    ),
     Effect.catchTag("SignupFormNotFound", () =>
       Effect.succeed(
         Option.isSome(customHost)

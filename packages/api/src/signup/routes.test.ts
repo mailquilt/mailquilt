@@ -6,6 +6,7 @@ import {
   DeploymentMode,
   HCAPTCHA_RESPONSE_FIELD,
   HoneypotCaptchaLive,
+  makeInMemoryRateLimiter,
   Queue,
   RateLimiter,
   signedTokensLayer,
@@ -232,6 +233,7 @@ describe("signup POST read deduplication", () => {
 
       assert.strictEqual(submitted.status, 200);
       assert.strictEqual(submitted.headers.get("cache-control"), "no-store");
+      assert.strictEqual(app.getFindCalls(), 1);
 
       const scriptRes = await app.handler(
         new Request(`https://pages.mailquilt.test${SIGNUP_TYPO_SCRIPT_PATH}`, {
@@ -484,6 +486,109 @@ describe("signup POST read deduplication", () => {
         await typoRes.text(),
         /<input[^>]*id="signup-tracking-opt-in"[^>]*checked=""/u
       );
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("rate-limits uncached random slug GET floods per IP while serving cached slugs and ?submitted=1 with zero DB loads", async () => {
+    let findCalls = 0;
+
+    const ports = Layer.mergeAll(
+      authConfigLayer({
+        appUrl: "https://app.mailquilt.test",
+        clientIpHeader: Option.some("x-real-ip"),
+        secret: Redacted.make(
+          "test-secret-that-is-at-least-32-characters-long"
+        ),
+      }),
+      Layer.succeed(AbuseContact, { email: Option.none() }),
+      Layer.succeed(DeploymentMode, { hosted: false }),
+      Layer.mock(BillingAccounts, {}),
+      Layer.mock(Queue, { enqueue: () => Effect.void }),
+      Layer.succeed(RateLimiter, makeInMemoryRateLimiter()),
+      Layer.succeed(SignupForms, {
+        findPublishedBySlug: (slug) =>
+          Effect.sync(() => {
+            findCalls += 1;
+
+            return slug === PUBLISHED_FORM.slug
+              ? Option.some(PUBLISHED_FORM)
+              : Option.none();
+          }),
+        get: () => Effect.die("unused"),
+        subscribe: () => Effect.die("unused"),
+        update: () => Effect.die("unused"),
+      }),
+      HoneypotCaptchaLive,
+      signedTokensLayer(TEST_ENCRYPTION_KEYS),
+      signupPageCacheLayer({ maxEntries: 4, maxNotFoundEntries: 4 }),
+      makeScriptedDns()
+    );
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        SignupRoutes.pipe(HttpRouter.provideRequest(ports)),
+        SecurityHeadersMiddleware
+      ),
+      { disableLogger: true }
+    );
+
+    try {
+      const attackerHeaders = { "x-real-ip": "203.0.113.55" };
+
+      const warmLive = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/acme-weekly", {
+          headers: attackerHeaders,
+        })
+      );
+
+      assert.strictEqual(warmLive.status, 200);
+      assert.strictEqual(findCalls, 1);
+
+      const missResponses = await Promise.all(
+        Array.from({ length: 59 }, (_, index) =>
+          app.handler(
+            new Request(
+              `https://pages.mailquilt.test/subscribe/random-missing-${index}`,
+              { headers: attackerHeaders }
+            )
+          )
+        )
+      );
+
+      for (const res of missResponses) {
+        assert.strictEqual(res.status, 404);
+      }
+
+      assert.strictEqual(findCalls, 60);
+
+      const throttled = await app.handler(
+        new Request(
+          "https://pages.mailquilt.test/subscribe/random-missing-60",
+          {
+            headers: attackerHeaders,
+          }
+        )
+      );
+
+      assert.strictEqual(throttled.status, 429);
+      assert.isNotNull(throttled.headers.get("retry-after"));
+      assert.strictEqual(findCalls, 60);
+
+      const cachedSubmitted = await app.handler(
+        new Request(
+          "https://pages.mailquilt.test/subscribe/acme-weekly?submitted=1",
+          { headers: attackerHeaders }
+        )
+      );
+
+      assert.strictEqual(cachedSubmitted.status, 200);
+      assert.strictEqual(
+        cachedSubmitted.headers.get("cache-control"),
+        "no-store"
+      );
+      assert.strictEqual(findCalls, 60);
     } finally {
       await app.dispose();
     }

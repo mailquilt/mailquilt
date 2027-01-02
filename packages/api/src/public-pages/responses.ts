@@ -1,5 +1,5 @@
 import { AbuseContact, DeploymentMode, PublicPagesUrl } from "@repo/core";
-import { isSafeBrandLogoUrl } from "@repo/domain";
+import { absolutizePublicAssetUrl, isSafeBrandLogoUrl } from "@repo/domain";
 import type { SignupFormSpamProtection } from "@repo/domain";
 import { ByteSize, Effect, Option, Schema } from "effect";
 import {
@@ -72,7 +72,10 @@ export const signupCspFor = (mode: SignupFormSpamProtection | "honeypot") => {
 export const publicFooterCacheKey = (footer: PublicPageFooter) =>
   `${footer.hosted ? "1" : "0"}|${footer.showAbuseLink ? "1" : "0"}|${footer.stylesheet ?? ""}|${footer.operatorBaseUrl ?? ""}`;
 
-const pageHeadersFor = (brandLogoUrl?: string | null) => {
+const pageHeadersFor = (
+  brandLogoUrl?: string | null,
+  operatorBaseUrl?: string | undefined
+) => {
   if (
     brandLogoUrl === undefined ||
     brandLogoUrl === null ||
@@ -81,9 +84,22 @@ const pageHeadersFor = (brandLogoUrl?: string | null) => {
     return PAGE_HEADERS;
   }
 
-  const parsed = URL.parse(brandLogoUrl);
+  const resolvedLogoUrl = absolutizePublicAssetUrl(
+    brandLogoUrl,
+    operatorBaseUrl
+  );
 
-  if (parsed === null || parsed.protocol !== "https:") {
+  if (resolvedLogoUrl === null) {
+    return PAGE_HEADERS;
+  }
+
+  const parsed = URL.parse(resolvedLogoUrl);
+
+  if (
+    parsed === null ||
+    (parsed.protocol !== "https:" &&
+      !(brandLogoUrl.startsWith("/images/") && parsed.protocol === "http:"))
+  ) {
     return PAGE_HEADERS;
   }
 
@@ -97,11 +113,14 @@ const pageHeadersFor = (brandLogoUrl?: string | null) => {
 export const htmlPage = (
   html: string,
   status = 200,
-  options?: { readonly brandLogoUrl?: string | null | undefined }
+  options?: {
+    readonly brandLogoUrl?: string | null | undefined;
+    readonly operatorBaseUrl?: string | undefined;
+  }
 ) =>
   HttpServerResponse.text(html, {
     contentType: "text/html; charset=utf-8",
-    headers: pageHeadersFor(options?.brandLogoUrl),
+    headers: pageHeadersFor(options?.brandLogoUrl, options?.operatorBaseUrl),
     status,
   });
 

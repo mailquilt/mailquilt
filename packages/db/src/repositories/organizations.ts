@@ -6,6 +6,7 @@ import {
   optionalCurrentUserId,
   Organizations,
 } from "@repo/core";
+import type { PublicPagesDomainSnapshotEntry } from "@repo/core";
 import {
   AddressCheckSettingsSchema,
   ArchiveSlugRequired,
@@ -1415,6 +1416,45 @@ export const OrganizationsLive = Layer.effect(
                 kind: "active" as const,
                 organizationId: OrganizationIdSchema.make(row.id),
               };
+            }),
+            Effect.orDie
+          ),
+
+      listPublicPagesDomains: (limit) =>
+        db
+          .select({
+            domain: organizations.publicPagesDomain,
+            id: organizations.id,
+            suspendedAt: organizations.suspendedAt,
+            verifiedAt: organizations.publicPagesDomainVerifiedAt,
+          })
+          .from(organizations)
+          .where(isNotNull(organizations.publicPagesDomain))
+          .orderBy(asc(organizations.publicPagesDomain))
+          .limit(limit)
+          .pipe(
+            Effect.map((rows) => {
+              const entries: PublicPagesDomainSnapshotEntry[] = [];
+
+              for (const row of rows) {
+                if (row.domain === null) {
+                  continue;
+                }
+
+                entries.push(
+                  row.verifiedAt === null || row.suspendedAt !== null
+                    ? { domain: row.domain, lookup: { kind: "inactive" } }
+                    : {
+                        domain: row.domain,
+                        lookup: {
+                          kind: "active",
+                          organizationId: OrganizationIdSchema.make(row.id),
+                        },
+                      }
+                );
+              }
+
+              return entries;
             }),
             Effect.orDie
           ),

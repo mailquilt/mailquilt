@@ -1,5 +1,6 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import {
+  absolutizePublicAssetUrl,
   DEFAULT_RECIPIENT_LOCALE,
   emailBreakPoints,
   grievanceOfficerHref,
@@ -253,11 +254,13 @@ const resolveHeaderMark = ({
   block,
   brandLogoUrl,
   lead,
+  operatorBaseUrl,
   sender,
 }: {
   readonly block?: BlockKind | undefined;
   readonly brandLogoUrl?: string | null | undefined;
   readonly lead?: ReactNode;
+  readonly operatorBaseUrl?: string | undefined;
   readonly sender?: string | undefined;
 }) => {
   if (
@@ -265,11 +268,18 @@ const resolveHeaderMark = ({
     brandLogoUrl !== null &&
     isSafeBrandLogoUrl(brandLogoUrl)
   ) {
-    return h("img", {
-      alt: sender ?? "",
-      className: "mq-public-logo",
-      src: brandLogoUrl,
-    });
+    const resolvedLogoUrl = absolutizePublicAssetUrl(
+      brandLogoUrl,
+      operatorBaseUrl
+    );
+
+    if (resolvedLogoUrl !== null) {
+      return h("img", {
+        alt: sender ?? "",
+        className: "mq-public-logo",
+        src: resolvedLogoUrl,
+      });
+    }
   }
 
   return block === undefined ? lead : h(Block, { kind: block });
@@ -376,7 +386,13 @@ export const page = ({
       ? null
       : { dir: titleDir, lang: titleLang };
 
-  const headerMark = resolveHeaderMark({ block, brandLogoUrl, lead, sender });
+  const headerMark = resolveHeaderMark({
+    block,
+    brandLogoUrl,
+    lead,
+    operatorBaseUrl: footer?.operatorBaseUrl,
+    sender,
+  });
 
   return [
     `<!doctype html><html lang="${locale}" dir="${dir}" data-theme="mailquilt"><head><meta charset="utf-8">`,

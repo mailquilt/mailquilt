@@ -156,6 +156,55 @@ describe("public pages", () => {
     );
   });
 
+  it("absolutizes relative /images/... Brand Kit logos against footer.operatorBaseUrl on custom domains while preserving default-host relative paths and external HTTPS logos", () => {
+    const customDomainHtml = page({
+      body: "Body",
+      brandLogoUrl: "/images/org_01h455vb4pex5vsknk084sn02q/img_logo",
+      footer: {
+        hosted: true,
+        operatorBaseUrl: "https://pages.mailquilt.test",
+        showAbuseLink: true,
+      },
+      sender: "Acme",
+      title: "Title",
+    });
+
+    assert.include(
+      customDomainHtml,
+      'src="https://pages.mailquilt.test/images/org_01h455vb4pex5vsknk084sn02q/img_logo"'
+    );
+
+    const defaultHostHtml = page({
+      body: "Body",
+      brandLogoUrl: "/images/org_01h455vb4pex5vsknk084sn02q/img_logo",
+      footer: {
+        hosted: true,
+        showAbuseLink: true,
+      },
+      sender: "Acme",
+      title: "Title",
+    });
+
+    assert.include(
+      defaultHostHtml,
+      'src="/images/org_01h455vb4pex5vsknk084sn02q/img_logo"'
+    );
+
+    const externalLogoHtml = page({
+      body: "Body",
+      brandLogoUrl: "https://cdn.acme.example/logo.png",
+      footer: {
+        hosted: true,
+        operatorBaseUrl: "https://pages.mailquilt.test",
+        showAbuseLink: true,
+      },
+      sender: "Acme",
+      title: "Title",
+    });
+
+    assert.include(externalLogoHtml, 'src="https://cdn.acme.example/logo.png"');
+  });
+
   it("memoizes static legal and abuse pages keyed by abuseEmail, hosted mode, and stylesheet", async () => {
     const appA = makeLegalApp({
       abuseEmail: "abuse-a@example.test",

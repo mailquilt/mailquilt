@@ -736,9 +736,9 @@ export const ApiLive = Layer.mergeAll(
     Layer.provide(DefaultBetterAuthMiddleware),
     Layer.provide(DefaultImageCacheMiddleware),
     Layer.provide(DefaultSignupPageCacheMiddleware),
-    Layer.provide(DefaultTrackingDomainCacheMiddleware),
     Layer.provide(DefaultTrackingRateLimiterMiddleware),
-    Layer.provide(OriginIsolationRouteMiddleware)
+    Layer.provide(OriginIsolationRouteMiddleware),
+    Layer.provide(DefaultTrackingDomainCacheMiddleware)
   ),
   HttpMetricsMiddleware,
   SecurityHeadersMiddleware

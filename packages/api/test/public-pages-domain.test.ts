@@ -445,14 +445,63 @@ layer(
             },
           });
 
+          yield* clientA.organizations.updateBrandKit({
+            params: paramsA,
+            payload: {
+              brandKit: {
+                accentColor: "#d4380f",
+                backgroundColor: "#f4f4f5",
+                enforceBrandInCheck: true,
+                fontFamily: "system-sans",
+                footerAddress: null,
+                lockEmailStyleForMembers: false,
+                logoUrl: `/images/${orgAId}/img_01h455vb4pex5vsknk084sn02q`,
+                maxHtmlKilobytes: 102,
+                primaryColor: "#111113",
+                socialLinks: [],
+                textColor: "#18181b",
+              },
+            },
+          });
+
+          const uploadedLogoPath = `/images/${orgAId}/img_01h455vb4pex5vsknk084sn02q`;
+          const absoluteLogoUrl = `${PAGES_ORIGIN}${uploadedLogoPath}`;
+
           const contactA = yield* clientA.contacts.create({
             params: paramsA,
             payload: { email: "alpha-member@example.com" },
           });
 
+          yield* clientA.lists.addContacts({
+            params: { ...paramsA, listId: listA.id },
+            payload: { contactIds: [contactA.id] },
+          });
+
+          const campaignA = yield* clientA.campaigns.create({
+            params: paramsA,
+            payload: {
+              from: { email: "news@alpha.example", name: "Alpha" },
+              html: "<p>Hello</p>",
+              listIds: [listA.id],
+              providerConnectionId: null,
+              subject: "Alpha Issue",
+            },
+          });
+
           const prefTokenA = yield* tokens.sign(
             "preferences",
             `${orgAId}.${contactA.id}`
+          );
+
+          const unsubTokenA = yield* tokens.sign(
+            "unsubscribe",
+            `${orgAId}.${campaignA.id}.${contactA.id}`
+          );
+
+          const confirmTokenA = yield* tokens.sign(
+            "confirmation",
+            `${orgAId}.${listA.id}.${contactA.id}`,
+            { expiresAt: DateTime.add(DateTime.nowUnsafe(), { days: 7 }) }
           );
 
           const prefPageA = yield* fetchOnHost(
@@ -463,13 +512,73 @@ layer(
 
           assert.strictEqual(prefPageA.status, 200);
           assert.isNull(prefPageA.headers.get("set-cookie"));
+          assert.include(
+            prefPageA.headers.get("content-security-policy") ?? "",
+            `img-src 'self' ${PAGES_ORIGIN}`
+          );
 
           const prefHtmlA = yield* Effect.promise(() => prefPageA.text());
 
+          assert.include(prefHtmlA, `src="${absoluteLogoUrl}"`);
+          assert.notInclude(prefHtmlA, `src="${uploadedLogoPath}"`);
           assert.include(prefHtmlA, 'href="https://alpha.example/privacy"');
           assert.include(prefHtmlA, `href="${PAGES_ORIGIN}/legal/privacy"`);
           assert.notInclude(prefHtmlA, 'href="/legal/privacy"');
           assert.notInclude(prefHtmlA, 'href="/abuse"');
+
+          const unsubPageA = yield* fetchOnHost(
+            "pages.alpha.example",
+            "GET",
+            `/unsubscribe?token=${encodeURIComponent(unsubTokenA)}`
+          );
+
+          assert.strictEqual(unsubPageA.status, 200);
+          assert.include(
+            unsubPageA.headers.get("content-security-policy") ?? "",
+            `img-src 'self' ${PAGES_ORIGIN}`
+          );
+
+          const unsubHtmlA = yield* Effect.promise(() => unsubPageA.text());
+
+          assert.include(unsubHtmlA, `src="${absoluteLogoUrl}"`);
+          assert.notInclude(unsubHtmlA, `src="${uploadedLogoPath}"`);
+
+          const confirmPageA = yield* fetchOnHost(
+            "pages.alpha.example",
+            "GET",
+            `/confirm?token=${encodeURIComponent(confirmTokenA)}`
+          );
+
+          assert.strictEqual(confirmPageA.status, 200);
+          assert.include(
+            confirmPageA.headers.get("content-security-policy") ?? "",
+            `img-src 'self' ${PAGES_ORIGIN}`
+          );
+
+          const confirmHtmlA = yield* Effect.promise(() => confirmPageA.text());
+
+          assert.include(confirmHtmlA, `src="${absoluteLogoUrl}"`);
+          assert.notInclude(confirmHtmlA, `src="${uploadedLogoPath}"`);
+
+          assertTokenSafeNotFound(
+            yield* fetchOnHost("pages.alpha.example", "GET", uploadedLogoPath)
+          );
+
+          const prefPageDefaultHost = yield* fetchOnHost(
+            TRACKING_TARGET,
+            "GET",
+            `/preferences?token=${encodeURIComponent(prefTokenA)}`
+          );
+
+          assert.strictEqual(prefPageDefaultHost.status, 200);
+          assert.include(
+            prefPageDefaultHost.headers.get("content-security-policy") ?? "",
+            "img-src 'self';"
+          );
+          assert.include(
+            yield* Effect.promise(() => prefPageDefaultHost.text()),
+            `src="${uploadedLogoPath}"`
+          );
 
           yield* clientA.organizations.updateArchiveSettings({
             params: paramsA,

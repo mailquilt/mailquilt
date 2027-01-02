@@ -782,10 +782,22 @@ const lockSignupTargetLists = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
   slug: string,
-  selectedAdditionalListIds: readonly ListId[] | undefined
+  selectedAdditionalListIds: readonly ListId[] | undefined,
+  expectedListId?: ListId
 ) =>
   Effect.gen(function* lockPrimaryAndAdditionalLists() {
-    // WARNING: pin organization_id to orgTarget.organizationId so preloadedOrgKey always matches the transactional list's Organization even if another Organization concurrently claims the slug.
+    // WARNING: pin organization_id (and expectedListId when supplied) so preloadedOrgKey and the locked target List always match the loaded form even if the slug is reassigned across Lists or Organizations concurrently.
+    const listRefPredicates = [
+      eq(lists.organizationId, organizationId),
+      eq(lists.signupFormEnabled, true),
+      isNull(organizations.suspendedAt),
+      sql`lower(${lists.signupFormSlug}) = lower(${slug})`,
+    ];
+
+    if (expectedListId !== undefined) {
+      listRefPredicates.push(eq(lists.id, expectedListId));
+    }
+
     const [listRef] = yield* db
       .select({
         additionalListIds: lists.signupFormAdditionalListIds,
@@ -797,14 +809,7 @@ const lockSignupTargetLists = (
       })
       .from(lists)
       .innerJoin(organizations, eq(organizations.id, lists.organizationId))
-      .where(
-        and(
-          eq(lists.organizationId, organizationId),
-          eq(lists.signupFormEnabled, true),
-          isNull(organizations.suspendedAt),
-          sql`lower(${lists.signupFormSlug}) = lower(${slug})`
-        )
-      )
+      .where(and(...listRefPredicates))
       .pipe(Effect.orDie);
 
     if (listRef === undefined) {
@@ -1290,6 +1295,22 @@ export const SignupFormsLive = Layer.effect(
         extras
       ) =>
         Effect.gen(function* recordPublicSignupOuter() {
+          const orgTargetPredicates = [
+            eq(lists.signupFormEnabled, true),
+            isNull(organizations.suspendedAt),
+            sql`lower(${lists.signupFormSlug}) = lower(${slug})`,
+          ];
+
+          if (extras?.expectedOrganizationId !== undefined) {
+            orgTargetPredicates.push(
+              eq(lists.organizationId, extras.expectedOrganizationId)
+            );
+          }
+
+          if (extras?.expectedListId !== undefined) {
+            orgTargetPredicates.push(eq(lists.id, extras.expectedListId));
+          }
+
           const [orgTarget] = yield* db
             .select({ organizationId: lists.organizationId })
             .from(lists)
@@ -1297,41 +1318,37 @@ export const SignupFormsLive = Layer.effect(
               organizations,
               eq(organizations.id, lists.organizationId)
             )
-            .where(
-              and(
-                eq(lists.signupFormEnabled, true),
-                isNull(organizations.suspendedAt),
-                sql`lower(${lists.signupFormSlug}) = lower(${slug})`
-              )
-            )
+            .where(and(...orgTargetPredicates))
             .pipe(Effect.orDie);
 
           if (orgTarget === undefined) {
             return Option.none();
           }
 
+          const pinnedOrganizationId =
+            extras?.expectedOrganizationId ??
+            OrganizationIdSchema.make(orgTarget.organizationId);
+
           const preloadedOrgKey =
             yield* getOrCreateOrganizationSuppressionHashKey(
               db,
               cipher,
               random,
-              OrganizationIdSchema.make(orgTarget.organizationId)
+              pinnedOrganizationId
             );
 
           return yield* db
             .transaction(() =>
               Effect.gen(function* recordPublicSignup() {
                 const resolvedProof = proof ?? EMPTY_CONSENT_PROOF;
-
-                const organizationId = OrganizationIdSchema.make(
-                  orgTarget.organizationId
-                );
+                const organizationId = pinnedOrganizationId;
 
                 const locked = yield* lockSignupTargetLists(
                   db,
                   organizationId,
                   slug,
-                  extras?.selectedAdditionalListIds
+                  extras?.selectedAdditionalListIds,
+                  extras?.expectedListId
                 );
 
                 if (locked === null) {
