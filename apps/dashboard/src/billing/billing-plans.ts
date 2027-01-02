@@ -7,7 +7,6 @@ import {
 import type {
   BillingAccount,
   BillingInterval,
-  BillingStatus,
   Organization,
   Plan,
 } from "@repo/domain";
@@ -118,14 +117,6 @@ const PLAN_BY_ID: Record<Plan, PlanDefinition> = {
   starter: STARTER_PLAN,
 };
 
-const STATUS_LABELS: Record<BillingStatus, string> = {
-  active: "Active",
-  beta: "Beta",
-  past_due: "Past due",
-  read_only: "Read-only",
-  trialing: "Trial",
-};
-
 /** Returns the static pricing and inclusion metadata for a hosted Plan. */
 export const planDefinition = (plan: Plan) => PLAN_BY_ID[plan];
 
@@ -232,9 +223,6 @@ export const formatReadOnlyBannerCopy = (input: {
 /** Display label for a hosted billing cadence. */
 export const intervalLabel = (interval: BillingInterval) =>
   interval === "annual" ? "Annual" : "Monthly";
-
-/** Display label for a hosted billing status. */
-export const statusLabel = (status: BillingStatus) => STATUS_LABELS[status];
 
 /** Formats a USD amount with grouping commas, e.g. `"$2,490"`. */
 export const formatUsd = (amount: number) => `$${formatCount(amount)}`;

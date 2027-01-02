@@ -517,7 +517,7 @@ const makeRelayHarness = (options: HarnessOptions = {}) =>
       }),
       isOrganizationReadOnly: (orgId) =>
         Effect.succeed(billingReadOnlyOrgs.has(orgId)),
-      listAll: () => Effect.succeed([]),
+      listAll: () => Effect.die(new Error("unused")),
       organizationsHealthForCurrentBillingAccount: () =>
         Effect.succeed(Option.none()),
       planStatusForOrganization: () => Effect.succeed(Option.none()),

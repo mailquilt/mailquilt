@@ -1378,15 +1378,11 @@ describe("Instance settings", () => {
     });
     renderPage();
 
-    const smtpReadySection = await screen.findByRole("region", {
+    const smtpReady = await screen.findByRole("region", {
       name: "Instance readiness",
     });
 
-    const smtpText = smtpReadySection.textContent ?? "";
-    const smtpHasHost = /SMTP \(smtp\.example\.com\)/u.test(smtpText);
-
-    const localStorageDetail =
-      /Enabled via local disk storage\..*storage volume/u.test(smtpText);
+    const smtpText = smtpReady.textContent ?? "";
 
     cleanup();
 
@@ -1400,7 +1396,15 @@ describe("Instance settings", () => {
         socialProviders: { github: true, google: true },
         trackingCnameTarget: "track.mailquilt.app",
       }),
-      http.get("*/api/instance/billing-accounts", () => HttpResponse.json([]))
+      http.get("*/api/instance/billing-accounts", () =>
+        HttpResponse.json({
+          accounts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
     );
     answerSettings({ signUp: "open", systemMailer: SAVED });
     renderPage();
@@ -1410,9 +1414,10 @@ describe("Instance settings", () => {
     expect({
       hostedHasReadiness:
         screen.queryByRole("region", { name: "Instance readiness" }) !== null,
-      localStorageDetail,
+      localStorageDetail:
+        /Enabled via local disk storage\..*storage volume/u.test(smtpText),
       sesSnapshot,
-      smtpHasHost,
+      smtpHasHost: /SMTP \(smtp\.example\.com\)/u.test(smtpText),
       unconfiguredSnapshot,
     }).toStrictEqual({
       hostedHasReadiness: false,

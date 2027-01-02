@@ -549,7 +549,7 @@ export const TemplatesLive = Layer.effect(
                       eq(templates.id, id)
                     )
                   )
-                  .for("update")
+                  .for("no key update")
                   .limit(1)
                   .pipe(Effect.orDie);
 
@@ -704,7 +704,7 @@ export const TemplatesLive = Layer.effect(
                       eq(templates.id, templateId)
                     )
                   )
-                  .for("update")
+                  .for("no key update")
                   .limit(1)
                   .pipe(Effect.orDie);
 

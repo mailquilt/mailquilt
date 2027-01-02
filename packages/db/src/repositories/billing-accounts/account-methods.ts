@@ -6,6 +6,7 @@ import type {
   BillingAccounts,
   DueReadOnlyReminder,
   HighVolumeVerificationTransition,
+  InstanceBillingAccountFilter,
   PurgedBillingOrganization,
   SendVolumeGateMode,
 } from "@repo/core";
@@ -17,6 +18,7 @@ import {
   billingUsagePeriodFor,
   DEFAULT_SNOOZE_PRESETS_DAYS,
   HighVolumeVerificationRequired,
+  InstanceBillingAccountPage,
   newBillingAccountId,
   newMemberId,
   newOrganizationId,
@@ -44,12 +46,18 @@ import type {
   OrganizationId,
   UserId,
 } from "@repo/domain";
-import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Clock, DateTime, Effect, Option, pipe } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { deleteOrganizationRows } from "../../helpers/delete-organization-rows.ts";
+import { tombstoneOrganizationInTx } from "../../helpers/delete-organization-rows.ts";
+import { escapeLikePattern } from "../../helpers/like-pattern.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "../../helpers/newest-first-page.ts";
 import { evictOrganizationSuppressionHashKey } from "../../helpers/suppression-hash.ts";
 import {
   billingAccounts,
@@ -367,6 +375,85 @@ const evaluateSendVolumeLimits = (
   }
 
   return null;
+};
+
+const BILLING_STATUS_SEARCH_LABELS: readonly (readonly [
+  BillingStatus,
+  readonly string[],
+])[] = [
+  ["trialing", ["trial", "trialing"]],
+  ["beta", ["beta"]],
+  ["active", ["active"]],
+  ["past_due", ["past due", "past_due"]],
+  ["read_only", ["read-only", "read only", "read_only"]],
+];
+
+const buildInstanceBillingAccountFilterSql = (
+  filter: InstanceBillingAccountFilter | undefined
+) => {
+  const predicates: SQL[] = [];
+
+  if (filter?.status === "verification_requested") {
+    const pending = and(
+      isNotNull(billingAccounts.highVolumeVerificationRequestedAt),
+      isNull(billingAccounts.highVolumeVerifiedAt)
+    );
+
+    if (pending !== undefined) {
+      predicates.push(pending);
+    }
+  } else if (filter?.status !== undefined) {
+    predicates.push(eq(billingAccounts.status, filter.status));
+  }
+
+  const trimmed = filter?.q?.trim().toLowerCase() ?? "";
+
+  if (trimmed !== "") {
+    const pattern = `%${escapeLikePattern(trimmed)}%`;
+
+    const searchClauses: SQL[] = [
+      sql`lower(${billingAccounts.id}) like ${pattern} escape '\\'`,
+      sql`exists (
+        select 1
+        from ${users}
+        where ${users.id} = ${billingAccounts.ownerUserId}
+          and lower(${users.email}) like ${pattern} escape '\\'
+      )`,
+    ];
+
+    const matchedStatuses: BillingStatus[] = [];
+
+    for (const [status, labels] of BILLING_STATUS_SEARCH_LABELS) {
+      if (labels.some((label) => label.includes(trimmed))) {
+        matchedStatuses.push(status);
+      }
+    }
+
+    if (matchedStatuses.length > 0) {
+      searchClauses.push(
+        sql`${billingAccounts.status} = any(${sql.param(matchedStatuses)}::text[])`
+      );
+    }
+
+    if ("verification requested".includes(trimmed)) {
+      const pending = and(
+        isNotNull(billingAccounts.highVolumeVerificationRequestedAt),
+        isNull(billingAccounts.highVolumeVerifiedAt)
+      );
+
+      if (pending !== undefined) {
+        searchClauses.push(pending);
+      }
+    }
+
+    const combinedSearch = or(...searchClauses);
+
+    if (combinedSearch !== undefined) {
+      predicates.push(combinedSearch);
+    }
+  }
+
+  return predicates.length === 0 ? undefined : and(...predicates);
 };
 
 export const makeBillingAccountMethods = (deps: {
@@ -1021,7 +1108,7 @@ export const makeBillingAccountMethods = (deps: {
                       eq(billingAccounts.ownerUserId, input.ownerUserId)
                     )
                   )
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (existing === undefined) {
@@ -1353,113 +1440,160 @@ export const makeBillingAccountMethods = (deps: {
             Effect.catchTag("SqlError", Effect.die)
           ),
 
-      listAll: (now: DateTime.Utc) =>
+      listAll: (now: DateTime.Utc, filter?: InstanceBillingAccountFilter) =>
         Effect.gen(function* listAllBillingAccounts() {
           if (coalesceUsage) {
             yield* usageFlusher.flushPendingUsage;
           }
 
-          const rows = yield* db
-            .select({
-              account: billingAccounts,
-              ownerEmail: users.email,
+          const matching = buildInstanceBillingAccountFilterSql(filter);
+
+          return yield* withRepeatableReadReadOnly(db, () =>
+            Effect.gen(function* readBillingAccountsPage() {
+              const { items, next, previous, start, total, totalCapped } =
+                yield* newestFirstPage(db, {
+                  cursor: {
+                    after: filter?.after,
+                    before: filter?.before,
+                  },
+                  id: billingAccounts.id,
+                  matching,
+                  rows: (where, order, limit) =>
+                    db
+                      .select({
+                        account: billingAccounts,
+                        id: billingAccounts.id,
+                        ownerEmail: users.email,
+                      })
+                      .from(billingAccounts)
+                      .leftJoin(
+                        users,
+                        eq(users.id, billingAccounts.ownerUserId)
+                      )
+                      .where(where)
+                      .orderBy(order)
+                      .limit(limit),
+                  scope: sql`true`,
+                  table: billingAccounts,
+                });
+
+              if (items.length === 0) {
+                return new InstanceBillingAccountPage({
+                  accounts: [],
+                  next: null,
+                  previous: null,
+                  start,
+                  total,
+                  totalCapped,
+                });
+              }
+
+              const accountIds = items.map(({ account }) => account.id);
+
+              const countsResult = yield* db
+                .execute<{
+                  readonly billing_account_id: string;
+                  readonly count: number;
+                }>(sql`
+                  select billing_account_id, count(*)::int as count
+                  from organizations
+                  where billing_account_id = any(${sql.param(accountIds)}::text[])
+                  group by billing_account_id
+                `)
+                .pipe(Effect.orDie);
+
+              const countsByAccount = new Map<string, number>();
+
+              for (const row of countsResult.rows) {
+                countsByAccount.set(row.billing_account_id, row.count);
+              }
+
+              const periodPairs: {
+                readonly accountId: string;
+                readonly periodStart: Date;
+              }[] = [];
+
+              for (const { account } of items) {
+                const status = yield* decodeStatus(account.status).pipe(
+                  Effect.orDie
+                );
+
+                const period = billingUsagePeriodFor(
+                  {
+                    createdAt: account.createdAt,
+                    status,
+                    trialEndsAt: account.trialEndsAt,
+                  },
+                  now
+                );
+
+                periodPairs.push({
+                  accountId: account.id,
+                  periodStart: period.periodStart,
+                });
+              }
+
+              const pairPayload = JSON.stringify(
+                periodPairs.map((pair) => ({
+                  billing_account_id: pair.accountId,
+                  period_start: pair.periodStart.toISOString(),
+                }))
+              );
+
+              const usageResult = yield* db
+                .execute<{
+                  readonly billing_account_id: string;
+                  readonly total: string | number | null;
+                }>(sql`
+                  select
+                    bup.billing_account_id,
+                    coalesce(sum(bup.sent_count), 0)::bigint as total
+                  from billing_usage_periods as bup
+                  inner join jsonb_to_recordset(${pairPayload}::jsonb) as x(
+                    billing_account_id text,
+                    period_start text
+                  )
+                    on bup.billing_account_id = x.billing_account_id
+                   and bup.period_start = x.period_start::timestamptz
+                  group by bup.billing_account_id
+                `)
+                .pipe(Effect.orDie);
+
+              const sentByAccount = new Map<string, number>();
+
+              for (const row of usageResult.rows) {
+                sentByAccount.set(
+                  row.billing_account_id,
+                  toSafeCount(row.total)
+                );
+              }
+
+              const accounts = yield* pipe(
+                items,
+                Effect.forEach(({ account, ownerEmail }) =>
+                  decodeInstanceRow(
+                    account,
+                    countsByAccount.get(account.id) ?? 0,
+                    ownerEmail,
+                    sentByAccount.get(account.id) ?? 0
+                  )
+                ),
+                Effect.orDie
+              );
+
+              return new InstanceBillingAccountPage({
+                accounts,
+                next: next === null ? null : BillingAccountIdSchema.make(next),
+                previous:
+                  previous === null
+                    ? null
+                    : BillingAccountIdSchema.make(previous),
+                start,
+                total,
+                totalCapped,
+              });
             })
-            .from(billingAccounts)
-            .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
-            .orderBy(desc(billingAccounts.createdAt), desc(billingAccounts.id))
-            .pipe(Effect.orDie);
-
-          if (rows.length === 0) {
-            return [];
-          }
-
-          const countsResult = yield* db
-            .execute<{
-              readonly billing_account_id: string;
-              readonly count: number;
-            }>(sql`
-            select billing_account_id, count(*)::int as count
-            from organizations
-            where billing_account_id is not null
-            group by billing_account_id
-          `)
-            .pipe(Effect.orDie);
-
-          const countsByAccount = new Map<string, number>();
-
-          for (const row of countsResult.rows) {
-            countsByAccount.set(row.billing_account_id, row.count);
-          }
-
-          const periodPairs: {
-            readonly accountId: string;
-            readonly periodStart: Date;
-          }[] = [];
-
-          for (const { account } of rows) {
-            const status = yield* decodeStatus(account.status).pipe(
-              Effect.orDie
-            );
-
-            const period = billingUsagePeriodFor(
-              {
-                createdAt: account.createdAt,
-                status,
-                trialEndsAt: account.trialEndsAt,
-              },
-              now
-            );
-
-            periodPairs.push({
-              accountId: account.id,
-              periodStart: period.periodStart,
-            });
-          }
-
-          const pairPayload = JSON.stringify(
-            periodPairs.map((pair) => ({
-              billing_account_id: pair.accountId,
-              period_start: pair.periodStart.toISOString(),
-            }))
-          );
-
-          const usageResult = yield* db
-            .execute<{
-              readonly billing_account_id: string;
-              readonly total: string | number | null;
-            }>(sql`
-            select
-              bup.billing_account_id,
-              coalesce(sum(bup.sent_count), 0)::bigint as total
-            from billing_usage_periods as bup
-            inner join jsonb_to_recordset(${pairPayload}::jsonb) as x(
-              billing_account_id text,
-              period_start text
-            )
-              on bup.billing_account_id = x.billing_account_id
-             and bup.period_start = x.period_start::timestamptz
-            group by bup.billing_account_id
-          `)
-            .pipe(Effect.orDie);
-
-          const sentByAccount = new Map<string, number>();
-
-          for (const row of usageResult.rows) {
-            sentByAccount.set(row.billing_account_id, toSafeCount(row.total));
-          }
-
-          return yield* pipe(
-            rows,
-            Effect.forEach(({ account, ownerEmail }) =>
-              decodeInstanceRow(
-                account,
-                countsByAccount.get(account.id) ?? 0,
-                ownerEmail,
-                sentByAccount.get(account.id) ?? 0
-              )
-            ),
-            Effect.orDie
-          );
+          ).pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       setBeta: (billingAccountId, input, now) =>
@@ -1846,7 +1980,7 @@ export const makeBillingAccountMethods = (deps: {
           )
           .pipe(Effect.orDie),
 
-      purgeExpiredOrganizations: (now: DateTime.Utc) =>
+      purgeExpiredOrganizations: (now: DateTime.Utc, enqueuePurge) =>
         Effect.gen(function* purgeExpired() {
           const nowDate = DateTime.toDateUtc(now);
 
@@ -1863,10 +1997,12 @@ export const makeBillingAccountMethods = (deps: {
             .where(
               and(
                 eq(billingAccounts.status, "read_only"),
-                lte(billingAccounts.deleteAfter, nowDate)
+                lte(billingAccounts.deleteAfter, nowDate),
+                isNull(organizations.deletingAt)
               )
             )
             .orderBy(asc(organizations.id))
+            .limit(100)
             .pipe(Effect.orDie);
 
           const purged: PurgedBillingOrganization[] = [];
@@ -1894,7 +2030,7 @@ export const makeBillingAccountMethods = (deps: {
                         lte(billingAccounts.deleteAfter, nowDate)
                       )
                     )
-                    .for("update")
+                    .for("no key update")
                     .pipe(Effect.orDie);
 
                   if (dueAccount === undefined) {
@@ -1907,22 +2043,24 @@ export const makeBillingAccountMethods = (deps: {
                     .where(
                       and(
                         eq(organizations.id, organizationId),
-                        eq(organizations.billingAccountId, billingAccountId)
+                        eq(organizations.billingAccountId, billingAccountId),
+                        isNull(organizations.deletingAt)
                       )
                     )
-                    .for("update")
+                    .for("no key update")
                     .pipe(Effect.orDie);
 
                   if (stillDue === undefined) {
                     return Option.none<readonly string[]>();
                   }
 
-                  const imageKeys = yield* deleteOrganizationRows(
-                    db,
-                    organizationId
-                  );
+                  yield* tombstoneOrganizationInTx(db, organizationId);
 
-                  return Option.some<readonly string[]>(imageKeys);
+                  if (enqueuePurge !== undefined) {
+                    yield* enqueuePurge(organizationId);
+                  }
+
+                  return Option.some<readonly string[]>([]);
                 })
               )
               .pipe(Effect.orDie);

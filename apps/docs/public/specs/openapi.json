@@ -52593,7 +52593,58 @@
       "get": {
         "tags": ["instance"],
         "operationId": "instance.listBillingAccounts",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Forward pagination cursor (last item ID from the previous page); returns the next page of older records. Cannot be combined with `before`.",
+            "example": "bac_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false,
+            "description": "Backward pagination cursor (first item ID from the current page); returns the previous page of newer records. Cannot be combined with `after`.",
+            "example": "bac_01h455vb4pex5vsknk084sn02q"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "description": "Case-insensitive substring search matching owner email, Billing Account ID (`bac_…`), or billing status label.",
+            "example": "maya@northstar.studio"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trialing",
+                "beta",
+                "active",
+                "past_due",
+                "read_only",
+                "verification_requested"
+              ]
+            },
+            "required": false,
+            "description": "Optional lifecycle status filter (`trialing`, `beta`, `active`, `past_due`, `read_only`, or `verification_requested`).",
+            "example": "verification_requested"
+          }
+        ],
         "security": [
           {
             "cookieAuth": []
@@ -52601,14 +52652,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "InstanceBillingAccountPage",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/InstanceBillingAccountEncoded"
-                  }
+                  "$ref": "#/components/schemas/InstanceBillingAccountPageEncoded"
                 }
               }
             }
@@ -52674,8 +52722,8 @@
             }
           }
         },
-        "summary": "List all Billing Accounts",
-        "description": "Lists every hosted Billing Account on this install for instance-admin oversight.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "summary": "List Billing Accounts",
+        "description": "Returns one cursor-paginated page of hosted Billing Accounts on this install, newest first by ID, with optional status and substring search filters (instance admin only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/instance/billing-accounts/{billingAccountId}/beta": {
@@ -53303,6 +53351,55 @@
         ],
         "additionalProperties": false,
         "description": "Instance Billing Account schema."
+      },
+      "InstanceBillingAccountPageEncoded": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstanceBillingAccountEncoded"
+            }
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
+          }
+        },
+        "required": ["accounts", "next", "previous", "start", "total"],
+        "additionalProperties": false,
+        "description": "Cursor-paginated page of Instance Billing Account records with next/previous pagination cursors."
       },
       "OrganizationNotFoundEncoded": {
         "type": "object",

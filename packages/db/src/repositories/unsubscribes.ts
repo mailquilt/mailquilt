@@ -11,11 +11,11 @@ import type {
   OrganizationId,
   StepId,
 } from "@repo/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
-import { contactConsentEvents, contacts } from "../schema.ts";
+import { contactConsentEvents, contacts, organizations } from "../schema.ts";
 
 const BrandLogoJsonSchema = Schema.Struct({
   logoUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -259,7 +259,21 @@ export const UnsubscribesLive = Layer.effect(
         where ar.organization_id = ${organization}
           and ar.id = ${runId}
           and ar.contact_id = ${contactId}
+          and o.deleting_at is null
       `);
+
+    const isOrganizationNotDeleting = (organization: OrganizationId) =>
+      db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(
+          and(
+            eq(organizations.id, organization),
+            isNull(organizations.deletingAt)
+          )
+        )
+        .limit(1)
+        .pipe(Effect.map((rows) => rows.length > 0));
 
     return {
       unsubscriptionOf: (campaignId, contactId) =>
@@ -311,7 +325,9 @@ export const UnsubscribesLive = Layer.effect(
             from campaigns cmp
             join organizations o on o.id = cmp.organization_id
             join contacts c on c.organization_id = cmp.organization_id and c.id = ${contactId}
-            where cmp.organization_id = ${organization} and cmp.id = ${campaignId}
+            where cmp.organization_id = ${organization}
+              and cmp.id = ${campaignId}
+              and o.deleting_at is null
           `);
 
           return Option.map(Option.fromNullishOr(rows[0]), (row) => ({
@@ -344,6 +360,10 @@ export const UnsubscribesLive = Layer.effect(
               const organization = yield* currentOrganizationId;
               const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
               const source = options?.source ?? "unsubscribe-link";
+
+              if (!(yield* isOrganizationNotDeleting(organization))) {
+                return { found: false } as const;
+              }
 
               // WARNING: lock the Contact row first to preserve contacts -> campaign_recipients lock order and verify existence without a redundant pre-read.
               const [contact] = yield* db
@@ -422,6 +442,10 @@ export const UnsubscribesLive = Layer.effect(
               const organization = yield* currentOrganizationId;
               const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
               const source = options?.source ?? "unsubscribe-link";
+
+              if (!(yield* isOrganizationNotDeleting(organization))) {
+                return { found: false } as const;
+              }
 
               // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
               const [contact] = yield* db
@@ -599,6 +623,10 @@ export const UnsubscribesLive = Layer.effect(
               const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
               const source = options?.source ?? "unsubscribe-link";
 
+              if (!(yield* isOrganizationNotDeleting(organization))) {
+                return { found: false } as const;
+              }
+
               // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks.
               const [contact] = yield* db
                 .select({ email: contacts.email, id: contacts.id })
@@ -720,6 +748,10 @@ export const UnsubscribesLive = Layer.effect(
               const organization = yield* currentOrganizationId;
               const proof = options?.proof ?? EMPTY_CONSENT_PROOF;
               const source = options?.source ?? "unsubscribe-link";
+
+              if (!(yield* isOrganizationNotDeleting(organization))) {
+                return { found: false } as const;
+              }
 
               // WARNING: lock the Contact row first to preserve contacts -> automation_deliveries lock order and verify existence without a redundant pre-read.
               const [contact] = yield* db

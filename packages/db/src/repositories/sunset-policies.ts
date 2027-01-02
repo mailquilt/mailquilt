@@ -42,7 +42,7 @@ import {
   TagIdSchema,
   TagNotFound,
 } from "@repo/domain";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
@@ -1309,9 +1309,19 @@ export const SunsetPoliciesLive = Layer.effect(
           })
         ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      listEnabledOrganizationIds: () =>
+      listEnabledOrganizationIds: (options) =>
         Effect.gen(function* queryEnabledOrgs() {
-          const rows = yield* db
+          const conditions = [
+            eq(sunsetPolicies.enabled, true),
+            sql`${organizations.suspendedAt} is null`,
+            organizationNotBillingReadOnlyWhere(),
+          ];
+
+          if (options?.after !== undefined) {
+            conditions.push(gt(sunsetPolicies.organizationId, options.after));
+          }
+
+          const baseQuery = db
             .select({ organizationId: sunsetPolicies.organizationId })
             .from(sunsetPolicies)
             .innerJoin(
@@ -1322,15 +1332,13 @@ export const SunsetPoliciesLive = Layer.effect(
               billingAccounts,
               eq(billingAccounts.id, organizations.billingAccountId)
             )
-            .where(
-              and(
-                eq(sunsetPolicies.enabled, true),
-                sql`${organizations.suspendedAt} is null`,
-                organizationNotBillingReadOnlyWhere()
-              )
-            )
-            .orderBy(sunsetPolicies.organizationId)
-            .pipe(Effect.orDie);
+            .where(and(...conditions))
+            .orderBy(asc(sunsetPolicies.organizationId));
+
+          const rows =
+            options?.limit === undefined
+              ? yield* baseQuery.pipe(Effect.orDie)
+              : yield* baseQuery.limit(options.limit).pipe(Effect.orDie);
 
           return rows.map((row) =>
             OrganizationIdSchema.make(row.organizationId)

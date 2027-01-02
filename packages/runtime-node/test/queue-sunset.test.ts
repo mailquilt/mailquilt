@@ -26,6 +26,7 @@ import {
   ProviderSetupSessions,
   PublicPagesUrl,
   PublicUrl,
+  PurgeOrganization,
   Queue,
   RunSunsetPolicyForOrganization,
   Scheduler,
@@ -52,6 +53,7 @@ import {
   Boss,
   makeQueueWorkersLive,
   PgBossQueueLive,
+  PURGE_ORGANIZATION_QUEUE,
   RUN_SUNSET_POLICIES_QUEUE,
   RUN_SUNSET_POLICY_ORG_QUEUE,
 } from "../src/queue.ts";
@@ -170,6 +172,61 @@ describe("Sunset queue fan-out and failure propagation", () => {
             },
             group: { id: ORG_B },
             singletonKey: ORG_B,
+          },
+        ]);
+      })
+  );
+
+  vitestIt.effect(
+    "routes PurgeOrganization to purge-organization with organizationId singletonKey",
+    () =>
+      Effect.gen(function* verifiesPurgeOrgRouting() {
+        const inserted: {
+          readonly jobs: unknown[];
+          readonly queue: string;
+        }[] = [];
+
+        const fakeBoss = Layer.succeed(Boss, {
+          insert: (queue, jobs) => {
+            inserted.push({ jobs, queue });
+
+            return Promise.resolve(null);
+          },
+          offWork: () => Promise.resolve(),
+          schedule: () => Promise.resolve(),
+          upsert: () => Promise.resolve({ inserted: 0, jobs: [], updated: 0 }),
+          // SAFETY: this routing test only exercises `boss.insert` and never invokes `boss.work`.
+          work: (() => Promise.resolve("worker-id")) as PgBoss["work"],
+        });
+
+        // SAFETY: fakeBoss intercepts boss.insert without invoking the underlying SqlClient.
+        const fakeSql = Layer.succeed(
+          SqlClient.SqlClient,
+          {} as SqlClient.SqlClient
+        );
+
+        yield* Effect.gen(function* enqueuePurgeJobs() {
+          const queue = yield* Queue;
+
+          yield* queue.enqueue([
+            new PurgeOrganization({ organizationId: ORG_A }),
+          ]);
+        }).pipe(
+          Effect.provide(
+            PgBossQueueLive.pipe(Layer.provide(Layer.merge(fakeBoss, fakeSql)))
+          )
+        );
+
+        assert.strictEqual(inserted.length, 1);
+        assert.strictEqual(inserted[0]?.queue, PURGE_ORGANIZATION_QUEUE);
+        assert.deepStrictEqual(inserted[0]?.jobs, [
+          {
+            data: {
+              _tag: "PurgeOrganization",
+              organizationId: ORG_A,
+            },
+            group: { id: ORG_A },
+            singletonKey: ORG_A,
           },
         ]);
       })

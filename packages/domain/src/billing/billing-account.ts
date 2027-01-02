@@ -5,6 +5,7 @@ import {
   OrganizationIdSchema,
   UserIdSchema,
 } from "../ids.ts";
+import { Count } from "../shared/count.ts";
 import {
   BetaMonthlyLimit,
   BillingIntervalSchema,
@@ -110,6 +111,36 @@ export class InstanceBillingAccount extends Schema.Class<InstanceBillingAccount>
   trialEndsAt: Schema.NullOr(Schema.DateTimeUtc),
   trialExtendedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
+}) {}
+
+/** Filter options for listing hosted Billing Accounts in Instance Settings. */
+export const InstanceBillingAccountStatusFilterSchema = Schema.Literals([
+  "trialing",
+  "beta",
+  "active",
+  "past_due",
+  "read_only",
+  "verification_requested",
+]);
+
+export type InstanceBillingAccountStatusFilter =
+  typeof InstanceBillingAccountStatusFilterSchema.Type;
+
+/**
+ * One cursor-paginated page of hosted Billing Accounts, newest first by ID
+ * (ADR 0008). `total` counts matching accounts up to `PAGE_TOTAL_CAP`
+ * (setting `totalCapped: true` when more match), and `start` is how many come
+ * before this page.
+ */
+export class InstanceBillingAccountPage extends Schema.Class<InstanceBillingAccountPage>(
+  "InstanceBillingAccountPage"
+)({
+  accounts: Schema.Array(InstanceBillingAccount),
+  next: Schema.NullOr(BillingAccountIdSchema),
+  previous: Schema.NullOr(BillingAccountIdSchema),
+  start: Count,
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** Current billing-period send-volume usage summary for a hosted Organization. */

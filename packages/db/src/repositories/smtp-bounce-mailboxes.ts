@@ -211,12 +211,16 @@ export const SmtpBounceMailboxesLive = Layer.effect(
                 isNotNull(smtpBounceMailboxes.nextPollAt)
               );
             } else {
-              const afterDate = DateTime.toDate(after.nextPollAt);
+              const afterTimestamp =
+                after.nextPollAtText !== undefined &&
+                after.nextPollAtText !== null
+                  ? sql`${after.nextPollAtText}::timestamptz`
+                  : sql`${DateTime.formatIso(after.nextPollAt)}::timestamptz`;
 
               cursorCondition = or(
-                gt(smtpBounceMailboxes.nextPollAt, afterDate),
+                sql`${smtpBounceMailboxes.nextPollAt} > ${afterTimestamp}`,
                 and(
-                  eq(smtpBounceMailboxes.nextPollAt, afterDate),
+                  sql`${smtpBounceMailboxes.nextPollAt} = ${afterTimestamp}`,
                   gt(
                     smtpBounceMailboxes.providerConnectionId,
                     after.providerConnectionId
@@ -229,6 +233,9 @@ export const SmtpBounceMailboxesLive = Layer.effect(
           const rows = yield* db
             .select({
               nextPollAt: smtpBounceMailboxes.nextPollAt,
+              nextPollAtText: sql<
+                string | null
+              >`${smtpBounceMailboxes.nextPollAt}::text`,
               organizationId: smtpBounceMailboxes.organizationId,
               providerConnectionId: smtpBounceMailboxes.providerConnectionId,
             })
@@ -264,6 +271,7 @@ export const SmtpBounceMailboxesLive = Layer.effect(
               row.nextPollAt === null
                 ? null
                 : DateTime.fromDateUnsafe(row.nextPollAt),
+            nextPollAtText: row.nextPollAtText,
             organizationId: OrganizationIdSchema.make(row.organizationId),
             providerConnectionId: ProviderConnectionIdSchema.make(
               row.providerConnectionId

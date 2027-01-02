@@ -50,6 +50,8 @@ const TRIAL_ENDING_DAY_13_REMAINING_MS = 2 * DAY_MS;
 
 const CLAIM_BATCH_CHUNK_SIZE = 1000;
 
+const CLAIM_SWEEP_LIMIT = 1000;
+
 const subtractDuration = (now: DateTime.Utc, duration: Duration.Duration) =>
   DateTime.toDateUtc(DateTime.subtractDuration(now, duration));
 
@@ -167,7 +169,7 @@ export const OnboardingEmailsLive = Layer.effect(
             )
             .where(
               and(
-                inArray(members.organizationId, [...orgIds]),
+                sql`${members.organizationId} = any(${sql.param([...orgIds])}::text[])`,
                 inArray(members.role, ["owner", "admin"]),
                 eq(users.emailVerified, true)
               )
@@ -239,6 +241,7 @@ export const OnboardingEmailsLive = Layer.effect(
                     eq(users.instanceAdmin, false),
                     lte(users.createdAt, maxCreatedAt),
                     gte(users.createdAt, minCreatedAt),
+                    sql`coalesce(${onboardingEmailPreferences.enabled}, true) = true`,
                     sql`not exists (
                       select 1 from members
                       where members.user_id = ${users.id}
@@ -253,10 +256,17 @@ export const OnboardingEmailsLive = Layer.effect(
                         and invitations.accepted_at is null
                         and invitations.revoked_at is null
                         and invitations.expires_at > ${nowDate}
+                    )`,
+                    sql`not exists (
+                      select 1 from onboarding_lifecycle_emails ole
+                      where ole.user_id = ${users.id}
+                        and ole.email_kind = 'stalled_no_org'
+                        and ole.scope_id = ''
                     )`
                   )
                 )
                 .orderBy(asc(users.createdAt), asc(users.id))
+                .limit(CLAIM_SWEEP_LIMIT)
                 .pipe(Effect.orDie);
 
               const eligible = candidates.filter(
@@ -345,10 +355,26 @@ export const OnboardingEmailsLive = Layer.effect(
                       select 1 from billing_usage_periods bup
                       where bup.organization_id = ${organizations.id}
                         and bup.sent_count > 0
+                    )`,
+                    sql`exists (
+                      select 1 from members m
+                      inner join users u on u.id = m.user_id
+                      left join onboarding_email_preferences p on p.user_id = u.id
+                      where m.organization_id = ${organizations.id}
+                        and m.role in ('owner', 'admin')
+                        and u.email_verified = true
+                        and coalesce(p.enabled, true) = true
+                        and not exists (
+                          select 1 from onboarding_lifecycle_emails ole
+                          where ole.user_id = u.id
+                            and ole.email_kind = 'stalled_first_send'
+                            and ole.scope_id = ${organizations.id}
+                        )
                     )`
                   )
                 )
                 .orderBy(asc(organizations.createdAt), asc(organizations.id))
+                .limit(CLAIM_SWEEP_LIMIT)
                 .pipe(Effect.orDie);
 
               const adminsByOrg = yield* loadEligibleOrgAdmins(
@@ -449,7 +475,23 @@ export const OnboardingEmailsLive = Layer.effect(
                           and sd.last_check->>'status' in ('ready', 'warning')
                       )
                     )
+                    and exists (
+                      select 1 from members m
+                      inner join users u on u.id = m.user_id
+                      left join onboarding_email_preferences p on p.user_id = u.id
+                      where m.organization_id = o.id
+                        and m.role in ('owner', 'admin')
+                        and u.email_verified = true
+                        and coalesce(p.enabled, true) = true
+                        and not exists (
+                          select 1 from onboarding_lifecycle_emails ole
+                          where ole.user_id = u.id
+                            and ole.email_kind = 'stalled_setup'
+                            and ole.scope_id = o.id
+                        )
+                    )
                   order by o.created_at asc, o.id asc
+                  limit ${CLAIM_SWEEP_LIMIT}
                 `)
                 .pipe(Effect.orDie);
 
@@ -516,6 +558,10 @@ export const OnboardingEmailsLive = Layer.effect(
                 nowMillis + TRIAL_ENDING_DAY_10_REMAINING_MS
               );
 
+              const day13Cutoff = new Date(
+                nowMillis + TRIAL_ENDING_DAY_13_REMAINING_MS
+              );
+
               const accounts = yield* db
                 .select({
                   id: billingAccounts.id,
@@ -532,6 +578,26 @@ export const OnboardingEmailsLive = Layer.effect(
                       select 1 from organizations o
                       where o.billing_account_id = ${billingAccounts.id}
                         and o.suspended_at is null
+                    )`,
+                    sql`not exists (
+                      select 1 from onboarding_lifecycle_emails ole
+                      where ole.scope_id = ${billingAccounts.id}
+                        and ole.email_kind = case
+                          when ${billingAccounts.trialEndsAt} <= ${day13Cutoff}
+                            then 'trial_ending_day_13'
+                          else 'trial_ending_day_10'
+                        end
+                    )`,
+                    sql`(
+                      ${billingAccounts.ownerUserId} is null
+                      or exists (
+                        select 1 from users u
+                        left join onboarding_email_preferences p
+                          on p.user_id = u.id
+                        where u.id = ${billingAccounts.ownerUserId}
+                          and u.email_verified = true
+                          and coalesce(p.enabled, true) = true
+                      )
                     )`
                   )
                 )
@@ -539,6 +605,7 @@ export const OnboardingEmailsLive = Layer.effect(
                   asc(billingAccounts.trialEndsAt),
                   asc(billingAccounts.id)
                 )
+                .limit(CLAIM_SWEEP_LIMIT)
                 .pipe(Effect.orDie);
 
               if (accounts.length === 0) {
@@ -574,7 +641,7 @@ export const OnboardingEmailsLive = Layer.effect(
                       )
                       .where(
                         and(
-                          inArray(users.id, primaryOwnerIds),
+                          sql`${users.id} = any(${sql.param(primaryOwnerIds)}::text[])`,
                           eq(users.emailVerified, true)
                         )
                       )
@@ -606,10 +673,7 @@ export const OnboardingEmailsLive = Layer.effect(
                       )
                       .where(
                         and(
-                          inArray(
-                            organizations.billingAccountId,
-                            fallbackAccountIds
-                          ),
+                          sql`${organizations.billingAccountId} = any(${sql.param(fallbackAccountIds)}::text[])`,
                           isNull(organizations.suspendedAt),
                           eq(members.role, "owner"),
                           eq(users.emailVerified, true)
@@ -752,10 +816,18 @@ export const OnboardingEmailsLive = Layer.effect(
                   and(
                     eq(users.emailVerified, true),
                     eq(users.instanceAdmin, false),
-                    gte(users.createdAt, since)
+                    gte(users.createdAt, since),
+                    sql`coalesce(${onboardingEmailPreferences.enabled}, true) = true`,
+                    sql`not exists (
+                      select 1 from onboarding_lifecycle_emails ole
+                      where ole.user_id = ${users.id}
+                        and ole.email_kind = 'welcome'
+                        and ole.scope_id = ''
+                    )`
                   )
                 )
                 .orderBy(asc(users.createdAt), asc(users.id))
+                .limit(CLAIM_SWEEP_LIMIT)
                 .pipe(Effect.orDie);
 
               const eligible = candidates.filter(

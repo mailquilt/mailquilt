@@ -583,6 +583,8 @@ layer(TestApp, { timeout: "2 minutes" })(
             params: orgA.params,
           });
 
+          yield* TestClock.withLive(worker.deliverAll);
+
           const remainingRows = yield* sql<{ readonly id: string }>`
             select id
             from integrations

@@ -24,12 +24,14 @@ export type SesHealthAlertKey = "PROBATION" | "SHUTDOWN" | "SENDING_DISABLED";
 /** Keyset cursor for paginating active SES connections due for health polling. */
 export interface DueSesHealthPollCursor {
   readonly healthCheckedAt: DateTime.Utc | null;
+  readonly healthCheckedAtText?: string | null;
   readonly providerConnectionId: ProviderConnectionId;
 }
 
 /** One SES connection reference due for an hourly `GetAccount` health check. */
 export interface DueSesHealthPoll {
   readonly healthCheckedAt: DateTime.Utc | null;
+  readonly healthCheckedAtText?: string | null;
   readonly organizationId: OrganizationId;
   readonly providerConnectionId: ProviderConnectionId;
 }
@@ -308,6 +310,7 @@ export const dispatchDueSesHealthPolls = Effect.gen(
     const queue = yield* Queue;
     const now = yield* DateTime.now;
     const cutoff = DateTime.subtractDuration(now, SES_HEALTH_POLL_STALE_AFTER);
+    const seen = new Set<ProviderConnectionId>();
     let dispatched = 0;
     let cursor: DueSesHealthPollCursor | undefined;
 
@@ -325,8 +328,21 @@ export const dispatchDueSesHealthPolls = Effect.gen(
         break;
       }
 
+      const fresh: DueSesHealthPoll[] = [];
+
+      for (const entry of due) {
+        if (!seen.has(entry.providerConnectionId)) {
+          seen.add(entry.providerConnectionId);
+          fresh.push(entry);
+        }
+      }
+
+      if (fresh.length === 0) {
+        break;
+      }
+
       yield* queue.enqueue(
-        due.map(
+        fresh.map(
           (entry) =>
             new PollSesAccountHealth({
               organizationId: entry.organizationId,
@@ -335,7 +351,7 @@ export const dispatchDueSesHealthPolls = Effect.gen(
         )
       );
 
-      dispatched += due.length;
+      dispatched += fresh.length;
 
       if (due.length < limit) {
         break;
@@ -347,10 +363,17 @@ export const dispatchDueSesHealthPolls = Effect.gen(
         break;
       }
 
-      cursor = {
-        healthCheckedAt: last.healthCheckedAt,
-        providerConnectionId: last.providerConnectionId,
-      };
+      cursor =
+        last.healthCheckedAtText === undefined
+          ? {
+              healthCheckedAt: last.healthCheckedAt,
+              providerConnectionId: last.providerConnectionId,
+            }
+          : {
+              healthCheckedAt: last.healthCheckedAt,
+              healthCheckedAtText: last.healthCheckedAtText,
+              providerConnectionId: last.providerConnectionId,
+            };
     }
 
     return dispatched;

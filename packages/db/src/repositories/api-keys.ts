@@ -339,7 +339,11 @@ const makeApiKeysLive = (options?: {
                 eq(billingAccounts.id, organizations.billingAccountId)
               )
               .where(
-                and(eq(apiKeys.tokenHash, tokenHash), isNull(apiKeys.revokedAt))
+                and(
+                  eq(apiKeys.tokenHash, tokenHash),
+                  isNull(apiKeys.revokedAt),
+                  isNull(organizations.deletingAt)
+                )
               )
               .limit(1)
               .pipe(Effect.orDie);

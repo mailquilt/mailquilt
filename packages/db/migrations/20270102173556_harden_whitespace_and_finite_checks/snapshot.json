@@ -1,0 +1,152 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ce3d53dd-e9c2-4f63-94ab-b9f39122e02f",
+  "prevIds": ["f2171f5b-85af-4fa0-8546-4cae9c608b6f"],
+  "footprints": [
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_field_values"],
+      "writes": [
+        "s|ck|public.contact_field_values.contact_field_values_number_finite_check",
+        "n|ck|public.contact_field_values.contact_field_values_number_finite_check",
+        "e|ck|public.contact_field_values.contact_field_values_number_finite_check",
+        "n|con|public.contact_field_values.contact_field_values_number_finite_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_field_values",
+        "n|sch|public",
+        "n|col|public.contact_field_values.value_number"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "tags"],
+      "writes": ["s|ck|public.tags.tags_name_trimmed_check"],
+      "reads": [
+        "n|tbl|public.tags",
+        "n|sch|public",
+        "n|col|public.tags.name",
+        "e|col|public.tags.name"
+      ],
+      "sqlHash": "84c2ff00ebd2a5c0"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_pause_detail_pair_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.pause_reason",
+        "n|col|public.campaigns.pause_detail",
+        "e|col|public.campaigns.pause_reason",
+        "e|col|public.campaigns.pause_detail"
+      ],
+      "sqlHash": "4c8bcc9b0cce834a"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "segments"],
+      "writes": ["s|ck|public.segments.segments_name_trimmed_check"],
+      "reads": [
+        "n|tbl|public.segments",
+        "n|sch|public",
+        "n|col|public.segments.name",
+        "e|col|public.segments.name"
+      ],
+      "sqlHash": "2767032cd25ff5bd"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "automations"],
+      "writes": ["s|ck|public.automations.automations_name_trimmed_check"],
+      "reads": [
+        "n|tbl|public.automations",
+        "n|sch|public",
+        "n|col|public.automations.name",
+        "e|col|public.automations.name"
+      ],
+      "sqlHash": "2ff405d7855ee55f"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "template_versions"],
+      "writes": ["s|ck|public.template_versions.template_versions_note_check"],
+      "reads": [
+        "n|tbl|public.template_versions",
+        "n|sch|public",
+        "n|col|public.template_versions.note",
+        "e|col|public.template_versions.note"
+      ],
+      "sqlHash": "111eaf0df9d7762d"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "content_blocks"],
+      "writes": ["s|ck|public.content_blocks.content_blocks_name_check"],
+      "reads": [
+        "n|tbl|public.content_blocks",
+        "n|sch|public",
+        "n|col|public.content_blocks.name",
+        "e|col|public.content_blocks.name"
+      ],
+      "sqlHash": "05799565c9392af2"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_field_values",
+        "name": "contact_field_values_number_finite_check",
+        "value": "\"value_number\" is null or (\"value_number\" <> 'NaN'::double precision and \"value_number\" <> 'Infinity'::double precision and \"value_number\" <> '-Infinity'::double precision)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"tags\",\"tags_name_trimmed_check\"]",
+      "set": {
+        "value": "\"name\" = btrim(\"name\", E' \\t\\r\\n')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_pause_detail_pair_check\"]",
+      "set": {
+        "value": "coalesce(\"pause_reason\" in ('complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled'), false) = (\"pause_detail\" is not null) and (\"pause_detail\" is null or btrim(\"pause_detail\", E' \\t\\r\\n') <> '')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"segments\",\"segments_name_trimmed_check\"]",
+      "set": {
+        "value": "\"name\" = btrim(\"name\", E' \\t\\r\\n')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"automations\",\"automations_name_trimmed_check\"]",
+      "set": {
+        "value": "\"name\" = btrim(\"name\", E' \\t\\r\\n')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"template_versions\",\"template_versions_note_check\"]",
+      "set": {
+        "value": "\"note\" is null or (char_length(\"note\") between 1 and 300 and \"note\" = btrim(\"note\", E' \\t\\r\\n'))"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"content_blocks\",\"content_blocks_name_check\"]",
+      "set": {
+        "value": "char_length(btrim(\"name\", E' \\t\\r\\n')) between 1 and 100"
+      }
+    }
+  ]
+}

@@ -41,6 +41,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -52,7 +53,10 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
-import { deleteOrganizationRows } from "../helpers/delete-organization-rows.ts";
+import {
+  purgeTombstonedOrganizationBatch,
+  tombstoneOrganizationInTx,
+} from "../helpers/delete-organization-rows.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import {
   isCheckConstraintViolation,
@@ -81,6 +85,8 @@ import {
   templates,
   users,
 } from "../schema.ts";
+
+const EMPTY_IMAGE_KEYS: readonly string[] = [];
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
 
@@ -402,7 +408,12 @@ export const OrganizationsLive = Layer.effect(
         const [row] = yield* db
           .select(ORGANIZATION_COLUMNS)
           .from(organizations)
-          .where(eq(organizations.id, organizationId))
+          .where(
+            and(
+              eq(organizations.id, organizationId),
+              isNull(organizations.deletingAt)
+            )
+          )
           .pipe(Effect.orDie);
 
         if (row === undefined) {
@@ -462,7 +473,9 @@ export const OrganizationsLive = Layer.effect(
             billingAccounts,
             eq(billingAccounts.id, organizations.billingAccountId)
           )
-          .where(eq(members.userId, user))
+          .where(
+            and(eq(members.userId, user), isNull(organizations.deletingAt))
+          )
           .orderBy(asc(members.createdAt), asc(members.id))
           .pipe(
             Effect.flatMap(
@@ -780,7 +793,12 @@ export const OrganizationsLive = Layer.effect(
             name: organizations.name,
           })
           .from(organizations)
-          .where(eq(organizations.id, organizationId))
+          .where(
+            and(
+              eq(organizations.id, organizationId),
+              isNull(organizations.deletingAt)
+            )
+          )
           .limit(1)
           .pipe(Effect.orDie);
 
@@ -1468,7 +1486,12 @@ export const OrganizationsLive = Layer.effect(
               addressCheckSettings: organizations.addressCheckSettings,
             })
             .from(organizations)
-            .where(eq(organizations.id, organizationId))
+            .where(
+              and(
+                eq(organizations.id, organizationId),
+                isNull(organizations.deletingAt)
+              )
+            )
             .pipe(Effect.orDie);
 
           if (row === undefined) {
@@ -1536,7 +1559,12 @@ export const OrganizationsLive = Layer.effect(
             trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
           })
           .from(organizations)
-          .where(eq(organizations.id, organizationId));
+          .where(
+            and(
+              eq(organizations.id, organizationId),
+              isNull(organizations.deletingAt)
+            )
+          );
 
         return row === undefined
           ? Option.none()
@@ -1557,7 +1585,12 @@ export const OrganizationsLive = Layer.effect(
                 organizations.publicPagesDomainVerifiedAt,
             })
             .from(organizations)
-            .where(eq(organizations.id, organizationId));
+            .where(
+              and(
+                eq(organizations.id, organizationId),
+                isNull(organizations.deletingAt)
+              )
+            );
 
           return row === undefined
             ? Option.none()
@@ -1590,6 +1623,7 @@ export const OrganizationsLive = Layer.effect(
           trackingDomain: organizations.trackingDomain,
         })
         .from(organizations)
+        .where(isNull(organizations.deletingAt))
         .orderBy(desc(organizations.createdAt), desc(organizations.id))
         .pipe(
           Effect.flatMap(
@@ -1611,7 +1645,12 @@ export const OrganizationsLive = Layer.effect(
               const [existing] = yield* db
                 .select({ suspendedAt: organizations.suspendedAt })
                 .from(organizations)
-                .where(eq(organizations.id, organizationId))
+                .where(
+                  and(
+                    eq(organizations.id, organizationId),
+                    isNull(organizations.deletingAt)
+                  )
+                )
                 .for("no key update")
                 .pipe(Effect.orDie);
 
@@ -1697,7 +1736,12 @@ export const OrganizationsLive = Layer.effect(
               const [existing] = yield* db
                 .select({ suspendedAt: organizations.suspendedAt })
                 .from(organizations)
-                .where(eq(organizations.id, organizationId))
+                .where(
+                  and(
+                    eq(organizations.id, organizationId),
+                    isNull(organizations.deletingAt)
+                  )
+                )
                 .for("no key update")
                 .pipe(Effect.orDie);
 
@@ -1775,7 +1819,8 @@ export const OrganizationsLive = Layer.effect(
               .where(
                 and(
                   eq(members.userId, user),
-                  eq(members.organizationId, organization)
+                  eq(members.organizationId, organization),
+                  isNull(organizations.deletingAt)
                 )
               )
               .limit(1)
@@ -1872,7 +1917,8 @@ export const OrganizationsLive = Layer.effect(
             .where(
               and(
                 eq(members.userId, user),
-                eq(members.organizationId, organization)
+                eq(members.organizationId, organization),
+                isNull(organizations.deletingAt)
               )
             )
             .limit(1)
@@ -1903,7 +1949,12 @@ export const OrganizationsLive = Layer.effect(
         const [orgRow] = yield* db
           .select({ requireTwoFactor: organizations.requireTwoFactor })
           .from(organizations)
-          .where(eq(organizations.id, organizationId))
+          .where(
+            and(
+              eq(organizations.id, organizationId),
+              isNull(organizations.deletingAt)
+            )
+          )
           .limit(1)
           .pipe(Effect.orDie);
 
@@ -2098,10 +2149,15 @@ export const OrganizationsLive = Layer.effect(
         db
           .select({ role: members.role })
           .from(members)
+          .innerJoin(
+            organizations,
+            eq(organizations.id, members.organizationId)
+          )
           .where(
             and(
               eq(members.userId, user),
-              eq(members.organizationId, organization)
+              eq(members.organizationId, organization),
+              isNull(organizations.deletingAt)
             )
           )
           .pipe(
@@ -2119,7 +2175,19 @@ export const OrganizationsLive = Layer.effect(
         const [organization] = yield* db
           .select({ name: organizations.name })
           .from(organizations)
-          .where(eq(organizations.id, organizationId));
+          .where(
+            and(
+              eq(organizations.id, organizationId),
+              isNull(organizations.deletingAt)
+            )
+          );
+
+        if (organization === undefined) {
+          return {
+            organizationName: "",
+            ownerEmails: [],
+          };
+        }
 
         const owners = yield* db
           .select({ email: users.email })
@@ -2134,7 +2202,7 @@ export const OrganizationsLive = Layer.effect(
           .orderBy(asc(members.createdAt), asc(members.id));
 
         return {
-          organizationName: organization?.name ?? "",
+          organizationName: organization.name,
           ownerEmails: owners.map((row) => row.email),
         };
       }).pipe(Effect.orDie),
@@ -2151,7 +2219,9 @@ export const OrganizationsLive = Layer.effect(
               organizations,
               eq(organizations.id, members.organizationId)
             )
-            .where(eq(members.userId, user))
+            .where(
+              and(eq(members.userId, user), isNull(organizations.deletingAt))
+            )
             .orderBy(asc(members.createdAt), asc(members.id));
 
           if (memberships.length === 0) {
@@ -2207,7 +2277,7 @@ export const OrganizationsLive = Layer.effect(
                 organizationId,
                 actorId,
                 "owner",
-                "update"
+                "no key update"
               );
 
               const owners = yield* db
@@ -2223,14 +2293,10 @@ export const OrganizationsLive = Layer.effect(
                 .orderBy(asc(members.createdAt), asc(members.id))
                 .pipe(Effect.orDie);
 
-              // WARNING: delete high-volume child tables in bounded batches inside the locked transaction so each SQL statement stays well under statement_timeout while keeping authorization, image-key capture, and rollback atomic; `members` must remain until `DELETE FROM organizations` so `members_ensure_organization_has_owner` sees the Organization removed.
-              const imageKeys = yield* deleteOrganizationRows(
-                db,
-                organizationId
-              );
+              yield* tombstoneOrganizationInTx(db, organizationId);
 
               return {
-                imageKeys,
+                imageKeys: EMPTY_IMAGE_KEYS,
                 organizationName,
                 ownerEmails: owners.map((row) => row.email),
               };
@@ -2242,6 +2308,87 @@ export const OrganizationsLive = Layer.effect(
 
         return removed;
       }),
+
+      removeAndEnqueue: (enqueuePurge) =>
+        Effect.gen(function* removeAndEnqueueOrganization() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const removed = yield* db
+            .transaction(() =>
+              Effect.gen(function* removeAndEnqueueInsideTransaction() {
+                const { organizationName } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "owner",
+                  "update"
+                );
+
+                const owners = yield* db
+                  .select({ email: users.email })
+                  .from(members)
+                  .innerJoin(users, eq(users.id, members.userId))
+                  .where(
+                    and(
+                      eq(members.organizationId, organizationId),
+                      eq(members.role, "owner")
+                    )
+                  )
+                  .orderBy(asc(members.createdAt), asc(members.id))
+                  .pipe(Effect.orDie);
+
+                yield* tombstoneOrganizationInTx(db, organizationId);
+                yield* enqueuePurge;
+
+                return {
+                  imageKeys: EMPTY_IMAGE_KEYS,
+                  organizationName,
+                  ownerEmails: owners.map((row) => row.email),
+                };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          evictOrganizationSuppressionHashKey(db, organizationId);
+
+          return removed;
+        }),
+
+      purgeTombstonedBatch: (organizationId, options) =>
+        purgeTombstonedOrganizationBatch(db, organizationId, options).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              evictOrganizationSuppressionHashKey(db, organizationId);
+            })
+          )
+        ),
+
+      listTombstonedOrganizationIds: (options) => {
+        const limit = Math.max(1, options?.limit ?? 100);
+        const after = options?.after;
+
+        const whereClause =
+          after === undefined
+            ? isNotNull(organizations.deletingAt)
+            : and(
+                isNotNull(organizations.deletingAt),
+                gt(organizations.id, after)
+              );
+
+        return db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(whereClause)
+          .orderBy(asc(organizations.id))
+          .limit(limit)
+          .pipe(
+            Effect.map((rows) =>
+              rows.map((row) => OrganizationIdSchema.make(row.id))
+            ),
+            Effect.orDie
+          );
+      },
     };
   })
 );

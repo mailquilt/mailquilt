@@ -6,7 +6,7 @@ import {
   RoleSchema,
   UserIdSchema,
 } from "@repo/domain";
-import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
@@ -114,7 +114,10 @@ export const AccountSessionsLive = Layer.effect(
               )
               .leftJoin(
                 organizations,
-                eq(organizations.id, members.organizationId)
+                and(
+                  eq(organizations.id, members.organizationId),
+                  isNull(organizations.deletingAt)
+                )
               )
               .leftJoin(
                 billingAccounts,
@@ -133,7 +136,7 @@ export const AccountSessionsLive = Layer.effect(
               return Option.none();
             }
 
-            if (row.role === null) {
+            if (row.role === null || row.organizationName === null) {
               return Option.some({
                 createdAt: DateTime.fromDateUnsafe(row.createdAt),
                 email: row.email,
@@ -230,7 +233,10 @@ export const AccountSessionsLive = Layer.effect(
             )
             .leftJoin(
               organizations,
-              eq(organizations.id, members.organizationId)
+              and(
+                eq(organizations.id, members.organizationId),
+                isNull(organizations.deletingAt)
+              )
             )
             .where(
               and(eq(sessions.token, token), gt(sessions.expiresAt, sql`now()`))
@@ -243,7 +249,7 @@ export const AccountSessionsLive = Layer.effect(
           }
 
           const role =
-            row.role === null
+            row.role === null || row.organizationName === null
               ? null
               : yield* decodeRole(row.role).pipe(Effect.orDie);
 

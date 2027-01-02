@@ -631,8 +631,8 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "instance.listBillingAccounts",
     {
       description:
-        "Lists every hosted Billing Account on this install for instance-admin oversight.",
-      summary: "List all Billing Accounts",
+        "Returns one cursor-paginated page of hosted Billing Accounts on this install, newest first by ID, with optional status and substring search filters (instance admin only).",
+      summary: "List Billing Accounts",
     },
   ],
   [
@@ -3658,6 +3658,38 @@ const OPERATION_PARAMETER_OVERRIDES = new Map<string, ParameterAnnotation>([
       description:
         "IANA time zone identifier used for calendar day boundaries and daily bucketing (for example `UTC`, `Asia/Kolkata`, or `America/New_York`; defaults to `UTC`).",
       example: "America/New_York",
+    },
+  ],
+  [
+    "instance.listBillingAccounts:query:after",
+    {
+      description:
+        "Return the older page immediately after this Billing Account cursor ID (`bac_…`). Cannot be combined with `before`.",
+      example: `bac_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "instance.listBillingAccounts:query:before",
+    {
+      description:
+        "Return the newer page immediately before this Billing Account cursor ID (`bac_…`). Cannot be combined with `after`.",
+      example: `bac_${SAMPLE_ULID}`,
+    },
+  ],
+  [
+    "instance.listBillingAccounts:query:q",
+    {
+      description:
+        "Case-insensitive substring search matching owner email, Billing Account ID (`bac_…`), or billing status label.",
+      example: "maya@northstar.studio",
+    },
+  ],
+  [
+    "instance.listBillingAccounts:query:status",
+    {
+      description:
+        "Optional lifecycle status filter (`trialing`, `beta`, `active`, `past_due`, `read_only`, or `verification_requested`).",
+      example: "verification_requested",
     },
   ],
   [

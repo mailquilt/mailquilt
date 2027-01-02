@@ -205,7 +205,7 @@ const makeHarness = (options?: {
           }),
         isCurrentOrganizationReadOnly: Effect.succeed(false),
         isOrganizationReadOnly: () => Effect.succeed(false),
-        listAll: () => Effect.succeed([]),
+        listAll: () => Effect.die(new Error("unused")),
         organizationsHealthForCurrentBillingAccount: () =>
           Effect.succeed(Option.none()),
         planStatusForOrganization: () => Effect.succeed(Option.none()),

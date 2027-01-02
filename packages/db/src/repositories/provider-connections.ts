@@ -73,6 +73,7 @@ import {
 } from "../helpers/provider-codecs.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
+  organizations,
   providerConnections,
   sendSlots,
   smtpBounceMailboxes,
@@ -938,7 +939,7 @@ export const ProviderConnectionsLive = Layer.effect(
           })
           .from(providerConnections)
           .where(inOrganization(organization, id))
-          .for("update")
+          .for("no key update")
           .pipe(Effect.orDie);
 
         const state = initialSesColumnsForUpdate(changes.ses);
@@ -1051,7 +1052,7 @@ export const ProviderConnectionsLive = Layer.effect(
           })
           .from(providerConnections)
           .where(inOrganization(organization, id))
-          .for("update")
+          .for("no key update")
           .pipe(Effect.orDie);
 
         if (existing === undefined || existing.provider !== "mailgun") {
@@ -1145,7 +1146,7 @@ export const ProviderConnectionsLive = Layer.effect(
           })
           .from(providerConnections)
           .where(inOrganization(organization, id))
-          .for("update")
+          .for("no key update")
           .pipe(Effect.orDie);
 
         if (existing === undefined || existing.provider !== "postmark") {
@@ -1238,7 +1239,7 @@ export const ProviderConnectionsLive = Layer.effect(
           })
           .from(providerConnections)
           .where(inOrganization(organization, id))
-          .for("update")
+          .for("no key update")
           .pipe(Effect.orDie);
 
         if (existing === undefined || existing.provider !== "lettermint") {
@@ -1337,7 +1338,7 @@ export const ProviderConnectionsLive = Layer.effect(
           })
           .from(providerConnections)
           .where(inOrganization(organization, id))
-          .for("update")
+          .for("no key update")
           .pipe(Effect.orDie);
 
         if (existing === undefined || existing.provider !== "sendgrid") {
@@ -1527,6 +1528,13 @@ export const ProviderConnectionsLive = Layer.effect(
           const [row] = yield* db
             .select({ id: providerConnections.id })
             .from(providerConnections)
+            .innerJoin(
+              organizations,
+              and(
+                eq(organizations.id, providerConnections.organizationId),
+                isNull(organizations.deletingAt)
+              )
+            )
             .where(
               and(
                 inOrganization(organization, id),
@@ -1848,12 +1856,16 @@ export const ProviderConnectionsLive = Layer.effect(
                 or pc.ses_health_checked_at is not null
               )`;
             } else {
-              const afterIso = DateTime.formatIso(after.healthCheckedAt);
+              const afterText =
+                after.healthCheckedAtText !== undefined &&
+                after.healthCheckedAtText !== null
+                  ? after.healthCheckedAtText
+                  : DateTime.formatIso(after.healthCheckedAt);
 
               afterClause = sql`and (
-                pc.ses_health_checked_at > ${afterIso}::timestamptz
+                pc.ses_health_checked_at > ${afterText}::timestamptz
                 or (
-                  pc.ses_health_checked_at = ${afterIso}::timestamptz
+                  pc.ses_health_checked_at = ${afterText}::timestamptz
                   and pc.id > ${after.providerConnectionId}
                 )
               )`;
@@ -1865,11 +1877,13 @@ export const ProviderConnectionsLive = Layer.effect(
               readonly id: string;
               readonly organization_id: string;
               readonly ses_health_checked_at: Date | null;
+              readonly ses_health_checked_at_text: string | null;
             }>(sql`
               select
                 pc.id,
                 pc.organization_id,
-                pc.ses_health_checked_at
+                pc.ses_health_checked_at,
+                pc.ses_health_checked_at::text as ses_health_checked_at_text
               from provider_connections as pc
               inner join organizations as o
                 on o.id = pc.organization_id
@@ -1895,6 +1909,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   row.ses_health_checked_at === null
                     ? null
                     : DateTime.fromDateUnsafe(row.ses_health_checked_at),
+                healthCheckedAtText: row.ses_health_checked_at_text,
                 organizationId: OrganizationIdSchema.make(row.organization_id),
                 providerConnectionId: ProviderConnectionIdSchema.make(row.id),
               }) satisfies DueSesHealthPoll
@@ -2773,7 +2788,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   })
                   .from(providerConnections)
                   .where(inOrganization(organization, id))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (
@@ -2876,7 +2891,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   })
                   .from(providerConnections)
                   .where(inOrganization(organization, id))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (
@@ -2984,7 +2999,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   })
                   .from(providerConnections)
                   .where(inOrganization(organization, id))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (
@@ -3093,7 +3108,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   })
                   .from(providerConnections)
                   .where(inOrganization(organization, id))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (
@@ -3197,7 +3212,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   })
                   .from(providerConnections)
                   .where(inOrganization(organization, id))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (existing === undefined || existing.provider !== "smtp") {
@@ -3293,7 +3308,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   })
                   .from(providerConnections)
                   .where(inOrganization(organization, id))
-                  .for("update")
+                  .for("no key update")
                   .pipe(Effect.orDie);
 
                 if (existing === undefined || existing.provider !== "smtp") {
@@ -3373,6 +3388,13 @@ export const ProviderConnectionsLive = Layer.effect(
                 providerConnections.smtpWebhookSecretKeyVersion,
             })
             .from(providerConnections)
+            .innerJoin(
+              organizations,
+              and(
+                eq(organizations.id, providerConnections.organizationId),
+                isNull(organizations.deletingAt)
+              )
+            )
             .where(inOrganization(organization, id))
             .pipe(Effect.orDie);
 
@@ -3435,6 +3457,13 @@ export const ProviderConnectionsLive = Layer.effect(
                 providerConnections.smtpWebhookSecretKeyVersion,
             })
             .from(providerConnections)
+            .innerJoin(
+              organizations,
+              and(
+                eq(organizations.id, providerConnections.organizationId),
+                isNull(organizations.deletingAt)
+              )
+            )
             .where(inOrganization(organization, id))
             .pipe(Effect.orDie);
 

@@ -2,6 +2,8 @@ import type {
   BillingAccountId,
   EmailAddress,
   InstanceBillingAccount,
+  InstanceBillingAccountPage,
+  InstanceBillingAccountStatusFilter,
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
@@ -21,7 +23,12 @@ import type {
   SmtpServer,
   SystemMailerSesAccount,
 } from "@repo/domain";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Redacted } from "effect";
 
 import { callApi, updateQueryData } from "../api.ts";
@@ -414,27 +421,84 @@ export const useUnsuspendOrganization = () => {
   });
 };
 
-/** Lists every hosted Billing Account on this install (instance admin only). */
-export const useInstanceBillingAccounts = (enabled: boolean) =>
-  useQuery({
+/** Cursor and filter parameters for `GET /api/instance/billing-accounts`. */
+export interface InstanceBillingAccountsFilter {
+  readonly after?: BillingAccountId | undefined;
+  readonly before?: BillingAccountId | undefined;
+  readonly q?: string | undefined;
+  readonly status?: InstanceBillingAccountStatusFilter | undefined;
+}
+
+interface BillingAccountsQueryParams {
+  after?: BillingAccountId;
+  before?: BillingAccountId;
+  q?: string;
+  status?: InstanceBillingAccountStatusFilter;
+}
+
+const buildBillingAccountsQuery = (filter: InstanceBillingAccountsFilter) => {
+  const query: BillingAccountsQueryParams = {};
+
+  if (filter.after !== undefined) {
+    query.after = filter.after;
+  }
+
+  if (filter.before !== undefined) {
+    query.before = filter.before;
+  }
+
+  if (filter.q !== undefined) {
+    query.q = filter.q;
+  }
+
+  if (filter.status !== undefined) {
+    query.status = filter.status;
+  }
+
+  return query;
+};
+
+/** Lists one cursor-paginated page of hosted Billing Accounts on this install (instance admin only). */
+export const useInstanceBillingAccounts = (
+  enabled: boolean,
+  filter: InstanceBillingAccountsFilter = {}
+) => {
+  const query = buildBillingAccountsQuery(filter);
+
+  return useQuery({
     enabled,
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
-      callApi((client) => client.instance.listBillingAccounts(), signal),
-    queryKey: INSTANCE_BILLING_ACCOUNTS_KEY,
+      callApi(
+        (client) => client.instance.listBillingAccounts({ query }),
+        signal
+      ),
+    queryKey: [...INSTANCE_BILLING_ACCOUNTS_KEY, query] as const,
   });
+};
 
 const useKeepInstanceBillingAccount = () => {
   const queryClient = useQueryClient();
 
   return async (updated: InstanceBillingAccount) => {
-    await updateQueryData<readonly InstanceBillingAccount[]>(
-      queryClient,
-      INSTANCE_BILLING_ACCOUNTS_KEY,
-      (accounts = []) =>
-        accounts.map((account) =>
-          account.id === updated.id ? updated : account
-        )
+    await queryClient.cancelQueries({
+      queryKey: INSTANCE_BILLING_ACCOUNTS_KEY,
+    });
+    queryClient.setQueriesData<InstanceBillingAccountPage>(
+      { queryKey: INSTANCE_BILLING_ACCOUNTS_KEY },
+      (page) =>
+        page === undefined
+          ? undefined
+          : {
+              ...page,
+              accounts: page.accounts.map((account) =>
+                account.id === updated.id ? updated : account
+              ),
+            }
     );
+    await queryClient.invalidateQueries({
+      queryKey: INSTANCE_BILLING_ACCOUNTS_KEY,
+    });
     void invalidateAllBillingQueries(queryClient);
   };
 };

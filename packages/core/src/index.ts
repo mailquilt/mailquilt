@@ -523,6 +523,7 @@ export {
   asWritableMemberOf as asWritableOrganizationMemberOf,
   createOrganization,
   deleteOrganization,
+  dispatchTombstonedOrganizationPurges,
   getAddressCheckSettings,
   getOrganization,
   getSidebarCounts,
@@ -540,6 +541,8 @@ export {
   updateTrackingPrivacyProfile,
   updateTransactionalSettings,
 } from "./organizations/organizations.ts";
+
+export { PurgeOrganization } from "./organizations/purge-organization-job.ts";
 
 export {
   isTlsDomainAllowed,
@@ -1311,6 +1314,7 @@ export type {
   BillingUsageAlert,
   DueReadOnlyReminder,
   HighVolumeVerificationTransition,
+  InstanceBillingAccountFilter,
   OrganizationSoftQuotaAlert,
   PurgedBillingOrganization,
   SendVolumeGateMode,

@@ -1133,7 +1133,7 @@ describe("billing usage flusher & alerts unit guards", () => {
             return Effect.succeed([]);
           }
 
-          if (query.includes("for update")) {
+          if (query.includes("for no key update")) {
             return Effect.succeed([]);
           }
 

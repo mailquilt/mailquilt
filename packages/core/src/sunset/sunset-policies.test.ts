@@ -13,6 +13,7 @@ import {
   SunsetPolicyRun,
   SunsetPolicyRunIdSchema,
 } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
 import { DateTime, Effect, Exit, Layer } from "effect";
 
 import { Automations } from "../automations/automations-port.ts";
@@ -563,6 +564,74 @@ describe("SunsetPolicies core use cases", () => {
         );
 
         assert.isTrue(Exit.isFailure(workerFailure));
+      })
+  );
+
+  it.effect(
+    "dispatchDueSunsetPolicies pages enabled Organizations in bounded keyset windows",
+    () =>
+      Effect.gen(function* verifyPagedFanOut() {
+        const allOrgs = Array.from({ length: 125 }, (_, index) =>
+          OrganizationIdSchema.make(
+            `org_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`
+          )
+        );
+
+        const pagesSeen: {
+          readonly after: OrganizationId | undefined;
+          readonly limit: number | undefined;
+        }[] = [];
+
+        const enqueued: OrganizationId[] = [];
+
+        const result = yield* dispatchDueSunsetPolicies.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(SunsetPolicies, {
+                listEnabledOrganizationIds: (options) => {
+                  pagesSeen.push({
+                    after: options?.after,
+                    limit: options?.limit,
+                  });
+
+                  const afterId = options?.after;
+
+                  const filtered =
+                    afterId === undefined
+                      ? allOrgs
+                      : allOrgs.filter((id) => id > afterId);
+
+                  const page =
+                    options?.limit === undefined
+                      ? filtered
+                      : filtered.slice(0, options.limit);
+
+                  return Effect.succeed(page);
+                },
+              }),
+              Layer.mock(Queue, {
+                enqueue: (messages) => {
+                  for (const message of messages) {
+                    if (message._tag === "RunSunsetPolicyForOrganization") {
+                      enqueued.push(message.organizationId);
+                    }
+                  }
+
+                  return Effect.void;
+                },
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(result.organizationsDispatched, 125);
+        assert.strictEqual(pagesSeen.length, 2);
+        assert.deepStrictEqual(pagesSeen[0], { after: undefined, limit: 100 });
+        assert.deepStrictEqual(pagesSeen[1], {
+          after: allOrgs[99],
+          limit: 100,
+        });
+        assert.deepStrictEqual(enqueued, allOrgs);
       })
   );
 });

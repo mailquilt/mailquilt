@@ -18,7 +18,7 @@ import type {
   OrganizationId,
   TypedContactFieldValue,
 } from "@repo/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -413,6 +413,7 @@ join organizations o on o.id = s.organization_id
 join lists l on l.organization_id = s.organization_id and l.id = s.list_id
 join contacts c on c.organization_id = s.organization_id and c.id = s.contact_id
 where s.organization_id = ${organization} and s.list_id = ${listId} and s.contact_id = ${contactId}
+and o.deleting_at is null
 `;
 
 const pendingConfirmationQuery = (
@@ -488,6 +489,22 @@ export const ConfirmationsLive = Layer.effect(
             Effect.gen(function* confirmSubscription() {
               const proof = rawProof ?? EMPTY_CONSENT_PROOF;
               const organization = yield* currentOrganizationId;
+
+              const [activeOrganization] = yield* db
+                .select({ id: organizations.id })
+                .from(organizations)
+                .where(
+                  and(
+                    eq(organizations.id, organization),
+                    isNull(organizations.deletingAt),
+                    isNull(organizations.suspendedAt)
+                  )
+                )
+                .limit(1);
+
+              if (activeOrganization === undefined) {
+                return "notFound" as const;
+              }
 
               const [contact] = yield* db
                 .select({

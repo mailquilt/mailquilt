@@ -105,7 +105,7 @@ export const makeCrudMethods = (deps: {
         const rows = yield* db
           .select({
             createdAt: automations.createdAt,
-            draftDefinition: automations.draftDefinition,
+            draftTrigger: sql<unknown>`${automations.draftDefinition}->'trigger'`,
             id: automations.id,
             name: automations.name,
             providerConnectionId: automations.providerConnectionId,
@@ -130,16 +130,14 @@ export const makeCrudMethods = (deps: {
         const summaries: AutomationSummary[] = [];
 
         for (const row of rows) {
-          const draftDefinition = yield* decodeAutomationDefinition(
-            row.draftDefinition
-          ).pipe(Effect.map(normalizeDraftDefinition), Effect.orDie);
-
           const effectiveTrigger =
             row.status === "active" && row.publishedTrigger !== null
               ? yield* decodeAutomationTrigger(row.publishedTrigger).pipe(
                   Effect.orDie
                 )
-              : draftDefinition.trigger;
+              : yield* decodeAutomationTrigger(row.draftTrigger).pipe(
+                  Effect.orDie
+                );
 
           const summary = yield* decodeAutomationSummary({
             createdAt: DateTime.fromDateUnsafe(row.createdAt),
@@ -263,7 +261,7 @@ export const makeCrudMethods = (deps: {
                   eq(automations.id, id)
                 )
               )
-              .for("update")
+              .for("no key update")
               .pipe(Effect.orDie);
 
             if (existing === undefined) {
@@ -460,7 +458,7 @@ export const makeCrudMethods = (deps: {
                   eq(automations.id, id)
                 )
               )
-              .for("update")
+              .for("no key update")
               .pipe(Effect.orDie);
 
             if (existing === undefined) {
@@ -533,7 +531,7 @@ export const makeCrudMethods = (deps: {
                   eq(automations.id, id)
                 )
               )
-              .for("update")
+              .for("no key update")
               .pipe(Effect.orDie);
 
             if (existing === undefined) {
@@ -627,7 +625,7 @@ export const makeCrudMethods = (deps: {
                     eq(automations.id, id)
                   )
                 )
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (existing === undefined) {
@@ -891,7 +889,7 @@ export const makeCrudMethods = (deps: {
                     eq(automations.id, id)
                   )
                 )
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (existing === undefined) {

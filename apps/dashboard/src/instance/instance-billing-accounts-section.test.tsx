@@ -193,6 +193,83 @@ type InstanceBillingAccountJson = {
     : never;
 };
 
+const billingAccountsPageResponse = (
+  accounts: readonly InstanceBillingAccountJson[],
+  requestUrl: string,
+  pageSize = 10
+) => {
+  const url = new URL(requestUrl);
+  const status = url.searchParams.get("status");
+  const q = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
+  const after = url.searchParams.get("after");
+  const before = url.searchParams.get("before");
+
+  const matching = accounts.filter((account) => {
+    if (status === "verification_requested") {
+      if (
+        account.highVolumeVerificationRequestedAt === null ||
+        account.highVolumeVerifiedAt !== null
+      ) {
+        return false;
+      }
+    } else if (status !== null && account.status !== status) {
+      return false;
+    }
+
+    if (q === "") {
+      return true;
+    }
+
+    const emailMatch = account.ownerEmail?.toLowerCase().includes(q) ?? false;
+    const idMatch = account.id.toLowerCase().includes(q);
+
+    const statusLabels = {
+      active: ["active"],
+      beta: ["beta"],
+      past_due: ["past due", "past_due"],
+      read_only: ["read-only", "read only", "read_only"],
+      trialing: ["trial", "trialing"],
+    };
+
+    const statusMatch = statusLabels[account.status].some((label) =>
+      label.includes(q)
+    );
+
+    const verificationMatch =
+      account.highVolumeVerificationRequestedAt !== null &&
+      account.highVolumeVerifiedAt === null &&
+      "verification requested".includes(q);
+
+    return emailMatch || idMatch || statusMatch || verificationMatch;
+  });
+
+  let start = 0;
+
+  if (after !== null) {
+    const idx = matching.findIndex((item) => item.id === after);
+
+    start = idx === -1 ? 0 : idx + 1;
+  } else if (before !== null) {
+    const idx = matching.findIndex((item) => item.id === before);
+
+    start = idx === -1 ? 0 : Math.max(0, idx - pageSize);
+  }
+
+  const pageItems = matching.slice(start, start + pageSize);
+
+  return {
+    accounts: pageItems,
+    next:
+      start + pageItems.length < matching.length
+        ? (pageItems.at(-1)?.id ?? null)
+        : null,
+    previous: start > 0 ? (pageItems[0]?.id ?? null) : null,
+    start,
+    total: matching.length,
+    totalCapped: false,
+  };
+};
+
 const hostedHandlers = (
   accounts: readonly InstanceBillingAccountJson[] = ACCOUNTS
 ) => [
@@ -201,8 +278,8 @@ const hostedHandlers = (
     HttpResponse.json(SETTINGS_RESPONSE)
   ),
   http.get("*/api/instance/organizations", () => HttpResponse.json([])),
-  http.get("*/api/instance/billing-accounts", () =>
-    HttpResponse.json(accounts)
+  http.get("*/api/instance/billing-accounts", ({ request }) =>
+    HttpResponse.json(billingAccountsPageResponse(accounts, request.url))
   ),
 ];
 
@@ -235,7 +312,14 @@ describe("Instance Settings Billing accounts", () => {
       http.get("*/api/instance/billing-accounts", () => {
         billingAccountRequests += 1;
 
-        return HttpResponse.json([]);
+        return HttpResponse.json({
+          accounts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+          totalCapped: false,
+        });
       })
     );
 
@@ -265,8 +349,8 @@ describe("Instance Settings Billing accounts", () => {
         HttpResponse.json(SETTINGS_RESPONSE)
       ),
       http.get("*/api/instance/organizations", () => HttpResponse.json([])),
-      http.get("*/api/instance/billing-accounts", () =>
-        HttpResponse.json(ACCOUNTS)
+      http.get("*/api/instance/billing-accounts", ({ request }) =>
+        HttpResponse.json(billingAccountsPageResponse(ACCOUNTS, request.url))
       )
     );
 
@@ -352,16 +436,22 @@ describe("Instance Settings Billing accounts", () => {
     });
 
     fireEvent.change(searchInput, { target: { value: "kestrel" } });
-    expect(section.textContent).not.toContain("maya@northstar.studio");
+    fireEvent.submit(searchInput);
+    await expect
+      .poll(() => section.textContent)
+      .not.toContain("maya@northstar.studio");
     expect(section.textContent).toContain("dev@kestrellabs.io");
 
     fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    fireEvent.submit(searchInput);
     fireEvent.click(
-      within(section).getByRole("button", { name: "Clear filters" })
+      await within(section).findByRole("button", { name: "Clear filters" })
     );
 
     expect(document.activeElement).toBe(searchInput);
-    expect(section.textContent).toContain("maya@northstar.studio");
+    await expect
+      .poll(() => section.textContent)
+      .toContain("maya@northstar.studio");
   });
 
   it("moves focus to the beta limit input and announces an error on invalid submission", async () => {
@@ -414,10 +504,10 @@ describe("Instance Settings Billing accounts", () => {
 
     nextButton.focus();
     fireEvent.click(nextButton);
-    expect(document.activeElement).toBe(prevButton);
+    await expect.poll(() => document.activeElement).toBe(prevButton);
 
     fireEvent.click(prevButton);
-    expect(document.activeElement).toBe(nextButton);
+    await expect.poll(() => document.activeElement).toBe(nextButton);
   });
 
   it("saves a beta monthly send limit and confirms ending beta access via ActionDialog", async () => {
@@ -542,8 +632,10 @@ describe("Instance Settings Billing accounts", () => {
     fireEvent.mouseUp(option);
     fireEvent.click(option);
 
+    await expect
+      .poll(() => section.textContent)
+      .not.toContain("dev@kestrellabs.io");
     expect(section.textContent).toContain("maya@northstar.studio");
-    expect(section.textContent).not.toContain("dev@kestrellabs.io");
     expect(section.textContent).not.toContain("samira@fernhillcoffee.com");
   });
 

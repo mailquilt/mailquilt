@@ -2979,7 +2979,7 @@ export const makeCampaignCrudMethods = (deps: {
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (locked === undefined) {
@@ -3155,7 +3155,7 @@ export const makeCampaignCrudMethods = (deps: {
                 .select({ status: campaigns.status })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (lockedRow === undefined) {

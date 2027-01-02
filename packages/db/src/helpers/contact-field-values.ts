@@ -91,15 +91,14 @@ export const insertMissingContactFieldValues = (
   }[]
 ) =>
   Effect.gen(function* insertMissingValues() {
-    const written: {
-      readonly key: string;
-      readonly value: TypedContactFieldValue;
-    }[] = [];
+    if (entries.length === 0) {
+      return [];
+    }
 
-    for (const entry of entries) {
-      const [inserted] = yield* db
-        .insert(contactFieldValues)
-        .values(
+    const inserted = yield* db
+      .insert(contactFieldValues)
+      .values(
+        entries.map((entry) =>
           toContactFieldValueRow(
             organizationId,
             contactId,
@@ -107,13 +106,22 @@ export const insertMissingContactFieldValues = (
             entry.value
           )
         )
-        .onConflictDoNothing({
-          target: [contactFieldValues.contactId, contactFieldValues.fieldId],
-        })
-        .returning({ fieldId: contactFieldValues.fieldId })
-        .pipe(Effect.orDie);
+      )
+      .onConflictDoNothing({
+        target: [contactFieldValues.contactId, contactFieldValues.fieldId],
+      })
+      .returning({ fieldId: contactFieldValues.fieldId })
+      .pipe(Effect.orDie);
 
-      if (inserted !== undefined) {
+    const insertedFieldIds = new Set(inserted.map((row) => row.fieldId));
+
+    const written: {
+      readonly key: string;
+      readonly value: TypedContactFieldValue;
+    }[] = [];
+
+    for (const entry of entries) {
+      if (insertedFieldIds.delete(entry.fieldId)) {
         written.push({ key: entry.key, value: entry.value });
       }
     }

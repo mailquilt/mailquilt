@@ -7,7 +7,7 @@ import {
   OrganizationIdSchema,
   UserIdSchema,
 } from "@repo/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 
 import { Database } from "../database.ts";
@@ -15,7 +15,7 @@ import {
   newestFirstPage,
   withRepeatableReadReadOnly,
 } from "../helpers/newest-first-page.ts";
-import { images } from "../schema.ts";
+import { images, organizations } from "../schema.ts";
 
 const decodeImageId = Schema.decodeUnknownEffect(ImageIdSchema);
 const decodeOrganizationId = Schema.decodeUnknownEffect(OrganizationIdSchema);
@@ -107,6 +107,13 @@ export const ImagesLive = Layer.effect(
           const [row] = yield* db
             .select(imageColumns)
             .from(images)
+            .innerJoin(
+              organizations,
+              and(
+                eq(organizations.id, images.organizationId),
+                isNull(organizations.deletingAt)
+              )
+            )
             .where(
               and(eq(images.organizationId, organizationId), eq(images.id, id))
             )

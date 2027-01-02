@@ -163,6 +163,10 @@ import {
   PRUNE_SNS_MESSAGES_QUEUE,
   PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
   PRUNE_SNS_MESSAGES_QUEUE_OPTIONS,
+  PURGE_ORGANIZATION_QUEUE,
+  PURGE_ORGANIZATION_QUEUE_CONCURRENCY,
+  PURGE_ORGANIZATION_QUEUE_GROUP_CONCURRENCY,
+  PURGE_ORGANIZATION_QUEUE_OPTIONS,
   RUN_SUNSET_POLICIES_QUEUE,
   RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY,
   RUN_SUNSET_POLICIES_QUEUE_OPTIONS,
@@ -922,6 +926,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [POLL_SMTP_BOUNCES_QUEUE]: true,
           [PROVIDER_SUPPRESSION_SYNC_QUEUE]: true,
           [PRUNE_SNS_MESSAGES_QUEUE]: true,
+          [PURGE_ORGANIZATION_QUEUE]: true,
           [RUN_SUNSET_POLICIES_QUEUE]: true,
           [RUN_SUNSET_POLICY_ORG_QUEUE]: true,
           [SES_HEALTH_SCHEDULER_QUEUE]: true,
@@ -945,6 +950,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [POLL_SMTP_BOUNCES_QUEUE]: false,
           [PROVIDER_SUPPRESSION_SYNC_QUEUE]: false,
           [PRUNE_SNS_MESSAGES_QUEUE]: false,
+          [PURGE_ORGANIZATION_QUEUE]: false,
           [RUN_SUNSET_POLICIES_QUEUE]: false,
           [RUN_SUNSET_POLICY_ORG_QUEUE]: false,
           [SES_HEALTH_SCHEDULER_QUEUE]: false,
@@ -2092,6 +2098,7 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${POLL_SES_HEALTH_QUEUE}`,
           `work:${POLL_SMTP_BOUNCES_QUEUE}`,
           `work:${RUN_SUNSET_POLICY_ORG_QUEUE}`,
+          `work:${PURGE_ORGANIZATION_QUEUE}`,
           `work:${LEGACY_MESSAGES_QUEUE}`,
           `work:${SES_HEALTH_SCHEDULER_QUEUE}`,
           `work:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
@@ -2109,6 +2116,7 @@ describe("QueueWorkersLive and maintenance", () => {
           `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:true`,
           `offWork:${SES_HEALTH_SCHEDULER_QUEUE}:worker-${SES_HEALTH_SCHEDULER_QUEUE}:true`,
           `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:true`,
+          `offWork:${PURGE_ORGANIZATION_QUEUE}:worker-${PURGE_ORGANIZATION_QUEUE}:true`,
           `offWork:${RUN_SUNSET_POLICY_ORG_QUEUE}:worker-${RUN_SUNSET_POLICY_ORG_QUEUE}:true`,
           `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:true`,
           `offWork:${POLL_SES_HEALTH_QUEUE}:worker-${POLL_SES_HEALTH_QUEUE}:true`,
@@ -2171,6 +2179,12 @@ describe("QueueWorkersLive and maintenance", () => {
           [PRUNE_SNS_MESSAGES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
+          },
+          [PURGE_ORGANIZATION_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: PURGE_ORGANIZATION_QUEUE_CONCURRENCY,
+            localGroupConcurrency: PURGE_ORGANIZATION_QUEUE_GROUP_CONCURRENCY,
             pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [RUN_SUNSET_POLICIES_QUEUE]: {
@@ -2567,6 +2581,7 @@ describe("QueueWorkersLive and maintenance", () => {
           [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
           [RUN_SUNSET_POLICIES_QUEUE, RUN_SUNSET_POLICIES_QUEUE_OPTIONS],
           [RUN_SUNSET_POLICY_ORG_QUEUE, RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS],
+          [PURGE_ORGANIZATION_QUEUE, PURGE_ORGANIZATION_QUEUE_OPTIONS],
         ] as const) {
           assert.deepStrictEqual(
             created.find((entry) => entry.name === name)?.options,
@@ -2608,7 +2623,7 @@ describe("QueueWorkersLive and maintenance", () => {
           { enqueueOnly: true, listenNotify: false }
         ).pipe(Effect.scoped);
 
-        assert.strictEqual(enqueueOnlyCreated.length, 16);
+        assert.strictEqual(enqueueOnlyCreated.length, 17);
         assert.deepStrictEqual(
           enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
             ?.options,

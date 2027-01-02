@@ -1272,6 +1272,9 @@ const persistCampaignBatch = (
           cr.clicked_at,
           cr.human_clicked_at
         from campaign_recipients cr
+        join organizations o
+          on o.id = cr.organization_id
+          and o.deleting_at is null
         join jsonb_to_recordset(${JSON.stringify(sortedRecipients)}::jsonb) as t(
           campaign_id text,
           contact_id text
@@ -1542,6 +1545,9 @@ const persistAutomationBatch = (
           ad.clicked_at,
           ad.human_clicked_at
         from automation_deliveries ad
+        join organizations o
+          on o.id = ad.organization_id
+          and o.deleting_at is null
         join jsonb_to_recordset(${JSON.stringify(sortedKeys)}::jsonb) as t(
           run_id text,
           step_id text,
@@ -1889,6 +1895,11 @@ export const TrackingEventsLive = Layer.effect(
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
                 and contact_id = ${contactId}
+                and exists (
+                  select 1 from organizations o
+                  where o.id = ${organization}
+                    and o.deleting_at is null
+                )
               for no key update
             `);
 
@@ -2193,6 +2204,11 @@ export const TrackingEventsLive = Layer.effect(
               where organization_id = ${organization}
                 and campaign_id = ${campaignId}
                 and contact_id = ${contactId}
+                and exists (
+                  select 1 from organizations o
+                  where o.id = ${organization}
+                    and o.deleting_at is null
+                )
               for no key update
             `);
 
@@ -2376,6 +2392,11 @@ export const TrackingEventsLive = Layer.effect(
                   and run_id = ${runId}
                   and step_id = ${stepId}
                   and contact_id = ${contactId}
+                  and exists (
+                    select 1 from organizations o
+                    where o.id = ${organization}
+                      and o.deleting_at is null
+                  )
                 for no key update
               `);
 
@@ -2507,6 +2528,11 @@ export const TrackingEventsLive = Layer.effect(
                   and run_id = ${runId}
                   and step_id = ${stepId}
                   and contact_id = ${contactId}
+                  and exists (
+                    select 1 from organizations o
+                    where o.id = ${organization}
+                      and o.deleting_at is null
+                  )
                 for no key update
               `);
 
