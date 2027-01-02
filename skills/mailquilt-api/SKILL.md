@@ -1,6 +1,6 @@
 ---
 name: mailquilt-api
-description: Use when calling Mailquilt's OpenAPI 3.1 REST API directly over HTTP for Contacts, Lists, Segments, Tags, Events, Templates, Campaigns, Automations, Transactional Messages, Suppressions, Images, Contact Imports, or Outbound Webhooks. Covers bearer auth, scopes, binary uploads, 0-day redaction, deliverability guardrails, and webhook verification.
+description: Use when calling Mailquilt's OpenAPI 3.1 REST API directly over HTTP for Contacts, Lists, Segments, Tags, Events, Templates, Campaigns, Automations, Transactional Messages, Suppressions, Sunset Policies, Images, Contact Imports, or Outbound Webhooks. Covers bearer auth, scopes, binary uploads, 0-day redaction, deliverability guardrails, and webhook verification.
 ---
 
 # Mailquilt REST API
@@ -9,7 +9,7 @@ Use this skill when making direct HTTP requests against a Mailquilt Cloud or sel
 
 ## Base URL and Tenant Scoping
 
-- All **145 bearer-authenticated operations across 16 tags** live under `/api/organizations/{organizationId}/...` where `organizationId` is a TypeID (`org_...`).
+- All **149 bearer-authenticated operations across 17 tags** live under `/api/organizations/{organizationId}/...` where `organizationId` is a TypeID (`org_...`).
 - Unauthenticated health checks live at `GET /health`.
 - The canonical OpenAPI 3.1 specification is published at `https://mailquilt.com/specs/openapi.json` (checked into `apps/docs/public/specs/openapi.json`).
 
@@ -24,19 +24,20 @@ Use this skill when making direct HTTP requests against a Mailquilt Cloud or sel
 
 Grant the minimum scopes required for each integration:
 
-| Resource               | Read scope           | Write / action scope |
-| ---------------------- | -------------------- | -------------------- |
-| Contacts               | `contacts:read`      | `contacts:write`     |
-| Lists                  | `lists:read`         | `lists:write`        |
-| Segments               | `segments:read`      | `segments:write`     |
-| Tags                   | `tags:read`          | `tags:write`         |
-| Events                 | `events:read`        | `events:write`       |
-| Campaigns              | `campaigns:read`     | `campaigns:write`    |
-| Templates              | `templates:read`     | `templates:write`    |
-| Suppressions           | `suppressions:read`  | `suppressions:write` |
+| Resource | Read scope | Write / action scope |
+| --- | --- | --- |
+| Contacts | `contacts:read` | `contacts:write` |
+| Lists | `lists:read` | `lists:write` |
+| Segments | `segments:read` | `segments:write` |
+| Tags | `tags:read` | `tags:write` |
+| Events | `events:read` | `events:write` |
+| Campaigns | `campaigns:read` | `campaigns:write` |
+| Templates | `templates:read` | `templates:write` |
+| Suppressions | `suppressions:read` | `suppressions:write` |
 | Transactional Messages | `transactional:read` | `transactional:send` |
-| Automations            | `automations:read`   | `automations:write`  |
-| Outbound Webhooks      | `webhooks:read`      | `webhooks:write`     |
+| Automations | `automations:read` | `automations:write` |
+| Outbound Webhooks | `webhooks:read` | `webhooks:write` |
+| Sunset Policies | `contacts:read` (+ `lists:read`/`tags:read` on preview when referencing lists/tags) | `contacts:write` (+ `lists:read`/`tags:read` when referencing lists/tags), `automations:write` (win-back starter) |
 
 ## Transactional Messages, `sandbox: true`, and 0-Day Redaction
 

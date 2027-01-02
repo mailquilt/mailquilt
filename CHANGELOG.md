@@ -4,6 +4,50 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2027-01-02
+
+Phase 2b Wave 3 Retention, Custom Public Domains & Dashboard i18n release across 22 pull requests (**311 OpenAPI operations**: +12 added, 0 removed; **2 database migrations**): Preference Center retention controls (Public Topics, Contact Snooze, and email frequency preferences), unified UTM-safe Automation Link Triggers with an in-editor picker and starter blueprint, Automated Sunset Policies backed by verified-human engagement tracking and a daily per-Organization fan-out worker, dedicated Custom Public Pages Domains with Caddy `on_demand_tls` allowlisting and strict host-header tenant isolation, full Dashboard UI internationalization across 6 locales (`en`, `de`, `fr`, `es`, `it`, `pt`), first-page Contacts query and JSON encoding optimizations, and a full pre-release security, public-pages, and dashboard hardening sweep.
+
+### Added
+
+- **Preference Center retention: Public Topics, Contact Snooze & email frequency (#862, #1097, #1100, #1112, #1116)**
+  - Added Organization Preference Center settings (`organizations.snooze_presets_days`, `preference_center_show_frequency`, `preference_center_show_brand_logo`, `PUT /api/organizations/:organizationId/preference-center`) and opt-in Public Topics on Lists (`lists.public_topic_enabled`, `public_topic_description`) so Contacts can self-manage topic Subscriptions without exposing private Lists.
+  - Added Contact Snooze (`contacts.snoozed_until`) and email frequency controls (`contacts.email_frequency`: `'all'`, `'weekly'`, `'monthly'`) in `/preferences` plus a 30-day Snooze alternative on `/unsubscribe`, excluding snoozed Contacts from Campaign counts, snapshots, batch claims, and Automation Send Steps while leaving List Subscriptions intact and Transactional Messages unaffected, alongside `snoozed`, `snooze_resumed`, and `frequency_updated` consent events and Segment predicates (used to filter `weekly`/`monthly` cadence cohorts).
+
+- **Unified UTM-safe Automation Link Triggers (#863, #1099, #1112, #1116)**
+  - Unified link-click triggers directly into Automations with UTM- and fragment-safe canonical URL matching across `link_clicked` triggers and `clicked_step` conditions, an in-editor link picker for visual, Markdown, and HTML links, a 1-click Link Trigger starter blueprint, and symmetric dry-run simulation and summary reporting.
+
+- **Automated Sunset Policies, verified-human engagement & daily worker (#864, #1097, #1098, #1117)**
+  - Added verified-human engagement tracking columns and batched backfill on `contact_engagement` (`human_opened_count`, `human_clicked_count`, `last_human_opened_at`, `last_human_clicked_at`) so Apple Mail Privacy Protection and bot scanner opens never keep inactive Contacts active.
+  - Added Automated Sunset Policies (`sunset_policies` `sun_…`, `sunset_policy_runs` `snr_…`, `contact_sunset_warnings`; `GET`/`PUT .../sunset-policy`, `POST .../sunset-policy/preview`, `POST .../sunset-policy/win-back-automation`) with configurable inactivity windows (`30`–`730` days), engagement bases (`verified_human_clicks`, `human_clicks_or_non_machine_opens`, `clicks_or_opens_with_mpp_caveat`), optional win-back warning periods (`1`–`30` days), `unsubscribe_all_lists`/`opt_out`/`tag_only` actions, excluded Lists, dry-run previews, snoozed-Contact protection, `sunset_warned`/`sunset_tagged` consent events, and a daily `04:00 UTC` scheduler (`run-sunset-policies`) fanning out per-Organization jobs onto `run-sunset-policy-org` workers.
+
+- **Custom Public Pages Domains with TLS allowlist & strict tenant isolation (#865, #1097, #1103, #1114, #1115)**
+  - Added dedicated per-Organization Public Pages Domains (`organizations.public_pages_domain`, distinct from `tracking_domain`; `GET`/`PUT`/`DELETE .../public-pages-domain`, `POST .../verify`, `POST .../cloudflare-dns`) serving cookieless `/subscribe/*`, `/preferences`, `/unsubscribe`, `/confirm`, `/reconfirm`, and `/archive/*` under the Organization's own hostname with CNAME verification, 1-click ephemeral Cloudflare DNS publishing, and `/api/internal/tls-allow` allowlisting for Caddy `on_demand_tls`.
+  - Enforced strict host-header tenant isolation (`CustomPublicPagesHost` / `AppOriginIsolationMiddleware`) rejecting cross-tenant tokens and dashboard or tracking routes with cookie-free `404` responses while keeping instance operator `/abuse` and `/legal/*` footer links pointed at the operator's absolute origin.
+
+- **Dashboard UI internationalization across 6 locales (#870, #1097, #1102, #1104–#1107, #1110, #1113)**
+  - Added a lazy-loaded typed dashboard i18n runtime (`apps/dashboard/src/i18n/`) across 7 namespaces (`common`, `shell`, `account`, `audience`, `homeAuth`, `sending`, `settings`) and **6 locales** (`en`, `de`, `fr`, `es`, `it`, `pt`) with synchronous English baseline, `Intl` date/number formatters, runtime `dir` (`ltr`/`rtl`) support, CI catalog key-parity tests, and per-user language persistence (`users.ui_locale`, `GET`/`PUT /api/account/ui-locale`).
+
+### Performance
+
+- **First-page Contacts query & JSON encoding optimization (#1101, #1111)**
+  - Optimized first-page `GET /api/organizations/:organizationId/contacts` SQL execution plans and response JSON encoding, locked in with dedicated PostgreSQL query-plan regression tests (`packages/db/test/contacts-page-plans.test.ts`).
+
+### Security & Hardening
+
+- **Pre-release sunset, preference, public-pages, contract, MCP & dashboard hardening (#1112–#1117)**
+  - Hardened sunset policy safety, per-Organization fan-out execution, and hosted `BillingAccountReadOnly` guards (`#1117`); hardened preference snooze, automation simulation, contact UI, and MCP auth (`#1116`).
+  - Hardened custom public-domain host lookup, signup TOCTOU pinning, Brand Kit logo rendering, and signup GET caching (`#1115`); hardened v0.14 domain contracts, Markdown asset URLs, and partial updates (`#1112`).
+  - Fixed dashboard popover focus/tab trapping, DNS polling cleanup, unsaved-change guards, French suppression terminology false friends, and `automationsPausedNotice` catalog parity (`#1113`, `#1114`).
+
+### Changed
+
+- **Compatibility & upgrade notes**
+  - **Stop-before-upgrade (`v0.13.0` → `v0.14.0`, and `v0.12.0` → `v0.14.0`):** Stop all previous-version `app`, `api`, and `worker` replicas before starting `v0.14.0` rather than running a mixed-version rolling deploy. Once `v0.14.0` writes new `contact_consent_events` actions/sources, `contacts.snoozed_until`, or new Segment/webhook literals, draining `v0.13.0` replicas fail strict schema decoding on those rows and `v0.13.0` workers ignore `snoozed_until` (and direct upgrades from `v0.12.0` or earlier also execute `v0.13.0`'s `suppressions.email` `DROP NOT NULL` migration).
+  - **Database migrations:** 2 migrations run automatically on boot behind the Postgres advisory lock (`20270102072752_v014_schema_foundations` and `20270102095241_drop_unused_v014_link_triggers_and_lead_magnets`, which removes unused pre-release tables/columns after unifying link triggers into Automations and touches no `v0.13.0` data).
+  - **Environment variables:** No new required or optional environment variables. Reverse proxies using `GET /api/internal/tls-allow` (`TLS_ALLOW_SECRET`) automatically allow verified custom `public_pages_domain` hostnames alongside `tracking_domain`, and CNAME verification/Cloudflare DNS publishing reuses `TRACKING_CNAME_TARGET`.
+  - **OpenAPI & SDK:** **311 operations across 240 paths** (`+12` added, `0` removed; `149` `bearerAuth`, `157` `cookieAuth`, `5` public). `@mailquilt/sdk` (`0.14.0`) covers all `149` `bearerAuth` operations across 17 namespaces (adding `sunsetPolicies`, `329` exported types and schemas in total). All new fields and endpoints are strictly additive.
+
 ## [0.13.0] - 2027-01-02
 
 Phase 2b Wave 3 Global Privacy & Statutory Compliance release across 18 pull requests (**299 OpenAPI operations**: +8 added, 0 removed; **10 database migrations**; **1 new ADR**: [0049](docs/adr/0049-keyed-hash-suppressions.md)): per-Contact default-off open/click tracking for Quebec Law 25 and French CNIL, CASL implied-consent expiry timers with cookieless re-confirmation and automatic marketing exclusion, India DPDPA Rules 2025 readiness (365-day default security/consent log retention, Consent Manager withdrawal webhook, and privacy notice / Grievance Officer disclosures), GDPR-erased keyed HMAC-SHA256 Suppression retention with automatic `ENCRYPTION_KEYS` in-place boot re-sealing, durable downstream BYO-provider Suppression sync across Amazon SES, Mailgun, Postmark, and SendGrid, Organization-required two-factor authentication policy enforcement, hCaptcha spam protection alongside self-hosted ALTCHA and Turnstile, and a full pre-release security, database, Redis, and dashboard hardening sweep.

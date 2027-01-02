@@ -23,8 +23,9 @@
 #                           hostname from APP_URL, defaults new Lists to double
 #                           opt-in, and always blocks private networks).
 #   TRACKING_CNAME_TARGET   optional hostname customers point their custom
-#                           Tracking Domain CNAME records to (defaults to the
-#                           PUBLIC_PAGES_URL hostname, or APP_URL when unset).
+#                           Tracking Domain and custom Public Pages Domain CNAME
+#                           records to (defaults to the PUBLIC_PAGES_URL hostname,
+#                           or APP_URL when unset).
 #   TLS_ALLOW_SECRET        optional shared Bearer secret enabling
 #                           GET /api/internal/tls-allow for reverse-proxy
 #                           on-demand TLS checks (disabled when unset).

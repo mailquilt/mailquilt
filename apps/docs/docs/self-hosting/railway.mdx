@@ -12,7 +12,7 @@ Mailquilt ships [Railway](https://railway.com) configuration files under [`infra
     In your Railway project, create two services matching [`infra/paas/railway/template.json`](https://github.com/mailquilt/mailquilt/blob/main/infra/paas/railway/template.json):
 
     1. **`postgres`** from Docker image `postgres:18.7-alpine` with a persistent volume mounted at **`/var/lib/postgresql`**, `POSTGRES_USER=mailquilt`, `POSTGRES_DB=mailquilt`, a generated hex `POSTGRES_PASSWORD`, and start command `docker-entrypoint.sh postgres -c max_connections=200 -c work_mem=16MB`.
-    2. **`mailquilt`** from Docker image `ghcr.io/mailquilt/mailquilt:0.13.0` (or `0.13.0-aot` for the experimental low-RAM AOT build), public networking enabled on port **`3000`**, and a persistent volume mounted at **`/var/lib/mailquilt/storage`**.
+    2. **`mailquilt`** from Docker image `ghcr.io/mailquilt/mailquilt:0.14.0` (or `0.14.0-aot` for the experimental low-RAM AOT build), public networking enabled on port **`3000`**, and a persistent volume mounted at **`/var/lib/mailquilt/storage`**.
 
   </Step>
 

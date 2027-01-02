@@ -27,7 +27,7 @@ You can also copy any `skills/<name>/SKILL.md` file directly from the `mailquilt
 
 | Skill | Path | Purpose |
 | --- | --- | --- |
-| `mailquilt-api` | `skills/mailquilt-api/SKILL.md` | Direct HTTP usage of Mailquilt's 145 bearer-authenticated OpenAPI 3.1 endpoints across 16 tags, all 22 API key scopes, binary CSV/image uploads, 0-day body redaction (`subject` retention warning), Segment `/identify` & `/track`, deliverability/compliance guardrails (`Lettermint` vs transactional-only SMTP presets, `0.08%`/`2.0%` auto-pause, `102 KiB` Gmail clip, `§ 5 DDG`, `consent_artifacts`), and raw-body HMAC-SHA256 webhook verification. |
+| `mailquilt-api` | `skills/mailquilt-api/SKILL.md` | Direct HTTP usage of Mailquilt's 149 bearer-authenticated OpenAPI 3.1 endpoints across 17 tags, all 22 API key scopes, binary CSV/image uploads, 0-day body redaction (`subject` retention warning), Segment `/identify` & `/track`, deliverability/compliance guardrails (`Lettermint` vs transactional-only SMTP presets, `0.08%`/`2.0%` auto-pause, `102 KiB` Gmail clip, `§ 5 DDG`, `consent_artifacts`), and raw-body HMAC-SHA256 webhook verification. |
 | `mailquilt-sdk` | `skills/mailquilt-sdk/SKILL.md` | Building TypeScript/JavaScript integrations with the MIT-licensed `@mailquilt/sdk`, `createMailquiltClient`, binary `contactImports.upload` & `images.upload`, `paginateCursor`, `MailquiltApiError` `_tag` helpers (`isTag`, `hasErrorTag`), safe idempotent retries, and `verifyWebhookSignature`. |
 | `mailquilt-cli` | `skills/mailquilt-cli/SKILL.md` | Operating the `mailquilt` CLI (`npm install -g mailquilt` or `https://mailquilt.com/install.sh`) for GitOps Template pull/push across all 4 formats (`visual`, `mjml`, `html`, `markdown`) with mandatory `--dry-run` and optimistic `expectedRevision` locking (exit code `3` / `409 TemplateRevisionConflict`), local webhook listening/triggering, and `agent-context`. |
 | `mailquilt-mcp` | `skills/mailquilt-mcp/SKILL.md` | Connecting agents to `/mcp` over OAuth 2.1 CIMD or headless API key fallback under the read-only `mcp:read` default, calling all 9 composite tools and 2 resources, and following non-bypassable Human Approval Gates (`/settings?tab=mcp-approvals&approvalId=mpa_…`). |
@@ -48,7 +48,7 @@ Mailquilt exposes three complementary layers for agentic engineering:
 - Every API key scope in `skills/mailquilt-api/SKILL.md` is cross-checked against `packages/domain/src/organizations/api-key.ts`.
 - Every CLI subcommand in `skills/mailquilt-cli/SKILL.md` is cross-checked against `packages/cli/src/agent-context.ts`.
 - Exported symbols in `skills/mailquilt-sdk/SKILL.md` are cross-checked against `packages/sdk/src/index.ts`.
-- All skills are verified for MIT license metadata (`skills/LICENSE`), valid YAML frontmatter, accurate `v0.13.0` safety invariants, zero hardcoded Bearer secrets, zero AI attribution, and zero retired-runtime terms.
+- All skills are verified for MIT license metadata (`skills/LICENSE`), valid YAML frontmatter, accurate `v0.14.0` safety invariants, zero hardcoded Bearer secrets, zero AI attribution, and zero retired-runtime terms.
 
 ## Next steps
 

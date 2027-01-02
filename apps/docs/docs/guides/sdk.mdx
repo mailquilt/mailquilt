@@ -1,11 +1,11 @@
 ---
 title: TypeScript SDK (@mailquilt/sdk)
-description: Install the zero-dependency @mailquilt/sdk generated from OpenAPI 3.1, covering 145 bearerAuth operations, cursor pagination, retries, and webhook verification.
+description: Install the zero-dependency @mailquilt/sdk generated from OpenAPI 3.1, covering 149 bearerAuth operations, cursor pagination, retries, and webhook verification.
 sidebar:
   label: TypeScript SDK
 ---
 
-The official **Mailquilt TypeScript SDK** (`@mailquilt/sdk`) is published under the **MIT license** so commercial SaaS applications and proprietary backends can install and bundle it freely. It is generated deterministically from Mailquilt's OpenAPI 3.1 specification (`apps/docs/public/specs/openapi.json`) and scoped strictly to all **145 bearer-authenticated (`bearerAuth`) operations across 16 resource namespaces** and their **314 exported types and schemas** — keeping cookie-only browser session routes out of the API-key client.
+The official **Mailquilt TypeScript SDK** (`@mailquilt/sdk`) is published under the **MIT license** so commercial SaaS applications and proprietary backends can install and bundle it freely. It is generated deterministically from Mailquilt's OpenAPI 3.1 specification (`apps/docs/public/specs/openapi.json`) and scoped strictly to all **149 bearer-authenticated (`bearerAuth`) operations across 17 resource namespaces** and their **329 exported types and schemas** — keeping cookie-only browser session routes out of the API-key client.
 
 It ships with **zero external runtime dependencies** and relies strictly on standard Web APIs (`fetch`, `URL`, `URLSearchParams`, `AbortController`, `Headers`, `Blob`, and `crypto.subtle`), so it runs across Bun, Node 20+, Deno, browsers, and edge runtimes. Its published `.d.ts` declarations emit standard `.js` relative module specifiers for full compatibility with external TypeScript consumers without `allowImportingTsExtensions`.
 
@@ -49,11 +49,11 @@ const mailquilt = createMailquiltClient({
 - Every header surface (`apiKey`, `userAgent`, `idempotencyKey`, `contentType`, `defaultHeaders`, and per-request `headers`) rejects CR/LF/NUL control characters, and every path parameter and `rawRequest` path rejects traversal, delimiters, encoded slashes (`%2f`), and origin overrides before any request leaves the process.
 - When `organizationId` is set on the client, tenant-scoped operations automatically bind it unless you pass `{ organizationId: "org_..." }` on a specific call.
 
-## Typed Resource Namespaces (16 Tags, 145 Operations)
+## Typed Resource Namespaces (17 Tags, 149 Operations)
 
-All 16 bearer-authenticated namespaces are exposed directly on the client:
+All 17 bearer-authenticated namespaces are exposed directly on the client:
 
-- **Audience:** `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `events`
+- **Audience & Hygiene:** `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `sunsetPolicies`, `events`
 - **Authoring & Sending:** `templates`, `contentBlocks`, `images`, `campaigns`, `automations`, `transactional`
 - **Analytics & Webhooks:** `analytics`, `outboundWebhooks`
 
@@ -212,7 +212,7 @@ if (!verification.ok) {
 
 ## Raw Escape Hatches
 
-- `client.request(operationId, params, options)` invokes any of the 145 bearer-authenticated operations by its exact OpenAPI `operationId` with full TypeScript inference.
+- `client.request(operationId, params, options)` invokes any of the 149 bearer-authenticated operations by its exact OpenAPI `operationId` with full TypeScript inference.
 - `client.rawRequest({ method, path, query, body, contentType, responseType })` calls unauthenticated endpoints (such as `GET /health`), custom `FormData` uploads, or future routes while preserving authentication, origin/path safety, timeouts, and error decoding (automatically retrying idempotent `GET`, `HEAD`, and `OPTIONS` methods only).
 
 ## Regenerating from OpenAPI

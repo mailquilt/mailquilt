@@ -16,21 +16,21 @@ Notifuse uses BSL-1.1 from v40 (converting to AGPL-3.0 after 4 years), caps free
 
 - **Multi-tenant license model:** Self-hosted Mailquilt runs unlimited Organizations at `$0` under AGPL-3.0 with no license key. On Cloud, Agency ($149/mo, `+$15/mo` per extra Organization) isolates each client's Contacts, Domains, Suppressions, and Provider Connections under one login with AWS SES Tenant Isolation, Multi-Org Health Dashboard, zero-seat client proofing, and signed live report links.
 - **Enterprise self-hosted governance:** Notifuse sells a paid self-hosted key with SSO and audit logs today. Mailquilt's commercial `ee/` suite (SSO/SAML 2.0, SCIM, SIEM-exportable audit log, and white-label branding) is planned for **Phase 4 (`v1.4.0`)**.
-- **Email-first scope:** Mailquilt `v0.13.0` focuses on email (Campaigns, Automations v2, and Transactional Messages). BYO-SMS Automation webhook steps (Twilio, Vonage, Sinch) are planned in **Phase 3 (`v1.2.0`)**, and native first-party SMS and WhatsApp carrier management is deferred past Phase 4.
+- **Email-first scope:** Mailquilt `v0.14.0` focuses on email (Campaigns, Automations v2, and Transactional Messages). BYO-SMS Automation webhook steps (Twilio, Vonage, Sinch) are planned in **Phase 3 (`v1.2.0`)**, and native first-party SMS and WhatsApp carrier management is deferred past Phase 4.
 
 ## Step 1: Connect your existing sending provider and domains
 
 Reuse your existing sending account under **Deliverability → Providers**:
 
 - [Amazon SES provider guide](/providers/amazon-ses): 1-click CloudFormation setup, hourly health polling, SNS bounce/complaint webhooks, and `$0.10 / 1,000` à-la-carte (`$0.16 / 1,000` Essentials, billed directly by AWS).
-- [Mailgun](/providers/mailgun), [Postmark](/providers/postmark), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp) (use the SMTP provider if moving from Mailjet, which does not have a native API integration in `v0.13.0`).
+- [Mailgun](/providers/mailgun), [Postmark](/providers/postmark), [SendGrid](/providers/sendgrid), or [SMTP](/providers/smtp) (use the SMTP provider if moving from Mailjet, which does not have a native API integration in `v0.14.0`).
 - [Lettermint (EU) provider guide](/providers/lettermint): EU-sovereign delivery with isolated Broadcast and Transactional routes.
 
 Add your verified domains under **Deliverability → Domains** ([Sending Domain DNS setup](/deliverability/sending-domains)). Mailquilt enforces live DKIM and DMARC checks before every Campaign send and checks SPF for bulk senders (`> 5,000/day`). On Mailquilt Cloud, add a custom [Tracking Domain](/deliverability/tracking-domains).
 
 ## Step 2: Map Notifuse concepts to Mailquilt Organizations
 
-| Notifuse concept | Mailquilt equivalent (`v0.13.0`) | Notes |
+| Notifuse concept | Mailquilt equivalent (`v0.14.0`) | Notes |
 | --- | --- | --- |
 | Tenant / "workspace" | **Organization** (`org_…`) | Isolated Contacts, Lists, Templates, Sending Domains, Suppressions, API keys, and Provider Connections. Unlimited at $0 self-hosted; 1 on Starter, 2 on Pro, 5 on Agency (`+$15/mo` extra), 3 on Scale. |
 | Lists & custom fields | **Lists** (`lst_…`) & typed **Custom Fields** | Up to 100 custom fields per Organization (`text`, `number`, `date`, `boolean`). |

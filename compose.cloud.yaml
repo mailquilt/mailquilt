@@ -6,8 +6,8 @@
 #   docker compose -f compose.cloud.yaml up -d --scale api=2 --scale worker=2
 #
 # Place your HTTPS reverse proxy (Caddy, Traefik, Nginx, or kamal-proxy) on the
-# same Docker network and route APP_URL, PUBLIC_PAGES_URL, and custom Tracking
-# Domains to http://api:3000. api and worker use `expose` rather than fixed host
+# same Docker network and route APP_URL, PUBLIC_PAGES_URL, custom Tracking
+# Domains, and custom Public Pages Domains to http://api:3000. api and worker use `expose` rather than fixed host
 # ports so `--scale api=N` and `--scale worker=N` never collide. postgres,
 # pgbouncer, and valkey stay on the internal network with no published ports.
 #

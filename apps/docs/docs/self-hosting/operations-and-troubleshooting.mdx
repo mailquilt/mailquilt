@@ -72,7 +72,7 @@ Mailquilt runs Drizzle schema migrations and `pg-boss` schema/index upgrades aut
 
 1. **Back up PostgreSQL first** using the `pg_dump` command above.
 2. **Check the release notes** on GitHub for any new environment variables or breaking changes.
-3. **Pin the new release tag** in `.env` (for example `MAILQUILT_VERSION=0.13.0`, or `0.13.0-aot` for the experimental Bun AOT image).
+3. **Pin the new release tag** in `.env` (for example `MAILQUILT_VERSION=0.14.0`, or `0.14.0-aot` for the experimental Bun AOT image).
 4. **Pull and recreate** the application container:
 
    ```bash
@@ -82,11 +82,13 @@ Mailquilt runs Drizzle schema migrations and `pg-boss` schema/index upgrades aut
    curl -fsS https://mail.example.com/health
    ```
 
-<Callout type="warning" title="Upgrading from v0.12.0 to v0.13.0">
-  Stop all `v0.12.0` `app`, `api`, and `worker` replicas before running the
-  `v0.13.0` migration. `v0.13.0` drops `NOT NULL` on `suppressions.email` and
-  writes `NULL` emails for GDPR-erased keyed-hash suppressions, so do not run a
-  mixed-version `v0.12.0`/`v0.13.0` rolling deploy.
+<Callout type="warning" title="Upgrading across v0.12.0 → v0.13.0 → v0.14.0+">
+  Stop all older `app`, `api`, and `worker` replicas before starting `v0.14.0`
+  (do not run mixed-version `v0.12.0`/`v0.13.0` or `v0.13.0`/`v0.14.0` rolling
+  deploys). Upgrading from `v0.12.0` or earlier runs `v0.13.0`'s
+  `suppressions.email` `DROP NOT NULL` migration, and `v0.14.0` writes new
+  consent-event, snooze, and Segment literals that draining `v0.13.0` replicas
+  reject or ignore.
 </Callout>
 
 ### Rollbacks
