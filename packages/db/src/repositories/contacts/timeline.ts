@@ -145,7 +145,6 @@ const consentTitleFor = (action: string, listName: string | null) => {
     return "Linked to Consent Manager";
   }
 
-<<<<<<< HEAD
   if (action === "sunset_warned") {
     return "Entered sunset win-back window";
   }
