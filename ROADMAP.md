@@ -242,7 +242,7 @@ P2 Core shipped in three incremental minor releases:
 **Exit criteria:** commercial `ee/` licenses (Business, Agency, Enterprise VPC) and separate OEM AGPL buyout licensing are on sale and verified on the Docker image with offline license keys.
 
 - **`ee/` (commercial license, offline signed keys with graceful degradation — zero phone-home, core sending never stops on expiry):** end-to-end white-label (custom agency domain, branded login, tracking, and public pages), SSO (SAML 2.0 / OIDC) & SCIM provisioning, immutable SIEM-exportable audit log, granular RBAC, formal multi-step approval workflow, agency billing/rebilling exports, and Enterprise VPC / Commercial OEM AGPL exemption licensing
-- Paid external penetration test, automated SAST/AI-code security hardening, and ISO 27001 / SOC 2 Type II certification sequenced once Cloud ARR justifies audit spend (~$250k–$400k ARR)
+- Paid external penetration test, automated SAST/AI-code security hardening, and ISO 27001 certification / SOC 2 Type II attestation sequenced once Cloud ARR justifies audit spend (~$250k–$400k ARR)
 
 ---
 

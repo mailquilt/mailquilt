@@ -1,6 +1,6 @@
 # Mailquilt Official Agent Skills
 
-Official [Agent Skills](https://agentskills.io/) for Mailquilt covering the REST API, `@mailquilt/sdk`, the standalone `mailquilt` CLI, and the Remote OAuth 2.1 (CIMD) MCP Server.
+Install the four official [Agent Skills](https://agentskills.io/) below to teach coding agents Mailquilt's REST API, `@mailquilt/sdk`, `mailquilt` CLI, and Remote OAuth 2.1 (CIMD) MCP Server.
 
 **License:** MIT (see [`LICENSE`](./LICENSE) — free to install and embed in commercial applications and internal agent repositories).
 

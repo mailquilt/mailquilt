@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
+import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -28,6 +29,24 @@ const MARKETING_CLIENT_PATH = nodePath.resolve(
 );
 
 const README_PATH = nodePath.resolve(REPO_ROOT, "README.md");
+const BLUME_CONFIG_PATH = nodePath.resolve(DOCS_ROOT, "blume.config.ts");
+const OPENAPI_SPEC_PATH = nodePath.resolve(PUBLIC_DIR, "specs/openapi.json");
+
+const OPENAPI_HTTP_METHODS = new Set([
+  "delete",
+  "get",
+  "head",
+  "options",
+  "patch",
+  "post",
+  "put",
+]);
+
+const OPENAPI_TOTAL_COUNT_RE =
+  /(?<count>\d{3})[-\s]+(?:OpenAPI\s+3\.1\s+)?(?:operations?|endpoints?)\b/giu;
+
+const OPENAPI_SUBSET_CONTEXT_RE =
+  /\b(?:bearerAuth|bearer-authenticated|cookieAuth|API-key-compatible|API key|public|session-only)\b/iu;
 
 const MAX_HERO_LEDE_WORDS = 35;
 const MAX_RECEIPT_SUB_CHARS = 45;
@@ -267,6 +286,102 @@ describe("public copy shift-left guardrails", () => {
         violations.push(
           `${label}: banned AI-tell "${match[0]}" in public surface (docs/agents/editorial.md).`
         );
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("keeps active public/docs OpenAPI operation counts aligned with public/specs/openapi.json", () => {
+    const rawSpec: unknown = JSON.parse(
+      readFileSync(OPENAPI_SPEC_PATH, "utf-8")
+    );
+
+    if (!Predicate.isObject(rawSpec) || !Predicate.isObject(rawSpec.paths)) {
+      throw new TypeError(
+        "Expected public/specs/openapi.json to contain a paths object."
+      );
+    }
+
+    let expectedOps = 0;
+    let bearerOps = 0;
+    let cookieOnlyOps = 0;
+
+    for (const pathItem of Object.values(rawSpec.paths)) {
+      if (!Predicate.isObject(pathItem)) {
+        continue;
+      }
+
+      for (const [method, rawOp] of Object.entries(pathItem)) {
+        if (!OPENAPI_HTTP_METHODS.has(method.toLowerCase())) {
+          continue;
+        }
+
+        expectedOps += 1;
+
+        const security =
+          Predicate.isObject(rawOp) && Array.isArray(rawOp.security)
+            ? rawOp.security
+            : [];
+
+        const hasBearer = security.some(
+          (entry) => Predicate.isObject(entry) && "bearerAuth" in entry
+        );
+
+        const hasCookie = security.some(
+          (entry) => Predicate.isObject(entry) && "cookieAuth" in entry
+        );
+
+        if (hasBearer) {
+          bearerOps += 1;
+        } else if (hasCookie) {
+          cookieOnlyOps += 1;
+        }
+      }
+    }
+
+    const subsetCounts = new Set([String(bearerOps), String(cookieOnlyOps)]);
+
+    const activeFiles = [
+      ...walkFiles(PAGES_DIR, ".astro"),
+      ...walkFiles(COMPONENTS_DIR, ".astro"),
+      ...walkFiles(DOCS_CONTENT_DIR, ".mdx"),
+      ...walkFiles(PUBLIC_DIR, ".md"),
+      BLUME_CONFIG_PATH,
+      README_PATH,
+    ];
+
+    const violations: string[] = [];
+
+    for (const filePath of activeFiles) {
+      const lines = readFileSync(filePath, "utf-8").split("\n");
+      const label = relPath(filePath);
+
+      for (const [index, line] of lines.entries()) {
+        for (const match of line.matchAll(OPENAPI_TOTAL_COUNT_RE)) {
+          const count = match.groups?.count;
+
+          if (!count) {
+            continue;
+          }
+
+          const contextWindow = lines
+            .slice(Math.max(0, index - 1), index + 3)
+            .join(" ");
+
+          if (
+            subsetCounts.has(count) &&
+            OPENAPI_SUBSET_CONTEXT_RE.test(contextWindow)
+          ) {
+            continue;
+          }
+
+          if (Number(count) !== expectedOps) {
+            violations.push(
+              `${label}:${index + 1}: reports "${match[0]}" but public/specs/openapi.json has ${expectedOps} operations.`
+            );
+          }
+        }
       }
     }
 

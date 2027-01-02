@@ -110,7 +110,7 @@ const ROUTE_BREADCRUMB_LABELS = new Map<string, string>([
 ]);
 
 const SOFTWARE_FEATURES = [
-  "Writing-first campaign studio with autosave, living Brand Kit checks, locked brand regions and optional BYO-key AI writing",
+  "Writing-first campaign studio with autosave, living Brand Kit checks, locked brand regions and optional bring-your-own-key AI writing",
   "Campaign A/B testing with automatic winners picked by verified human clicks and multilingual campaign variants",
   "Visual event-driven automations with exit goals, A/B splits and native 1-click Stripe billing sync",
   "Transactional email API, TypeScript SDK and SMTP submission relay",

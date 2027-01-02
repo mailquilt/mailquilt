@@ -44,6 +44,13 @@ When you send a Campaign (`POST .../send`), Mailquilt snapshots the eligible rec
 
 ## Deliverability guardrails
 
+| Guardrail | Eligibility / trigger | Key limits & exclusions |
+| --- | --- | --- |
+| **Sample-first sending** | Feedback-capable connection, `>= 200` recipients (default on for newly imported Lists) | 5% sample (100–1,000 Contacts), 30-minute wait, pauses if hard bounces `>= 2.0%` or complaints `>= 0.08%` |
+| **Live Auto-pause** | Any sending Campaign after `>= 100` accepted emails | Halts before next batch at `>= 2.0%` hard bounces or `>= 0.08%` complaints; owners receive an alert |
+| **Warm-up ramp (`warmupRamp`)** | Opt-in on Campaign drafts for new domains or migrated lists | Conservative, Standard, Aggressive, or Custom (1–14 daily caps, `50–500,000`, `12–48h` interval); composes with Sample-first |
+| **A/B testing (`abTest`)** | Opt-in, `>= 20` eligible recipients | `10%–50%` test slice, `1–24h` wait, auto-winner on Verified Human CTR; mutually exclusive with `sampleFirst`, `warmupRamp`, and `localeVariants` |
+
 ### Sample-first sending
 
 On feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or signed feedback webhook), you can enable **Sample-first sending** for Campaigns with **200 or more** recipients. Mailquilt automatically defaults Sample-first **on** when targeting a newly imported List on a feedback-capable connection:
