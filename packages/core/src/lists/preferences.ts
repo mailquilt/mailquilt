@@ -419,6 +419,10 @@ export const updateFrequencyFromPreferences = (
   Effect.gen(function* updatePreferencesFrequency() {
     const target = yield* targetOf(token);
 
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new InvalidToken();
+    }
+
     const parsedFrequency = yield* decodeEmailFrequency(frequency).pipe(
       Effect.mapError(() => new InvalidToken())
     );

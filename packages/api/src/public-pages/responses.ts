@@ -75,7 +75,6 @@ const pageHeadersFor = (brandLogoUrl?: string | null) => {
   if (
     brandLogoUrl === undefined ||
     brandLogoUrl === null ||
-    !brandLogoUrl.startsWith("https://") ||
     !isSafeBrandLogoUrl(brandLogoUrl)
   ) {
     return PAGE_HEADERS;

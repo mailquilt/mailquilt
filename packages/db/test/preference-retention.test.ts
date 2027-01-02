@@ -111,7 +111,7 @@ const seedBase = Effect.gen(function* seedFixtures() {
     values
       ('sub_01h455vb4pex5vsknk084pr01a', ${ORG_ID}, ${CONTACT_ACTIVE}, ${PUBLIC_LIST}, 'subscribed'),
       ('sub_01h455vb4pex5vsknk084pr01b', ${ORG_ID}, ${CONTACT_SNOOZED}, ${PUBLIC_LIST}, 'subscribed')
-    on conflict (organization_id, contact_id, list_id) do update set
+    on conflict (list_id, contact_id) do update set
       status = 'subscribed'
   `;
 });
@@ -230,11 +230,27 @@ layer(TestLive)(
             assert.notInclude(listIds, INTERNAL_LIST);
           }
 
-          const internalSubscribe = yield* preferences
-            .subscribe(CONTACT_ACTIVE, INTERNAL_LIST)
+          let internalCallbackFired = false;
+
+          yield* preferences
+            .subscribe(CONTACT_ACTIVE, INTERNAL_LIST, undefined, () =>
+              Effect.sync(() => {
+                internalCallbackFired = true;
+              })
+            )
             .pipe(asOwner);
 
-          assert.isFalse(internalSubscribe);
+          assert.isFalse(internalCallbackFired);
+
+          const internalSubs = yield* pg<{ readonly id: string }>`
+            select id
+            from subscriptions
+            where organization_id = ${ORG_ID}
+              and contact_id = ${CONTACT_ACTIVE}
+              and list_id = ${INTERNAL_LIST}
+          `;
+
+          assert.strictEqual(internalSubs.length, 0);
 
           const snoozed = yield* preferences
             .snooze(CONTACT_ACTIVE, 14, {
@@ -274,7 +290,7 @@ layer(TestLive)(
             select action
             from contact_consent_events
             where organization_id = ${ORG_ID} and contact_id = ${CONTACT_ACTIVE}
-            order by created_at asc, id asc
+            order by occurred_at asc, id asc
           `;
 
           const actions = events.map((row) => row.action);

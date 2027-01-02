@@ -736,6 +736,18 @@ export const PreferencesLive = Layer.effect(
 
           return yield* db.transaction(() =>
             Effect.gen(function* saveFrequencyInsideTx() {
+              const [organizationRow] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization));
+
+              if (
+                organizationRow === undefined ||
+                organizationRow.suspendedAt !== null
+              ) {
+                return { changed: false, found: false };
+              }
+
               const [contact] = yield* db
                 .select({
                   emailFrequency: contacts.emailFrequency,
