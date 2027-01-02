@@ -25,16 +25,20 @@ import {
 } from "@repo/domain";
 import { Context, DateTime, Effect, Option, Schema } from "effect";
 
-import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import { emitEventRecordedAutomationTriggersBatch } from "../automations/automation-triggers.ts";
 import { Automations } from "../automations/automations-port.ts";
 import { createAutomation } from "../automations/automations.ts";
+import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
-  enqueueOutboundWebhookEvent,
+  enqueueOutboundWebhookEvents,
   OutboundWebhooks,
 } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
+import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-service.ts";
+import { Queue } from "../queue/queue.ts";
+import { RunSunsetPolicyForOrganization } from "./run-sunset-policy-job.ts";
 
 /** One newly warned Contact ready for post-commit Automation trigger dispatch. */
 export interface SunsetWarningEmitted {
@@ -270,7 +274,10 @@ const resolveOrgPostCommitDispatchTargets = (organizationId: OrganizationId) =>
     let shouldEmitSunsetWebhooks = false;
 
     if (Option.isSome(webhooks)) {
-      if (webhooks.value.activeSubscribedEvents === undefined) {
+      if (
+        !Object.hasOwn(webhooks.value, "activeSubscribedEvents") ||
+        webhooks.value.activeSubscribedEvents === undefined
+      ) {
         shouldEmitSunsetWebhooks = true;
       } else {
         const subscribed = yield* webhooks.value.activeSubscribedEvents([
@@ -302,33 +309,34 @@ const dispatchBatchPostCommitEffects = (
   }
 ) =>
   Effect.gen(function* runPostCommitEffects() {
-    if (targets.shouldEmitAutomationTriggers) {
-      for (const warning of batch.warned) {
-        yield* emitAutomationTrigger({
+    if (targets.shouldEmitAutomationTriggers && batch.warned.length > 0) {
+      yield* emitEventRecordedAutomationTriggersBatch(
+        batch.warned.map((warning) => ({
           contactId: warning.contactId,
           eventId: warning.eventId,
           eventName: SUNSET_WARNING_EVENT_NAME,
           eventProperties: warning.eventProperties,
-          kind: "event_recorded",
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning(
-              "Sunset warning automation trigger dispatch failed"
-            ).pipe(
-              Effect.annotateLogs({
-                contactId: warning.contactId,
-                detail: scrubLogText(String(cause)),
-                organizationId,
-              })
-            )
+          kind: "event_recorded" as const,
+        }))
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "Sunset warning automation trigger batch dispatch failed"
+          ).pipe(
+            Effect.annotateLogs({
+              count: batch.warned.length,
+              detail: scrubLogText(String(cause)),
+              organizationId,
+            })
           )
-        );
-      }
+        )
+      );
     }
 
-    if (targets.shouldEmitSunsetWebhooks) {
-      for (const item of batch.sunsetted) {
-        yield* enqueueOutboundWebhookEvent("contact.sunsetted", {
+    if (targets.shouldEmitSunsetWebhooks && batch.sunsetted.length > 0) {
+      yield* enqueueOutboundWebhookEvents(
+        "contact.sunsetted",
+        batch.sunsetted.map((item) => ({
           action: item.action,
           contactId: item.contactId,
           email: item.email,
@@ -337,18 +345,32 @@ const dispatchBatchPostCommitEffects = (
           runId: item.runId,
           sunsettedAt: DateTime.formatIso(item.sunsettedAt),
           tagId: item.tagId,
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Sunset outbound webhook enqueue failed").pipe(
-              Effect.annotateLogs({
-                contactId: item.contactId,
-                detail: scrubLogText(String(cause)),
-                organizationId,
-              })
-            )
+        }))
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "Sunset outbound webhook batch enqueue failed"
+          ).pipe(
+            Effect.annotateLogs({
+              count: batch.sunsetted.length,
+              detail: scrubLogText(String(cause)),
+              organizationId,
+            })
           )
-        );
-      }
+        )
+      );
+    }
+
+    const optedOutEmails = batch.sunsetted
+      .filter((item) => item.action === "opt_out")
+      .map((item) => item.email);
+
+    if (optedOutEmails.length > 0) {
+      yield* enqueueProviderSuppressionSync(
+        organizationId,
+        "unsubscribe",
+        optedOutEmails
+      );
     }
   }).pipe(
     Effect.provideService(CurrentOrganization, {
@@ -359,9 +381,69 @@ const dispatchBatchPostCommitEffects = (
   );
 
 /**
- * Executes enabled Automated Sunset Policies across every active Organization.
- * One Organization's failure is logged and isolated so remaining Organizations
- * still run.
+ * Evaluates and applies the enabled Automated Sunset Policy for one
+ * Organization, checking hosted billing read-only status first and propagating
+ * any execution failure so `pg-boss` retries with backoff and metrics record
+ * `outcome: "failed"`.
+ */
+export const runSunsetPolicyForOrganization = (
+  organizationId: OrganizationId
+) =>
+  Effect.gen(function* executeSunsetPolicyForOrg() {
+    if (yield* isOrganizationIdBillingReadOnly(organizationId)) {
+      return null;
+    }
+
+    const policies = yield* SunsetPolicies;
+
+    const targets = yield* resolveOrgPostCommitDispatchTargets(
+      organizationId
+    ).pipe(
+      Effect.catchCause(() =>
+        Effect.succeed({
+          shouldEmitAutomationTriggers: true,
+          shouldEmitSunsetWebhooks: true,
+        } satisfies OrgPostCommitDispatchTargets)
+      )
+    );
+
+    return yield* policies.executeForOrganization(organizationId, {
+      onBatchCommitted: (batch) =>
+        dispatchBatchPostCommitEffects(organizationId, targets, batch),
+    });
+  });
+
+/**
+ * Lightweight daily scheduler coordinator: lists enabled Organizations and fans
+ * out one `RunSunsetPolicyForOrganization` job per Organization onto the
+ * concurrent `run-sunset-policy-org` queue. Any listing or enqueue failure
+ * propagates cleanly so `pg-boss` retries the scheduler tick.
+ */
+export const dispatchDueSunsetPolicies = Effect.gen(
+  function* fanOutDueSunsetPolicies() {
+    const policies = yield* SunsetPolicies;
+    const queue = yield* Queue;
+    const organizationIds = yield* policies.listEnabledOrganizationIds();
+
+    if (organizationIds.length > 0) {
+      yield* queue.enqueue(
+        organizationIds.map(
+          (organizationId) =>
+            new RunSunsetPolicyForOrganization({ organizationId })
+        )
+      );
+    }
+
+    return {
+      organizationsDispatched: organizationIds.length,
+    };
+  }
+);
+
+/**
+ * Executes enabled Automated Sunset Policies across every active Organization
+ * in-process (used by direct callers/tests). One Organization's failure is
+ * logged and isolated so remaining Organizations still run.
  */
 export const runDueSunsetPolicies = Effect.gen(
   function* executeAllEnabledSunsetPolicies() {
@@ -374,34 +456,20 @@ export const runDueSunsetPolicies = Effect.gen(
     let failedOrganizations = 0;
 
     for (const organizationId of organizationIds) {
-      const targets = yield* resolveOrgPostCommitDispatchTargets(
+      const outcome = yield* runSunsetPolicyForOrganization(
         organizationId
       ).pipe(
-        Effect.catchCause(() =>
-          Effect.succeed({
-            shouldEmitAutomationTriggers: true,
-            shouldEmitSunsetWebhooks: true,
-          } satisfies OrgPostCommitDispatchTargets)
+        Effect.map((run) => ({ failed: false as const, run })),
+        Effect.catchCause((cause) =>
+          Effect.logError("Sunset policy run failed for organization").pipe(
+            Effect.annotateLogs({
+              detail: scrubLogText(String(cause)),
+              organizationId,
+            }),
+            Effect.as({ failed: true as const, run: null })
+          )
         )
       );
-
-      const outcome = yield* policies
-        .executeForOrganization(organizationId, {
-          onBatchCommitted: (batch) =>
-            dispatchBatchPostCommitEffects(organizationId, targets, batch),
-        })
-        .pipe(
-          Effect.map((run) => ({ failed: false as const, run })),
-          Effect.catchCause((cause) =>
-            Effect.logError("Sunset policy run failed for organization").pipe(
-              Effect.annotateLogs({
-                detail: scrubLogText(String(cause)),
-                organizationId,
-              }),
-              Effect.as({ failed: true as const, run: null })
-            )
-          )
-        );
 
       if (outcome.failed) {
         failedOrganizations += 1;

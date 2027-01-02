@@ -70,16 +70,22 @@ export const SunsetPoliciesHandlers = HttpApiBuilder.group(
           const existing = yield* getSunsetPolicyState;
           const { policy } = existing;
 
+          const effectivePayloadTagId =
+            payload.action === "tag_only" ? payload.tagId : null;
+
+          const effectivePolicyTagId =
+            policy.action === "tag_only" ? policy.tagId : null;
+
           const mutatesRules =
             payload.inactivityDays !== policy.inactivityDays ||
             payload.minEmailsDelivered !== policy.minEmailsDelivered ||
             payload.engagementBasis !== policy.engagementBasis ||
             payload.warningDaysBefore !== policy.warningDaysBefore ||
             payload.action !== policy.action ||
-            payload.tagId !== policy.tagId ||
+            effectivePayloadTagId !== effectivePolicyTagId ||
             !hasSameListIds(payload.excludedListIds, policy.excludedListIds);
 
-          if (mutatesRules) {
+          if (!policy.enabled || mutatesRules) {
             yield* requireBillingAccountWritable;
           }
 

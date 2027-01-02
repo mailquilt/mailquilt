@@ -29,7 +29,7 @@ import {
   SignupFormSlug,
   SubscriptionNotPending,
 } from "@repo/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -794,17 +794,24 @@ export const ListsLive = Layer.effect(
             Effect.gen(function* removeList() {
               const organization = yield* currentOrganizationId;
 
-              // WARNING: lock the List FOR UPDATE before checking blockers so concurrent Campaign create/update/send/schedule (which lock Lists FOR KEY SHARE first) serialize cleanly without deadlocks.
-              const [existing] = yield* db
+              // WARNING: lock the target List and all sibling Lists referencing it in signup_form_additional_list_ids in ascending id order FOR UPDATE before checking blockers or mutating lists so concurrent mutual List deletions and Campaign create/update/send/schedule serialize cleanly without AB-BA deadlocks.
+              const lockedLists = yield* db
                 .select({ id: lists.id })
                 .from(lists)
                 .where(
-                  and(eq(lists.organizationId, organization), eq(lists.id, id))
+                  and(
+                    eq(lists.organizationId, organization),
+                    or(
+                      eq(lists.id, id),
+                      sql`${lists.signupFormAdditionalListIds} @> jsonb_build_array(${id}::text)`
+                    )
+                  )
                 )
+                .orderBy(asc(lists.id))
                 .for("update")
                 .pipe(Effect.orDie);
 
-              if (existing === undefined) {
+              if (!lockedLists.some((row) => row.id === id)) {
                 return yield* new ListNotFound();
               }
 

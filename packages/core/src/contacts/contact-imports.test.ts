@@ -10,6 +10,8 @@ import { DateTime, Effect, Exit, Layer, Option, Ref, Stream } from "effect";
 
 import { AddressVerifier } from "../address-checks/address-verifier.ts";
 import { Integrations } from "../address-checks/integrations.ts";
+import { BillingAccounts } from "../billing/billing.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
@@ -370,6 +372,56 @@ describe("Contact CSV import lifecycle", () => {
             reason: "unsubscribe",
           }),
         ]);
+      })
+  );
+
+  it.effect(
+    "re-checks billing read-only before every batch iteration and fails mid-import cleanly",
+    () =>
+      Effect.gen(function* failsMidImportWhenOrgBecomesReadOnly() {
+        let readOnlyChecks = 0;
+        let batchCalls = 0;
+        let failedMessage: string | null = null;
+
+        yield* processContactImport(IMPORT_MESSAGE).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.mock(BillingAccounts, {
+                isCurrentOrganizationReadOnly: Effect.sync(() => {
+                  readOnlyChecks += 1;
+
+                  return readOnlyChecks >= 2;
+                }),
+              }),
+              Layer.mock(ContactImports, {
+                markFailed: (_id, message) =>
+                  Effect.sync(() => {
+                    failedMessage = message;
+                  }),
+                processNextBatch: () =>
+                  Effect.sync(() => {
+                    batchCalls += 1;
+
+                    return { hasMore: true };
+                  }),
+              }),
+              Layer.mock(Queue, { enqueue: () => Effect.void }),
+              ScriptedDnsLive,
+              Layer.mock(AddressVerifier, {}),
+              Layer.mock(Integrations, {
+                withAddressVerificationCredentials: Effect.succeed(
+                  Option.none()
+                ),
+              }),
+              Layer.succeed(CurrentOrganization, { id: ORG_ID })
+            )
+          )
+        );
+
+        assert.strictEqual(batchCalls, 1);
+        assert.strictEqual(readOnlyChecks, 2);
+        assert.isNotNull(failedMessage);
       })
   );
 });

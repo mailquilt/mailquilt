@@ -568,6 +568,7 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
                       sentCount: 1000,
                     })
                   ),
+                isCurrentOrganizationReadOnly: Effect.succeed(false),
                 planStatusForOrganization: () => Effect.succeed(Option.none()),
               }),
               Layer.mock(Queue, {
@@ -599,6 +600,52 @@ describe("Campaign quota, streaming finalizer, and sync-bounce regressions", () 
 
         assert.lengthOf(enqueuedMessages, 0);
         assert.strictEqual(snapshotPaused, 1);
+      })
+  );
+
+  it.effect(
+    "delegates read-only snapshot cancellation to prepareSnapshotChunk instead of cancelling paused or sending Campaigns directly",
+    () =>
+      Effect.gen(function* delegatesReadOnlySnapshotCancellation() {
+        let cancelledCount = 0;
+        let prepareChunkCalls = 0;
+
+        yield* handleQueueMessage(
+          new PrepareCampaignSnapshot({
+            campaignId: CAMPAIGN_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              idleLayers,
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.mock(Organizations, { isSuspended: Effect.succeed(false) }),
+              Layer.mock(BillingAccounts, {
+                checkSendVolume: () => Effect.void,
+                isCurrentOrganizationReadOnly: Effect.succeed(true),
+                planStatusForOrganization: () => Effect.succeed(Option.none()),
+              }),
+              Layer.mock(Campaigns, {
+                cancel: () =>
+                  Effect.sync(() => {
+                    cancelledCount += 1;
+
+                    return makeCampaign("cancelled");
+                  }),
+                prepareSnapshotChunk: () => {
+                  prepareChunkCalls += 1;
+
+                  return Effect.succeed(Option.none());
+                },
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(cancelledCount, 0);
+        assert.strictEqual(prepareChunkCalls, 1);
       })
   );
 

@@ -57,6 +57,7 @@ import {
 const SECRET_RANDOM_BYTES = 32;
 const FAILED_JOBS_LIMIT = 50;
 const FAILED_JOBS_PER_SOURCE_LIMIT = 15;
+const OUTBOUND_DELIVERY_INSERT_CHUNK_SIZE = 500;
 
 interface OutboundWebhookUpdateSet {
   description?: string | null;
@@ -578,6 +579,105 @@ export const OutboundWebhooksLive = Layer.effect(
                     }))
                   )
                   .pipe(Effect.orDie);
+
+                yield* onCreated(entries);
+
+                return entries.length;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      createDeliveriesForEvents: (eventType, payloads, onCreated) =>
+        Effect.gen(function* createBatchEventDeliveries() {
+          if (payloads.length === 0) {
+            return 0;
+          }
+
+          const organizationId = yield* currentOrganizationId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* insertBatchDeliveriesAndEnqueue() {
+                const endpoints = yield* db
+                  .select({ id: outboundWebhooks.id })
+                  .from(outboundWebhooks)
+                  .where(
+                    and(
+                      eq(outboundWebhooks.organizationId, organizationId),
+                      eq(outboundWebhooks.enabled, true),
+                      sql`${eventType} = any(${outboundWebhooks.events})`
+                    )
+                  )
+                  .orderBy(asc(outboundWebhooks.id))
+                  .for("key share")
+                  .pipe(Effect.orDie);
+
+                if (endpoints.length === 0) {
+                  return 0;
+                }
+
+                const entries: {
+                  readonly deliveryId: ReturnType<
+                    typeof OutboundWebhookDeliveryIdSchema.make
+                  >;
+                  readonly webhookId: ReturnType<
+                    typeof OutboundWebhookIdSchema.make
+                  >;
+                }[] = [];
+
+                const rowsToInsert: {
+                  readonly attemptCount: number;
+                  readonly eventType: OutboundWebhookEvent;
+                  readonly id: ReturnType<
+                    typeof OutboundWebhookDeliveryIdSchema.make
+                  >;
+                  readonly maxAttempts: number;
+                  readonly organizationId: OrganizationId;
+                  readonly payload: (typeof payloads)[number];
+                  readonly status: "pending";
+                  readonly webhookId: ReturnType<
+                    typeof OutboundWebhookIdSchema.make
+                  >;
+                }[] = [];
+
+                for (const payload of payloads) {
+                  for (const endpoint of endpoints) {
+                    const deliveryId = yield* withRandom(
+                      newOutboundWebhookDeliveryId
+                    );
+
+                    const webhookId = OutboundWebhookIdSchema.make(endpoint.id);
+
+                    entries.push({ deliveryId, webhookId });
+                    rowsToInsert.push({
+                      attemptCount: 0,
+                      eventType,
+                      id: deliveryId,
+                      maxAttempts: MAX_OUTBOUND_WEBHOOK_ATTEMPTS,
+                      organizationId,
+                      payload,
+                      status: "pending",
+                      webhookId,
+                    });
+                  }
+                }
+
+                for (
+                  let offset = 0;
+                  offset < rowsToInsert.length;
+                  offset += OUTBOUND_DELIVERY_INSERT_CHUNK_SIZE
+                ) {
+                  yield* db
+                    .insert(outboundWebhookDeliveries)
+                    .values(
+                      rowsToInsert.slice(
+                        offset,
+                        offset + OUTBOUND_DELIVERY_INSERT_CHUNK_SIZE
+                      )
+                    )
+                    .pipe(Effect.orDie);
+                }
 
                 yield* onCreated(entries);
 

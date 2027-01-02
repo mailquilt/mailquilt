@@ -21,6 +21,7 @@ import { DeliverOutboundWebhook } from "../outbound-webhooks/deliver-outbound-we
 import { PollSesAccountHealth } from "../providers/ses/ses-health-job.ts";
 import { PollSmtpBounceMailbox } from "../providers/smtp/poll-smtp-bounce-mailbox.ts";
 import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
+import { RunSunsetPolicyForOrganization } from "../sunset/run-sunset-policy-job.ts";
 import { SendTransactionalMessage } from "../transactional/send-transactional-message.ts";
 
 /**
@@ -39,6 +40,7 @@ export const QueueMessageSchema = Schema.Union([
   PrepareCampaignSnapshot,
   ProcessContactImport,
   ProcessProviderFeedback,
+  RunSunsetPolicyForOrganization,
   SendCampaignBatch,
   SendConfirmationEmail,
   SendTransactionalMessage,

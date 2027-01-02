@@ -213,6 +213,10 @@ import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { requireReadySendingDomain } from "../sending-domains/sending-domains.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
+import {
+  runSunsetPolicyForOrganization,
+  SunsetPolicies,
+} from "../sunset/sunset-policies.ts";
 import { renderVisualDocument } from "../templates/synced-row.ts";
 import { deliverTransactionalMessage } from "../transactional/transactional-messages.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
@@ -5228,6 +5232,19 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
     if (message._tag === "ProcessProviderFeedback") {
       return yield* processProviderFeedback(message, attempt).pipe(
         asQueuedFor(message)
+      );
+    }
+
+    if (message._tag === "RunSunsetPolicyForOrganization") {
+      const policiesOpt = yield* Effect.serviceOption(SunsetPolicies);
+
+      if (Option.isNone(policiesOpt)) {
+        return;
+      }
+
+      return yield* runSunsetPolicyForOrganization(message.organizationId).pipe(
+        Effect.provideService(SunsetPolicies, policiesOpt.value),
+        Effect.asVoid
       );
     }
 

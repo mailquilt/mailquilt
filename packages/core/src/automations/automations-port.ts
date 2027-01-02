@@ -95,6 +95,12 @@ export type AutomationTriggerSignal =
       readonly likelyMachineOpen: boolean;
     };
 
+/** Subset of `AutomationTriggerSignal` for `event_recorded` triggers. */
+export type EventRecordedAutomationTriggerSignal = Extract<
+  AutomationTriggerSignal,
+  { readonly kind: "event_recorded" }
+>;
+
 /** Loop-protection metadata passed when a Trigger is emitted by another Automation Step. */
 export interface AutomationTriggerOptions {
   readonly hopDepth?: number;
@@ -392,24 +398,46 @@ export class Automations extends Context.Service<
       ) => Effect.Effect<void>
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
+     * Set-based batch counterpart to `enrollMatching` for `event_recorded`
+     * signals (e.g. 500-contact sunset warning batches), evaluating active
+     * triggers, enforcing re-entry policies, inserting `automation_runs`, and
+     * invoking `onEnrolled` once in a single transaction.
+     */
+    readonly enrollMatchingEventBatch?: (
+      signals: readonly EventRecordedAutomationTriggerSignal[],
+      options: AutomationTriggerOptions,
+      onEnrolled: (
+        runs: readonly EnrolledAutomationRun[]
+      ) => Effect.Effect<void>
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
      * Deterministically exits active or waiting Runs whose published version
      * declares an Exit-on-Event Goal matching `signal` (ADR 0035).
      */
     readonly exitRunsMatchingGoal?: (
-      signal: Extract<
-        AutomationTriggerSignal,
-        { readonly kind: "event_recorded" }
-      >
+      signal: EventRecordedAutomationTriggerSignal
+    ) => Effect.Effect<number, never, CurrentOrganization>;
+    /**
+     * Set-based batch counterpart to `exitRunsMatchingGoal` for a batch of
+     * `event_recorded` signals.
+     */
+    readonly exitRunsMatchingGoalBatch?: (
+      signals: readonly EventRecordedAutomationTriggerSignal[]
     ) => Effect.Effect<number, never, CurrentOrganization>;
     /**
      * Atomically wakes active `waiting` Runs parked on a `wait_for_event` Step
      * whose `event_recorded` condition matches `signal` (ADR 0035).
      */
     readonly wakeWaitingRunsForEvent?: (
-      signal: Extract<
-        AutomationTriggerSignal,
-        { readonly kind: "event_recorded" }
-      >,
+      signal: EventRecordedAutomationTriggerSignal,
+      onWoken: (runs: readonly WokenAutomationRun[]) => Effect.Effect<void>
+    ) => Effect.Effect<number, never, CurrentOrganization>;
+    /**
+     * Set-based batch counterpart to `wakeWaitingRunsForEvent` for a batch of
+     * `event_recorded` signals.
+     */
+    readonly wakeWaitingRunsForEventBatch?: (
+      signals: readonly EventRecordedAutomationTriggerSignal[],
       onWoken: (runs: readonly WokenAutomationRun[]) => Effect.Effect<void>
     ) => Effect.Effect<number, never, CurrentOrganization>;
     /**

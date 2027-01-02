@@ -53,6 +53,8 @@ export type {
   WokenAutomationRun,
 } from "./automations/automations.ts";
 
+export type { EventRecordedAutomationTriggerSignal } from "./automations/automations-port.ts";
+
 export { plainTextOf } from "./shared/plain-text.ts";
 
 export {
@@ -1411,11 +1413,13 @@ export {
 
 export type { PublicLiveReportResult } from "./proofing/proofing.ts";
 
+export { RunSunsetPolicyForOrganization } from "./sunset/run-sunset-policy-job.ts";
+
 export {
   createSunsetWinBackAutomation,
+  dispatchDueSunsetPolicies,
   getSunsetPolicyState,
   previewSunsetPolicy,
-  runDueSunsetPolicies,
   SunsetPolicies,
   updateSunsetPolicy,
 } from "./sunset/sunset-policies.ts";

@@ -14,21 +14,11 @@ import {
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
 } from "@repo/domain";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
 
 import { Database } from "../database.ts";
+import { organizationNotBillingReadOnlyWhere } from "../helpers/billing-read-only.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
   billingAccounts,
@@ -254,10 +244,7 @@ export const SmtpBounceMailboxesLive = Layer.effect(
             .where(
               and(
                 isNull(organizations.suspendedAt),
-                or(
-                  isNull(billingAccounts.status),
-                  ne(billingAccounts.status, "read_only")
-                ),
+                organizationNotBillingReadOnlyWhere(),
                 or(
                   isNull(smtpBounceMailboxes.nextPollAt),
                   lte(smtpBounceMailboxes.nextPollAt, nowDate)
