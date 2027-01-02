@@ -120,7 +120,7 @@ interface DryRunSampleRow {
 interface LockedCandidateRow {
   readonly email: string;
   readonly id: string;
-  readonly sunset_eligible_at: Date | null;
+  readonly is_sunset_eligible: boolean;
   readonly warned_at: Date | null;
 }
 
@@ -890,7 +890,7 @@ export const SunsetPoliciesLive = Layer.effect(
                           c.id,
                           c.email,
                           w.warned_at,
-                          w.sunset_eligible_at
+                          (w.sunset_eligible_at is not null and w.sunset_eligible_at <= now()) as is_sunset_eligible
                         from contacts c
                         inner join contact_engagement ce
                           on ce.organization_id = c.organization_id
@@ -908,7 +908,6 @@ export const SunsetPoliciesLive = Layer.effect(
                       .pipe(Effect.orDie);
 
                     const now = yield* DateTime.now;
-                    const nowMillis = DateTime.toEpochMillis(now);
 
                     const toWarn: LockedCandidateRow[] = [];
                     const toSunset: LockedCandidateRow[] = [];
@@ -918,10 +917,7 @@ export const SunsetPoliciesLive = Layer.effect(
                         toSunset.push(row);
                       } else if (row.warned_at === null) {
                         toWarn.push(row);
-                      } else if (
-                        row.sunset_eligible_at !== null &&
-                        row.sunset_eligible_at.getTime() <= nowMillis
-                      ) {
+                      } else if (row.is_sunset_eligible) {
                         toSunset.push(row);
                       }
                     }
