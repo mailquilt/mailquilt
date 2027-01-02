@@ -661,13 +661,6 @@ const JSONB_COLUMN_REGISTRY = {
       assert.strictEqual(legacyDecoded.maxHtmlKilobytes, 102);
     }),
   },
-  "link_triggers.actions": {
-    roundTrip: Effect.asVoid(
-      roundTripSchema(Schema.Array(Schema.Json), [
-        { tagId: TAG_ID, type: "add_tag" },
-      ])
-    ),
-  },
   "organizations.public_pages_domain_last_check": {
     roundTrip: Effect.gen(function* checkPublicPagesDomainLastCheck() {
       const encoded = yield* roundTripViaJson(

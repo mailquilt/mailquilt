@@ -19,6 +19,8 @@ import {
   AutomationIdSchema,
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
+  canonicalizeTrackedClickUrl,
+  matchesTrackedTriggerUrl,
   newAutomationDeliveryId,
   newSubscriptionId,
   StepIdSchema,
@@ -103,11 +105,23 @@ export const isDeliveryWaitAlreadyMatched = (
   }
 ) => {
   if (condition.kind === "clicked_step") {
-    return condition.url === null
-      ? delivery.human_clicked_at !== null
-      : delivery.human_clicked_url_hashes.includes(
-          hashTrackedUrl(condition.url)
-        );
+    if (condition.url === null) {
+      return delivery.human_clicked_at !== null;
+    }
+
+    const rawHash = hashTrackedUrl(condition.url);
+
+    if (delivery.human_clicked_url_hashes.includes(rawHash)) {
+      return true;
+    }
+
+    const canonical = canonicalizeTrackedClickUrl(condition.url);
+
+    return (
+      canonical !== null &&
+      canonical !== condition.url &&
+      delivery.human_clicked_url_hashes.includes(hashTrackedUrl(canonical))
+    );
   }
 
   return condition.excludeMachineOpens
@@ -1040,7 +1054,10 @@ export const makeV2StepMethods = (deps: {
         }
 
         if (signal.kind === "clicked_step") {
-          if (wait.url !== null && wait.url !== signal.url) {
+          if (
+            wait.url !== null &&
+            !matchesTrackedTriggerUrl(wait.url, signal.url)
+          ) {
             return false;
           }
         } else if (wait.exclude_machine_opens && signal.likelyMachineOpen) {

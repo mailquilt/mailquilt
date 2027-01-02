@@ -19,7 +19,9 @@ import {
   AutomationIdSchema,
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
+  canonicalizeTrackedClickUrl,
   ContactIdSchema,
+  matchesTrackedTriggerUrl,
   MAX_AUTOMATION_HOP_DEPTH,
   MAX_CONCURRENT_RUNS_PER_CONTACT,
   MAX_TAGS_PER_CONTACT,
@@ -103,7 +105,9 @@ const matchesTrigger = (
   }
 
   if (trigger.kind === "link_clicked" && signal.kind === "link_clicked") {
-    return trigger.url === null || trigger.url === signal.url;
+    return (
+      trigger.url === null || matchesTrackedTriggerUrl(trigger.url, signal.url)
+    );
   }
 
   if (trigger.kind === "email_opened" && signal.kind === "email_opened") {
@@ -1345,36 +1349,57 @@ export const makeRunLifecycleMethods = (deps: {
             return rows.length > 0;
           }
 
-          const urlHash = createHash("sha256")
-            .update(condition.url, "utf-8")
+          const targetUrl = condition.url;
+
+          const rawUrlHash = createHash("sha256")
+            .update(targetUrl, "utf-8")
             .digest("hex");
 
-          const { rows } = yield* db
+          const canonicalUrl = canonicalizeTrackedClickUrl(targetUrl);
+
+          const candidateHashes =
+            canonicalUrl !== null && canonicalUrl !== targetUrl
+              ? [
+                  rawUrlHash,
+                  createHash("sha256")
+                    .update(canonicalUrl, "utf-8")
+                    .digest("hex"),
+                ]
+              : [rawUrlHash];
+
+          const { rows: hashRows } = yield* db
             .execute(sql`
                 select 1
-                where exists (
-                  select 1
-                  from automation_deliveries
-                  where organization_id = ${organization}
-                    and run_id = ${input.runId}
-                    and step_id = ${condition.stepId}
-                    and ${urlHash} = any(human_clicked_url_hashes)
-                )
-                or exists (
-                  select 1
-                  from delivery_events
-                  where organization_id = ${organization}
-                    and automation_run_id = ${input.runId}
-                    and automation_step_id = ${condition.stepId}
-                    and kind = 'clicked'
-                    and url = ${condition.url}
-                    and coalesce(click_classification, 'human') = 'human'
-                )
+                from automation_deliveries
+                where organization_id = ${organization}
+                  and run_id = ${input.runId}
+                  and step_id = ${condition.stepId}
+                  and human_clicked_url_hashes && ${sql.param(candidateHashes)}::text[]
                 limit 1
               `)
             .pipe(Effect.orDie);
 
-          return rows.length > 0;
+          if (hashRows.length > 0) {
+            return true;
+          }
+
+          const { rows: eventRows } = yield* db
+            .execute<{ readonly url: string | null }>(sql`
+                select distinct url
+                from delivery_events
+                where organization_id = ${organization}
+                  and automation_run_id = ${input.runId}
+                  and automation_step_id = ${condition.stepId}
+                  and kind = 'clicked'
+                  and url is not null
+                  and coalesce(click_classification, 'human') = 'human'
+              `)
+            .pipe(Effect.orDie);
+
+          return eventRows.some(
+            (row) =>
+              row.url !== null && matchesTrackedTriggerUrl(targetUrl, row.url)
+          );
         }
 
         if (condition.kind === "opened_step") {

@@ -14,6 +14,7 @@ import type {
   TrackingEventInput,
 } from "@repo/core";
 import {
+  canonicalizeTrackedClickUrl,
   classifyClickEvent,
   classifyMailboxProvider,
   ContactIdSchema,
@@ -204,6 +205,17 @@ type AutomationTrackingEvent =
 
 const hashTrackedUrl = (url: string) =>
   createHash("sha256").update(url, "utf-8").digest("hex");
+
+const trackedUrlHashes = (url: string) => {
+  const rawHash = hashTrackedUrl(url);
+  const canonical = canonicalizeTrackedClickUrl(url);
+
+  if (canonical === null || canonical === url) {
+    return [rawHash] as const;
+  }
+
+  return [rawHash, hashTrackedUrl(canonical)] as const;
+};
 
 const compareStrings = (left: string, right: string) => {
   if (left < right) {
@@ -1662,18 +1674,20 @@ const persistAutomationBatch = (
       });
 
       if (!isCanary) {
-        markAutomationDeliveryFlag(
-          deliveryUpdates,
-          deliveryKey,
-          event.target.automationRunId,
-          event.target.automationStepId,
-          event.target.contactId,
-          {
-            human: isHuman,
-            kind: "click",
-            urlHash: hashTrackedUrl(event.target.url),
-          }
-        );
+        for (const urlHash of trackedUrlHashes(event.target.url)) {
+          markAutomationDeliveryFlag(
+            deliveryUpdates,
+            deliveryKey,
+            event.target.automationRunId,
+            event.target.automationStepId,
+            event.target.contactId,
+            {
+              human: isHuman,
+              kind: "click",
+              urlHash,
+            }
+          );
+        }
 
         const engagement = getOrCreateEngagementDelta(
           engagementByContact,
@@ -2563,7 +2577,7 @@ export const TrackingEventsLive = Layer.effect(
             const firstHumanClick =
               isHuman && delivery.human_clicked_at === null;
 
-            const urlHash = hashTrackedUrl(url);
+            const urlHashes = trackedUrlHashes(url);
 
             yield* db.execute(sql`
               update automation_deliveries
@@ -2572,17 +2586,27 @@ export const TrackingEventsLive = Layer.effect(
                   when ${firstHumanClick} then coalesce(human_clicked_at, now())
                   else human_clicked_at
                 end,
-                clicked_url_hashes = case
-                  when not (${urlHash} = any(clicked_url_hashes))
-                    and coalesce(cardinality(clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
-                  then array_append(clicked_url_hashes, ${urlHash})
-                  else clicked_url_hashes
-                end,
+                clicked_url_hashes = (
+                  select coalesce(array_agg(h order by ord), '{}'::text[])
+                  from (
+                    select h, min(ord) as ord
+                    from unnest(clicked_url_hashes || ${sql.param([...urlHashes])}::text[]) with ordinality as t(h, ord)
+                    group by h
+                    order by min(ord)
+                    limit ${MAX_STORED_CLICKED_URL_HASHES}
+                  ) dedup
+                ),
                 human_clicked_url_hashes = case
-                  when ${isHuman}
-                    and not (${urlHash} = any(human_clicked_url_hashes))
-                    and coalesce(cardinality(human_clicked_url_hashes), 0) < ${MAX_STORED_CLICKED_URL_HASHES}
-                  then array_append(human_clicked_url_hashes, ${urlHash})
+                  when ${isHuman} then (
+                    select coalesce(array_agg(h order by ord), '{}'::text[])
+                    from (
+                      select h, min(ord) as ord
+                      from unnest(human_clicked_url_hashes || ${sql.param([...urlHashes])}::text[]) with ordinality as t(h, ord)
+                      group by h
+                      order by min(ord)
+                      limit ${MAX_STORED_CLICKED_URL_HASHES}
+                    ) dedup
+                  )
                   else human_clicked_url_hashes
                 end
               where organization_id = ${organization}

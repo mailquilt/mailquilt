@@ -1,0 +1,533 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f2171f5b-85af-4fa0-8546-4cae9c608b6f",
+  "prevIds": ["02af2251-c061-4ed4-90e0-054ccbd6a765"],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": ["table", "public", "link_trigger_executions"],
+      "writes": [
+        "s|fk|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey",
+        "n|fk|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey",
+        "e|fk|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey",
+        "n|con|public.link_trigger_executions.link_trigger_executions_link_trigger_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.link_trigger_executions",
+        "n|sch|public",
+        "e|col|public.link_trigger_executions.organization_id",
+        "e|col|public.link_trigger_executions.link_trigger_id"
+      ]
+    },
+    {
+      "statementType": "drop_table",
+      "statementTarget": ["table", "public", "link_trigger_executions"],
+      "writes": [
+        "s|tbl|public.link_trigger_executions",
+        "n|tbl|public.link_trigger_executions",
+        "e|tbl|public.link_trigger_executions",
+        "n|rel|public.link_trigger_executions",
+        "n|type|public.link_trigger_executions"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "drop_table",
+      "statementTarget": ["table", "public", "link_triggers"],
+      "writes": [
+        "s|tbl|public.link_triggers",
+        "n|tbl|public.link_triggers",
+        "e|tbl|public.link_triggers",
+        "n|rel|public.link_triggers",
+        "n|type|public.link_triggers"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_kind_check",
+        "n|ck|public.lists.lists_lead_magnet_kind_check",
+        "e|ck|public.lists.lists_lead_magnet_kind_check",
+        "n|con|public.lists.lists_lead_magnet_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_kind"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_delivery_mode_check",
+        "n|ck|public.lists.lists_lead_magnet_delivery_mode_check",
+        "e|ck|public.lists.lists_lead_magnet_delivery_mode_check",
+        "n|con|public.lists.lists_lead_magnet_delivery_mode_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_delivery_mode"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_none_check",
+        "n|ck|public.lists.lists_lead_magnet_none_check",
+        "e|ck|public.lists.lists_lead_magnet_none_check",
+        "n|con|public.lists.lists_lead_magnet_none_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_kind",
+        "e|col|public.lists.lead_magnet_url",
+        "e|col|public.lists.lead_magnet_storage_key",
+        "e|col|public.lists.lead_magnet_filename",
+        "e|col|public.lists.lead_magnet_content_type",
+        "e|col|public.lists.lead_magnet_size_bytes"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_url_check",
+        "n|ck|public.lists.lists_lead_magnet_url_check",
+        "e|ck|public.lists.lists_lead_magnet_url_check",
+        "n|con|public.lists.lists_lead_magnet_url_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_kind",
+        "e|col|public.lists.lead_magnet_url",
+        "e|col|public.lists.lead_magnet_storage_key",
+        "e|col|public.lists.lead_magnet_filename",
+        "e|col|public.lists.lead_magnet_content_type",
+        "e|col|public.lists.lead_magnet_size_bytes"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_file_check",
+        "n|ck|public.lists.lists_lead_magnet_file_check",
+        "e|ck|public.lists.lists_lead_magnet_file_check",
+        "n|con|public.lists.lists_lead_magnet_file_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_kind",
+        "e|col|public.lists.lead_magnet_url",
+        "e|col|public.lists.lead_magnet_storage_key",
+        "e|col|public.lists.lead_magnet_filename",
+        "e|col|public.lists.lead_magnet_content_type",
+        "e|col|public.lists.lead_magnet_size_bytes"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_email_subject_check",
+        "n|ck|public.lists.lists_lead_magnet_email_subject_check",
+        "e|ck|public.lists.lists_lead_magnet_email_subject_check",
+        "n|con|public.lists.lists_lead_magnet_email_subject_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_email_subject"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_email_body_check",
+        "n|ck|public.lists.lists_lead_magnet_email_body_check",
+        "e|ck|public.lists.lists_lead_magnet_email_body_check",
+        "n|con|public.lists.lists_lead_magnet_email_body_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_email_body"
+      ]
+    },
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "lists"],
+      "writes": [
+        "s|ck|public.lists.lists_lead_magnet_button_label_check",
+        "n|ck|public.lists.lists_lead_magnet_button_label_check",
+        "e|ck|public.lists.lists_lead_magnet_button_label_check",
+        "n|con|public.lists.lists_lead_magnet_button_label_check"
+      ],
+      "reads": [
+        "n|tbl|public.lists",
+        "n|sch|public",
+        "e|col|public.lists.lead_magnet_button_label"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": ["column", "public", "lists", "lead_magnet_kind"],
+      "writes": [
+        "s|col|public.lists.lead_magnet_kind",
+        "n|col|public.lists.lead_magnet_kind",
+        "e|col|public.lists.lead_magnet_kind"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": ["column", "public", "lists", "lead_magnet_url"],
+      "writes": [
+        "s|col|public.lists.lead_magnet_url",
+        "n|col|public.lists.lead_magnet_url",
+        "e|col|public.lists.lead_magnet_url"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_storage_key"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_storage_key",
+        "n|col|public.lists.lead_magnet_storage_key",
+        "e|col|public.lists.lead_magnet_storage_key"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": ["column", "public", "lists", "lead_magnet_filename"],
+      "writes": [
+        "s|col|public.lists.lead_magnet_filename",
+        "n|col|public.lists.lead_magnet_filename",
+        "e|col|public.lists.lead_magnet_filename"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_content_type"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_content_type",
+        "n|col|public.lists.lead_magnet_content_type",
+        "e|col|public.lists.lead_magnet_content_type"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_size_bytes"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_size_bytes",
+        "n|col|public.lists.lead_magnet_size_bytes",
+        "e|col|public.lists.lead_magnet_size_bytes"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_delivery_mode"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_delivery_mode",
+        "n|col|public.lists.lead_magnet_delivery_mode",
+        "e|col|public.lists.lead_magnet_delivery_mode"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_email_subject"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_email_subject",
+        "n|col|public.lists.lead_magnet_email_subject",
+        "e|col|public.lists.lead_magnet_email_subject"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_email_body"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_email_body",
+        "n|col|public.lists.lead_magnet_email_body",
+        "e|col|public.lists.lead_magnet_email_body"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lists",
+        "lead_magnet_button_label"
+      ],
+      "writes": [
+        "s|col|public.lists.lead_magnet_button_label",
+        "n|col|public.lists.lead_magnet_button_label",
+        "e|col|public.lists.lead_magnet_button_label"
+      ],
+      "reads": ["n|tbl|public.lists", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "tables\u0000[\"public\",\"link_trigger_executions\"]"
+    },
+    {
+      "op": "drop",
+      "key": "tables\u0000[\"public\",\"link_triggers\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_trigger_executions\",\"id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_trigger_executions\",\"organization_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_trigger_executions\",\"link_trigger_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_trigger_executions\",\"contact_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_trigger_executions\",\"source_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_trigger_executions\",\"executed_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"organization_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"name\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"destination_url\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"canonical_url_hash\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"actions\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"enabled\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"triggered_count\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"last_triggered_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"created_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"link_triggers\",\"updated_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_kind\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_url\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_storage_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_filename\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_content_type\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_size_bytes\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_delivery_mode\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_email_subject\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_email_body\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"lists\",\"lead_magnet_button_label\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"link_trigger_executions_org_contact_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"link_triggers_org_enabled_hash_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"link_trigger_executions\",\"link_trigger_executions_link_trigger_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"link_trigger_executions\",\"link_trigger_executions_contact_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"link_triggers\",\"link_triggers_organization_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "pks\u0000[\"public\",\"link_trigger_executions\",\"link_trigger_executions_pkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "pks\u0000[\"public\",\"link_triggers\",\"link_triggers_pkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"public\",\"link_trigger_executions\",\"link_trigger_executions_idempotency_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"public\",\"link_triggers\",\"link_triggers_organization_id_id_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "uniques\u0000[\"public\",\"link_triggers\",\"link_triggers_organization_id_canonical_url_hash_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"link_trigger_executions\",\"link_trigger_executions_source_key_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"link_triggers\",\"link_triggers_name_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"link_triggers\",\"link_triggers_destination_url_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"link_triggers\",\"link_triggers_canonical_url_hash_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"link_triggers\",\"link_triggers_actions_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"link_triggers\",\"link_triggers_triggered_count_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_kind_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_delivery_mode_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_none_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_url_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_file_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_email_subject_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_email_body_check\"]"
+    },
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"lists\",\"lists_lead_magnet_button_label_check\"]"
+    }
+  ]
+}

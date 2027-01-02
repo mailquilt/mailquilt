@@ -28,9 +28,6 @@ const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .map((entry) => entry.name)
   .toSorted();
 
-const VALID_SHA256 = "a".repeat(64);
-const VALID_SHA256_B = "b".repeat(64);
-
 const migrateFromOneReplica = (url: string, folder?: string) =>
   (folder === undefined ? migrateDatabase : migrateFrom(folder)).pipe(
     Effect.provide(DatabaseLive),
@@ -217,64 +214,18 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 organization_id,
                 name,
                 public_topic_enabled,
-                public_topic_description,
-                lead_magnet_kind,
-                lead_magnet_url,
-                lead_magnet_delivery_mode,
-                lead_magnet_email_subject,
-                lead_magnet_email_body,
-                lead_magnet_button_label
+                public_topic_description
               )
               values (
-                'lst_url',
+                'lst_topic',
                 ${orgA},
                 'Guides',
                 true,
-                'Weekly guides',
-                'url',
-                'https://example.com/guide.pdf',
-                'both',
-                'Your guide',
-                'Download below.',
-                'Download PDF'
-              )
-            `;
-            yield* sql`
-              insert into lists (
-                id,
-                organization_id,
-                name,
-                lead_magnet_kind,
-                lead_magnet_storage_key,
-                lead_magnet_filename,
-                lead_magnet_content_type,
-                lead_magnet_size_bytes
-              )
-              values (
-                'lst_file',
-                ${orgA},
-                'Checklist',
-                'file',
-                'lead-magnets/org/checklist.pdf',
-                'checklist.pdf',
-                'application/pdf',
-                1024
+                'Weekly guides'
               )
             `;
             yield* assertConstraintFails(
               sql`insert into lists (id, organization_id, name, public_topic_description) values ('lst_bad_desc', ${orgA}, 'Bad', E' \t\n ')`
-            );
-            yield* assertConstraintFails(
-              sql`insert into lists (id, organization_id, name, lead_magnet_kind, lead_magnet_url) values ('lst_bad_none', ${orgA}, 'Bad', 'none', 'https://example.com/a')`
-            );
-            yield* assertConstraintFails(
-              sql`insert into lists (id, organization_id, name, lead_magnet_kind, lead_magnet_url) values ('lst_bad_url', ${orgA}, 'Bad', 'url', 'http://example.com/a')`
-            );
-            yield* assertConstraintFails(
-              sql`insert into lists (id, organization_id, name, lead_magnet_kind, lead_magnet_storage_key, lead_magnet_filename, lead_magnet_content_type, lead_magnet_size_bytes) values ('lst_bad_file', ${orgA}, 'Bad', 'file', 'k', 'f.pdf', 'application/pdf', 10485761)`
-            );
-            yield* assertConstraintFails(
-              sql`insert into lists (id, organization_id, name, lead_magnet_button_label) values ('lst_bad_btn', ${orgA}, 'Bad', '   ')`
             );
 
             yield* sql`
@@ -294,26 +245,26 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               sql`update contact_engagement set human_clicked_count = -1 where contact_id = ${cntA}`
             );
 
-            yield* sql`
-              insert into link_triggers (id, organization_id, name, destination_url, canonical_url_hash, actions)
-              values ('ltr_1', ${orgA}, 'VIP Click', 'https://example.com/vip', ${VALID_SHA256}, '[{"type":"add_tag","tagId":"tag_1"}]'::jsonb)
+            const droppedTables = yield* sql<{ readonly table_name: string }>`
+              select table_name
+              from information_schema.tables
+              where table_schema = 'public'
+                and table_name in ('link_triggers', 'link_trigger_executions')
             `;
-            yield* assertConstraintFails(
-              sql`insert into link_triggers (id, organization_id, name, destination_url, canonical_url_hash, actions) values ('ltr_dup', ${orgA}, 'Dup', 'https://example.com/vip', ${VALID_SHA256}, '[{"type":"add_tag"}]'::jsonb)`
-            );
-            yield* assertConstraintFails(
-              sql`insert into link_triggers (id, organization_id, name, destination_url, canonical_url_hash, actions) values ('ltr_empty', ${orgA}, 'Empty', 'https://example.com/x', ${VALID_SHA256_B}, '[]'::jsonb)`
-            );
-            yield* sql`
-              insert into link_trigger_executions (organization_id, link_trigger_id, contact_id, source_key)
-              values (${orgA}, 'ltr_1', ${cntA}, 'cmp_1')
+
+            assert.deepStrictEqual(droppedTables, []);
+
+            const droppedListColumns = yield* sql<{
+              readonly column_name: string;
+            }>`
+              select column_name
+              from information_schema.columns
+              where table_schema = 'public'
+                and table_name = 'lists'
+                and column_name like 'lead_magnet_%'
             `;
-            yield* assertConstraintFails(
-              sql`insert into link_trigger_executions (organization_id, link_trigger_id, contact_id, source_key) values (${orgA}, 'ltr_1', ${cntA}, 'cmp_1')`
-            );
-            yield* assertConstraintFails(
-              sql`insert into link_trigger_executions (organization_id, link_trigger_id, contact_id, source_key) values (${orgA}, 'ltr_1', ${cntB}, 'cmp_2')`
-            );
+
+            assert.deepStrictEqual(droppedListColumns, []);
 
             yield* sql`insert into tags (id, organization_id, name) values ('tag_sunset', ${orgA}, 'Dormant')`;
             yield* sql`

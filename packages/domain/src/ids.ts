@@ -580,27 +580,6 @@ export const newProofingApprovalId = newId("pfa").pipe(
 );
 
 /**
- * A Link Trigger's ID, `ltr_…`.
- *
- * @public
- */
-export const LinkTriggerIdSchema = Schema.String.check(hasPrefix("ltr")).pipe(
-  Schema.brand("LinkTriggerId")
-);
-
-/** @public */
-export type LinkTriggerId = typeof LinkTriggerIdSchema.Type;
-
-/**
- * A new Link Trigger ID. IDs made later sort after earlier ones.
- *
- * @public
- */
-export const newLinkTriggerId = newId("ltr").pipe(
-  Effect.map((id) => LinkTriggerIdSchema.make(id))
-);
-
-/**
  * A Sunset Policy's ID, `sun_…`.
  *
  * @public

@@ -46,7 +46,6 @@ export const OUTBOUND_WEBHOOK_EVENTS = [
   "email.complained",
   "email.opened",
   "email.clicked",
-  "link_trigger.triggered",
 ] as const;
 
 const OutboundWebhookEventSchema = Schema.Literals(OUTBOUND_WEBHOOK_EVENTS);

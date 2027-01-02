@@ -1,6 +1,7 @@
 import type { BrandTokens, TemplateStarterEmail } from "@mailquilt/templates";
 import {
   AutomationDraftSchema,
+  AutomationTriggerSchema,
   CampaignHtml,
   CampaignPreheader,
   CampaignSubject,
@@ -35,6 +36,7 @@ type AutomationBlueprintGroupId = "audience" | "lifecycle";
 export type AutomationBlueprintId =
   | "cancellation-winback"
   | "dunning-recovery"
+  | "link-trigger"
   | "product-onboarding"
   | "reengagement"
   | "single-welcome"
@@ -43,6 +45,7 @@ export type AutomationBlueprintId =
 
 type AutomationBlueprintTriggerKind =
   | "event_recorded"
+  | "link_clicked"
   | "list_joined"
   | "tag_added";
 
@@ -100,6 +103,16 @@ const SINGLE_WELCOME_META: AutomationBlueprintMeta = {
   stepCount: 1,
   triggerKind: "list_joined",
   triggerLabel: "Joins a list",
+};
+
+const LINK_TRIGGER_META: AutomationBlueprintMeta = {
+  group: "audience",
+  id: "link-trigger",
+  name: "Link trigger",
+  railSummary: "Tag contacts when they click a link",
+  stepCount: 1,
+  triggerKind: "link_clicked",
+  triggerLabel: "Clicks a link",
 };
 
 const TRIAL_ONBOARDING_META: AutomationBlueprintMeta = {
@@ -160,7 +173,7 @@ export const AUTOMATION_BLUEPRINT_GROUPS: readonly AutomationBlueprintGroup[] =
   [
     {
       id: "audience",
-      items: [WELCOME_SERIES_META, SINGLE_WELCOME_META],
+      items: [WELCOME_SERIES_META, SINGLE_WELCOME_META, LINK_TRIGGER_META],
       label: "Audience",
     },
     {
@@ -377,6 +390,10 @@ export const getBlueprintDescription = (
     return `Send a single welcoming email from ${org} right after someone joins a list.`;
   }
 
+  if (blueprintId === "link-trigger") {
+    return "Tag contacts automatically when they make a verified human click on a tracked link.";
+  }
+
   if (blueprintId === "reengagement") {
     return "Send a check-in email when a tag is added, wait 5 days, and tag contacts who did not open.";
   }
@@ -443,54 +460,50 @@ export interface BlueprintPreviewModel {
   readonly trigger: BlueprintPreviewCard;
 }
 
-/** Builds the declarative step sequence displayed inside the blueprint preview canvas. */
-export const buildBlueprintPreview = ({
-  blueprintId,
-  eventName,
-  listName,
-  organizationName,
-  tagName,
+const buildLinkTriggerPreview = ({
+  linkUrl,
   targetTagName,
 }: {
-  readonly blueprintId: AutomationBlueprintId;
-  readonly eventName: string;
-  readonly listName: string | undefined;
-  readonly organizationName: string;
-  readonly tagName: string | undefined;
+  readonly linkUrl: string;
   readonly targetTagName: string | undefined;
 }) => {
-  const org = resolveOrgName(organizationName);
-  const meta = findAutomationBlueprint(blueprintId);
+  const trimmedUrl = linkUrl.trim();
 
-  const resolvedEvent =
-    eventName.trim() === ""
-      ? (meta.defaultEventName ?? DEFAULT_ONBOARDING_EVENT_NAME)
-      : eventName.trim();
-
-  if (blueprintId === "welcome-series") {
-    return {
-      steps: [
-        { kicker: "Send email", kind: "send", title: `Welcome to ${org}` },
-        { kicker: "Wait", kind: "wait", title: "2 days" },
-        {
-          kicker: "Send email",
-          kind: "send",
-          title: `How to get the most out of ${org}`,
-        },
-        { kicker: "Wait", kind: "wait", title: "4 days" },
-        {
-          kicker: "Send email",
-          kind: "send",
-          title: `A quick check-in from ${org}`,
-        },
-      ],
-      trigger: {
-        kicker: "Trigger: Joins a list",
-        kind: "trigger",
-        subline: "Enters once",
-        title: listName ?? "No list selected yet",
+  return {
+    steps: [
+      {
+        kicker: "Add tag",
+        kind: "add_tag",
+        title:
+          targetTagName === undefined
+            ? "No tag selected yet"
+            : `Apply ${targetTagName}`,
       },
-    } satisfies BlueprintPreviewModel;
+    ],
+    trigger: {
+      kicker: "Trigger: Clicks a link",
+      kind: "trigger",
+      subline: "Enters once",
+      title: trimmedUrl === "" ? "Enter a link URL below" : trimmedUrl,
+    },
+  } satisfies BlueprintPreviewModel;
+};
+
+const buildAudienceBlueprintPreview = ({
+  blueprintId,
+  linkUrl,
+  listName,
+  org,
+  targetTagName,
+}: {
+  readonly blueprintId: "link-trigger" | "single-welcome" | "welcome-series";
+  readonly linkUrl: string;
+  readonly listName: string | undefined;
+  readonly org: string;
+  readonly targetTagName: string | undefined;
+}) => {
+  if (blueprintId === "link-trigger") {
+    return buildLinkTriggerPreview({ linkUrl, targetTagName });
   }
 
   if (blueprintId === "single-welcome") {
@@ -506,6 +519,71 @@ export const buildBlueprintPreview = ({
       },
     } satisfies BlueprintPreviewModel;
   }
+
+  return {
+    steps: [
+      { kicker: "Send email", kind: "send", title: `Welcome to ${org}` },
+      { kicker: "Wait", kind: "wait", title: "2 days" },
+      {
+        kicker: "Send email",
+        kind: "send",
+        title: `How to get the most out of ${org}`,
+      },
+      { kicker: "Wait", kind: "wait", title: "4 days" },
+      {
+        kicker: "Send email",
+        kind: "send",
+        title: `A quick check-in from ${org}`,
+      },
+    ],
+    trigger: {
+      kicker: "Trigger: Joins a list",
+      kind: "trigger",
+      subline: "Enters once",
+      title: listName ?? "No list selected yet",
+    },
+  } satisfies BlueprintPreviewModel;
+};
+
+/** Builds the declarative step sequence displayed inside the blueprint preview canvas. */
+export const buildBlueprintPreview = ({
+  blueprintId,
+  eventName,
+  linkUrl = "",
+  listName,
+  organizationName,
+  tagName,
+  targetTagName,
+}: {
+  readonly blueprintId: AutomationBlueprintId;
+  readonly eventName: string;
+  readonly linkUrl?: string;
+  readonly listName: string | undefined;
+  readonly organizationName: string;
+  readonly tagName: string | undefined;
+  readonly targetTagName: string | undefined;
+}) => {
+  const org = resolveOrgName(organizationName);
+  const meta = findAutomationBlueprint(blueprintId);
+
+  if (
+    blueprintId === "welcome-series" ||
+    blueprintId === "single-welcome" ||
+    blueprintId === "link-trigger"
+  ) {
+    return buildAudienceBlueprintPreview({
+      blueprintId,
+      linkUrl,
+      listName,
+      org,
+      targetTagName,
+    });
+  }
+
+  const resolvedEvent =
+    eventName.trim() === ""
+      ? (meta.defaultEventName ?? DEFAULT_ONBOARDING_EVENT_NAME)
+      : eventName.trim();
 
   if (blueprintId === "trial-onboarding") {
     return {
@@ -663,6 +741,10 @@ export const buildBlueprintPreview = ({
   } satisfies BlueprintPreviewModel;
 };
 
+const decodeAutomationTrigger = Schema.decodeUnknownOption(
+  AutomationTriggerSchema
+);
+
 const decodeEventName = Schema.decodeUnknownOption(EventName);
 const decodeListId = Schema.decodeUnknownOption(ListIdSchema);
 const decodeTagId = Schema.decodeUnknownOption(TagIdSchema);
@@ -739,11 +821,63 @@ const makeStarterSendStep = ({
     text: starter?.text ?? null,
   });
 
+const buildLinkTriggerDefinition = ({
+  linkUrl,
+  targetTagId,
+}: {
+  readonly linkUrl: string;
+  readonly targetTagId: string;
+}) => {
+  const parsedTrigger = decodeAutomationTrigger({
+    kind: "link_clicked",
+    reEntry: "once",
+    url: linkUrl,
+  });
+
+  if (
+    Option.isNone(parsedTrigger) ||
+    parsedTrigger.value.kind !== "link_clicked" ||
+    parsedTrigger.value.url === null
+  ) {
+    return {
+      error: "Enter a valid http:// or https:// URL.",
+      field: "target" as const,
+      ok: false as const,
+    };
+  }
+
+  const parsedTargetTag = decodeTagId(targetTagId);
+
+  if (Option.isNone(parsedTargetTag)) {
+    return {
+      error: "Choose a tag to apply when contacts click this link.",
+      field: "targetTag" as const,
+      ok: false as const,
+    };
+  }
+
+  const definition: AutomationDefinition = {
+    entryStepId: "add_tag_1",
+    steps: [
+      {
+        id: "add_tag_1",
+        kind: "add_tag",
+        nextStepId: null,
+        tagId: parsedTargetTag.value,
+      },
+    ],
+    trigger: parsedTrigger.value,
+  };
+
+  return { definition, ok: true as const };
+};
+
 const buildBlueprintDefinition = ({
   blueprintId,
   eventName,
   fromEmail,
   fromName,
+  linkUrl,
   listId,
   organizationName,
   starterEmails,
@@ -754,6 +888,7 @@ const buildBlueprintDefinition = ({
   readonly eventName: string;
   readonly fromEmail: typeof MailAddress.Type;
   readonly fromName: string | null;
+  readonly linkUrl: string;
   readonly listId: string;
   readonly organizationName: string;
   readonly starterEmails?: BlueprintStarterEmails;
@@ -855,6 +990,10 @@ const buildBlueprintDefinition = ({
     };
 
     return { definition, ok: true as const };
+  }
+
+  if (blueprintId === "link-trigger") {
+    return buildLinkTriggerDefinition({ linkUrl, targetTagId });
   }
 
   if (blueprintId === "reengagement") {
@@ -1151,6 +1290,7 @@ interface BuildAutomationBlueprintDraftInput {
   readonly blueprintId: AutomationBlueprintId;
   readonly brandKit?: BrandKit | null;
   readonly eventName: string;
+  readonly linkUrl?: string;
   readonly listId: string;
   readonly name: string;
   readonly organizationName: string;
@@ -1168,6 +1308,7 @@ interface BuildAutomationBlueprintDraftInput {
 export const buildAutomationBlueprintDraft = ({
   blueprintId,
   eventName,
+  linkUrl = "",
   listId,
   name,
   organizationName,
@@ -1198,6 +1339,7 @@ export const buildAutomationBlueprintDraft = ({
     eventName,
     fromEmail,
     fromName,
+    linkUrl,
     listId,
     organizationName,
     starterEmails,

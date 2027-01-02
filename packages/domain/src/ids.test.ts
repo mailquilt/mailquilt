@@ -5,8 +5,6 @@ import { TestClock } from "effect/testing";
 
 import {
   encodeTypeId,
-  LinkTriggerIdSchema,
-  newLinkTriggerId,
   newOrganizationId,
   newSunsetPolicyId,
   newSunsetPolicyRunId,
@@ -62,23 +60,19 @@ describe("prefixed IDs", () => {
   });
 
   it.effect(
-    "generates and validates Wave 0 LinkTrigger, SunsetPolicy, and SunsetPolicyRun IDs",
+    "generates and validates SunsetPolicy and SunsetPolicyRun IDs",
     () =>
       Effect.gen(function* verifyWave0Ids() {
-        const isLinkTriggerId = Schema.is(LinkTriggerIdSchema);
         const isSunsetPolicyId = Schema.is(SunsetPolicyIdSchema);
         const isSunsetPolicyRunId = Schema.is(SunsetPolicyRunIdSchema);
 
-        const ltr = yield* newLinkTriggerId;
         const sun = yield* newSunsetPolicyId;
         const snr = yield* newSunsetPolicyRunId;
 
-        assert.isTrue(isLinkTriggerId(ltr));
         assert.isTrue(isSunsetPolicyId(sun));
         assert.isTrue(isSunsetPolicyRunId(snr));
-        assert.isFalse(isLinkTriggerId(sun));
         assert.isFalse(isSunsetPolicyId(snr));
-        assert.isFalse(isSunsetPolicyRunId(ltr));
+        assert.isFalse(isSunsetPolicyRunId(sun));
       }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
   );
 });

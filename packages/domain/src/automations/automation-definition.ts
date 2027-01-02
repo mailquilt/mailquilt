@@ -96,7 +96,7 @@ const hasAsciiControlCharacter = (value: string) => {
   return false;
 };
 
-const parseCanonicalTriggerUrl = (input: string) => {
+const parseValidatedHttpUrl = (input: string) => {
   const trimmed = input.trim();
 
   if (
@@ -124,7 +124,79 @@ const parseCanonicalTriggerUrl = (input: string) => {
     return null;
   }
 
-  return url.href;
+  return url;
+};
+
+const parseCanonicalTriggerUrl = (input: string) =>
+  parseValidatedHttpUrl(input)?.href ?? null;
+
+const compareQueryEntry = (
+  left: readonly [string, string],
+  right: readonly [string, string]
+) => {
+  if (left[0] < right[0]) {
+    return -1;
+  }
+
+  if (left[0] > right[0]) {
+    return 1;
+  }
+
+  if (left[1] < right[1]) {
+    return -1;
+  }
+
+  return left[1] > right[1] ? 1 : 0;
+};
+
+/**
+ * Canonicalizes a tracked click URL for Automation trigger and wait matching:
+ * validates `http://` / `https://`, strips all `utm_*` query parameters
+ * case-insensitively, strips any `#fragment`, and sorts remaining query
+ * parameters deterministically.
+ */
+export const canonicalizeTrackedClickUrl = (raw: string) => {
+  const url = parseValidatedHttpUrl(raw);
+
+  if (url === null) {
+    return null;
+  }
+
+  url.hash = "";
+
+  const keptEntries = [...url.searchParams.entries()].filter(
+    ([key]) => !key.toLowerCase().startsWith("utm_")
+  );
+
+  keptEntries.sort(compareQueryEntry);
+
+  url.search = "";
+
+  for (const [key, value] of keptEntries) {
+    url.searchParams.append(key, value);
+  }
+
+  return url.href.length <= MAX_TRACKED_URL_LENGTH ? url.href : null;
+};
+
+/**
+ * Compares a configured Automation trigger/wait URL against a clicked URL
+ * using `canonicalizeTrackedClickUrl` (ignoring `utm_*` parameters, fragments,
+ * and query parameter order), falling back to exact equality only if
+ * canonicalization returns `null`.
+ */
+export const matchesTrackedTriggerUrl = (
+  configuredUrl: string,
+  clickedUrl: string
+) => {
+  const canonicalConfigured = canonicalizeTrackedClickUrl(configuredUrl);
+  const canonicalClicked = canonicalizeTrackedClickUrl(clickedUrl);
+
+  if (canonicalConfigured === null || canonicalClicked === null) {
+    return configuredUrl === clickedUrl;
+  }
+
+  return canonicalConfigured === canonicalClicked;
 };
 
 /** An Automation's display name, trimmed and non-empty (1–100 characters). */

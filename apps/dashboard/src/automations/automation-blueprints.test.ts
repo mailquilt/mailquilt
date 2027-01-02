@@ -82,6 +82,7 @@ describe("automation blueprints catalog", () => {
       const result = buildAutomationBlueprintDraft({
         blueprintId: blueprint.id,
         eventName: DEFAULT_ONBOARDING_EVENT_NAME,
+        linkUrl: "https://northstar.example/pricing?plan=pro",
         listId: LIST_ONE.id,
         name: blueprint.name,
         organizationName: "Northstar Studio",
@@ -536,6 +537,108 @@ describe("automation blueprints catalog", () => {
       hasGeorgiaFont: true,
       linkColor: "#2563eb",
       textColor: "#1e293b",
+    });
+  });
+
+  it("builds a link-trigger blueprint with normalized link_clicked trigger and add_tag step, and rejects invalid URLs or missing tags", () => {
+    const built = buildAutomationBlueprintDraft({
+      blueprintId: "link-trigger",
+      eventName: DEFAULT_ONBOARDING_EVENT_NAME,
+      linkUrl: "https://Northstar.Example/pricing?plan=pro",
+      listId: "",
+      name: "Link trigger",
+      organizationName: "Northstar Studio",
+      providerConnection: DEFAULT_PROVIDER,
+      tagId: "",
+      targetTagId: TAG_UNENGAGED.id,
+    });
+
+    expect(built.ok).toBeTruthy();
+
+    if (!built.ok) {
+      return;
+    }
+
+    const preview = buildBlueprintPreview({
+      blueprintId: "link-trigger",
+      eventName: DEFAULT_ONBOARDING_EVENT_NAME,
+      linkUrl: "https://northstar.example/pricing?plan=pro",
+      listName: undefined,
+      organizationName: "Northstar Studio",
+      tagName: undefined,
+      targetTagName: TAG_UNENGAGED.name,
+    });
+
+    expect({
+      definition: built.draft.definition,
+      previewSteps: preview.steps,
+      previewTrigger: preview.trigger,
+    }).toStrictEqual({
+      definition: {
+        entryStepId: "add_tag_1",
+        steps: [
+          {
+            id: "add_tag_1",
+            kind: "add_tag",
+            nextStepId: null,
+            tagId: TAG_UNENGAGED.id,
+          },
+        ],
+        trigger: {
+          kind: "link_clicked",
+          reEntry: "once",
+          url: "https://northstar.example/pricing?plan=pro",
+        },
+      },
+      previewSteps: [
+        {
+          kicker: "Add tag",
+          kind: "add_tag",
+          title: `Apply ${TAG_UNENGAGED.name}`,
+        },
+      ],
+      previewTrigger: {
+        kicker: "Trigger: Clicks a link",
+        kind: "trigger",
+        subline: "Enters once",
+        title: "https://northstar.example/pricing?plan=pro",
+      },
+    });
+
+    expect(
+      buildAutomationBlueprintDraft({
+        blueprintId: "link-trigger",
+        eventName: DEFAULT_ONBOARDING_EVENT_NAME,
+        linkUrl: "ftp://northstar.example/pricing",
+        listId: "",
+        name: "Link trigger",
+        organizationName: "Northstar Studio",
+        providerConnection: null,
+        tagId: "",
+        targetTagId: TAG_UNENGAGED.id,
+      })
+    ).toStrictEqual({
+      error: "Enter a valid http:// or https:// URL.",
+      field: "target",
+      ok: false,
+    });
+
+    expect(
+      buildAutomationBlueprintDraft({
+        blueprintId: "link-trigger",
+        eventName: DEFAULT_ONBOARDING_EVENT_NAME,
+        linkUrl: "https://northstar.example/pricing",
+        listId: "",
+        name: "Link trigger",
+        organizationName: "Northstar Studio",
+        providerConnection: null,
+        tagId: "",
+        targetTagId: "",
+      })
+    ).toStrictEqual({
+      error: "Choose a tag to apply when contacts click this link.",
+      field: "targetTag",
+      ok: false,
     });
   });
 });

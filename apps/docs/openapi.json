@@ -30580,8 +30580,7 @@
                           "email.bounced",
                           "email.complained",
                           "email.opened",
-                          "email.clicked",
-                          "link_trigger.triggered"
+                          "email.clicked"
                         ]
                       }
                     ],
@@ -30603,8 +30602,7 @@
                         "email.bounced",
                         "email.complained",
                         "email.opened",
-                        "email.clicked",
-                        "link_trigger.triggered"
+                        "email.clicked"
                       ]
                     }
                   },
@@ -31252,8 +31250,7 @@
                           "email.bounced",
                           "email.complained",
                           "email.opened",
-                          "email.clicked",
-                          "link_trigger.triggered"
+                          "email.clicked"
                         ]
                       }
                     ],
@@ -31275,8 +31272,7 @@
                         "email.bounced",
                         "email.complained",
                         "email.opened",
-                        "email.clicked",
-                        "link_trigger.triggered"
+                        "email.clicked"
                       ]
                     }
                   },
@@ -59867,6 +59863,16 @@
               "email_opened"
             ]
           },
+          "triggerUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updatedAt": {
             "type": "string"
           }
@@ -63314,7 +63320,6 @@
               "email.complained",
               "email.opened",
               "email.clicked",
-              "link_trigger.triggered",
               "webhook.test"
             ]
           },
@@ -63458,8 +63463,7 @@
                   "email.bounced",
                   "email.complained",
                   "email.opened",
-                  "email.clicked",
-                  "link_trigger.triggered"
+                  "email.clicked"
                 ]
               }
             ],
@@ -63481,8 +63485,7 @@
                 "email.bounced",
                 "email.complained",
                 "email.opened",
-                "email.clicked",
-                "link_trigger.triggered"
+                "email.clicked"
               ]
             }
           },
