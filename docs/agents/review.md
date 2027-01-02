@@ -18,49 +18,66 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
 - Check each sentence the pull request adds to the docs or the API descriptions against the code, by running it or by a test.
 - Check the change against `docs/agents/decisions.md` and `docs/adr/`. A change that goes against one of them says so and updates it.
 - When renaming an action label or shipping a new capability, grep the repo for the old label or claim (including READMEs and routes) so sibling pages and docs stay true.
-- Check response domain schemas against their input schemas and Postgres `CHECK` constraints so stored columns and API responses reuse input rules without optional keys (L-40).
-- Post-`v0.7.0` audit shift-left checks (`L-1`–`L-10`):
-  - **Picker naming & validation (`L-1`):** custom picker triggers compose `aria-labelledby` (label + value IDs), forward `name` and `aria-invalid`, and keep combobox `aria-controls` pointing only to a mounted listbox.
-  - **Client schema decoding (`L-2`):** decode dashboard form payloads through shared `@repo/domain` schemas before calling `HttpApiClient` so trimming and validation rules match the API.
-  - **Clean-draft sync (`L-3`):** reconcile clean local editor drafts (`!isDirty`) with TanStack Query background refetches through `useSyncedDraft`.
-  - **Cross-Org billing cache & role errors (`L-4`):** call `invalidateAllBillingQueries` on Organization create/delete/rename or `PlanVolumeLimitReached`, and format `InsufficientRole` with the required role.
-  - **ARIA ownership & layering (`L-5`):** avoid un-roled intermediate `<div>` wrappers inside `role="listbox"`, `role="rowgroup"`, and `role="menu"` widgets (use `role="presentation"` / `role="none"`), and ensure floating popovers layer above fixed bottom sheets.
-  - **Import consent & magic-byte sniffing (`L-6`):** keep monotonic consent precedence (`opted_out` / `unsubscribed` > `pending` > `subscribed`) within and across import batches, preserve existing address hygiene flags, and buffer at least 4 magic bytes before sniffing ZIP signatures.
-  - **Billing Account owner auth (`L-7`):** verify `billingAccount.ownerUserId === currentUser.id` (not just Organization `owner` role) on every mutating hosted Billing Account operation.
-  - **Billing Account cross-Org isolation (`L-8`):** restrict cross-Organization fields (`organizationCount`, `ownerUserId`, `combinedSentCount`) and account-wide alert emails strictly to the Billing Account owner.
-  - **Shutdown layer ordering (`L-9`):** layer `pg-boss` worker lifecycle above batched flushers, `AsyncSystemMailer`, and dedicated direct Postgres pools so `SIGTERM` drains in-flight jobs before teardown.
-  - **Zero-downtime migration safety (`L-10`):** avoid non-concurrent hot-table index DDL, live `SET UNLOGGED` rewrites, and unbounded single-transaction backfills; scope `lock_timeout = '0'` strictly around `CONCURRENTLY` index statements.
-  - **Liquid syntax detection (`L-11`):** check both `{{` and `{%` via one shared `hasLiquidSyntax` helper in `@repo/domain` (never ad-hoc `.includes("{{")`).
-  - **Server-streamed CSV exports (`L-12`):** never build dashboard CSV exports by sequentially paging 50-row API endpoints under the 300/min rate limit; expose a bounded server streaming endpoint.
-  - **Total MCP update mappers (`L-13`):** map every existing Campaign/Template field exhaustively (`satisfies`-checked) in MCP update helpers so new fields like `replyTo` or `text` are never silently wiped.
-  - **Shared HTML5 RCDATA/RAWTEXT sanitization (`L-14`):** route archive scrubbing and template import sanitization through one shared HTML5-aware scanner in `@repo/domain/shared/html-scan.ts` without fixed-length tag-slice fallbacks.
-  - **Bounded streaming MIME splitting (`L-15`):** enforce `MAX_MIME_PARTS` while scanning multipart boundaries instead of allocating all parts first.
-  - **Recipient-scoped transactional feedback (`L-16`):** store and query transactional bounces/complaints per `(message_id, recipient_email)` rather than message-level columns keyed only by `to_email`.
-  - **Public-route rate limits & changed-only webhooks (`L-17`):** rate-limit every unauthenticated token endpoint and emit Outbound Webhooks only when the underlying DB mutation actually changed state.
-  - **PgBouncer direct-URL contract (`L-18`):** fail fast or use transaction-scoped locks/timeouts when `DATABASE_PREPARE=false` without `DATABASE_DIRECT_URL`, keeping runtime behavior and troubleshooting docs aligned.
-  - **CI filter & Turbo input parity (`L-19`):** keep `.github/workflows/ci.yml` change filters and `turbo.json` task `inputs` aligned with every cross-package file read by parity tests (`skills/**`, `infra/paas/**`, `capture-built.mjs`, `docs/telemetry.md`, `README.md`, `ROADMAP.md`).
-  - **Multilingual variant parity (`L-20`):** iterate all `localeVariants` with each variant's own `locale` (via one shared domain collector) across preflight, preview, clip meter, format switch, MCP, and CLI pull/push (`satisfies`-checked total mappers).
-  - **Locked-region completeness (`L-21`):** enforce `validateLockedRegions` + server-side re-render across all visual-document write paths (Templates, Campaigns including all A/B variants, Content Blocks update/sync) and guard visibility/layout/plainText overrides (`condition`, `loop`, `showOn`, `customType`, column widths/order, `settings.plainText`).
-  - **Ownership transfer privilege hygiene (`L-22`):** atomically demote all non-target pre-transfer owners and revoke all pending invitations inside `OrganizationTransfersLive.accept`, and protect `billing_accounts.owner_user_id` from removal/demotion in `MembersLive`.
-  - **Transactional proofing invariants (`L-23`):** run draft writes, proofing version snapshots, and approval invalidation inside a single Postgres transaction, hash all envelope/content fields shown on `/proof/:token` (`from`, `replyTo`, `utmConfig`, `name`, `requiredVariables`), and strip query strings/tokens from public live-report URLs.
-  - **Bounce webhook & SES multi-connection parity (`L-24`):** route sync SMTP bounces and IMAP bounce polling through the same outbound-webhook emitter as provider webhooks, and never claim bare `(organization_id, message_id)` in `sns_messages` before matching connection tenant/region.
-  - **Read-only revocation symmetry (`L-25`):** keep link/key/archive revocation and disable endpoints accessible under hosted `BillingAccountReadOnly`, and fail closed on unauthenticated public mutations/surfaces when read-only.
-  - **Cross-org navigation & FK safety (`L-26`):** route cross-org open actions (`CloneToOrganizationDialog`) through `requestLeaveWithUnsavedChanges`, and acquire `FOR KEY SHARE` on parent `contacts` rows before background child-table inserts.
-  - **Exhaustive recipient projections & tracking privacy (`L-27`):** use `satisfies`-checked total mappers when projecting `QueuedRecipient` to `DeliverableRecipient` so per-contact tracking overrides (`openPixelAllowed`, `clickProfilingAllowed`) are never stripped, and keep tracking consent monotonic (`false` never overwritten by CSV imports).
-  - **Public-route, proxy & scrubber registry (`L-28`):** derive `isSharedPublicStaticPath`, Vite dev proxies, `log-scrub.ts` URL/secret redaction patterns, and `public-archive.ts` recipient-path stripping from one shared registry tested against every mounted public route and `TokenPurpose`.
-  - **Cross-org 2FA & owner-survival invariants (`L-29`):** enforce `requireTwoFactor` on target and sibling Organizations across cross-org clone and hosted Billing Account endpoints, and assert at least one remaining owner has enrolled 2FA before enabling `requireTwoFactor`, transferring ownership, or removing/demoting an owner.
-  - **Double opt-in mutation deferral & CASL expiry guards (`L-30`):** defer all org-wide Contact mutations (tracking opt-in, `locale`, custom fields, `field_changed` triggers) on unauthenticated double opt-in `/subscribe/:slug` submissions until `/confirm`, never upgrade expired CASL implied consent on unauthenticated single opt-in or blank CSV cells, and never emit `list_joined` triggers when `consentExpiresAt <= now()`.
-  - **Canonical parent-before-child lock ordering (`L-31`):** lock parent `contacts` and `lists` rows (`FOR KEY SHARE`) before updating `subscriptions` or inserting `contact_consent_events` across all mutation and retention paths (`confirmations`, `reconfirmations`, `preferences`, `unsubscribes`, `signup-forms`, `retention`) to prevent AB-BA `40P01` deadlocks with `ContactsLive.remove`/`ListsLive.remove`.
-  - **Post-sleep send-slot re-validation & feedback parity (`L-32`):** abort on `takeSendSlot === Option.none()` and re-check opt-out, suppression, subscription, suspension, and billing read-only after sleeping for a rate-limit slot; persist `confirmation_deliveries` and catch `SendBounced` on re-confirmation sends; route all suppression-producing paths (sync SMTP, IMAP, imports, re-confirmations, preference center) through one shared outbound-webhook + downstream provider suppression sync dispatcher.
-  - **Keyed-hash suppression correlation & rotation (`L-33`):** hash or store `email_hash` on snapshotted `campaign_recipients` so mid-send email changes and GDPR contact deletions still match erased suppressions and delayed provider bounces/complaints, query `Suppressions.reasonByEmail` (never plaintext `listSuppressions`) for exact checks, and register every `ENCRYPTION_KEYS`-sealed column in an in-place key-rotation re-seal job before advertising key retirement.
-  - **Pre-signature IP rate limiting (`L-34`):** on unauthenticated HMAC webhooks (`/consent/withdrawals`), rate-limit by client IP before signature verification and enforce per-Organization quotas only after signature validation.
-  - **Durable report aggregates (`L-35`):** persist tracking-privacy delivery counts and A/B metrics into `campaign_totals` during send recording instead of scanning `campaign_recipients` live on `Campaigns.report()`.
-  - **Expand-then-contract column nullability (`L-36`):** never drop `NOT NULL` and write `NULL` in the same release on a table read by draining previous-version replicas (`suppressions.email`); ship the backfill/dual-read expand release first and harden batch upserts against colliding legacy + hashed rows.
-- For a change to the dashboard, also run the checklist in `docs/agents/design.md` and verify any newly settled visual or UX pattern is recorded in `docs/agents/design-decisions.md` in the same pull request.
-- For a change to public copy, blog posts, comparisons, docs, or `README.md` (`apps/docs/`, `README.md`), also review against `docs/agents/editorial.md`: verify every technical claim against repo source and every new or edited competitor claim against live external vendor docs, check before-vs-after visible word-count deltas, above-the-fold scannability, narrow-container fit (hero ledes, thermal receipts, cards), and confirm no edit made headings weaker or copy heavier than before.
-- Check new tests against `docs/agents/testing.md`: extend an existing test or add a pure unit case instead of duplicating full-page mounts, and reuse shared fixtures (`endpoint-matrix.ts`, `test-turnstile.ts`, `test-*.ts`, `*.fixture.ts`). Mechanical guards (CSS class assertions, `setTimeout`, URL substring checks, ReDoS regexes, line ceilings, env manifests, Docker image hygiene) are tracked in `AGENTS.md` under **Rule → Enforcement table**.
-- A change to the public API contract, a stored format, or a migration that isn't expand-then-contract is a breaking change, and the pull request says "Breaking".
+- Check response domain schemas against their input schemas and Postgres `CHECK` constraints so stored columns and API responses reuse input rules without optional keys (`L-40`).
+- For dashboard or public UI changes, also run `docs/agents/design.md` (with `frontend-receipts`) and sync `docs/agents/design-decisions.md` in the same PR.
+- For public copy, blog, comparison, or docs changes, also run `docs/agents/editorial.md` (with `writing-receipts` + `seo-receipts`): verify technical claims against repo source, verify competitor claims against live vendor docs, and check word-count deltas and container fit.
+- Check new tests against `docs/agents/testing.md` (extend existing tests, reuse shared fixtures). Mechanical guards live in `AGENTS.md` under **Rule → Enforcement table**.
+- A change to the public API contract, a stored format, or a non-expand-then-contract migration is a breaking change — mark the PR "Breaking".
 - Wait for every check to pass before merging. Nobody merges around a failed or unfinished check, admins included.
+
+### Shift-left audit invariants (`L-1`–`L-36`)
+
+Check changed code against the relevant domain bucket below:
+
+**UI & Accessibility**
+
+- **Picker naming & validation (`L-1`):** Custom picker triggers compose `aria-labelledby` (label + value IDs), forward `name` and `aria-invalid`, and emit combobox `aria-controls` only while the listbox is mounted.
+- **Client schema decoding (`L-2`):** Decode dashboard form payloads through shared `@repo/domain` schemas before calling `HttpApiClient` so trimming and validation match the API.
+- **Clean-draft sync (`L-3`):** Reconcile clean local editor drafts (`!isDirty`) with TanStack Query refetches via `useSyncedDraft`.
+- **ARIA ownership & layering (`L-5`):** Use `role="presentation"`/`"none"` on intermediate wrappers inside `listbox`/`rowgroup`/`menu`, and layer floating popovers above fixed bottom sheets.
+- **Cross-org navigation & FK safety (`L-26`):** Route cross-org open actions (`CloneToOrganizationDialog`) through `requestLeaveWithUnsavedChanges`, and acquire `FOR KEY SHARE` on parent `contacts` rows before background child-table inserts.
+
+**Auth, Billing & Multi-Org**
+
+- **Cross-Org billing cache & role errors (`L-4`):** Call `invalidateAllBillingQueries` on Organization create/delete/rename or `PlanVolumeLimitReached`, and format `InsufficientRole` with the required role.
+- **Billing Account owner auth (`L-7`) & isolation (`L-8`):** Verify `billingAccount.ownerUserId === currentUser.id` (not just Org `owner` role) on every mutating hosted Billing Account operation, and restrict cross-Org fields (`organizationCount`, `ownerUserId`, `combinedSentCount`) and account-wide alert emails strictly to the Billing Account owner.
+- **Ownership transfer privilege hygiene (`L-22`):** Atomically demote all non-target pre-transfer owners and revoke all pending invitations inside `OrganizationTransfersLive.accept`, and protect `billing_accounts.owner_user_id` from removal/demotion in `MembersLive`.
+- **Read-only revocation symmetry (`L-25`):** Keep link/key/archive revocation and disable endpoints accessible under hosted `BillingAccountReadOnly`, and fail closed on unauthenticated public mutations/surfaces when read-only.
+- **Cross-org 2FA & owner-survival invariants (`L-29`):** Enforce `requireTwoFactor` on target and sibling Organizations across cross-org clone and hosted Billing Account endpoints, and assert at least one remaining owner has enrolled 2FA before enabling `requireTwoFactor`, transferring ownership, or removing/demoting an owner.
+
+**Sending, Deliverability & Content**
+
+- **Liquid syntax detection (`L-11`):** Check both `{{` and `{%` via `hasLiquidSyntax` in `@repo/domain` (never ad-hoc `.includes("{{")`).
+- **Total MCP update mappers (`L-13`):** Map every existing Campaign/Template field exhaustively (`satisfies`-checked) in MCP update helpers so new fields (`replyTo`, `text`) are never silently wiped.
+- **Shared HTML5 RCDATA/RAWTEXT sanitization (`L-14`):** Route archive scrubbing and template import sanitization through `@repo/domain/shared/html-scan.ts` without fixed-length tag-slice fallbacks.
+- **Bounded streaming MIME splitting (`L-15`):** Enforce `MAX_MIME_PARTS` while scanning multipart boundaries instead of allocating all parts first.
+- **Recipient-scoped transactional feedback (`L-16`):** Store and query transactional bounces/complaints per `(message_id, recipient_email)` rather than message-level columns keyed only by `to_email`.
+- **Multilingual variant parity (`L-20`):** Iterate all `localeVariants` with each variant's own `locale` via one shared domain collector across preflight, preview, clip meter, format switch, MCP, and CLI pull/push (`satisfies`-checked mappers).
+- **Locked-region completeness (`L-21`):** Enforce `validateLockedRegions` + server re-render across all visual-document write paths (Templates, Campaigns incl. A/B variants, Content Blocks update/sync) and guard visibility/layout/plainText overrides (`condition`, `loop`, `showOn`, `customType`, column widths/order, `settings.plainText`).
+- **Transactional proofing invariants (`L-23`):** Run draft writes, proofing version snapshots, and approval invalidation inside one Postgres transaction; hash all fields shown on `/proof/:token` (`from`, `replyTo`, `utmConfig`, `name`, `requiredVariables`); strip query strings/tokens from public live-report URLs.
+- **Bounce webhook & SES multi-connection parity (`L-24`):** Route sync SMTP bounces and IMAP bounce polling through the same outbound-webhook emitter as provider webhooks, and never claim bare `(organization_id, message_id)` in `sns_messages` before matching connection tenant/region.
+- **Post-sleep send-slot re-validation & feedback parity (`L-32`):** Abort on `takeSendSlot === Option.none()` and re-check opt-out, suppression, subscription, suspension, and billing read-only after sleeping for a rate-limit slot; persist `confirmation_deliveries` and catch `SendBounced` on re-confirmation sends; route all suppression-producing paths through one shared outbound-webhook + downstream provider suppression sync dispatcher.
+- **Durable report aggregates (`L-35`):** Persist tracking-privacy delivery counts and A/B metrics into `campaign_totals` during send recording instead of scanning `campaign_recipients` live on `Campaigns.report()`.
+
+**Privacy, Consent & Webhooks**
+
+- **Import consent & magic-byte sniffing (`L-6`):** Keep monotonic consent precedence (`opted_out`/`unsubscribed` > `pending` > `subscribed`) within and across import batches, preserve address hygiene flags, and buffer >= 4 magic bytes before sniffing ZIP signatures.
+- **Public-route rate limits & changed-only webhooks (`L-17`):** Rate-limit every unauthenticated token endpoint and emit Outbound Webhooks only when the underlying DB mutation actually changed state.
+- **Exhaustive recipient projections & tracking privacy (`L-27`):** Use `satisfies`-checked total mappers when projecting `QueuedRecipient` -> `DeliverableRecipient` so per-contact tracking overrides (`openPixelAllowed`, `clickProfilingAllowed`) are never stripped, and keep tracking consent monotonic (`false` never overwritten by CSV imports).
+- **Public-route, proxy & scrubber registry (`L-28`):** Derive `isSharedPublicStaticPath`, Vite dev proxies, `log-scrub.ts` redaction patterns, and `public-archive.ts` recipient-path stripping from one shared registry tested against every mounted public route and `TokenPurpose`.
+- **Double opt-in deferral & CASL expiry guards (`L-30`):** Defer org-wide Contact mutations (tracking opt-in, `locale`, custom fields, `field_changed` triggers) on unauthenticated double opt-in `/subscribe/:slug` submissions until `/confirm`, never upgrade expired CASL implied consent on unauthenticated single opt-in or blank CSV cells, and never emit `list_joined` triggers when `consentExpiresAt <= now()`.
+- **Keyed-hash suppression correlation & rotation (`L-33`):** Store `email_hash` on snapshotted `campaign_recipients` so mid-send email changes and GDPR deletions still match erased suppressions and delayed bounces/complaints; query `Suppressions.reasonByEmail` (never plaintext `listSuppressions`) for exact checks; register every `ENCRYPTION_KEYS`-sealed column in the in-place key-rotation re-seal job.
+- **Pre-signature IP rate limiting (`L-34`):** On unauthenticated HMAC webhooks (`/consent/withdrawals`), rate-limit by client IP before signature verification and enforce per-Organization quotas only after signature validation.
+
+**Database, Runtime & CI**
+
+- **Shutdown layer ordering (`L-9`):** Layer `pg-boss` worker lifecycle above batched flushers, `AsyncSystemMailer`, and dedicated direct Postgres pools so `SIGTERM` drains in-flight jobs before teardown.
+- **Zero-downtime migration safety (`L-10`):** Avoid non-concurrent hot-table index DDL, live `SET UNLOGGED` rewrites, and unbounded single-transaction backfills; scope `lock_timeout = '0'` strictly around `CONCURRENTLY` index statements.
+- **Server-streamed CSV exports (`L-12`):** Expose bounded server streaming endpoints instead of sequentially paging 50-row dashboard API calls under the 300/min rate limit.
+- **PgBouncer direct-URL contract (`L-18`):** Fail fast or use transaction-scoped locks/timeouts when `DATABASE_PREPARE=false` without `DATABASE_DIRECT_URL`, keeping runtime and troubleshooting docs aligned.
+- **CI filter & Turbo input parity (`L-19`):** Keep `.github/workflows/ci.yml` change filters and `turbo.json` task `inputs` aligned with every cross-package file read by parity tests (`skills/**`, `infra/paas/**`, `capture-built.mjs`, `docs/telemetry.md`, `README.md`, `ROADMAP.md`).
+- **Canonical parent-before-child lock ordering (`L-31`):** Lock parent `contacts` and `lists` rows (`FOR KEY SHARE`) before updating `subscriptions` or inserting `contact_consent_events` across all mutation and retention paths (`confirmations`, `reconfirmations`, `preferences`, `unsubscribes`, `signup-forms`, `retention`) to prevent AB-BA `40P01` deadlocks with `ContactsLive.remove`/`ListsLive.remove`.
+- **Expand-then-contract column nullability (`L-36`):** Never drop `NOT NULL` and write `NULL` in the same release on a table read by draining previous-version replicas (`suppressions.email`); ship the backfill/dual-read expand release first and harden batch upserts against colliding legacy + hashed rows.
 
 ## The release bar
 
@@ -74,9 +91,7 @@ A finding blocks a merge or a release only if it:
 - makes the code do something other than what the docs, the API contract or the UI promises
 - breaks an upgrade: a self-hoster can't move to the new version without losing data or downtime the release notes didn't announce
 
-A red `main` blocks a release too, whatever made it red, a flaky test or a broken workflow included.
-
-Anything else goes in one backlog issue, unless the maintainer asks for it.
+A red `main` blocks a release too, whatever made it red, a flaky test or a broken workflow included. Anything else goes in one backlog issue, unless the maintainer asks for it.
 
 ## Briefing reviewers
 
@@ -102,12 +117,12 @@ Anything else goes in one backlog issue, unless the maintainer asks for it.
 
 ## Before the pull request
 
-- Run `review-receipts` once, when the work is finished. For a change to the dashboard or public UI, run the fresh design review (`docs/agents/design.md`, step 8) at the same time. Run either again only when the fixes changed more than the findings asked.
-- Run the full test suite once before opening the pull request. It takes about a minute here, and a failure caught on your machine costs less than a failed CI run and another push.
+- Run `review-receipts` once, when the work is finished. For a change to the dashboard or public UI, run the fresh design review (`docs/agents/design.md`, step 7) at the same time. Run either again only when the fixes changed more than the findings asked.
+- Run the full test suite (`bun run verify:pr` + affected Docker/docs suites) once before opening the pull request.
 
 ## On a pull request
 
-CodeRabbit reviews a pull request once, when it opens, and a later push isn't reviewed again unless someone asks with `@coderabbitai review`. Each extra round took 3 to 6 minutes, plus a fix and a push, and the last round on #180 found nothing. Fixes pushed a few minutes apart also cancelled CI runs before they finished.
+CodeRabbit reviews a pull request once, when it opens, and a later push isn't reviewed again unless someone asks with `@coderabbitai review`.
 
 - Open the pull request ready for review, not as a draft, as CodeRabbit doesn't review a draft.
 - Wait for CodeRabbit's review and CI, then check each finding against the code, as for any review.

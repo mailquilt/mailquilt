@@ -59,7 +59,10 @@ reviews:
         Outbound connections must go to the address the SSRF guard checked (ADR 0010, docs/security.md). Secrets are sealed under versioned keys bound to their row (ADR 0009) and must never be logged. Ports are provided per request (ADR 0003).
     - path: "apps/dashboard/**"
       instructions: >-
-        Check against docs/agents/design.md and apps/dashboard/README.md: design tokens instead of one-off values, every state (loading, empty, error, disabled), WCAG 2.2 AA, phone widths, and icons only from the one icon module (ADR 0013). A page reads only the search its route decodes (ADR 0012).
+        Check against docs/agents/design.md, docs/agents/design-decisions.md, and apps/dashboard/README.md: design tokens instead of one-off values, every state (loading, empty, error, disabled), WCAG 2.2 AA, phone widths, BusyButton/wrapped Kumo primitives, and icons only from the one icon module (ADR 0013). A page reads only the search its route decodes (ADR 0012).
+    - path: "apps/docs/**"
+      instructions: >-
+        Check against docs/agents/editorial.md, .agents/product-marketing.md, and docs/agents/design-decisions.md: keep pricing/limits/shipped-vs-planned facts synchronized with apps/docs/src/facts.ts, honor container word/char ceilings, EU wording boundaries, and compliance phrasing rules.
     - path: "**/*.test.{ts,tsx}"
       instructions: >-
         Follow docs/agents/testing.md: never fake the database, test each rule once at the right seam, and don't test framework or library behaviour.
@@ -168,8 +171,10 @@ knowledge_base:
         applyTo: "**/*"
       - files: "docs/agents/testing.md"
         applyTo: "**/*.test.ts,**/*.test.tsx,e2e/**"
-      - files: "docs/agents/design.md,apps/dashboard/README.md"
+      - files: "docs/agents/design.md,docs/agents/design-decisions.md,apps/dashboard/README.md"
         applyTo: "apps/dashboard/**"
+      - files: "docs/agents/editorial.md,.agents/product-marketing.md"
+        applyTo: "apps/docs/**"
 
 issue_enrichment:
   auto_enrich:

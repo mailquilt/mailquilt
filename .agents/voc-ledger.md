@@ -22,20 +22,9 @@ Tag every collected verbatim quote across two dimensions so writers build page s
   - `Anxiety` — Fear of switching (breaking DNS/deliverability, AWS SES sandbox approval, migrating suppressions cleanly, runaway loop billing).
   - `Habit` — Inertia keeping them on the incumbent (rebuilding automations, retraining clients, existing Shopify/WordPress plugins).
 
-## Switch Interview Question Bank
+## Switch Interviews
 
-Ask *"what happened next?"* rather than *"why?"* and pause through vague words like `"easy"` or `"expensive"` until the buyer names the exact trigger or dollar jump:
-
-1. *"Take me back to the week you first realized your old email setup wasn't going to cut it anymore. What happened that week?"* (Struggling Moment)
-2. *"What made the week you actually looked for alternatives different from the month before?"* (Trigger Event)
-3. *"Before trying Mailquilt, what did you try first—including spreadsheets, custom scripts, or staying put?"* (True Competitive Alternatives)
-4. *"Take me back to the moment you saw our pricing or tried the dashboard. What almost made you walk away?"* (Anxiety & Habit)
-5. *"Who else had to sign off—finance, legal, security, or a client—and what question did they ask first?"* (Buying-Committee Friction)
-6. *"If Mailquilt disappeared tomorrow, which exact tool would you switch to next?"* (Pain Point SEO & Comparison Rivals)
-7. *"If a peer running a similar team or agency asked whether to pick Mailquilt, what would you tell them—and what would you warn them about?"* (Honest Positioning & Constraints)
-8. *"What was the concrete cost of the old setup—monthly bill, hours spent cleaning bounces, or broken workflows?"* (Case-Study Baseline)
-9. *"What felt hardest during migration or DNS setup, and how long until you trusted it for a real send?"* (Migration Honesty)
-10. *"What specific number or weekly task changed after switching?"* (Verifiable Outcome)
+Use the 10-question switch-interview bank and VoC tagging rubric in `writing-receipts` (`references/evidence-legal-and-research.md`). Always ask *"what happened next?"* rather than *"why?"* and press past vague words (`"easy"`, `"expensive"`) until the buyer names the exact trigger or dollar jump.
 
 ## Verbatim VoC Log
 
