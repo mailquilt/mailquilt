@@ -175,8 +175,13 @@ export const useAutomation = (
   automationId: AutomationId
 ) => useQuery(automationQueryOptions(organizationId, automationId));
 
-const summaryFromAutomation = (automation: Automation) =>
-  ({
+const summaryFromAutomation = (automation: Automation) => {
+  const effectiveTrigger =
+    automation.status === "active" && automation.publishedVersion !== null
+      ? automation.publishedVersion.trigger
+      : automation.draftDefinition.trigger;
+
+  return {
     createdAt: automation.createdAt,
     id: automation.id,
     name: automation.name,
@@ -185,8 +190,11 @@ const summaryFromAutomation = (automation: Automation) =>
     publishedVersionNumber: automation.publishedVersion?.versionNumber ?? null,
     status: automation.status,
     triggerKind: automation.draftDefinition.trigger.kind,
+    triggerUrl:
+      effectiveTrigger.kind === "link_clicked" ? effectiveTrigger.url : null,
     updatedAt: automation.updatedAt,
-  }) satisfies AutomationSummary;
+  } satisfies AutomationSummary;
+};
 
 const syncAutomationCache = async (
   queryClient: ReturnType<typeof useQueryClient>,

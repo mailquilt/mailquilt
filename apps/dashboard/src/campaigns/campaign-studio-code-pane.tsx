@@ -3,6 +3,7 @@ import { isRtlLocale, renderMarkdownEmailHtml } from "@repo/domain";
 import type { Organization, RecipientLocale } from "@repo/domain";
 import { useMemo, useRef, useState } from "react";
 
+import { LinkTriggerInsertPopover } from "../automations/link-trigger-insert-popover.tsx";
 import { Tabs } from "../layout/tabs.tsx";
 import { MAX_BELOW_LG_QUERY, useMediaQuery } from "../layout/virtual-list.tsx";
 import { InsertContentBlockButton } from "../templates/content-blocks-dialog.tsx";
@@ -38,6 +39,7 @@ export const CampaignStudioCodePane = ({
   organization,
   preheader,
   subject,
+  trackClicks = true,
 }: {
   readonly contentError?: string | undefined;
   readonly format: "html" | "markdown";
@@ -52,6 +54,7 @@ export const CampaignStudioCodePane = ({
   readonly organization: Organization;
   readonly preheader: string;
   readonly subject: string;
+  readonly trackClicks?: boolean;
 }) => {
   const isStacked = useMediaQuery(MAX_BELOW_LG_QUERY);
   const [mobileTab, setMobileTab] = useState<"preview" | "write">("write");
@@ -134,6 +137,12 @@ export const CampaignStudioCodePane = ({
             onInsert={(_block, snippet) => handleInsertContentBlock(snippet)}
             organizationId={organization.id}
             targetFormat={format}
+          />
+          <LinkTriggerInsertPopover
+            format={format}
+            onInsert={(snippet) => handleInsertContentBlock(snippet)}
+            organizationId={organization.id}
+            trackClicks={trackClicks}
           />
         </div>
       </div>

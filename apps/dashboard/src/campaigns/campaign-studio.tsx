@@ -2690,6 +2690,7 @@ const StudioBodyPane = ({
           organization={organization}
           preheader={activePreheader}
           subject={activeSubject}
+          trackClicks={draft.trackClicks}
         />
       )}
     </div>

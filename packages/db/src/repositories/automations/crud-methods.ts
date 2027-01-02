@@ -54,6 +54,7 @@ import {
   decodeAutomationRunSteps,
   decodeAutomationStepCounts,
   decodeAutomationSummary,
+  decodeAutomationTrigger,
   decodeNormalizedDefinition,
   encodeAutomationDefinitionJson,
   loadAutomationById,
@@ -108,6 +109,7 @@ export const makeCrudMethods = (deps: {
             id: automations.id,
             name: automations.name,
             providerConnectionId: automations.providerConnectionId,
+            publishedTrigger: automationVersions.trigger,
             publishedVersionId: automations.publishedVersionId,
             publishedVersionNumber: automationVersions.versionNumber,
             status: automations.status,
@@ -132,6 +134,13 @@ export const makeCrudMethods = (deps: {
             row.draftDefinition
           ).pipe(Effect.map(normalizeDraftDefinition), Effect.orDie);
 
+          const effectiveTrigger =
+            row.status === "active" && row.publishedTrigger !== null
+              ? yield* decodeAutomationTrigger(row.publishedTrigger).pipe(
+                  Effect.orDie
+                )
+              : draftDefinition.trigger;
+
           const summary = yield* decodeAutomationSummary({
             createdAt: DateTime.fromDateUnsafe(row.createdAt),
             id: row.id,
@@ -141,6 +150,10 @@ export const makeCrudMethods = (deps: {
             publishedVersionNumber: row.publishedVersionNumber,
             status: row.status,
             triggerKind: draftDefinition.trigger.kind,
+            triggerUrl:
+              effectiveTrigger.kind === "link_clicked"
+                ? effectiveTrigger.url
+                : null,
             updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
           }).pipe(Effect.orDie);
 

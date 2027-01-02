@@ -1651,6 +1651,14 @@ export {
 } from "./automations/automation.ts";
 
 /**
+ * Canonicalizes a tracked click URL by stripping `utm_*` parameters and
+ * fragments and sorting remaining query parameters deterministically.
+ *
+ * @public
+ */
+export { canonicalizeTrackedClickUrl } from "./automations/automation-definition.ts";
+
+/**
  * Published Automation version summary included in `AutomationRunPage.versions`.
  *
  * @public
@@ -1682,6 +1690,7 @@ export {
   AutomationTriggerSchema,
   collectAutomationReferences,
   EventPropertyFilterSchema,
+  matchesTrackedTriggerUrl,
   MAX_AUTOMATION_DRAFT_BYTES,
   MAX_AUTOMATION_GOAL_CONDITIONS,
   MAX_AUTOMATION_HOP_DEPTH,
@@ -2155,13 +2164,11 @@ export {
 } from "./proofing/proofing-errors.ts";
 
 /**
- * Wave 0 `v0.14.0` TypeID schemas and generators for Link Triggers and Sunset Policies.
+ * Wave 0 `v0.14.0` TypeID schemas and generators for Sunset Policies.
  *
  * @public
  */
 export {
-  LinkTriggerIdSchema,
-  newLinkTriggerId,
   newSunsetPolicyId,
   newSunsetPolicyRunId,
   SunsetPolicyIdSchema,
@@ -2169,11 +2176,7 @@ export {
 } from "./ids.ts";
 
 /** @public */
-export type {
-  LinkTriggerId,
-  SunsetPolicyId,
-  SunsetPolicyRunId,
-} from "./ids.ts";
+export type { SunsetPolicyId, SunsetPolicyRunId } from "./ids.ts";
 
 export { isContactSnoozed } from "./contacts/contact.ts";
 

@@ -1101,28 +1101,6 @@ export const lists = pgTable(
       .default(false),
     /** Optional short description shown under this Topic on the Preference Center (`<= 300` chars). */
     publicTopicDescription: text("public_topic_description"),
-    /** Discriminated lead magnet delivery kind (`none`, `url`, or `file`). */
-    leadMagnetKind: text("lead_magnet_kind").notNull().default("none"),
-    /** External HTTPS lead magnet destination URL when `lead_magnet_kind = 'url'`. */
-    leadMagnetUrl: text("lead_magnet_url"),
-    /** Object/local storage key when `lead_magnet_kind = 'file'`. */
-    leadMagnetStorageKey: text("lead_magnet_storage_key"),
-    /** Original sanitized filename when `lead_magnet_kind = 'file'`. */
-    leadMagnetFilename: text("lead_magnet_filename"),
-    /** Verified MIME content type when `lead_magnet_kind = 'file'`. */
-    leadMagnetContentType: text("lead_magnet_content_type"),
-    /** File size in bytes (`1..10485760`) when `lead_magnet_kind = 'file'`. */
-    leadMagnetSizeBytes: integer("lead_magnet_size_bytes"),
-    /** Where the lead magnet is delivered after confirmation (`page`, `email`, or `both`). */
-    leadMagnetDeliveryMode: text("lead_magnet_delivery_mode")
-      .notNull()
-      .default("page"),
-    /** Optional custom delivery email subject (`<= 200` chars). */
-    leadMagnetEmailSubject: text("lead_magnet_email_subject"),
-    /** Optional custom delivery email body (`<= 5000` chars). */
-    leadMagnetEmailBody: text("lead_magnet_email_body"),
-    /** Optional custom CTA button label (`<= 80` chars). */
-    leadMagnetButtonLabel: text("lead_magnet_button_label"),
     lastImportedAt: timestamp("last_imported_at", { withTimezone: true }),
     lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -1173,38 +1151,6 @@ export const lists = pgTable(
     check(
       "lists_public_topic_description_check",
       sql`${table.publicTopicDescription} is null or (char_length(btrim(${table.publicTopicDescription}, E' \\t\\r\\n')) > 0 and char_length(${table.publicTopicDescription}) <= 300)`
-    ),
-    check(
-      "lists_lead_magnet_kind_check",
-      sql`${table.leadMagnetKind} in ('none', 'url', 'file')`
-    ),
-    check(
-      "lists_lead_magnet_delivery_mode_check",
-      sql`${table.leadMagnetDeliveryMode} in ('page', 'email', 'both')`
-    ),
-    check(
-      "lists_lead_magnet_none_check",
-      sql`${table.leadMagnetKind} <> 'none' or (${table.leadMagnetUrl} is null and ${table.leadMagnetStorageKey} is null and ${table.leadMagnetFilename} is null and ${table.leadMagnetContentType} is null and ${table.leadMagnetSizeBytes} is null)`
-    ),
-    check(
-      "lists_lead_magnet_url_check",
-      sql`${table.leadMagnetKind} <> 'url' or (${table.leadMagnetUrl} is not null and ${table.leadMagnetUrl} ~* '^https://[^/]' and char_length(${table.leadMagnetUrl}) <= 2048 and ${table.leadMagnetStorageKey} is null and ${table.leadMagnetFilename} is null and ${table.leadMagnetContentType} is null and ${table.leadMagnetSizeBytes} is null)`
-    ),
-    check(
-      "lists_lead_magnet_file_check",
-      sql`${table.leadMagnetKind} <> 'file' or (${table.leadMagnetUrl} is null and ${table.leadMagnetStorageKey} is not null and char_length(btrim(${table.leadMagnetStorageKey}, E' \\t\\r\\n')) > 0 and ${table.leadMagnetFilename} is not null and char_length(btrim(${table.leadMagnetFilename}, E' \\t\\r\\n')) > 0 and ${table.leadMagnetContentType} is not null and char_length(btrim(${table.leadMagnetContentType}, E' \\t\\r\\n')) > 0 and ${table.leadMagnetSizeBytes} between 1 and 10485760)`
-    ),
-    check(
-      "lists_lead_magnet_email_subject_check",
-      sql`${table.leadMagnetEmailSubject} is null or (char_length(btrim(${table.leadMagnetEmailSubject}, E' \\t\\r\\n')) > 0 and char_length(${table.leadMagnetEmailSubject}) <= 200)`
-    ),
-    check(
-      "lists_lead_magnet_email_body_check",
-      sql`${table.leadMagnetEmailBody} is null or (char_length(btrim(${table.leadMagnetEmailBody}, E' \\t\\r\\n')) > 0 and char_length(${table.leadMagnetEmailBody}) <= 5000)`
-    ),
-    check(
-      "lists_lead_magnet_button_label_check",
-      sql`${table.leadMagnetButtonLabel} is null or (char_length(btrim(${table.leadMagnetButtonLabel}, E' \\t\\r\\n')) > 0 and char_length(${table.leadMagnetButtonLabel}) <= 80)`
     ),
     // WARNING: the migration narrows this to `on delete set null (confirmation_provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
@@ -5244,112 +5190,6 @@ export const proofingApprovals = pgTable(
     check(
       "proofing_approvals_invalidated_reason_check",
       sql`${table.invalidatedReason} is null or ${table.invalidatedReason} in ('edited', 'content_block_synced', 'rolled_back')`
-    ),
-  ]
-);
-
-/**
- * An Organization-scoped Link Trigger (`ltr_…`) that matches verified-human
- * clicks on a canonical HTTPS destination URL and runs 1–5 actions on the
- * clicking Contact.
- */
-export const linkTriggers = pgTable(
-  "link_triggers",
-  {
-    id: text("id").primaryKey(),
-    organizationId: text("organization_id").notNull(),
-    name: text("name").notNull(),
-    destinationUrl: text("destination_url").notNull(),
-    canonicalUrlHash: text("canonical_url_hash").notNull(),
-    actions: jsonb("actions").notNull(),
-    enabled: boolean("enabled").notNull().default(true),
-    triggeredCount: integer("triggered_count").notNull().default(0),
-    lastTriggeredAt: timestamp("last_triggered_at", { withTimezone: true }),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (table) => [
-    unique("link_triggers_organization_id_id_key").on(
-      table.organizationId,
-      table.id
-    ),
-    unique("link_triggers_organization_id_canonical_url_hash_key").on(
-      table.organizationId,
-      table.canonicalUrlHash
-    ),
-    index("link_triggers_org_enabled_hash_idx")
-      .on(table.organizationId, table.canonicalUrlHash)
-      .where(sql`${table.enabled}`),
-    foreignKey({
-      columns: [table.organizationId],
-      foreignColumns: [organizations.id],
-      name: "link_triggers_organization_fkey",
-    }).onDelete("cascade"),
-    check(
-      "link_triggers_name_check",
-      sql`char_length(btrim(${table.name}, E' \\t\\r\\n')) between 1 and 120 and char_length(${table.name}) <= 120`
-    ),
-    check(
-      "link_triggers_destination_url_check",
-      sql`${table.destinationUrl} ~* '^https://[^/]' and char_length(${table.destinationUrl}) <= 2048`
-    ),
-    check(
-      "link_triggers_canonical_url_hash_check",
-      sql`${table.canonicalUrlHash} ~ '^[0-9a-f]{64}$'`
-    ),
-    check(
-      "link_triggers_actions_check",
-      sql`jsonb_typeof(${table.actions}) = 'array' and jsonb_array_length(${table.actions}) between 1 and 5`
-    ),
-    check(
-      "link_triggers_triggered_count_check",
-      sql`${table.triggeredCount} >= 0`
-    ),
-  ]
-);
-
-/**
- * Durable per-send idempotency ledger for Link Trigger executions, keyed by
- * `(organization_id, link_trigger_id, contact_id, source_key)` so duplicate
- * clicks or retries on the same Campaign or Automation send execute once.
- */
-export const linkTriggerExecutions = pgTable(
-  "link_trigger_executions",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    organizationId: text("organization_id").notNull(),
-    linkTriggerId: text("link_trigger_id").notNull(),
-    contactId: text("contact_id").notNull(),
-    sourceKey: text("source_key").notNull(),
-    executedAt: timestamp("executed_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    unique("link_trigger_executions_idempotency_key").on(
-      table.organizationId,
-      table.linkTriggerId,
-      table.contactId,
-      table.sourceKey
-    ),
-    index("link_trigger_executions_org_contact_idx").on(
-      table.organizationId,
-      table.contactId,
-      table.executedAt.desc()
-    ),
-    foreignKey({
-      columns: [table.organizationId, table.linkTriggerId],
-      foreignColumns: [linkTriggers.organizationId, linkTriggers.id],
-      name: "link_trigger_executions_link_trigger_fkey",
-    }).onDelete("cascade"),
-    foreignKey({
-      columns: [table.organizationId, table.contactId],
-      foreignColumns: [contacts.organizationId, contacts.id],
-      name: "link_trigger_executions_contact_fkey",
-    }).onDelete("cascade"),
-    check(
-      "link_trigger_executions_source_key_check",
-      sql`char_length(btrim(${table.sourceKey}, E' \\t\\r\\n')) between 1 and 200 and char_length(${table.sourceKey}) <= 200`
     ),
   ]
 );

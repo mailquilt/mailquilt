@@ -70,10 +70,12 @@ import {
   MailquiltEditorHost,
   useResolvedEditorMode,
 } from "../templates/mailquilt-editor-host.tsx";
+import { insertTokenAtCursor } from "../templates/merge-tag-insert.tsx";
 import { TEMPLATE_CHECK_RULES } from "../templates/template-editor-page.tsx";
 import type { TemplateSearch } from "../templates/template-search.ts";
 import { useTemplatePage } from "../templates/templates-api.ts";
 import { useTestSendAutomationStep } from "./automations-api.ts";
+import { LinkTriggerInsertPopover } from "./link-trigger-insert-popover.tsx";
 
 const sampleForField = (field: ContactField) => {
   if (field.type === "number") {
@@ -1717,20 +1719,39 @@ const HtmlEditorPane = ({
       ) : null}
 
       <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <label
-            className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
-            htmlFor={htmlId}
-          >
-            Email HTML
-          </label>
-          <span
-            className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
-          >
-            {keepingDocument
-              ? `${sizeKb} KB of ${MAX_COMBINED_KB} KB combined`
-              : `${sizeKb} KB of ${MAX_HTML_KB} KB`}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <label
+              className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
+              htmlFor={htmlId}
+            >
+              Email HTML
+            </label>
+            <span
+              className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
+            >
+              {keepingDocument
+                ? `${sizeKb} KB of ${MAX_COMBINED_KB} KB combined`
+                : `${sizeKb} KB of ${MAX_HTML_KB} KB`}
+            </span>
+          </div>
+          <LinkTriggerInsertPopover
+            format="html"
+            onInsert={(snippet) => {
+              const element = htmlTextareaRef.current;
+
+              const inserted = insertTokenAtCursor(
+                html,
+                snippet,
+                element,
+                element !== null && document.activeElement === element
+              );
+
+              onChangeHtml(inserted.value);
+            }}
+            organizationId={organization.id}
+            trackClicks={trackClicks}
+          />
         </div>
         <Textarea
           aria-describedby={
@@ -1848,18 +1869,37 @@ const MarkdownEditorPane = ({
   return (
     <div className="flex flex-1 flex-col gap-4 px-5 py-4 max-sm:px-4">
       <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <label
-            className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
-            htmlFor={markdownId}
-          >
-            Email Markdown
-          </label>
-          <span
-            className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
-          >
-            {sizeKb} KB of {MAX_MARKDOWN_KB} KB
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <label
+              className="shrink-0 text-base font-medium whitespace-nowrap text-kumo-strong"
+              htmlFor={markdownId}
+            >
+              Email Markdown
+            </label>
+            <span
+              className={`text-xs tabular-nums ${overBudget ? "text-kumo-danger" : "text-kumo-subtle"}`}
+            >
+              {sizeKb} KB of {MAX_MARKDOWN_KB} KB
+            </span>
+          </div>
+          <LinkTriggerInsertPopover
+            format="markdown"
+            onInsert={(snippet) => {
+              const element = markdownTextareaRef.current;
+
+              const inserted = insertTokenAtCursor(
+                markdown,
+                snippet,
+                element,
+                element !== null && document.activeElement === element
+              );
+
+              onChangeMarkdown(inserted.value);
+            }}
+            organizationId={organization.id}
+            trackClicks={trackClicks}
+          />
         </div>
         <Textarea
           aria-describedby={

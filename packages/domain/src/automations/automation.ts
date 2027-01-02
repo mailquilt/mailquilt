@@ -80,6 +80,7 @@ export class AutomationSummary extends Schema.Class<AutomationSummary>(
     "link_clicked",
     "email_opened",
   ]),
+  triggerUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
   updatedAt: Schema.DateTimeUtc,
 }) {}
 

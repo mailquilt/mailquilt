@@ -39,7 +39,6 @@ export type TokenPurpose =
   | "confirmation"
   | "reconfirmation"
   | "invitation"
-  | "lead-magnet-download"
   | "organization-transfer"
   | "ses-notifications"
   | "mailgun-notifications"

@@ -19,6 +19,7 @@ import {
   AutomationIdSchema,
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
+  matchesTrackedTriggerUrl,
   newAutomationDeliveryId,
   newSubscriptionId,
   StepIdSchema,
@@ -1040,7 +1041,10 @@ export const makeV2StepMethods = (deps: {
         }
 
         if (signal.kind === "clicked_step") {
-          if (wait.url !== null && wait.url !== signal.url) {
+          if (
+            wait.url !== null &&
+            !matchesTrackedTriggerUrl(wait.url, signal.url)
+          ) {
             return false;
           }
         } else if (wait.exclude_machine_opens && signal.likelyMachineOpen) {

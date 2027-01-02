@@ -629,42 +629,6 @@ export const deleteOrganizationRows = (
       executeBatchDelete(sql`
         with doomed as (
           select id
-          from link_trigger_executions
-          where organization_id = ${organizationId}
-          order by id asc
-          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
-        ),
-        removed as (
-          delete from link_trigger_executions
-          where id in (select id from doomed)
-          returning 1
-        )
-        select count(*)::int as deleted from removed
-      `)
-    );
-
-    yield* deleteInBatches(() =>
-      executeBatchDelete(sql`
-        with doomed as (
-          select id
-          from link_triggers
-          where organization_id = ${organizationId}
-          order by id asc
-          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
-        ),
-        removed as (
-          delete from link_triggers
-          where id in (select id from doomed)
-          returning 1
-        )
-        select count(*)::int as deleted from removed
-      `)
-    );
-
-    yield* deleteInBatches(() =>
-      executeBatchDelete(sql`
-        with doomed as (
-          select id
           from sunset_policy_runs
           where organization_id = ${organizationId}
           order by id asc

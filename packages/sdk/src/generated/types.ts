@@ -569,6 +569,7 @@ export type AutomationSummaryEncoded = {
   readonly publishedVersionNumber: number | null;
   readonly status: AutomationStatus;
   readonly triggerKind: "list_joined" | "tag_added" | "tag_removed" | "field_changed" | "event_recorded" | "link_clicked" | "email_opened";
+  readonly triggerUrl?: string | null | undefined;
   readonly updatedAt: string;
 };
 
@@ -2631,7 +2632,7 @@ export type OutboundWebhookDeliveryEncoded = {
   readonly createdAt: string;
   readonly deliveredAt: string | null;
   readonly errorMessage: string | null;
-  readonly eventType: "contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered" | "webhook.test";
+  readonly eventType: "contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "webhook.test";
   readonly failedAt: string | null;
   readonly httpStatus: number | null;
   readonly id: string;
@@ -2681,7 +2682,7 @@ export type OutboundWebhookEncoded = {
   readonly createdAt: string;
   readonly description: string | null;
   readonly enabled: boolean;
-  readonly events: readonly ["contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered", ...("contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered")[]];
+  readonly events: readonly ["contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked", ...("contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked")[]];
   readonly id: string;
   readonly lastDeliveredAt: string | null;
   readonly lastDeliveryStatus: "pending" | "delivered" | "retrying" | "failed" | null;
@@ -5490,7 +5491,7 @@ export interface MailquiltOperations {
     readonly body: {
       readonly description?: string | null | undefined;
       readonly enabled?: boolean | undefined;
-      readonly events: readonly ["contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered", ...("contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered")[]];
+      readonly events: readonly ["contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked", ...("contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked")[]];
       readonly url: string;
     };
   };
@@ -5580,7 +5581,7 @@ export interface MailquiltOperations {
     readonly body: {
       readonly description?: string | null | undefined;
       readonly enabled?: boolean | undefined;
-      readonly events?: readonly ["contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered", ...("contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked" | "link_trigger.triggered")[]] | undefined;
+      readonly events?: readonly ["contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked", ...("contact.created" | "contact.unsubscribed" | "contact.opted_out" | "contact.snoozed" | "contact.sunsetted" | "campaign.completed" | "campaign.paused" | "transactional.sent" | "transactional.failed" | "transactional.bounced" | "transactional.complained" | "email.bounced" | "email.complained" | "email.opened" | "email.clicked")[]] | undefined;
       readonly url?: string | undefined;
     };
   };

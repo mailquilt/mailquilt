@@ -7,6 +7,8 @@ import { MAX_TEMPLATE_SOURCE_BYTES } from "../templates/template-content.ts";
 import {
   AutomationDefinitionSchema,
   AutomationDraftSchema,
+  canonicalizeTrackedClickUrl,
+  matchesTrackedTriggerUrl,
   MAX_AUTOMATION_SEND_HTML_BYTES,
   MAX_AUTOMATION_SEND_MARKDOWN_BYTES,
   MAX_AUTOMATION_STEPS,
@@ -321,6 +323,54 @@ describe("Automation DAG validation", () => {
         },
       })
     ).toThrow(/valid http:\/\/ or https:\/\/ URL/u);
+  });
+
+  it("canonicalizes and matches tracked click URLs across UTM params, query order, and fragments while preserving non-UTM query params", ({
+    expect,
+  }) => {
+    expect(
+      canonicalizeTrackedClickUrl(
+        "https://Example.COM/pricing?utm_source=newsletter&b=2&UTM_CAMPAIGN=q1_launch&a=1&utm_medium=email#hero"
+      )
+    ).toBe("https://example.com/pricing?a=1&b=2");
+
+    expect(
+      canonicalizeTrackedClickUrl(
+        "https://example.com/pricing?plan=pro#section-2"
+      )
+    ).toBe("https://example.com/pricing?plan=pro");
+
+    expect(canonicalizeTrackedClickUrl("ftp://example.com/pricing")).toBeNull();
+    expect(canonicalizeTrackedClickUrl("   ")).toBeNull();
+
+    expect(
+      matchesTrackedTriggerUrl(
+        "https://example.com/pricing?plan=pro&tier=team",
+        "https://EXAMPLE.COM/pricing?tier=team&utm_source=newsletter&UTM_MEDIUM=email&plan=pro&utm_campaign=q1_launch#cta"
+      )
+    ).toBeTruthy();
+
+    expect(
+      matchesTrackedTriggerUrl(
+        "https://example.com/pricing?plan=pro",
+        "https://example.com/pricing?plan=free&utm_source=newsletter"
+      )
+    ).toBeFalsy();
+
+    expect(
+      matchesTrackedTriggerUrl(
+        "https://example.com/pricing",
+        "https://example.com/docs"
+      )
+    ).toBeFalsy();
+
+    expect(
+      matchesTrackedTriggerUrl("not-a-valid-url", "not-a-valid-url")
+    ).toBeTruthy();
+
+    expect(
+      matchesTrackedTriggerUrl("not-a-valid-url", "other-invalid-url")
+    ).toBeFalsy();
   });
 
   it("round-trips visual document and preheader on Send steps, allows optional draft fields, and enforces NUL and decoupled size limits", () => {

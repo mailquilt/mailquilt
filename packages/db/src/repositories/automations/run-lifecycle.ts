@@ -20,6 +20,7 @@ import {
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
   ContactIdSchema,
+  matchesTrackedTriggerUrl,
   MAX_AUTOMATION_HOP_DEPTH,
   MAX_CONCURRENT_RUNS_PER_CONTACT,
   MAX_TAGS_PER_CONTACT,
@@ -103,7 +104,9 @@ const matchesTrigger = (
   }
 
   if (trigger.kind === "link_clicked" && signal.kind === "link_clicked") {
-    return trigger.url === null || trigger.url === signal.url;
+    return (
+      trigger.url === null || matchesTrackedTriggerUrl(trigger.url, signal.url)
+    );
   }
 
   if (trigger.kind === "email_opened" && signal.kind === "email_opened") {

@@ -568,7 +568,7 @@ const BlueprintMissingBanner = ({
 
   const copy = missingList
     ? "Create a list first to trigger on list join, or pick Product onboarding drip (event-triggered)."
-    : "Create a tag first to use Re-engagement check-in, or pick Product onboarding drip (event-triggered).";
+    : "Create a tag first to apply tags in this blueprint, or pick Product onboarding drip (event-triggered).";
 
   const actionLabel = missingList ? "Create a list" : "Create a tag";
   const target = missingList ? "/lists" : "/tags";
@@ -612,6 +612,226 @@ const BlueprintProviderSummary = ({
   </p>
 );
 
+const BlueprintTriggerFields = ({
+  busy,
+  eventError,
+  eventInputRef,
+  eventName,
+  linkUrl,
+  linkUrlError,
+  linkUrlInputRef,
+  listId,
+  listOptions,
+  listsEmpty,
+  listsFailed,
+  onEventNameChange,
+  onLinkUrlChange,
+  onListChange,
+  onTagChange,
+  onTargetTagChange,
+  tagId,
+  tagOptions,
+  tagsEmpty,
+  tagsFailed,
+  targetError,
+  targetPickerRef,
+  targetTagError,
+  targetTagId,
+  targetTagPickerRef,
+  triggerKind,
+}: {
+  readonly busy: boolean;
+  readonly eventError: string | undefined;
+  readonly eventInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly eventName: string;
+  readonly linkUrl: string;
+  readonly linkUrlError: string | undefined;
+  readonly linkUrlInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly listId: string;
+  readonly listOptions: readonly SearchablePickerOption[];
+  readonly listsEmpty: boolean;
+  readonly listsFailed: boolean;
+  readonly onEventNameChange: (value: string) => void;
+  readonly onLinkUrlChange: (value: string) => void;
+  readonly onListChange: (value: string) => void;
+  readonly onTagChange: (value: string) => void;
+  readonly onTargetTagChange: (value: string) => void;
+  readonly tagId: string;
+  readonly tagOptions: readonly SearchablePickerOption[];
+  readonly tagsEmpty: boolean;
+  readonly tagsFailed: boolean;
+  readonly targetError: string | undefined;
+  readonly targetPickerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly targetTagError: string | undefined;
+  readonly targetTagId: string;
+  readonly targetTagPickerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly triggerKind:
+    | "event_recorded"
+    | "link_clicked"
+    | "list_joined"
+    | "tag_added";
+}) => {
+  const eventId = useId();
+  const eventLabelId = useId();
+  const eventErrorId = useId();
+  const linkUrlId = useId();
+  const linkUrlLabelId = useId();
+  const linkUrlErrorId = useId();
+
+  if (triggerKind === "list_joined") {
+    return (
+      <BlueprintPickerField
+        busy={busy}
+        empty={listsEmpty}
+        emptyLabel={listsFailed ? "Lists didn’t load" : "No lists yet"}
+        emptyMessage="No lists match."
+        error={targetError}
+        itemPlural="lists"
+        itemSingular="list"
+        label="Trigger list"
+        onSelect={onListChange}
+        options={listOptions}
+        placeholder="Choose a list"
+        searchPlaceholder="Filter lists…"
+        triggerRef={targetPickerRef}
+        value={listId}
+      />
+    );
+  }
+
+  if (triggerKind === "tag_added") {
+    return (
+      <>
+        <BlueprintPickerField
+          busy={busy}
+          empty={tagsEmpty}
+          emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
+          emptyMessage="No tags match."
+          error={targetError}
+          itemPlural="tags"
+          itemSingular="tag"
+          label="Trigger tag"
+          onSelect={onTagChange}
+          options={tagOptions}
+          placeholder="Choose a tag"
+          searchPlaceholder="Filter tags…"
+          triggerRef={targetPickerRef}
+          value={tagId}
+        />
+        <BlueprintPickerField
+          busy={busy}
+          empty={tagsEmpty}
+          emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
+          emptyMessage="No tags match."
+          error={targetTagError}
+          itemPlural="tags"
+          itemSingular="tag"
+          label="Tag to apply"
+          onSelect={onTargetTagChange}
+          options={tagOptions}
+          placeholder="Choose a tag"
+          searchPlaceholder="Filter tags…"
+          triggerRef={targetTagPickerRef}
+          value={targetTagId}
+        />
+      </>
+    );
+  }
+
+  if (triggerKind === "link_clicked") {
+    return (
+      <>
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            className="text-xs font-medium text-kumo-strong"
+            htmlFor={linkUrlId}
+            id={linkUrlLabelId}
+          >
+            Link URL
+          </label>
+          <Input
+            aria-describedby={
+              linkUrlError === undefined ? undefined : linkUrlErrorId
+            }
+            aria-invalid={linkUrlError !== undefined || undefined}
+            aria-labelledby={linkUrlLabelId}
+            autoComplete="off"
+            className={`h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${
+              linkUrlError === undefined ? "" : "!ring-kumo-danger"
+            }`}
+            disabled={busy}
+            id={linkUrlId}
+            onChange={(event) => onLinkUrlChange(event.target.value)}
+            placeholder="https://example.com/pricing"
+            ref={linkUrlInputRef}
+            spellCheck={false}
+            type="url"
+            value={linkUrl}
+          />
+          {linkUrlError === undefined ? null : (
+            <p
+              className="text-xs text-kumo-danger"
+              id={linkUrlErrorId}
+              role="alert"
+            >
+              {linkUrlError}
+            </p>
+          )}
+        </div>
+        <BlueprintPickerField
+          busy={busy}
+          empty={tagsEmpty}
+          emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
+          emptyMessage="No tags match."
+          error={targetTagError}
+          itemPlural="tags"
+          itemSingular="tag"
+          label="Tag to apply"
+          onSelect={onTargetTagChange}
+          options={tagOptions}
+          placeholder="Choose a tag"
+          searchPlaceholder="Filter tags…"
+          triggerRef={targetTagPickerRef}
+          value={targetTagId}
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label
+        className="text-xs font-medium text-kumo-strong"
+        htmlFor={eventId}
+        id={eventLabelId}
+      >
+        Event name
+      </label>
+      <Input
+        aria-describedby={eventError === undefined ? undefined : eventErrorId}
+        aria-invalid={eventError !== undefined || undefined}
+        aria-labelledby={eventLabelId}
+        autoComplete="off"
+        className={`h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${
+          eventError === undefined ? "" : "!ring-kumo-danger"
+        }`}
+        disabled={busy}
+        id={eventId}
+        onChange={(event) => onEventNameChange(event.target.value)}
+        placeholder={DEFAULT_ONBOARDING_EVENT_NAME}
+        ref={eventInputRef}
+        spellCheck={false}
+        value={eventName}
+      />
+      {eventError === undefined ? null : (
+        <p className="text-xs text-kumo-danger" id={eventErrorId} role="alert">
+          {eventError}
+        </p>
+      )}
+    </div>
+  );
+};
+
 const BlueprintSetupFields = ({
   apiError,
   busy,
@@ -620,6 +840,9 @@ const BlueprintSetupFields = ({
   eventInputRef,
   eventName,
   formId,
+  linkUrl,
+  linkUrlError,
+  linkUrlInputRef,
   listId,
   listOptions,
   listsEmpty,
@@ -628,6 +851,7 @@ const BlueprintSetupFields = ({
   nameError,
   nameInputRef,
   onEventNameChange,
+  onLinkUrlChange,
   onListChange,
   onNameChange,
   onSubmit,
@@ -652,6 +876,9 @@ const BlueprintSetupFields = ({
   readonly eventInputRef: React.RefObject<HTMLInputElement | null>;
   readonly eventName: string;
   readonly formId: string;
+  readonly linkUrl: string;
+  readonly linkUrlError: string | undefined;
+  readonly linkUrlInputRef: React.RefObject<HTMLInputElement | null>;
   readonly listId: string;
   readonly listOptions: readonly SearchablePickerOption[];
   readonly listsEmpty: boolean;
@@ -660,6 +887,7 @@ const BlueprintSetupFields = ({
   readonly nameError: string | undefined;
   readonly nameInputRef: React.RefObject<HTMLInputElement | null>;
   readonly onEventNameChange: (value: string) => void;
+  readonly onLinkUrlChange: (value: string) => void;
   readonly onListChange: (value: string) => void;
   readonly onNameChange: (value: string) => void;
   readonly onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -675,17 +903,18 @@ const BlueprintSetupFields = ({
   readonly targetTagError: string | undefined;
   readonly targetTagId: string;
   readonly targetTagPickerRef: React.RefObject<HTMLButtonElement | null>;
-  readonly triggerKind: "event_recorded" | "list_joined" | "tag_added";
+  readonly triggerKind:
+    | "event_recorded"
+    | "link_clicked"
+    | "list_joined"
+    | "tag_added";
 }) => {
   const nameId = useId();
   const nameLabelId = useId();
   const nameErrorId = useId();
-  const eventId = useId();
-  const eventLabelId = useId();
-  const eventErrorId = useId();
 
   const gridClass =
-    triggerKind === "tag_added"
+    triggerKind === "tag_added" || triggerKind === "link_clicked"
       ? "grid grid-cols-1 gap-3 sm:grid-cols-3"
       : "grid grid-cols-1 gap-3 sm:grid-cols-2";
 
@@ -742,100 +971,34 @@ const BlueprintSetupFields = ({
           )}
         </div>
 
-        {triggerKind === "list_joined" ? (
-          <BlueprintPickerField
-            busy={busy}
-            empty={listsEmpty}
-            emptyLabel={listsFailed ? "Lists didn’t load" : "No lists yet"}
-            emptyMessage="No lists match."
-            error={targetError}
-            itemPlural="lists"
-            itemSingular="list"
-            label="Trigger list"
-            onSelect={onListChange}
-            options={listOptions}
-            placeholder="Choose a list"
-            searchPlaceholder="Filter lists…"
-            triggerRef={targetPickerRef}
-            value={listId}
-          />
-        ) : null}
-
-        {triggerKind === "tag_added" ? (
-          <>
-            <BlueprintPickerField
-              busy={busy}
-              empty={tagsEmpty}
-              emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
-              emptyMessage="No tags match."
-              error={targetError}
-              itemPlural="tags"
-              itemSingular="tag"
-              label="Trigger tag"
-              onSelect={onTagChange}
-              options={tagOptions}
-              placeholder="Choose a tag"
-              searchPlaceholder="Filter tags…"
-              triggerRef={targetPickerRef}
-              value={tagId}
-            />
-            <BlueprintPickerField
-              busy={busy}
-              empty={tagsEmpty}
-              emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
-              emptyMessage="No tags match."
-              error={targetTagError}
-              itemPlural="tags"
-              itemSingular="tag"
-              label="Tag to apply"
-              onSelect={onTargetTagChange}
-              options={tagOptions}
-              placeholder="Choose a tag"
-              searchPlaceholder="Filter tags…"
-              triggerRef={targetTagPickerRef}
-              value={targetTagId}
-            />
-          </>
-        ) : null}
-
-        {triggerKind === "event_recorded" ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              className="text-xs font-medium text-kumo-strong"
-              htmlFor={eventId}
-              id={eventLabelId}
-            >
-              Event name
-            </label>
-            <Input
-              aria-describedby={
-                eventError === undefined ? undefined : eventErrorId
-              }
-              aria-invalid={eventError !== undefined || undefined}
-              aria-labelledby={eventLabelId}
-              autoComplete="off"
-              className={`h-9 w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${
-                eventError === undefined ? "" : "!ring-kumo-danger"
-              }`}
-              disabled={busy}
-              id={eventId}
-              onChange={(event) => onEventNameChange(event.target.value)}
-              placeholder={DEFAULT_ONBOARDING_EVENT_NAME}
-              ref={eventInputRef}
-              spellCheck={false}
-              value={eventName}
-            />
-            {eventError === undefined ? null : (
-              <p
-                className="text-xs text-kumo-danger"
-                id={eventErrorId}
-                role="alert"
-              >
-                {eventError}
-              </p>
-            )}
-          </div>
-        ) : null}
+        <BlueprintTriggerFields
+          busy={busy}
+          eventError={eventError}
+          eventInputRef={eventInputRef}
+          eventName={eventName}
+          linkUrl={linkUrl}
+          linkUrlError={linkUrlError}
+          linkUrlInputRef={linkUrlInputRef}
+          listId={listId}
+          listOptions={listOptions}
+          listsEmpty={listsEmpty}
+          listsFailed={listsFailed}
+          onEventNameChange={onEventNameChange}
+          onLinkUrlChange={onLinkUrlChange}
+          onListChange={onListChange}
+          onTagChange={onTagChange}
+          onTargetTagChange={onTargetTagChange}
+          tagId={tagId}
+          tagOptions={tagOptions}
+          tagsEmpty={tagsEmpty}
+          tagsFailed={tagsFailed}
+          targetError={targetError}
+          targetPickerRef={targetPickerRef}
+          targetTagError={targetTagError}
+          targetTagId={targetTagId}
+          targetTagPickerRef={targetTagPickerRef}
+          triggerKind={triggerKind}
+        />
       </div>
 
       {showProviderSummary ? (
@@ -937,10 +1100,12 @@ export const AutomationBlueprintsDialog = ({
   const [tagId, setTagId] = useState(defaults.defaultTriggerTagId);
   const [targetTagId, setTargetTagId] = useState(defaults.defaultTargetTagId);
   const [eventName, setEventName] = useState(DEFAULT_ONBOARDING_EVENT_NAME);
+  const [linkUrl, setLinkUrl] = useState("");
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | undefined>();
   const [eventError, setEventError] = useState<string | undefined>();
+  const [linkUrlError, setLinkUrlError] = useState<string | undefined>();
   const [targetError, setTargetError] = useState<string | undefined>();
   const [targetTagError, setTargetTagError] = useState<string | undefined>();
 
@@ -948,6 +1113,7 @@ export const AutomationBlueprintsDialog = ({
   const selectFocusRef = useRef<HTMLSelectElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const eventInputRef = useRef<HTMLInputElement | null>(null);
+  const linkUrlInputRef = useRef<HTMLInputElement | null>(null);
   const targetPickerRef = useRef<HTMLButtonElement | null>(null);
   const targetTagPickerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -975,7 +1141,12 @@ export const AutomationBlueprintsDialog = ({
   const listsEmpty = lists.length === 0;
   const tagsEmpty = tags.length === 0;
   const missingList = selected.triggerKind === "list_joined" && listsEmpty;
-  const missingTag = selected.triggerKind === "tag_added" && tagsEmpty;
+
+  const missingTag =
+    (selected.triggerKind === "tag_added" ||
+      selected.triggerKind === "link_clicked") &&
+    tagsEmpty;
+
   const blockedByMissingResource = missingList || missingTag;
 
   const resolvedListId = listOptions.some((item) => item.id === listId)
@@ -1002,6 +1173,7 @@ export const AutomationBlueprintsDialog = ({
       buildBlueprintPreview({
         blueprintId: selected.id,
         eventName,
+        linkUrl,
         listName: selectedList?.name,
         organizationName: organization.name,
         tagName: selectedTag?.name,
@@ -1009,6 +1181,7 @@ export const AutomationBlueprintsDialog = ({
       }),
     [
       eventName,
+      linkUrl,
       organization.name,
       selected.id,
       selectedList?.name,
@@ -1050,6 +1223,7 @@ export const AutomationBlueprintsDialog = ({
     setPrepareError(null);
     setNameError(undefined);
     setEventError(undefined);
+    setLinkUrlError(undefined);
     setTargetError(undefined);
     setTargetTagError(undefined);
 
@@ -1083,6 +1257,10 @@ export const AutomationBlueprintsDialog = ({
       setEventError(result.error);
       eventInputRef.current?.focus();
       eventInputRef.current?.scrollIntoView({ block: "center" });
+    } else if (selected.triggerKind === "link_clicked") {
+      setLinkUrlError(result.error);
+      linkUrlInputRef.current?.focus();
+      linkUrlInputRef.current?.scrollIntoView({ block: "center" });
     } else {
       setTargetError(result.error);
       targetPickerRef.current?.focus();
@@ -1094,6 +1272,7 @@ export const AutomationBlueprintsDialog = ({
     readonly blueprintId: AutomationBlueprintId;
     readonly brandKit: Organization["brandKit"];
     readonly eventName: string;
+    readonly linkUrl: string;
     readonly listId: string;
     readonly name: string;
     readonly organizationName: string;
@@ -1143,6 +1322,7 @@ export const AutomationBlueprintsDialog = ({
       blueprintId: selected.id,
       brandKit: organization.brandKit,
       eventName,
+      linkUrl,
       listId: resolvedListId,
       name,
       organizationName: organization.name,
@@ -1161,6 +1341,7 @@ export const AutomationBlueprintsDialog = ({
 
     setNameError(undefined);
     setEventError(undefined);
+    setLinkUrlError(undefined);
     setTargetError(undefined);
     setTargetTagError(undefined);
 
@@ -1189,6 +1370,9 @@ export const AutomationBlueprintsDialog = ({
       eventInputRef={eventInputRef}
       eventName={eventName}
       formId={formId}
+      linkUrl={linkUrl}
+      linkUrlError={linkUrlError}
+      linkUrlInputRef={linkUrlInputRef}
       listId={resolvedListId}
       listOptions={listOptions}
       listsEmpty={listsEmpty}
@@ -1201,6 +1385,13 @@ export const AutomationBlueprintsDialog = ({
 
         if (eventError !== undefined) {
           setEventError(undefined);
+        }
+      }}
+      onLinkUrlChange={(value) => {
+        setLinkUrl(value);
+
+        if (linkUrlError !== undefined) {
+          setLinkUrlError(undefined);
         }
       }}
       onListChange={(value) => {
