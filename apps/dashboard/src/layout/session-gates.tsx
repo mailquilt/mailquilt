@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useRetryableSession } from "../auth/auth-client.ts";
 import { safeNextPath } from "../auth/next-path.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
+import { useI18n } from "../i18n/i18n-context.tsx";
 import { AuthHeading } from "./auth-layout.tsx";
 import { BusyButton } from "./busy-button.tsx";
 import { PatchLoader } from "./empty-state.tsx";
@@ -18,6 +19,8 @@ export interface Account {
   readonly signedInAt?: Date | string | undefined;
   /** Whether TOTP two-factor authentication is enabled on this account. */
   readonly twoFactorEnabled?: boolean | null | undefined;
+  /** Optional preferred dashboard UI locale (`null` follows browser language). */
+  readonly uiLocale?: string | null | undefined;
 }
 
 /** The signed-in person. `SignedInApp` provides it; tests give it directly. */
@@ -60,10 +63,17 @@ export const SignedOutOnly = ({
 
   const [settledSignedOut, setSettledSignedOut] = useState(() => isSignedOut);
   const wasFailedRef = useRef(isFailed);
+  const { syncAccountLocale } = useI18n();
 
   if (!settledSignedOut && isSignedOut) {
     setSettledSignedOut(true);
   }
+
+  useEffect(() => {
+    if (settledSignedOut && !session) {
+      syncAccountLocale(null);
+    }
+  }, [session, settledSignedOut, syncAccountLocale]);
 
   useEffect(() => {
     if (wasFailedRef.current && settledSignedOut && !session) {

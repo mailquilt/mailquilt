@@ -7,6 +7,12 @@ export {
   STEP_UP_USER_LIMIT,
 } from "./account/account-step-up.ts";
 
+export {
+  AccountPreferences,
+  getMyUiLocale,
+  updateMyUiLocale,
+} from "./account/ui-locale.ts";
+
 export { AdvanceAutomationRun } from "./automations/advance-automation-run.ts";
 
 export type {

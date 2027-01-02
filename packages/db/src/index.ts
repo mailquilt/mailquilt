@@ -4,6 +4,7 @@ import { SecureRandom } from "effect/crypto";
 import { DatabaseHealthLive, DatabaseLive } from "./database.ts";
 import { ContactEventPartitionsLive } from "./partitions/contact-event-partitions.ts";
 import { DeliveryEventPartitionsLive } from "./partitions/delivery-event-partitions.ts";
+import { AccountPreferencesLive } from "./repositories/account-preferences.ts";
 import { AccountSessionsLive } from "./repositories/account-sessions.ts";
 import { AiWritingIntegrationsLive } from "./repositories/ai-writing.ts";
 import { ApiKeysLive } from "./repositories/api-keys.ts";
@@ -84,6 +85,7 @@ export { OperationalRetentionLive } from "./repositories/retention.ts";
  * `CredentialCipher`, which each runtime provides.
  */
 export const DatabasePortsLive = Layer.mergeAll(
+  AccountPreferencesLive,
   AccountSessionsLive,
   AiWritingIntegrationsLive,
   ApiKeysLive,

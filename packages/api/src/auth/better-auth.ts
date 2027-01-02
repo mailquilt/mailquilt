@@ -457,6 +457,7 @@ export interface MailquiltAuth {
         readonly email: string;
         readonly id: string;
         readonly instanceAdmin?: boolean | undefined;
+        readonly uiLocale?: string | null | undefined;
       };
     } | null>;
   };
@@ -471,6 +472,7 @@ export interface MailquiltAuth {
       readonly id: string;
       readonly instanceAdmin?: boolean | undefined;
       readonly twoFactorEnabled?: boolean | null | undefined;
+      readonly uiLocale?: string | null | undefined;
     };
   } | null>;
   readonly handler: (request: Request) => Promise<Response>;
@@ -1783,6 +1785,12 @@ const makeAuth: Effect.Effect<
       user: {
         additionalFields: {
           instanceAdmin: { defaultValue: false, input: false, type: "boolean" },
+          uiLocale: {
+            defaultValue: null,
+            input: false,
+            required: false,
+            type: "string",
+          },
         },
         modelName: "users",
       },

@@ -7,6 +7,8 @@ import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { CaretUpDownIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import {
@@ -84,11 +86,27 @@ const selectOwnBillingOrg = ({
   );
 };
 
+const ROLE_LABEL_KEYS = {
+  admin: "orgRoleAdmin",
+  member: "orgRoleMember",
+  owner: "orgRoleOwner",
+} as const satisfies Record<
+  Organization["role"],
+  "orgRoleAdmin" | "orgRoleMember" | "orgRoleOwner"
+>;
+
+const translatedRole = (
+  role: Organization["role"],
+  tShell: NamespaceTranslator<"shell">
+) => tShell(ROLE_LABEL_KEYS[role]);
+
 const NewOrganizationQuota = ({
   account,
 }: {
   readonly account: BillingAccount | null;
 }) => {
+  const tShell = useT("shell");
+
   if (account === null) {
     return null;
   }
@@ -97,14 +115,16 @@ const NewOrganizationQuota = ({
     <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
       {account.status === "read_only" ? (
         <>
-          Read-only
-          <span className="sr-only"> (billing account)</span>
+          {tShell("orgSwitcherReadOnly")}
+          <span className="sr-only">
+            {tShell("orgSwitcherBillingAccountSr")}
+          </span>
         </>
       ) : (
         <>
           {formatCount(account.organizationCount)}/
           {formatCount(account.organizationLimit)}
-          <span className="sr-only"> organizations used</span>
+          <span className="sr-only">{tShell("orgSwitcherOrgsUsedSr")}</span>
         </>
       )}
     </span>
@@ -114,22 +134,33 @@ const NewOrganizationQuota = ({
 const switcherAriaLabel = ({
   active,
   pendingCount,
+  tShell,
   variant,
 }: {
   readonly active: Organization;
   readonly pendingCount: number;
+  readonly tShell: NamespaceTranslator<"shell">;
   readonly variant: "sidebar" | "topbar";
 }) => {
-  const prefix = variant === "topbar" ? "Switch organization" : "Organization";
-  const parts = [`${prefix}: ${active.name}`, ROLE_LABELS[active.role]];
+  const prefix =
+    variant === "topbar"
+      ? tShell("orgSwitcherPrefixTopbar")
+      : tShell("orgSwitcherPrefixSidebar");
+
+  const parts = [
+    `${prefix}: ${active.name}`,
+    translatedRole(active.role, tShell),
+  ];
 
   if (active.suspendedAt !== null) {
-    parts.push("suspended");
+    parts.push(tShell("orgSwitcherSuspended").toLowerCase());
   }
 
   if (pendingCount > 0) {
     parts.push(
-      `${pendingCount} pending ${pendingCount === 1 ? "invitation" : "invitations"}`
+      pendingCount === 1
+        ? tShell("orgSwitcherPendingInvitationOne", { count: pendingCount })
+        : tShell("orgSwitcherPendingInvitationMany", { count: pendingCount })
     );
   }
 
@@ -172,36 +203,47 @@ const SidebarTriggerContent = ({
 }: {
   readonly active: Organization;
   readonly pendingCount: number;
-}) => (
-  <>
-    <OrganizationPatch className="size-6" organizationId={active.id} />
-    <span className="flex min-w-0 flex-1 flex-col text-sm leading-4 group-data-[state=collapsed]/sidebar:hidden">
-      <span className="truncate font-semibold text-kumo-strong">
-        {active.name}
+}) => {
+  const tShell = useT("shell");
+
+  return (
+    <>
+      <OrganizationPatch className="size-6" organizationId={active.id} />
+      <span className="flex min-w-0 flex-1 flex-col text-sm leading-4 group-data-[state=collapsed]/sidebar:hidden">
+        <span className="truncate font-semibold text-kumo-strong">
+          {active.name}
+        </span>
+        <span className="truncate text-xs text-kumo-subtle">
+          {translatedRole(active.role, tShell)}
+          {active.suspendedAt === null ? null : (
+            <>
+              ,{" "}
+              <span className="font-medium text-kumo-danger">
+                {tShell("orgSwitcherSuspended")}
+              </span>
+            </>
+          )}
+          {pendingCount > 0 ? (
+            <>
+              ,{" "}
+              <span className="font-medium text-(--mq-accent-text)">
+                {pendingCount === 1
+                  ? tShell("orgSwitcherInvitationOne", { count: pendingCount })
+                  : tShell("orgSwitcherInvitationMany", {
+                      count: pendingCount,
+                    })}
+              </span>
+            </>
+          ) : null}
+        </span>
       </span>
-      <span className="truncate text-xs text-kumo-subtle">
-        {ROLE_LABELS[active.role]}
-        {active.suspendedAt === null ? null : (
-          <>
-            , <span className="font-medium text-kumo-danger">Suspended</span>
-          </>
-        )}
-        {pendingCount > 0 ? (
-          <>
-            ,{" "}
-            <span className="font-medium text-(--mq-accent-text)">
-              {pendingCount} {pendingCount === 1 ? "invitation" : "invitations"}
-            </span>
-          </>
-        ) : null}
-      </span>
-    </span>
-    <CaretUpDownIcon
-      aria-hidden="true"
-      className="size-4 shrink-0 text-kumo-subtle group-data-[state=collapsed]/sidebar:hidden"
-    />
-  </>
-);
+      <CaretUpDownIcon
+        aria-hidden="true"
+        className="size-4 shrink-0 text-kumo-subtle group-data-[state=collapsed]/sidebar:hidden"
+      />
+    </>
+  );
+};
 
 const TopbarTriggerContent = ({
   active,
@@ -250,6 +292,7 @@ const ActiveOrganizationSwitcher = ({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const instanceStatus = useInstanceStatus();
+  const tShell = useT("shell");
   const isHosted = instanceStatus.data?.hosted === true;
   const isTopbar = variant === "topbar";
   const closeDrawerOnSelect = !isTopbar && isMobile;
@@ -433,7 +476,12 @@ const ActiveOrganizationSwitcher = ({
         open={menuOpen}
       >
         <DropdownMenu.Trigger
-          aria-label={switcherAriaLabel({ active, pendingCount, variant })}
+          aria-label={switcherAriaLabel({
+            active,
+            pendingCount,
+            tShell,
+            variant,
+          })}
           className={
             isTopbar ? "mq-frame-bar-switcher ml-auto" : "mq-frame-button"
           }
@@ -464,17 +512,17 @@ const ActiveOrganizationSwitcher = ({
             >
               <DropdownMenu.Group>
                 <DropdownMenu.Label className="pt-1 pb-1 font-medium text-kumo-subtle">
-                  Switch organization
+                  {tShell("orgSwitcherHeading")}
                 </DropdownMenu.Label>
                 {showSearch ? (
                   <div className="px-1.5 pt-0.5 pb-1.5" role="presentation">
                     <Input
-                      aria-label="Search organizations"
+                      aria-label={tShell("orgSwitcherSearchLabel")}
                       className="h-8 w-full text-sm max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                       onChange={(event) => setSearchQuery(event.target.value)}
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={handleSearchKeyDown}
-                      placeholder="Search organizations…"
+                      placeholder={tShell("orgSwitcherSearchPlaceholder")}
                       ref={searchInputRef}
                       size="sm"
                       type="search"
@@ -490,7 +538,9 @@ const ActiveOrganizationSwitcher = ({
                 >
                   {showSearch && filteredOrganizations.length === 0 ? (
                     <output className="block px-2 py-3 text-center text-sm text-kumo-subtle">
-                      No organizations match “{searchQuery.trim()}”.
+                      {tShell("orgSwitcherNoMatches", {
+                        query: searchQuery.trim(),
+                      })}
                     </output>
                   ) : (
                     <DropdownMenu.RadioGroup value={active.id}>
@@ -515,12 +565,12 @@ const ActiveOrganizationSwitcher = ({
                               </span>
                               {organization.suspendedAt === null ? null : (
                                 <SquareChip className="shrink-0" tone="danger">
-                                  Suspended
+                                  {tShell("orgSwitcherSuspended")}
                                 </SquareChip>
                               )}
                             </span>
                             <span className="text-xs leading-4 text-kumo-subtle">
-                              {ROLE_LABELS[organization.role]}
+                              {translatedRole(organization.role, tShell)}
                             </span>
                           </span>
                           <DropdownMenu.RadioItemIndicator />
@@ -535,7 +585,7 @@ const ActiveOrganizationSwitcher = ({
                   <DropdownMenu.Separator />
                   <DropdownMenu.Group>
                     <DropdownMenu.Label className="flex items-center justify-between pt-1 pb-1 font-medium text-kumo-subtle">
-                      <span>Pending invitations</span>
+                      <span>{tShell("orgSwitcherPendingInvitations")}</span>
                       <span className="text-xs font-medium text-kumo-subtle tabular-nums">
                         {pendingCount}
                       </span>
@@ -599,14 +649,14 @@ const ActiveOrganizationSwitcher = ({
                             {invitation.organizationName}
                           </span>
                           <span className="text-xs leading-4 text-kumo-subtle">
-                            {ROLE_LABELS[invitation.role]}
+                            {translatedRole(invitation.role, tShell)}
                           </span>
                         </span>
                         <span
                           aria-hidden="true"
                           className="shrink-0 text-xs font-medium text-(--mq-accent-text)"
                         >
-                          Accept
+                          {tShell("orgSwitcherAccept")}
                         </span>
                       </DropdownMenu.Item>
                     ))}
@@ -628,7 +678,7 @@ const ActiveOrganizationSwitcher = ({
               >
                 <NewPatchSlot className="size-6" />
                 <span className="min-w-0 flex-1 truncate leading-4.5 font-medium text-kumo-strong">
-                  New organization
+                  {tShell("orgSwitcherNewOrganization")}
                 </span>
                 <NewOrganizationQuota account={ownBillingAccount} />
               </DropdownMenu.Item>
@@ -641,7 +691,7 @@ const ActiveOrganizationSwitcher = ({
                   <GearSixIcon className="size-4.5" />
                 </span>
                 <span className="leading-4.5 font-medium text-kumo-strong">
-                  Organization settings
+                  {tShell("orgSwitcherSettings")}
                 </span>
               </DropdownMenu.Item>
             </DropdownMenu.Popup>

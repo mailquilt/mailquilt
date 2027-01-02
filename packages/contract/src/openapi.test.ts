@@ -175,8 +175,10 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
 const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "account.confirmStepUp",
   "account.getOnboardingEmailPreferences",
+  "account.getUiLocale",
   "account.stepUpStatus",
   "account.updateOnboardingEmailPreferences",
+  "account.updateUiLocale",
   "apiKeys.create",
   "apiKeys.list",
   "apiKeys.revoke",

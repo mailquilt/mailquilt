@@ -5,6 +5,8 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { formatCappedCount } from "../audience/format.ts";
 import { MailquiltLogo, MailquiltMark } from "../brand/logo.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../i18n/namespaces.ts";
 import {
   AnalyticsUpIcon,
   EnvelopeBlockIcon,
@@ -71,10 +73,12 @@ type CountedPage =
   | "tags"
   | "templates";
 
+type ShellKey = PlainMessageKey<"shell">;
+
 interface NavSubItem {
   readonly counted?: CountedPage;
   readonly href: string;
-  readonly label: string;
+  readonly labelKey: ShellKey;
   readonly match: (pathname: string) => boolean;
 }
 
@@ -84,7 +88,7 @@ interface NavItem {
   readonly framed?: boolean;
   readonly href?: string;
   readonly icon: typeof HouseIcon;
-  readonly label: string;
+  readonly labelKey: ShellKey;
   readonly match?: (pathname: string) => boolean;
   readonly shortcut?: string;
 }
@@ -105,44 +109,44 @@ const isCampaignsListOrDetailPath = (pathname: string) =>
   !isNewCampaignPath(pathname);
 
 const NAV: readonly {
-  readonly label?: string;
+  readonly labelKey?: ShellKey;
   readonly items: readonly NavItem[];
 }[] = [
-  { items: [{ href: "/", icon: HouseIcon, label: "Home" }] },
+  { items: [{ href: "/", icon: HouseIcon, labelKey: "navHome" }] },
   {
     items: [
       {
         children: [
           {
             href: "/contacts",
-            label: "All contacts",
+            labelKey: "navAllContacts",
             match: isAllContactsPath,
           },
           {
             counted: "segments",
             href: "/segments",
-            label: "Segments",
+            labelKey: "navSegments",
             match: (pathname) =>
               pathname === "/segments" || pathname.startsWith("/segments/"),
           },
           {
             counted: "tags",
             href: "/tags",
-            label: "Tags",
+            labelKey: "navTags",
             match: (pathname) =>
               pathname === "/tags" || pathname.startsWith("/tags/"),
           },
           {
             counted: "contactFields",
             href: "/contacts/fields",
-            label: "Custom fields",
+            labelKey: "navCustomFields",
             match: (pathname) =>
               pathname === "/contacts/fields" ||
               pathname.startsWith("/contacts/fields/"),
           },
           {
             href: "/contacts/sunset",
-            label: "Automated sunset",
+            labelKey: "navAutomatedSunset",
             match: (pathname) =>
               pathname === "/contacts/sunset" ||
               pathname.startsWith("/contacts/sunset/"),
@@ -151,27 +155,27 @@ const NAV: readonly {
         counted: "contacts",
         href: "/contacts",
         icon: UsersIcon,
-        label: "Contacts",
+        labelKey: "navContacts",
       },
       {
         counted: "lists",
         href: "/lists",
         icon: ListBulletsIcon,
-        label: "Lists",
+        labelKey: "navLists",
       },
       {
         counted: "suppressions",
         href: "/suppressions",
         icon: EnvelopeBlockIcon,
-        label: "Suppressions",
+        labelKey: "navSuppressions",
       },
       {
         href: "/growth",
         icon: AnalyticsUpIcon,
-        label: "Growth",
+        labelKey: "navGrowth",
       },
     ],
-    label: "Audience",
+    labelKey: "sectionAudience",
   },
   {
     items: [
@@ -179,7 +183,7 @@ const NAV: readonly {
         framed: true,
         href: "/campaigns/new",
         icon: PlusIcon,
-        label: "New campaign",
+        labelKey: "navNewCampaign",
         match: isNewCampaignPath,
         shortcut: "C",
       },
@@ -187,28 +191,28 @@ const NAV: readonly {
         counted: "campaigns",
         href: "/campaigns",
         icon: MegaphoneIcon,
-        label: "Campaigns",
+        labelKey: "navCampaigns",
         match: isCampaignsListOrDetailPath,
       },
       {
         counted: "automations",
         href: "/automations",
         icon: FlowchartIcon,
-        label: "Automations",
+        labelKey: "navAutomations",
       },
       {
         counted: "templates",
         href: "/templates",
         icon: LayoutIcon,
-        label: "Templates",
+        labelKey: "navTemplates",
       },
       {
         href: "/transactional",
         icon: PaperPlaneTiltIcon,
-        label: "Transactional",
+        labelKey: "navTransactional",
       },
     ],
-    label: "Send",
+    labelKey: "sectionSend",
   },
   {
     items: [
@@ -216,21 +220,21 @@ const NAV: readonly {
         counted: "providers",
         href: "/providers",
         icon: HardDrivesIcon,
-        label: "Providers",
+        labelKey: "navProviders",
       },
       {
         counted: "domains",
         href: "/domains",
         icon: GlobeHemisphereWestIcon,
-        label: "Domains",
+        labelKey: "navDomains",
       },
       {
         href: "/settings/tracking-domain",
         icon: LinkIcon,
-        label: "Tracking domain",
+        labelKey: "navTrackingDomain",
       },
     ],
-    label: "Deliverability",
+    labelKey: "sectionDeliverability",
   },
 ];
 
@@ -285,22 +289,26 @@ export const Navigation = ({
 }) => {
   const { pathname } = useLocation();
   const { isMobile, setOpenMobile, state } = useSidebar();
+  const tShell = useT("shell");
+  const tCommon = useT("common");
   const collapsed = !isMobile && state === "collapsed";
   const groups = hasOrganization ? NAV : NAV.slice(0, 1);
   const isMac = isMacPlatform();
 
   return (
-    <nav aria-label="Main">
+    <nav aria-label={tShell("mainNavLabel")}>
       {groups.map((group, index) => (
-        <Sidebar.Group key={group.label ?? index}>
-          {group.label === undefined ? null : (
-            <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
+        <Sidebar.Group key={group.labelKey ?? index}>
+          {group.labelKey === undefined ? null : (
+            <Sidebar.GroupLabel>{tShell(group.labelKey)}</Sidebar.GroupLabel>
           )}
           <Sidebar.Menu>
             {index === 0 && onOpenCommandPalette !== undefined ? (
               <Sidebar.MenuButton
                 aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
-                aria-label={isMac ? "Search (Command+K)" : "Search (Ctrl+K)"}
+                aria-label={
+                  isMac ? tShell("searchAriaMac") : tShell("searchAriaOther")
+                }
                 icon={<MagnifyingGlassIcon className="mq-nav-icon" />}
                 onClick={() => {
                   if (isMobile) {
@@ -309,10 +317,14 @@ export const Navigation = ({
 
                   onOpenCommandPalette();
                 }}
-                tooltip={isMac ? "Search (⌘K)" : "Search (Ctrl K)"}
+                tooltip={
+                  isMac
+                    ? tShell("searchTooltipMac")
+                    : tShell("searchTooltipOther")
+                }
               >
                 <span className="flex flex-1 items-center justify-between gap-2">
-                  <span>Search</span>
+                  <span>{tShell("searchButton")}</span>
                   <span
                     aria-hidden="true"
                     className="text-xs text-kumo-subtle max-lg:hidden"
@@ -323,18 +335,20 @@ export const Navigation = ({
               </Sidebar.MenuButton>
             ) : null}
             {group.items.map((item) => {
+              const itemLabel = tShell(item.labelKey);
+
               if (item.href === undefined) {
                 return (
                   <Sidebar.MenuButton
                     className="mq-nav-soon"
                     disabled
                     icon={<item.icon className="mq-nav-icon" />}
-                    key={item.label}
-                    tooltip={`${item.label}, soon`}
+                    key={item.labelKey}
+                    tooltip={tShell("itemSoonTooltip", { label: itemLabel })}
                   >
                     <span className="flex flex-1 items-center justify-between gap-2">
-                      {item.label}
-                      <Sidebar.MenuBadge>Soon</Sidebar.MenuBadge>
+                      {itemLabel}
+                      <Sidebar.MenuBadge>{tCommon("soon")}</Sidebar.MenuBadge>
                     </span>
                   </Sidebar.MenuButton>
                 );
@@ -351,7 +365,7 @@ export const Navigation = ({
                 );
 
                 return (
-                  <Sidebar.MenuItem key={item.label}>
+                  <Sidebar.MenuItem key={item.labelKey}>
                     <Sidebar.Collapsible defaultOpen>
                       <Sidebar.CollapsibleTrigger
                         render={
@@ -362,13 +376,16 @@ export const Navigation = ({
                             aria-label={
                               shownCount === undefined
                                 ? undefined
-                                : `${item.label}, ${shownCount}`
+                                : tShell("itemWithCountAria", {
+                                    count: shownCount,
+                                    label: itemLabel,
+                                  })
                             }
                             icon={<item.icon className="mq-nav-icon" />}
-                            tooltip={item.label}
+                            tooltip={itemLabel}
                           >
                             <span className="flex flex-1 items-center justify-between gap-2">
-                              <span>{item.label}</span>
+                              <span>{itemLabel}</span>
                               {shownCount === undefined ? null : (
                                 <span className="mq-fade-in text-xs text-kumo-subtle tabular-nums">
                                   {shownCount}
@@ -382,6 +399,8 @@ export const Navigation = ({
                       <Sidebar.CollapsibleContent>
                         <Sidebar.MenuSub>
                           {item.children.map((child) => {
+                            const childLabel = tShell(child.labelKey);
+
                             const childCount = countBadge(
                               child.counted === undefined
                                 ? undefined
@@ -397,16 +416,19 @@ export const Navigation = ({
                                 aria-label={
                                   childCount === undefined
                                     ? undefined
-                                    : `${child.label}, ${childCount}`
+                                    : tShell("itemWithCountAria", {
+                                        count: childCount,
+                                        label: childLabel,
+                                      })
                                 }
                                 href={child.href}
                                 key={child.href}
                               >
                                 {childCount === undefined ? (
-                                  child.label
+                                  childLabel
                                 ) : (
                                   <span className="flex flex-1 items-center justify-between gap-2">
-                                    <span>{child.label}</span>
+                                    <span>{childLabel}</span>
                                     <span className="mq-fade-in text-xs text-kumo-subtle tabular-nums">
                                       {childCount}
                                     </span>
@@ -445,8 +467,11 @@ export const Navigation = ({
 
               const tooltip =
                 item.shortcut === undefined
-                  ? item.label
-                  : `${item.label} (${item.shortcut})`;
+                  ? itemLabel
+                  : tShell("itemWithShortcutTooltip", {
+                      label: itemLabel,
+                      shortcut: item.shortcut,
+                    });
 
               return (
                 <Sidebar.MenuButton
@@ -455,7 +480,10 @@ export const Navigation = ({
                   aria-label={
                     shownCount === undefined
                       ? undefined
-                      : `${item.label}, ${shownCount}`
+                      : tShell("itemWithCountAria", {
+                          count: shownCount,
+                          label: itemLabel,
+                        })
                   }
                   className={
                     item.framed
@@ -464,14 +492,14 @@ export const Navigation = ({
                   }
                   href={item.href}
                   icon={<item.icon className="mq-nav-icon" />}
-                  key={item.label}
+                  key={item.labelKey}
                   tooltip={tooltip}
                 >
                   {trailing === null ? (
-                    item.label
+                    itemLabel
                   ) : (
                     <span className="flex flex-1 items-center justify-between gap-2">
-                      <span>{item.label}</span>
+                      <span>{itemLabel}</span>
                       {trailing}
                     </span>
                   )}
@@ -483,22 +511,26 @@ export const Navigation = ({
       ))}
       {!hasOrganization && !collapsed && showEmptyOrganizationHint ? (
         <p className="px-3 pt-2 text-xs leading-relaxed text-pretty text-kumo-subtle">
-          Name your organization to open Audience, Send, and Deliverability.
+          {tShell("emptyOrganizationHint")}
         </p>
       ) : null}
     </nav>
   );
 };
 
-const HomeLink = ({ className }: { className: string }) => (
-  <Link
-    aria-label="Mailquilt home"
-    className="inline-flex min-h-6 min-w-6 items-center rounded-md"
-    to="/"
-  >
-    <MailquiltLogo className={className} />
-  </Link>
-);
+const HomeLink = ({ className }: { className: string }) => {
+  const tShell = useT("shell");
+
+  return (
+    <Link
+      aria-label={tShell("mailquiltHome")}
+      className="inline-flex min-h-6 min-w-6 items-center rounded-md"
+      to="/"
+    >
+      <MailquiltLogo className={className} />
+    </Link>
+  );
+};
 
 const FrameHeader = () => {
   const { isMobile, state } = useSidebar();
@@ -548,6 +580,7 @@ const FrameBar = ({
   organization: Organization | null;
 }) => {
   const { isMobile, openMobile, toggleSidebar } = useSidebar();
+  const tShell = useT("shell");
   const menuButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
 
@@ -606,7 +639,7 @@ const FrameBar = ({
       {switcherNode}
       {onOpenCommandPalette === undefined ? null : (
         <button
-          aria-label="Search"
+          aria-label={tShell("searchButton")}
           className={
             switcherNode
               ? "mq-frame-icon-button shrink-0"
@@ -620,7 +653,7 @@ const FrameBar = ({
       )}
       <button
         aria-expanded={openMobile}
-        aria-label="Open navigation"
+        aria-label={tShell("openNavigation")}
         className={
           switcherNode || onOpenCommandPalette !== undefined
             ? "mq-frame-icon-button shrink-0"
@@ -670,6 +703,7 @@ const PageWrap = ({ children }: { children: React.ReactNode }) => {
 
 const SkipLink = ({ loading }: { loading: boolean }) => {
   const { isMobile, openMobile } = useSidebar();
+  const tShell = useT("shell");
 
   // WARNING: the skip link sits outside the page it skips to, so it has to go inert with the page while the full-screen navigation covers it, or Tab from the account menu wraps to it and leaves focus nowhere.
   return (
@@ -678,7 +712,7 @@ const SkipLink = ({ loading }: { loading: boolean }) => {
       href="#main"
       inert={loading || (isMobile && openMobile)}
     >
-      Skip to content
+      {tShell("skipToContent")}
     </a>
   );
 };
@@ -773,15 +807,19 @@ const noopCommandPalette = () => false;
  * switcher's place is kept, because nearly everyone has an Organization;
  * someone with none yet sees the navigation move up into it.
  */
-export const FrameLoading = () => (
-  <Frame
-    loading
-    navigation={
-      <Navigation counts={{}} onOpenCommandPalette={noopCommandPalette} />
-    }
-    onOpenCommandPalette={noopCommandPalette}
-    switcher={<SwitcherSpace />}
-  >
-    <PageAreaLoading label="Loading" />
-  </Frame>
-);
+export const FrameLoading = () => {
+  const tCommon = useT("common");
+
+  return (
+    <Frame
+      loading
+      navigation={
+        <Navigation counts={{}} onOpenCommandPalette={noopCommandPalette} />
+      }
+      onOpenCommandPalette={noopCommandPalette}
+      switcher={<SwitcherSpace />}
+    >
+      <PageAreaLoading label={tCommon("loading")} />
+    </Frame>
+  );
+};

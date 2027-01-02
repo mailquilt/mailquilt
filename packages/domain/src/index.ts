@@ -2199,12 +2199,23 @@ export type { EmailFrequency } from "./contacts/email-frequency.ts";
  * @public
  */
 export {
+  AccountUiLocalePreference,
+  DASHBOARD_UI_LOCALE_CATALOG,
+  DASHBOARD_UI_LOCALE_INFO,
   DASHBOARD_UI_LOCALES,
   DashboardUiLocaleSchema,
+  dashboardTextDirectionOf,
+  DEFAULT_DASHBOARD_UI_LOCALE,
+  normalizeDashboardUiLocale,
+  resolveBrowserDashboardLocale,
+  UpdateAccountUiLocaleInput,
 } from "./i18n/dashboard-locales.ts";
 
 /** @public */
-export type { DashboardUiLocale } from "./i18n/dashboard-locales.ts";
+export type {
+  DashboardUiLocale,
+  DashboardUiLocaleInfo,
+} from "./i18n/dashboard-locales.ts";
 
 export {
   computeSunsetBlastRadius,
