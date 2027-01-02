@@ -34,6 +34,7 @@ import {
   separateSubdomainPhrase,
   statusOf,
 } from "../domains/dns-records.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   ArrowSquareOutIcon,
   CaretDownIcon,
@@ -1680,6 +1681,8 @@ const PreflightRow = ({
   readonly onOpenSettings?: (() => void) | undefined;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const tSending = useT("sending");
+
   const actionList =
     check.actions ?? (check.action === undefined ? [] : [check.action]);
 
@@ -1705,14 +1708,14 @@ const PreflightRow = ({
     trailing = (
       <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
         <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0" />
-        Ask the account owner to choose a plan.
+        {tSending("campaignsPreflightAskOwner")}
       </span>
     );
   } else if (check.adminOnly === true) {
     trailing = (
       <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
         <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0" />
-        Ask an organization admin
+        {tSending("campaignsPreflightAskAdmin")}
       </span>
     );
   }
@@ -1765,35 +1768,6 @@ interface CampaignPreflightProps {
   readonly trialCap?: TrialCapInfo;
 }
 
-const passedChecksLabel = (passed: number) =>
-  `${passed} ${passed === 1 ? "check" : "checks"} passed`;
-
-const summaryText = (passed: number, warnings: number) => {
-  const base = passedChecksLabel(passed);
-
-  if (warnings === 0) {
-    return base;
-  }
-
-  return `${base}, ${warnings} ${warnings === 1 ? "note" : "notes"}`;
-};
-
-const showPassedLabel = (passed: number, expanded: boolean) => {
-  if (expanded) {
-    return `Hide ${passed} passed ${passed === 1 ? "check" : "checks"}`;
-  }
-
-  return `Show ${passed} passed ${passed === 1 ? "check" : "checks"}`;
-};
-
-/**
- * Unified draft readiness checklist ordered by `docs/agents/decisions.md`
- * precedence: organization suspension, tracking domain, provider connection,
- * postal address, sending domain, audience, trial send cap, and optional notes.
- * Renders as `Before you send` when blocked, or a collapsible `Ready to send`
- * strip when all required checks pass. Passing checks collapse behind a toggle
- * whenever blockers or notes are shown.
- */
 export const CampaignPreflight = ({
   defaultExpanded = false,
   onEditEmail,
@@ -1801,6 +1775,7 @@ export const CampaignPreflight = ({
   problem,
   ...rest
 }: CampaignPreflightProps) => {
+  const tSending = useT("sending");
   const [expanded, setExpanded] = useState(defaultExpanded);
   const postalDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1808,6 +1783,38 @@ export const CampaignPreflight = ({
   if (problem === "already") {
     return null;
   }
+
+  const passedChecksText = (count: number) =>
+    count === 1
+      ? tSending("campaignsPreflightCheckPassedOne")
+      : tSending("campaignsPreflightCheckPassedMany", { count });
+
+  const summaryLineText = (passedCount: number, warningCount: number) => {
+    const base = passedChecksText(passedCount);
+
+    if (warningCount === 0) {
+      return base;
+    }
+
+    const notesText =
+      warningCount === 1
+        ? tSending("campaignsPreflightNoteOne")
+        : tSending("campaignsPreflightNoteMany", { count: warningCount });
+
+    return `${base}, ${notesText}`;
+  };
+
+  const togglePassedText = (passedCount: number, isExpanded: boolean) => {
+    if (isExpanded) {
+      return passedCount === 1
+        ? tSending("campaignsPreflightHidePassedOne")
+        : tSending("campaignsPreflightHidePassedMany", { count: passedCount });
+    }
+
+    return passedCount === 1
+      ? tSending("campaignsPreflightShowPassedOne")
+      : tSending("campaignsPreflightShowPassedMany", { count: passedCount });
+  };
 
   const checks = buildPreflightChecks({ ...rest, onEditEmail, onOpenSettings });
   const handleAddPostalAddress = () => postalDialog.setOpen(true);
@@ -1846,20 +1853,24 @@ export const CampaignPreflight = ({
     const visibleChecks = expanded ? checks : nonPassingChecks;
 
     return (
-      <section aria-label="Before you send">
+      <section aria-label={tSending("campaignsPreflightBeforeYouSend")}>
         <LayerCard>
           <LayerCard.Secondary className="my-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 text-base">
             <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               <PreflightMark mark="fail" />
               <span className="font-semibold text-kumo-strong">
-                Before you send
+                {tSending("campaignsPreflightBeforeYouSend")}
               </span>
               <span className="text-sm text-kumo-danger tabular-nums">
-                {blockers} {blockers === 1 ? "item" : "items"} to fix
+                {blockers === 1
+                  ? tSending("campaignsPreflightItemToFixOne")
+                  : tSending("campaignsPreflightItemToFixMany", {
+                      count: blockers,
+                    })}
               </span>
               {passed > 0 ? (
                 <span className="text-sm text-kumo-subtle tabular-nums">
-                  {passedChecksLabel(passed)}
+                  {passedChecksText(passed)}
                 </span>
               ) : null}
             </span>
@@ -1870,7 +1881,7 @@ export const CampaignPreflight = ({
                 onClick={() => setExpanded(!expanded)}
                 type="button"
               >
-                {showPassedLabel(passed, expanded)}
+                {togglePassedText(passed, expanded)}
                 <CaretDownIcon
                   aria-hidden="true"
                   className={`size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
@@ -1902,16 +1913,16 @@ export const CampaignPreflight = ({
     const visibleChecks = expanded ? checks : nonPassingChecks;
 
     return (
-      <section aria-label="Ready to send">
+      <section aria-label={tSending("campaignsPreflightReadyToSend")}>
         <LayerCard>
           <LayerCard.Secondary className="my-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 text-base">
             <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               <PreflightMark mark="warn" />
               <span className="font-semibold text-kumo-strong">
-                Ready to send
+                {tSending("campaignsPreflightReadyToSend")}
               </span>
               <span className="text-sm text-kumo-subtle tabular-nums">
-                {summaryText(passed, warnings)}
+                {summaryLineText(passed, warnings)}
               </span>
             </span>
             {passed > 0 ? (
@@ -1921,7 +1932,7 @@ export const CampaignPreflight = ({
                 onClick={() => setExpanded(!expanded)}
                 type="button"
               >
-                {showPassedLabel(passed, expanded)}
+                {togglePassedText(passed, expanded)}
                 <CaretDownIcon
                   aria-hidden="true"
                   className={`size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
@@ -1950,7 +1961,7 @@ export const CampaignPreflight = ({
   }
 
   return (
-    <section aria-label="Ready to send">
+    <section aria-label={tSending("campaignsPreflightReadyToSend")}>
       <LayerCard>
         <LayerCard.Secondary className="my-0 p-0">
           <button
@@ -1962,10 +1973,10 @@ export const CampaignPreflight = ({
             <span className="flex min-w-0 items-center gap-2.5">
               <PreflightMark mark="pass" />
               <span className="font-semibold text-kumo-strong">
-                Ready to send
+                {tSending("campaignsPreflightReadyToSend")}
               </span>
               <span className="text-sm text-kumo-subtle tabular-nums">
-                {summaryText(passed, warnings)}
+                {summaryLineText(passed, warnings)}
               </span>
             </span>
             <CaretDownIcon

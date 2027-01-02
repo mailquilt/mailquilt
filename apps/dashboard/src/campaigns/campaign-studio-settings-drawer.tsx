@@ -33,6 +33,7 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   BdiLocaleName,
   buildLocalePickerOptions,
@@ -141,9 +142,13 @@ const AudienceCountSummary = ({
   readonly count: ReturnType<typeof useRecipientCount>;
   readonly hasTargets: boolean;
 }) => {
+  const tSending = useT("sending");
+
   if (!hasTargets) {
     return (
-      <span className="text-xs text-kumo-subtle">Choose a list or segment</span>
+      <span className="text-xs text-kumo-subtle">
+        {tSending("campaignsStudioChooseListOrSegment")}
+      </span>
     );
   }
 
@@ -153,7 +158,7 @@ const AudienceCountSummary = ({
         className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle outline-none"
         tabIndex={-1}
       >
-        <span>Couldn’t count</span>
+        <span>{tSending("campaignsStudioCouldntCount")}</span>
         <TryAgain
           onRetry={() => {
             void count.refetch();
@@ -168,7 +173,7 @@ const AudienceCountSummary = ({
   if (count.isPlaceholderData || count.data === undefined) {
     return (
       <span aria-live="polite" className="text-xs text-kumo-subtle">
-        Counting…
+        {tSending("campaignsStudioCounting")}
       </span>
     );
   }
@@ -1812,6 +1817,9 @@ export const CampaignSettingsDrawer = ({
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
   readonly visualHtmlA?: string;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+
   const isDesktopMedia = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -1900,14 +1908,14 @@ export const CampaignSettingsDrawer = ({
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
               <div className="min-w-0 flex-1">
                 <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
-                  Campaign settings
+                  {tSending("campaignsStudioSettingsTitle")}
                 </Drawer.Title>
                 <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
-                  Audience, sender identity, and delivery controls.
+                  {tSending("campaignsStudioSettingsDescription")}
                 </Drawer.Description>
               </div>
               <Drawer.Close
-                aria-label="Close"
+                aria-label={tCommon("close")}
                 className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
               >
                 <XIcon aria-hidden="true" className="size-4" />
@@ -1968,7 +1976,7 @@ export const CampaignSettingsDrawer = ({
                 type="button"
                 variant="primary"
               >
-                Done
+                {tSending("campaignsStudioSettingsDone")}
               </Button>
             </div>
           </Drawer.Popup>

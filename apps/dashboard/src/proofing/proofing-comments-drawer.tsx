@@ -12,6 +12,7 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatMoment } from "../campaigns/campaign-dates.ts";
 import { shouldBlockDrawerDismiss } from "../campaigns/campaign-studio-settings-drawer.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CheckIcon, TrashIcon, XIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
@@ -116,6 +117,8 @@ const ThreadCard = ({
   readonly replyPending: boolean;
   readonly thread: ProofingThreadView;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyBody, setReplyBody] = useState("");
   const { replies, root } = thread;
@@ -124,7 +127,10 @@ const ThreadCard = ({
   const anchor =
     root.blockId === null ? undefined : anchorIndexById.get(root.blockId);
 
-  const blockLabel = root.blockLabel ?? anchor?.label ?? "Email block";
+  const blockLabel =
+    root.blockLabel ??
+    anchor?.label ??
+    tSending("proofingCommentsDefaultBlockLabel");
 
   const submitReply = async (trimmed: string) => {
     const posted = await onReply(root.id, trimmed);
@@ -153,7 +159,7 @@ const ThreadCard = ({
         <div className="flex min-w-0 items-center gap-2">
           {root.blockId === null ? (
             <span className="text-xs font-medium text-kumo-subtle">
-              Whole email
+              {tSending("proofingCommentsWholeEmail")}
             </span>
           ) : (
             <>
@@ -178,11 +184,11 @@ const ThreadCard = ({
             variant="ghost"
           >
             {resolved ? (
-              "Reopen"
+              tSending("proofingCommentsReopen")
             ) : (
               <>
                 <CheckIcon aria-hidden="true" className="size-3.5" />
-                <span>Resolve</span>
+                <span>{tSending("proofingCommentsResolve")}</span>
               </>
             )}
           </Button>
@@ -205,7 +211,9 @@ const ThreadCard = ({
                   {message.authorName}
                 </span>
                 {message.authorKind === "client" ? (
-                  <span className="text-kumo-subtle">Client</span>
+                  <span className="text-kumo-subtle">
+                    {tSending("proofingCommentsClientBadge")}
+                  </span>
                 ) : null}
               </div>
               <div className="flex items-center gap-1.5 text-kumo-subtle">
@@ -235,13 +243,13 @@ const ThreadCard = ({
           {replyOpen ? (
             <form className="flex flex-col gap-2" onSubmit={handleSubmitReply}>
               <label className="sr-only" htmlFor={`reply-${root.id}`}>
-                Write a reply
+                {tSending("proofingCommentsReplyLabel")}
               </label>
               <textarea
                 className="min-h-16 w-full resize-y rounded-lg border border-kumo-line bg-kumo-base px-3 py-2 text-sm text-kumo-strong placeholder:text-kumo-subtle focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
                 id={`reply-${root.id}`}
                 onChange={(event) => setReplyBody(event.target.value)}
-                placeholder="Write a reply…"
+                placeholder={tSending("proofingCommentsReplyPlaceholder")}
                 rows={2}
                 value={replyBody}
               />
@@ -256,18 +264,18 @@ const ThreadCard = ({
                   type="button"
                   variant="ghost"
                 >
-                  Cancel
+                  {tCommon("cancel")}
                 </Button>
                 <BusyButton
                   busy={replyPending}
-                  busyLabel="Replying…"
+                  busyLabel={tSending("proofingCommentsReplying")}
                   className="h-8"
                   disabled={replyBody.trim() === ""}
                   size="sm"
                   type="submit"
                   variant="primary"
                 >
-                  Reply
+                  {tSending("proofingCommentsReply")}
                 </BusyButton>
               </div>
             </form>
@@ -277,7 +285,7 @@ const ThreadCard = ({
               onClick={() => setReplyOpen(true)}
               type="button"
             >
-              Reply
+              {tSending("proofingCommentsReply")}
             </button>
           )}
         </div>
@@ -329,11 +337,13 @@ const DrawerThreadList = ({
   readonly target: ProofingTarget | null;
   readonly visibleThreads: readonly ProofingThreadView[];
 }) => {
+  const tSending = useT("sending");
+
   if (target === null) {
     return (
       <Banner
-        description="Save this draft before starting a proofing thread."
-        title="Draft not saved yet"
+        description={tSending("proofingCommentsDraftNotSavedDescription")}
+        title={tSending("proofingCommentsDraftNotSavedTitle")}
         variant="default"
       />
     );
@@ -349,7 +359,7 @@ const DrawerThreadList = ({
         onRetry={onRetry}
         restoreFocusTo={popupRef}
         retrying={retrying}
-        title="Comments didn’t load"
+        title={tSending("proofingCommentsLoadFailedTitle")}
       />
     );
   }
@@ -357,10 +367,10 @@ const DrawerThreadList = ({
   if (loading) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-sm text-kumo-subtle">
-        <output aria-label="Loading comments">
+        <output aria-label={tSending("proofingCommentsLoadingLabel")}>
           <PatchLoader immediate size="sm" />
         </output>
-        <span>Loading comments…</span>
+        <span>{tSending("proofingCommentsLoadingText")}</span>
       </div>
     );
   }
@@ -369,8 +379,8 @@ const DrawerThreadList = ({
     return (
       <div className="rounded-lg border border-dashed border-kumo-line px-4 py-6 text-center text-sm text-kumo-subtle">
         {filter === "open"
-          ? "No open comments yet. Add a note below or share a proofing link."
-          : "No resolved threads yet."}
+          ? tSending("proofingCommentsEmptyOpen")
+          : tSending("proofingCommentsEmptyResolved")}
       </div>
     );
   }
@@ -404,6 +414,8 @@ const DrawerAnchorSelector = ({
   readonly onSelectAnchor: (anchor: ProofingBlockAnchor | null) => void;
   readonly selectedAnchor: ProofingBlockAnchor | null;
 }) => {
+  const tSending = useT("sending");
+
   const pickerOptions = useMemo(
     () =>
       anchors.map((anchor) => ({
@@ -420,7 +432,11 @@ const DrawerAnchorSelector = ({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="inline-flex items-center gap-1.5 rounded-quilt border border-kumo-line bg-kumo-base px-2 py-1 text-kumo-strong">
           <AnchorPin index={selectedAnchor.index} />
-          <span>{`Commenting on ${selectedAnchor.label}`}</span>
+          <span>
+            {tSending("proofingCommentsCommentOnBlock", {
+              label: selectedAnchor.label,
+            })}
+          </span>
           <button
             aria-label={`Clear ${selectedAnchor.label} target`}
             className="ml-0.5 inline-flex size-6 cursor-pointer items-center justify-center rounded-xs text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
@@ -435,7 +451,7 @@ const DrawerAnchorSelector = ({
           onClick={() => onSelectAnchor(null)}
           type="button"
         >
-          Clear for Whole email
+          {tSending("proofingCommentsClearForWholeEmail")}
         </button>
       </div>
     );
@@ -450,7 +466,9 @@ const DrawerAnchorSelector = ({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-xs text-kumo-subtle">Pin to block:</span>
+      <span className="text-xs text-kumo-subtle">
+        {tSending("proofingCommentsPinToBlock")}
+      </span>
       {quickAnchors.map((anchor) => (
         <button
           className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded-quilt border border-kumo-hairline bg-kumo-base px-1.5 py-0.5 text-xs text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
@@ -512,6 +530,7 @@ const DrawerComposerForm = ({
   readonly onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   readonly selectedAnchor: ProofingBlockAnchor | null;
 }) => {
+  const tSending = useT("sending");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSelectAnchor = (anchor: ProofingBlockAnchor | null) => {
@@ -535,7 +554,7 @@ const DrawerComposerForm = ({
 
       <div className="flex flex-col gap-2">
         <label className="sr-only" htmlFor="new-proofing-comment">
-          Add a comment
+          {tSending("proofingCommentsAddLabel")}
         </label>
         <textarea
           className="min-h-18 w-full resize-y rounded-lg border border-kumo-line bg-kumo-base px-3 py-2 text-sm text-kumo-strong placeholder:text-kumo-subtle focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:text-lg pointer-coarse:text-lg"
@@ -543,8 +562,10 @@ const DrawerComposerForm = ({
           onChange={(event) => onChangeBody(event.target.value)}
           placeholder={
             selectedAnchor === null
-              ? "Add a comment on the whole email…"
-              : `Comment on ${selectedAnchor.label}…`
+              ? tSending("proofingCommentsAddWholeEmailPlaceholder")
+              : tSending("proofingCommentsCommentOnPlaceholder", {
+                  label: selectedAnchor.label,
+                })
           }
           ref={textareaRef}
           rows={2}
@@ -553,13 +574,13 @@ const DrawerComposerForm = ({
         <div className="flex items-center justify-end">
           <BusyButton
             busy={busy}
-            busyLabel="Posting…"
+            busyLabel={tSending("proofingCommentsPosting")}
             className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
             disabled={newBody.trim() === ""}
             type="submit"
             variant="primary"
           >
-            Comment
+            {tSending("proofingCommentsPostButton")}
           </BusyButton>
         </div>
       </div>
@@ -813,33 +834,38 @@ const DrawerHeader = ({
   readonly drawerTitle: string;
   readonly isDesktop: boolean;
   readonly versionLabel: string;
-}) => (
-  <>
-    {isDesktop ? null : (
-      <span
-        aria-hidden="true"
-        className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
-      />
-    )}
+}) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
 
-    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
-      <div className="min-w-0 flex-1">
-        <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
-          {drawerTitle}
-        </Drawer.Title>
-        <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
-          {`Synced with the client proofing link for ${versionLabel}.`}
-        </Drawer.Description>
+  return (
+    <>
+      {isDesktop ? null : (
+        <span
+          aria-hidden="true"
+          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
+        />
+      )}
+
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
+        <div className="min-w-0 flex-1">
+          <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
+            {drawerTitle}
+          </Drawer.Title>
+          <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
+            {tSending("proofingCommentsSyncedWith", { version: versionLabel })}
+          </Drawer.Description>
+        </div>
+        <Drawer.Close
+          aria-label={tCommon("close")}
+          className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </Drawer.Close>
       </div>
-      <Drawer.Close
-        aria-label="Close"
-        className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
-      >
-        <XIcon aria-hidden="true" className="size-4" />
-      </Drawer.Close>
-    </div>
-  </>
-);
+    </>
+  );
+};
 
 /**
  * Flush-right desktop (`480px`) / phone bottom-sheet (`86dvh`) proofing
@@ -873,6 +899,7 @@ export const ProofingCommentsDrawer = ({
   readonly target: ProofingTarget | null;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const tSending = useT("sending");
   const { isDesktop, resetOpenedOnDesktop } = useDesktopDrawerLayout(open);
   const popupRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<"open" | "resolved">("open");
@@ -953,10 +980,20 @@ export const ProofingCommentsDrawer = ({
 
   const filterTabs = useMemo(
     () => [
-      { label: `Open (${openThreads.length})`, value: "open" },
-      { label: `Resolved (${resolvedThreads.length})`, value: "resolved" },
+      {
+        label: tSending("proofingCommentsTabOpen", {
+          count: openThreads.length,
+        }),
+        value: "open",
+      },
+      {
+        label: tSending("proofingCommentsTabResolved", {
+          count: resolvedThreads.length,
+        }),
+        value: "resolved",
+      },
     ],
-    [openThreads.length, resolvedThreads.length]
+    [openThreads.length, resolvedThreads.length, tSending]
   );
 
   const handleSubmitNewComment = (event: React.FormEvent<HTMLFormElement>) => {
@@ -967,14 +1004,18 @@ export const ProofingCommentsDrawer = ({
   const versionNumber = effectiveStatus?.currentVersion?.versionNumber;
 
   const versionLabel =
-    versionNumber === undefined ? "this draft" : `v${versionNumber}`;
+    versionNumber === undefined
+      ? tSending("proofingCommentsThisDraft")
+      : `v${versionNumber}`;
 
   const statusUnavailable =
     target === null || statusLoading || statusLoadFailed;
 
   const drawerTitle = statusUnavailable
-    ? "Comments"
-    : `Comments (${openThreads.length} open)`;
+    ? tSending("proofingCommentsTitle")
+    : tSending("proofingCommentsTitleWithCount", {
+        count: openThreads.length,
+      });
 
   const viewportClassName = isDesktop
     ? "fixed inset-0 z-56 flex justify-end"
@@ -1052,7 +1093,7 @@ export const ProofingCommentsDrawer = ({
               {errorMessage === null ? null : (
                 <Banner
                   description={errorMessage}
-                  title="Comment update failed"
+                  title={tSending("proofingCommentsUpdateFailedTitle")}
                   variant="error"
                 />
               )}

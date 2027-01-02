@@ -2,25 +2,38 @@ import { Button } from "@cloudflare/kumo";
 import type { ProofingStatus } from "@repo/domain";
 
 import { formatMoment } from "../campaigns/campaign-dates.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   BANNER_SINGLE_ACTION_CLASS,
   NoticeBanner,
 } from "../layout/notice-banner.tsx";
 
-const invalidationReasonPhrase = (
+const invalidationReasonKey = (
   reason: NonNullable<
     ProofingStatus["invalidatedApproval"]
   >["invalidatedReason"]
 ) => {
   if (reason === "content_block_synced") {
-    return "a synced block update";
+    return "proofingBannerReasonSyncedBlock" as const;
   }
 
   if (reason === "rolled_back") {
-    return "a template rollback";
+    return "proofingBannerReasonRollback" as const;
   }
 
-  return "a recent edit";
+  return "proofingBannerReasonEdit" as const;
+};
+
+const targetNounKey = (targetNoun: "campaign" | "draft" | "template") => {
+  if (targetNoun === "campaign") {
+    return "proofingBannerTargetCampaign" as const;
+  }
+
+  if (targetNoun === "template") {
+    return "proofingBannerTargetTemplate" as const;
+  }
+
+  return "proofingBannerTargetDraft" as const;
 };
 
 /**
@@ -39,6 +52,8 @@ export const InvalidatedApprovalBanner = ({
   readonly status: ProofingStatus | null | undefined;
   readonly targetNoun?: "campaign" | "draft" | "template";
 }) => {
+  const tSending = useT("sending");
+
   if (
     status === null ||
     status === undefined ||
@@ -50,12 +65,21 @@ export const InvalidatedApprovalBanner = ({
 
   const invalidated = status.invalidatedApproval;
   const currentVersionNumber = status.currentVersion?.versionNumber;
-  const reasonText = invalidationReasonPhrase(invalidated.invalidatedReason);
+
+  const reasonText = tSending(
+    invalidationReasonKey(invalidated.invalidatedReason)
+  );
+
+  const localizedTarget = tSending(targetNounKey(targetNoun));
 
   const shareActionLabel =
     currentVersionNumber === undefined
-      ? `Share updated ${targetNoun}`
-      : `Share updated v${currentVersionNumber}`;
+      ? tSending("proofingBannerShareUpdatedTarget", {
+          target: localizedTarget,
+        })
+      : tSending("proofingBannerShareUpdatedVersion", {
+          version: currentVersionNumber,
+        });
 
   const nextVersionText =
     currentVersionNumber === undefined
@@ -77,7 +101,10 @@ export const InvalidatedApprovalBanner = ({
           </Button>
         }
         description={`Approved by ${invalidated.approverName} ${formatMoment(invalidated.approvedAt)}. Share ${nextVersionText} to request a fresh sign-off before sending.`}
-        title={`Client approval on v${invalidated.versionNumber} was cleared by ${reasonText}`}
+        title={tSending("proofingBannerTitle", {
+          reason: reasonText,
+          version: invalidated.versionNumber,
+        })}
         variant="alert"
       />
     </div>

@@ -25,6 +25,7 @@ import {
   formatCount,
   formatDay,
 } from "../audience/format.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CopyIcon,
   DotsThreeIcon,
@@ -48,14 +49,15 @@ import { useCampaignPage } from "./campaigns-api.ts";
 import { DeleteDraftDialog } from "./delete-draft-dialog.tsx";
 import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 
-const DESCRIPTION =
-  "Email you send once to the lists you choose, through your own provider.";
+const NewCampaignButton = () => {
+  const tSending = useT("sending");
 
-const NewCampaignButton = () => (
-  <LinkButton href="/campaigns/new" icon={PlusIcon} variant="primary">
-    New campaign
-  </LinkButton>
-);
+  return (
+    <LinkButton href="/campaigns/new" icon={PlusIcon} variant="primary">
+      {tSending("campaignsActionNew")}
+    </LinkButton>
+  );
+};
 
 interface CampaignRow {
   readonly campaign: CampaignSummary;
@@ -79,6 +81,7 @@ const CampaignRowActions = ({
   onDelete,
   onDuplicate,
 }: CampaignRow) => {
+  const tSending = useT("sending");
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
@@ -89,7 +92,12 @@ const CampaignRowActions = ({
           className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
           ref={menuButton}
           render={
-            <button aria-label={`More for ${campaign.subject}`} type="button" />
+            <button
+              aria-label={tSending("campaignsActionMoreFor", {
+                subject: campaign.subject,
+              })}
+              type="button"
+            />
           }
         >
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
@@ -100,7 +108,9 @@ const CampaignRowActions = ({
             icon={CopyIcon}
             onClick={() => onDuplicate(campaign.id, menuButton.current)}
           >
-            {duplicating ? "Duplicating…" : "Duplicate"}
+            {duplicating
+              ? tSending("campaignsActionDuplicating")
+              : tSending("campaignsActionDuplicate")}
           </DropdownMenu.Item>
           {canDelete ? (
             <>
@@ -110,7 +120,7 @@ const CampaignRowActions = ({
                 onClick={() => onDelete(campaign, menuButton.current)}
                 variant="danger"
               >
-                Delete draft
+                {tSending("campaignsActionDeleteDraft")}
               </DropdownMenu.Item>
             </>
           ) : null}
@@ -209,6 +219,115 @@ const features = tableFeatures({});
 
 const helper = createColumnHelper<typeof features, CampaignRow>();
 
+const CampaignColHeader = ({
+  messageKey,
+}: {
+  readonly messageKey:
+    | "campaignsColAudience"
+    | "campaignsColDate"
+    | "campaignsColSentTo"
+    | "campaignsColStatus"
+    | "campaignsColSubject";
+}) => {
+  const tSending = useT("sending");
+
+  return <>{tSending(messageKey)}</>;
+};
+
+const CampaignSrHeader = ({
+  messageKey,
+}: {
+  readonly messageKey: "campaignsColActions" | "campaignsColSummary";
+}) => {
+  const tSending = useT("sending");
+
+  return <span className="sr-only">{tSending(messageKey)}</span>;
+};
+
+const CampaignSentToCell = ({
+  campaign,
+}: {
+  readonly campaign: CampaignSummary;
+}) => {
+  const tSending = useT("sending");
+
+  if (campaign.status === "preparing") {
+    return campaign.recipients.total > 0 ? (
+      <span>
+        <span className="font-medium text-kumo-strong">
+          {formatCount(campaign.recipients.total)}
+        </span>
+        <span className="text-kumo-subtle"> prepared</span>
+      </span>
+    ) : (
+      <span className="text-kumo-subtle">
+        {tSending("campaignsRowPreparing")}
+      </span>
+    );
+  }
+
+  if (campaign.status === "sent") {
+    return (
+      <span className="font-medium text-kumo-strong">
+        {formatCount(campaign.recipients.sent)}
+      </span>
+    );
+  }
+
+  if (campaign.status === "cancelled" && campaign.recipients.total === 0) {
+    return null;
+  }
+
+  return startedButNotSent(campaign) ? (
+    <span>
+      <span className="font-medium text-kumo-strong">
+        {formatCount(campaign.recipients.sent)}
+      </span>
+      <span className="text-kumo-subtle">
+        {" "}
+        of {formatCount(campaign.recipients.total)}
+      </span>
+    </span>
+  ) : null;
+};
+
+const CampaignSummaryCell = ({ row }: { readonly row: CampaignRow }) => {
+  const tSending = useT("sending");
+  const { campaign } = row;
+  const date = dateOf(campaign);
+
+  let lead = listSummary(row.listNames);
+
+  if (campaign.status === "preparing") {
+    lead =
+      campaign.recipients.total > 0
+        ? `${formatCount(campaign.recipients.total)} prepared`
+        : tSending("campaignsRowPreparingRecipients");
+  } else if (
+    campaign.status === "cancelled" &&
+    campaign.recipients.total === 0
+  ) {
+    lead = tSending("campaignsRowCancelledBeforeSending");
+  } else if (startedButNotSent(campaign)) {
+    lead = `${sentOfTotal(campaign)} sent`;
+  }
+
+  return (
+    <span className="line-clamp-2 text-sm text-kumo-subtle">
+      {lead},{" "}
+      <span
+        className={
+          date.tone === undefined
+            ? "whitespace-nowrap"
+            : `${date.tone} whitespace-nowrap`
+        }
+      >
+        {date.line}
+      </span>
+    </span>
+  );
+};
+
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.campaign.subject, {
     cell: ({ row }) => (
@@ -221,61 +340,22 @@ const COLUMNS = helper.columns([
         {row.original.campaign.subject}
       </Link>
     ),
-    header: "Subject",
+    header: () => <CampaignColHeader messageKey="campaignsColSubject" />,
     id: "subject",
   }),
   helper.accessor((row) => row.campaign.status, {
     cell: ({ getValue }) => <CampaignStatusLabel status={getValue()} />,
-    header: "Status",
+    header: () => <CampaignColHeader messageKey="campaignsColStatus" />,
     id: "status",
   }),
   helper.accessor((row) => row.listNames, {
     cell: ({ getValue }) => <ListsCell names={getValue()} />,
-    header: "Audience",
+    header: () => <CampaignColHeader messageKey="campaignsColAudience" />,
     id: "list",
   }),
   helper.accessor((row) => row.campaign, {
-    cell: ({ getValue }) => {
-      const campaign = getValue();
-
-      if (campaign.status === "preparing") {
-        return campaign.recipients.total > 0 ? (
-          <span>
-            <span className="font-medium text-kumo-strong">
-              {formatCount(campaign.recipients.total)}
-            </span>
-            <span className="text-kumo-subtle"> prepared</span>
-          </span>
-        ) : (
-          <span className="text-kumo-subtle">Preparing…</span>
-        );
-      }
-
-      if (campaign.status === "sent") {
-        return (
-          <span className="font-medium text-kumo-strong">
-            {formatCount(campaign.recipients.sent)}
-          </span>
-        );
-      }
-
-      if (campaign.status === "cancelled" && campaign.recipients.total === 0) {
-        return null;
-      }
-
-      return startedButNotSent(campaign) ? (
-        <span>
-          <span className="font-medium text-kumo-strong">
-            {formatCount(campaign.recipients.sent)}
-          </span>
-          <span className="text-kumo-subtle">
-            {" "}
-            of {formatCount(campaign.recipients.total)}
-          </span>
-        </span>
-      ) : null;
-    },
-    header: "Sent to",
+    cell: ({ getValue }) => <CampaignSentToCell campaign={getValue()} />,
+    header: () => <CampaignColHeader messageKey="campaignsColSentTo" />,
     id: "sentTo",
   }),
   helper.accessor((row) => row.campaign, {
@@ -290,51 +370,17 @@ const COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Date",
+    header: () => <CampaignColHeader messageKey="campaignsColDate" />,
     id: "date",
   }),
   helper.display({
-    cell: ({ row }) => {
-      const { campaign } = row.original;
-      const date = dateOf(campaign);
-
-      let lead = listSummary(row.original.listNames);
-
-      if (campaign.status === "preparing") {
-        lead =
-          campaign.recipients.total > 0
-            ? `${formatCount(campaign.recipients.total)} prepared`
-            : "Preparing recipients";
-      } else if (
-        campaign.status === "cancelled" &&
-        campaign.recipients.total === 0
-      ) {
-        lead = "Cancelled before sending";
-      } else if (startedButNotSent(campaign)) {
-        lead = `${sentOfTotal(campaign)} sent`;
-      }
-
-      return (
-        <span className="line-clamp-2 text-sm text-kumo-subtle">
-          {lead},{" "}
-          <span
-            className={
-              date.tone === undefined
-                ? "whitespace-nowrap"
-                : `${date.tone} whitespace-nowrap`
-            }
-          >
-            {date.line}
-          </span>
-        </span>
-      );
-    },
-    header: () => <span className="sr-only">Summary</span>,
+    cell: ({ row }) => <CampaignSummaryCell row={row.original} />,
+    header: () => <CampaignSrHeader messageKey="campaignsColSummary" />,
     id: "summary",
   }),
   helper.display({
     cell: ({ row }) => <CampaignRowActions {...row.original} />,
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <CampaignSrHeader messageKey="campaignsColActions" />,
     id: "actions",
   }),
 ]);
@@ -361,6 +407,8 @@ const AREAS = {
 } satisfies Record<string, StackedArea>;
 
 const CampaignsTable = ({ rows }: { rows: readonly CampaignRow[] }) => {
+  const tSending = useT("sending");
+
   const table = useTable({
     columns: COLUMNS,
     data: rows,
@@ -373,7 +421,7 @@ const CampaignsTable = ({ rows }: { rows: readonly CampaignRow[] }) => {
       <DataTable
         areas={AREAS}
         columnClassNames={COLUMN_CLASSES}
-        label="Campaigns"
+        label={tSending("campaignsPageTitle")}
         table={table}
       />
     </div>
@@ -389,6 +437,8 @@ const NoCampaigns = ({
   lists: readonly List[];
   segments: readonly Segment[];
 }) => {
+  const tSending = useT("sending");
+
   if (!isReadyToWrite(lists, segments)) {
     return <CampaignSetupNeeded lists={lists} segments={segments} />;
   }
@@ -404,7 +454,7 @@ const NoCampaigns = ({
     <EmptyState
       actions={<NewCampaignButton />}
       description={description}
-      title="No campaigns yet"
+      title={tSending("campaignsEmptyTitle")}
     />
   );
 };
@@ -424,6 +474,7 @@ export const CampaignsPage = ({
   organization: Organization;
   search: CampaignSearch;
 }) => {
+  const tSending = useT("sending");
   const page = useCampaignPage(organization.id, search, true, { poll: true });
   const lists = useLists(organization.id);
   const segments = useSegments(organization.id);
@@ -441,7 +492,7 @@ export const CampaignsPage = ({
   const loading = [page, lists, segments, connections].some(loadingFirstTime);
 
   if (loading) {
-    return <PageAreaLoading label="Loading campaigns" />;
+    return <PageAreaLoading label={tSending("campaignsLoadingLabel")} />;
   }
 
   const failed = [page, lists, segments, connections].some(
@@ -460,7 +511,7 @@ export const CampaignsPage = ({
       connections.data === undefined
     ) {
       return (
-        <TableRegion bordered label="Campaigns">
+        <TableRegion bordered label={tSending("campaignsPageTitle")}>
           <LoadFailed
             onRetry={() => {
               for (const query of [page, lists, segments, connections]) {
@@ -475,7 +526,7 @@ export const CampaignsPage = ({
               segments.isFetching ||
               connections.isFetching
             }
-            title="Your campaigns didn’t load"
+            title={tSending("campaignsLoadFailedTitle")}
           />
         </TableRegion>
       );
@@ -483,7 +534,7 @@ export const CampaignsPage = ({
 
     if (total === 0) {
       return (
-        <TableRegion bordered label="Campaigns">
+        <TableRegion bordered label={tSending("campaignsPageTitle")}>
           <NoCampaigns
             connections={connections.data}
             lists={lists.data}
@@ -501,7 +552,7 @@ export const CampaignsPage = ({
         busy={page.isPlaceholderData}
         footer={
           <CursorPager
-            label="Pages of campaigns"
+            label={tSending("campaignsPagerLabel")}
             loading={page.isPlaceholderData}
             next={shown.next}
             onPage={onSearch}
@@ -512,7 +563,7 @@ export const CampaignsPage = ({
             totalCapped={shown.totalCapped}
           />
         }
-        label="Campaigns"
+        label={tSending("campaignsPageTitle")}
       >
         <CampaignsTable
           rows={shown.campaigns.map((campaign) => ({
@@ -540,8 +591,8 @@ export const CampaignsPage = ({
   return (
     <TablePage
       actions={total === 0 ? undefined : <NewCampaignButton />}
-      description={DESCRIPTION}
-      title="Campaigns"
+      description={tSending("campaignsPageDescription")}
+      title={tSending("campaignsPageTitle")}
       titleDetail={
         total === 0 ? undefined : formatCappedCount(total, totalCapped)
       }

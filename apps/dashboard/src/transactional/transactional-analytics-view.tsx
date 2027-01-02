@@ -15,6 +15,7 @@ import { formatShortUtcDay } from "../analytics/growth-format.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   formatCalendarDateRange,
   formatTimeZoneShort,
@@ -137,6 +138,7 @@ const TransactionalKpiStrip = ({
 }: {
   readonly analytics: TransactionalAnalytics;
 }) => {
+  const tSending = useT("sending");
   const { summary } = analytics;
   const failedRate = summary.sent > 0 ? summary.failed / summary.sent : 0;
 
@@ -145,33 +147,41 @@ const TransactionalKpiStrip = ({
 
   return (
     <section
-      aria-label="Transactional delivery summary"
+      aria-label={tSending("transactionalAnalyticsKpiSectionAria")}
       className="grid grid-cols-2 gap-x-6 gap-y-5 border-b border-kumo-hairline pb-6 lg:grid-cols-4"
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-xs font-medium text-kumo-subtle">Sent</span>
+        <span className="text-xs font-medium text-kumo-subtle">
+          {tSending("transactionalAnalyticsKpiSent")}
+        </span>
         <span className="font-display text-2xl font-semibold text-kumo-strong tabular-nums">
           {formatCount(summary.sent)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatAveragePerDay(summary.averagePerDay)} / day avg
+          {tSending("transactionalAnalyticsKpiAvgPerDay", {
+            value: formatAveragePerDay(summary.averagePerDay),
+          })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs font-medium text-kumo-subtle">
-          Delivery rate
+          {tSending("transactionalAnalyticsKpiDeliveryRate")}
         </span>
         <span className="font-display text-2xl font-semibold text-kumo-strong tabular-nums">
           {formatPercent(summary.deliveryRate)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatCount(summary.delivered)} accepted
+          {tSending("transactionalAnalyticsKpiAccepted", {
+            count: formatCount(summary.delivered),
+          })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-xs font-medium text-kumo-subtle">Failed</span>
+        <span className="text-xs font-medium text-kumo-subtle">
+          {tSending("transactionalAnalyticsKpiFailed")}
+        </span>
         <span
           className={`font-display text-2xl font-semibold tabular-nums ${
             summary.failed > 0 ? "text-kumo-danger" : "text-kumo-subtle"
@@ -180,13 +190,15 @@ const TransactionalKpiStrip = ({
           {formatCount(summary.failed)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatPercent(failedRate)} of sends
+          {tSending("transactionalAnalyticsKpiOfSends", {
+            rate: formatPercent(failedRate),
+          })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs font-medium text-kumo-subtle">
-          Hard bounced
+          {tSending("transactionalAnalyticsKpiHardBounced")}
         </span>
         <span
           className={`font-display text-2xl font-semibold tabular-nums ${
@@ -196,7 +208,9 @@ const TransactionalKpiStrip = ({
           {formatCount(summary.hardBounced)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatPercent(hardBouncedRate)} of sends
+          {tSending("transactionalAnalyticsKpiOfSends", {
+            rate: formatPercent(hardBouncedRate),
+          })}
         </span>
       </div>
     </section>
@@ -213,73 +227,88 @@ const DailySendVolumeSection = ({
   readonly figureRangePhrase: string;
   readonly rangeLabel: string;
   readonly timeZoneShort: string;
-}) => (
-  <figure
-    aria-label={`Daily live transactional send volume ${figureRangePhrase}`}
-    className="flex flex-col gap-3 border-b border-kumo-hairline pb-7"
-  >
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <div>
-        <h2 className="font-display text-lg font-semibold text-kumo-strong">
-          Daily send volume
-        </h2>
-        <p className="text-sm text-kumo-subtle">
-          Live transactional sends per day, {rangeLabel} ({timeZoneShort}).
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 text-xs text-kumo-subtle tabular-nums">
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className="inline-block size-2.5 rounded-xs bg-(--mq-block-ink)"
-          />
-          Sent
-        </span>
-      </div>
-    </div>
+}) => {
+  const tSending = useT("sending");
 
-    <Suspense fallback={<ChartCanvasSkeleton heightClass="h-56" />}>
-      <LazyDailySendVolumeCanvas daily={daily} />
-    </Suspense>
+  return (
+    <figure
+      aria-label={`Daily live transactional send volume ${figureRangePhrase}`}
+      className="flex flex-col gap-3 border-b border-kumo-hairline pb-7"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-kumo-strong">
+            {tSending("transactionalAnalyticsDailyVolumeHeading")}
+          </h2>
+          <p className="text-sm text-kumo-subtle">
+            Live transactional sends per day, {rangeLabel} ({timeZoneShort}).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-kumo-subtle tabular-nums">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="inline-block size-2.5 rounded-xs bg-(--mq-block-ink)"
+            />
+            {tSending("transactionalAnalyticsColSent")}
+          </span>
+        </div>
+      </div>
 
-    {daily.length > 0 ? (
-      <figcaption className="pt-1">
-        <details className="text-xs text-kumo-subtle">
-          <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
-            Daily volume breakdown ({daily.length}{" "}
-            {daily.length === 1 ? "day" : "days"})
-          </summary>
-          <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
-            <Table>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head>Date ({timeZoneShort})</Table.Head>
-                  <Table.Head className="text-right">Sent</Table.Head>
-                  <Table.Head className="text-right">Accepted</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {daily.map((point) => (
-                  <Table.Row key={point.date}>
-                    <Table.Cell className="whitespace-nowrap tabular-nums">
-                      {formatShortUtcDay(point.date)}
-                    </Table.Cell>
-                    <Table.Cell className="text-right font-medium text-kumo-strong tabular-nums">
-                      {formatCount(point.sent)}
-                    </Table.Cell>
-                    <Table.Cell className="text-right tabular-nums">
-                      {formatCount(point.delivered)}
-                    </Table.Cell>
+      <Suspense fallback={<ChartCanvasSkeleton heightClass="h-56" />}>
+        <LazyDailySendVolumeCanvas daily={daily} />
+      </Suspense>
+
+      {daily.length > 0 ? (
+        <figcaption className="pt-1">
+          <details className="text-xs text-kumo-subtle">
+            <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
+              {daily.length === 1
+                ? tSending("transactionalAnalyticsVolumeBreakdownDay")
+                : tSending("transactionalAnalyticsVolumeBreakdownDays", {
+                    count: daily.length,
+                  })}
+            </summary>
+            <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
+              <Table>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.Head>
+                      {tSending("transactionalAnalyticsColDate", {
+                        timeZone: timeZoneShort,
+                      })}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("transactionalAnalyticsColSent")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("transactionalAnalyticsColAccepted")}
+                    </Table.Head>
                   </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-          </div>
-        </details>
-      </figcaption>
-    ) : null}
-  </figure>
-);
+                </Table.Header>
+                <Table.Body>
+                  {daily.map((point) => (
+                    <Table.Row key={point.date}>
+                      <Table.Cell className="whitespace-nowrap tabular-nums">
+                        {formatShortUtcDay(point.date)}
+                      </Table.Cell>
+                      <Table.Cell className="text-right font-medium text-kumo-strong tabular-nums">
+                        {formatCount(point.sent)}
+                      </Table.Cell>
+                      <Table.Cell className="text-right tabular-nums">
+                        {formatCount(point.delivered)}
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table>
+            </div>
+          </details>
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+};
 
 const DeliveryIssuesSection = ({
   analytics,
@@ -292,6 +321,7 @@ const DeliveryIssuesSection = ({
   readonly onInspectFailed: () => void;
   readonly timeZoneShort: string;
 }) => {
+  const tSending = useT("sending");
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const breakdownTableId = useId();
   const { daily, summary, windowDays } = analytics;
@@ -306,7 +336,7 @@ const DeliveryIssuesSection = ({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold text-kumo-strong">
-            Delivery issues
+            {tSending("transactionalAnalyticsDailyIssuesHeading")}
           </h2>
           <p className="text-sm text-kumo-subtle tabular-nums">
             {summary.zeroIssueDays} of {windowDays}{" "}
@@ -321,14 +351,16 @@ const DeliveryIssuesSection = ({
                 aria-hidden="true"
                 className="inline-block size-2.5 rounded-xs bg-kumo-danger"
               />
-              Failed ({formatCount(summary.failed)})
+              {tSending("transactionalAnalyticsColFailed")} (
+              {formatCount(summary.failed)})
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
                 className="inline-block size-2.5 rounded-xs bg-(--mq-warn)"
               />
-              Hard bounced ({formatCount(summary.hardBounced)})
+              {tSending("transactionalAnalyticsColHardBounced")} (
+              {formatCount(summary.hardBounced)})
             </span>
           </div>
         ) : null}
@@ -351,8 +383,11 @@ const DeliveryIssuesSection = ({
                     onClick={() => setBreakdownOpen((open) => !open)}
                     type="button"
                   >
-                    Daily issues breakdown ({daily.length}{" "}
-                    {daily.length === 1 ? "day" : "days"})
+                    {daily.length === 1
+                      ? tSending("transactionalAnalyticsIssuesBreakdownDay")
+                      : tSending("transactionalAnalyticsIssuesBreakdownDays", {
+                          count: daily.length,
+                        })}
                   </button>
                 ) : null}
 
@@ -364,7 +399,7 @@ const DeliveryIssuesSection = ({
                     type="button"
                     variant="secondary"
                   >
-                    Inspect failed sends
+                    {tSending("transactionalActionInspectFailed")}
                   </Button>
                 ) : null}
               </div>
@@ -377,13 +412,19 @@ const DeliveryIssuesSection = ({
                   <Table>
                     <Table.Header>
                       <Table.Row>
-                        <Table.Head>Date ({timeZoneShort})</Table.Head>
-                        <Table.Head className="text-right">Failed</Table.Head>
-                        <Table.Head className="text-right">
-                          Hard bounced
+                        <Table.Head>
+                          {tSending("transactionalAnalyticsColDate", {
+                            timeZone: timeZoneShort,
+                          })}
                         </Table.Head>
                         <Table.Head className="text-right">
-                          Total issues
+                          {tSending("transactionalAnalyticsColFailed")}
+                        </Table.Head>
+                        <Table.Head className="text-right">
+                          {tSending("transactionalAnalyticsColHardBounced")}
+                        </Table.Head>
+                        <Table.Head className="text-right">
+                          {tSending("transactionalAnalyticsColTotalIssues")}
                         </Table.Head>
                       </Table.Row>
                     </Table.Header>
@@ -428,7 +469,7 @@ const DeliveryIssuesSection = ({
           <QuiltStatusBlock className="mt-1" tone="ink" />
           <div className="min-w-0">
             <p className="text-sm font-semibold text-kumo-strong">
-              Zero delivery issues in this range
+              {tSending("transactionalAnalyticsZeroIssuesTitle")}
             </p>
             <p className="mt-0.5 text-sm text-kumo-subtle">
               All {formatCount(summary.sent)} live transactional{" "}
@@ -443,14 +484,18 @@ const DeliveryIssuesSection = ({
 };
 
 const TemplateNameCell = ({
+  inlineHtmlLabel,
   onInspectTemplate,
   row,
 }: {
+  readonly inlineHtmlLabel: string;
   readonly onInspectTemplate: (templateId: TemplateId) => void;
   readonly row: TransactionalTemplateBreakdown;
 }) => {
   if (row.templateId === null) {
-    return <span className="font-medium text-kumo-strong">Inline HTML</span>;
+    return (
+      <span className="font-medium text-kumo-strong">{inlineHtmlLabel}</span>
+    );
   }
 
   const { templateId } = row;
@@ -480,16 +525,21 @@ const TopTemplatesSection = ({
   readonly rangePhrase: string;
   readonly topTemplates: readonly TransactionalTemplateBreakdown[];
 }) => {
+  const tSending = useT("sending");
   const isPhone = useMediaQuery(MAX_BELOW_SM_QUERY, false);
+  const inlineHtmlLabel = tSending("transactionalInlineHtml");
 
   let content: React.ReactNode;
 
   if (topTemplates.length === 0) {
     content = (
-      <TableRegion bordered label="Top templates">
+      <TableRegion
+        bordered
+        label={tSending("transactionalAnalyticsTopTemplatesHeading")}
+      >
         <EmptyState
           description={`No live transactional sends recorded ${rangePhrase}.`}
-          title="No template activity yet"
+          title={tSending("transactionalAnalyticsTopTemplatesEmptyTitle")}
         />
       </TableRegion>
     );
@@ -504,25 +554,32 @@ const TopTemplatesSection = ({
             >
               <div className="min-w-0">
                 <TemplateNameCell
+                  inlineHtmlLabel={inlineHtmlLabel}
                   onInspectTemplate={onInspectTemplate}
                   row={row}
                 />
               </div>
               <dl className="grid grid-cols-4 gap-2 text-xs tabular-nums">
                 <div className="flex flex-col gap-0.5">
-                  <dt className="text-kumo-subtle">Sent</dt>
+                  <dt className="text-kumo-subtle">
+                    {tSending("transactionalAnalyticsColSent")}
+                  </dt>
                   <dd className="font-medium text-kumo-strong">
                     {formatCount(row.sent)}
                   </dd>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <dt className="text-kumo-subtle">Delivered</dt>
+                  <dt className="text-kumo-subtle">
+                    {tSending("transactionalAnalyticsColDelivered")}
+                  </dt>
                   <dd className="text-kumo-default">
                     {formatCount(row.delivered)}
                   </dd>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <dt className="text-kumo-subtle">Failed</dt>
+                  <dt className="text-kumo-subtle">
+                    {tSending("transactionalAnalyticsColFailed")}
+                  </dt>
                   <dd
                     className={
                       row.failed > 0
@@ -534,7 +591,9 @@ const TopTemplatesSection = ({
                   </dd>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <dt className="text-kumo-subtle">Bounced</dt>
+                  <dt className="text-kumo-subtle">
+                    {tSending("transactionalAnalyticsColBounced")}
+                  </dt>
                   <dd
                     className={
                       row.hardBounced > 0
@@ -557,11 +616,21 @@ const TopTemplatesSection = ({
         <Table>
           <Table.Header>
             <Table.Row>
-              <Table.Head>Template</Table.Head>
-              <Table.Head className="text-right">Sent</Table.Head>
-              <Table.Head className="text-right">Delivered</Table.Head>
-              <Table.Head className="text-right">Failed</Table.Head>
-              <Table.Head className="text-right">Hard bounced</Table.Head>
+              <Table.Head>
+                {tSending("transactionalAnalyticsColTemplate")}
+              </Table.Head>
+              <Table.Head className="text-right">
+                {tSending("transactionalAnalyticsColSent")}
+              </Table.Head>
+              <Table.Head className="text-right">
+                {tSending("transactionalAnalyticsColDelivered")}
+              </Table.Head>
+              <Table.Head className="text-right">
+                {tSending("transactionalAnalyticsColFailed")}
+              </Table.Head>
+              <Table.Head className="text-right">
+                {tSending("transactionalAnalyticsColHardBounced")}
+              </Table.Head>
             </Table.Row>
           </Table.Header>
           <Table.Body>
@@ -569,6 +638,7 @@ const TopTemplatesSection = ({
               <Table.Row key={row.templateId ?? "__inline__"}>
                 <Table.Cell className="max-w-[20rem]">
                   <TemplateNameCell
+                    inlineHtmlLabel={inlineHtmlLabel}
                     onInspectTemplate={onInspectTemplate}
                     row={row}
                   />
@@ -607,15 +677,17 @@ const TopTemplatesSection = ({
 
   return (
     <section
-      aria-label="Top transactional templates"
+      aria-label={tSending("transactionalAnalyticsTopTemplatesSectionAria")}
       className="flex flex-col gap-3"
     >
       <div>
         <h2 className="font-display text-lg font-semibold text-kumo-strong">
-          Top templates
+          {tSending("transactionalAnalyticsTopTemplatesHeading")}
         </h2>
         <p className="text-sm text-kumo-subtle">
-          Live transactional sends {rangePhrase} ordered by send volume.
+          {tSending("transactionalAnalyticsTopTemplatesDescription", {
+            rangePhrase,
+          })}
         </p>
       </div>
       {content}
@@ -650,6 +722,8 @@ export const TransactionalAnalyticsView = ({
   readonly search: TransactionalSearch;
   readonly viewerTimeZone: IanaTimeZone;
 }) => {
+  const tSending = useT("sending");
+
   const analyticsQuery = useTransactionalAnalytics(organization.id, {
     days,
     from: search.from,
@@ -666,7 +740,9 @@ export const TransactionalAnalyticsView = ({
   );
 
   if (loadingFirstTime(analyticsQuery)) {
-    return <PageAreaLoading label="Loading transactional analytics" />;
+    return (
+      <PageAreaLoading label={tSending("transactionalAnalyticsLoadingLabel")} />
+    );
   }
 
   if (
@@ -674,13 +750,16 @@ export const TransactionalAnalyticsView = ({
     analyticsQuery.data === undefined
   ) {
     return (
-      <TableRegion bordered label="Transactional analytics">
+      <TableRegion
+        bordered
+        label={tSending("transactionalAnalyticsRegionLabel")}
+      >
         <LoadFailed
           onRetry={() => {
             void analyticsQuery.refetch();
           }}
           retrying={analyticsQuery.isFetching}
-          title="Transactional analytics didn’t load"
+          title={tSending("transactionalAnalyticsLoadFailedTitle")}
         />
       </TableRegion>
     );
@@ -690,10 +769,13 @@ export const TransactionalAnalyticsView = ({
 
   if (analytics.summary.sent === 0) {
     return (
-      <TableRegion bordered label="Transactional analytics">
+      <TableRegion
+        bordered
+        label={tSending("transactionalAnalyticsRegionLabel")}
+      >
         <EmptyState
           description={`No live sends recorded for ${rangeLabel} (${timeZoneShort}). Sandbox dry-runs and unsent scheduled messages are excluded.`}
-          title="No live transactional sends in this range"
+          title={tSending("transactionalAnalyticsEmptyTitle")}
         />
       </TableRegion>
     );

@@ -29,6 +29,7 @@ import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { domainOf } from "../domains/dns-records.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   BdiLocaleName,
   formatLocalePlainLabel,
@@ -1232,6 +1233,9 @@ export const CampaignReviewDrawer = ({
   readonly trackingDomainRequired: boolean;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+
   const isDesktopMedia = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -1363,14 +1367,14 @@ export const CampaignReviewDrawer = ({
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-4 max-sm:px-4 max-sm:pt-3 max-sm:pb-3.5">
               <div className="min-w-0 flex-1">
                 <Drawer.Title className="font-display text-display-xs font-semibold text-kumo-strong">
-                  Review &amp; send
+                  {tSending("campaignsStudioReviewAndSend")}
                 </Drawer.Title>
                 <Drawer.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
-                  Confirm details and run a test before delivering.
+                  {tSending("campaignsStudioReviewDescription")}
                 </Drawer.Description>
               </div>
               <Drawer.Close
-                aria-label="Close"
+                aria-label={tCommon("close")}
                 className="mq-press -mt-0.5 -mr-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus max-sm:size-10 pointer-coarse:size-10"
               >
                 <XIcon aria-hidden="true" className="size-4" />
@@ -1380,8 +1384,10 @@ export const CampaignReviewDrawer = ({
             <Drawer.Content className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pt-4 pb-6 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-6">
               {campaign === null ? (
                 <Banner
-                  description="Save your draft before reviewing delivery checks or sending."
-                  title="Draft not saved yet"
+                  description={tSending(
+                    "campaignsStudioReviewDraftNotSavedDescription"
+                  )}
+                  title={tSending("campaignsStudioReviewDraftNotSavedTitle")}
                   variant="default"
                 />
               ) : (

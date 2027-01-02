@@ -1,14 +1,16 @@
 import type { CampaignStatus } from "@repo/domain";
 
-const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
-  draft: "Draft",
-  scheduled: "Scheduled",
-  preparing: "Preparing",
-  sending: "Sending",
-  paused: "Paused",
-  sent: "Sent",
-  cancelled: "Cancelled",
-};
+import { useT } from "../i18n/i18n-context.tsx";
+
+const CAMPAIGN_STATUS_KEYS = {
+  cancelled: "campaignsStatusCancelled",
+  draft: "campaignsStatusDraft",
+  paused: "campaignsStatusPaused",
+  preparing: "campaignsStatusPreparing",
+  scheduled: "campaignsStatusScheduled",
+  sending: "campaignsStatusSending",
+  sent: "campaignsStatusSent",
+} as const satisfies Record<CampaignStatus, string>;
 
 const InSlot = ({
   children,
@@ -167,11 +169,15 @@ export const CampaignBlock = ({
 };
 
 /** A Campaign's status, as its block and its name. */
-export const CampaignStatusLabel = ({ status }: { status: CampaignStatus }) => (
-  <span
-    className={`inline-flex items-center gap-2 text-sm ${status === "draft" ? "text-kumo-subtle" : "text-kumo-strong"}`}
-  >
-    <CampaignBlock status={status} />
-    {CAMPAIGN_STATUS_LABELS[status]}
-  </span>
-);
+export const CampaignStatusLabel = ({ status }: { status: CampaignStatus }) => {
+  const tSending = useT("sending");
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-sm ${status === "draft" ? "text-kumo-subtle" : "text-kumo-strong"}`}
+    >
+      <CampaignBlock status={status} />
+      {tSending(CAMPAIGN_STATUS_KEYS[status])}
+    </span>
+  );
+};

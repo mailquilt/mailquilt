@@ -59,6 +59,7 @@ import {
 } from "../domains/dns-records.ts";
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { BdiLocaleName } from "../i18n/locale-ui.tsx";
 import {
   CalendarIcon,
@@ -154,10 +155,6 @@ import type { SendRefusal } from "./send-campaign-dialog.tsx";
 import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
 import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 import { WarmupProgressCard } from "./warmup-progress-card.tsx";
-
-const CRUMBS = [{ href: "/campaigns", label: "Campaigns" }];
-
-const ABOUT_THE_PAGE = "Who a campaign goes to, who it’s from, and the email.";
 
 const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
@@ -562,21 +559,26 @@ const GoesToNow = ({
   count: RecipientCount;
   hasTargets: boolean;
 }) => {
+  const tSending = useT("sending");
   let shown: React.ReactNode = contacts(count.data ?? 0);
 
   if (!hasTargets) {
-    shown = <Missing>No one now</Missing>;
+    shown = <Missing>{tSending("campaignsFactNoOneNow")}</Missing>;
   } else if (failedToCount(count)) {
     shown = (
       <>
-        <Missing>Couldn’t count them</Missing>
+        <Missing>{tSending("campaignsFactCouldntCount")}</Missing>
         <TryAgain onRetry={() => count.refetch()} retrying={count.isFetching} />
       </>
     );
   } else if (count.isPlaceholderData) {
-    shown = <span className="text-kumo-subtle">Counting again…</span>;
+    shown = (
+      <span className="text-kumo-subtle">
+        {tSending("campaignsFactCountingAgain")}
+      </span>
+    );
   } else if (count.data === 0) {
-    shown = <Missing>No one now</Missing>;
+    shown = <Missing>{tSending("campaignsFactNoOneNow")}</Missing>;
   }
 
   return (
@@ -593,25 +595,26 @@ const audienceFacts = (
   campaign: Campaign,
   lists: readonly List[],
   segments: readonly Segment[],
-  count: RecipientCount
+  count: RecipientCount,
+  tSending: ReturnType<typeof useT<"sending">>
 ) => {
   const unsent = isUnsent(campaign);
 
   const rows: (readonly [string, React.ReactNode])[] = [
     [
       {
-        draft: "Sends to",
-        scheduled: "Sends to",
-        preparing: "Preparing audience",
-        sending: "Sending to audience",
-        paused: "Sending to audience",
-        sent: "Sent to audience",
-        cancelled: "Sent to audience",
+        cancelled: tSending("campaignsFactSentToAudience"),
+        draft: tSending("campaignsFactSendsTo"),
+        paused: tSending("campaignsFactSendingToAudience"),
+        preparing: tSending("campaignsFactPreparingAudience"),
+        scheduled: tSending("campaignsFactSendsTo"),
+        sending: tSending("campaignsFactSendingToAudience"),
+        sent: tSending("campaignsFactSentToAudience"),
       }[campaign.status],
       campaign.status === "draft" &&
       campaign.listIds.length === 0 &&
       campaign.segmentIds.length === 0 ? (
-        <Missing key="to">Not chosen yet</Missing>
+        <Missing key="to">{tSending("campaignsFactNotChosenYet")}</Missing>
       ) : (
         <AudienceLines
           key="to"
@@ -629,7 +632,9 @@ const audienceFacts = (
     campaign.excludedSegmentIds.length > 0
   ) {
     rows.push([
-      unsent ? "Leaves out" : "Left out",
+      unsent
+        ? tSending("campaignsFactLeavesOut")
+        : tSending("campaignsFactLeftOut"),
       <AudienceLines
         key="out"
         listIds={campaign.excludedListIds}
@@ -644,7 +649,7 @@ const audienceFacts = (
     const hasTargets = campaign.listIds.length + campaign.segmentIds.length > 0;
 
     rows.push([
-      "Goes to now",
+      tSending("campaignsFactGoesToNow"),
       <GoesToNow count={count} hasTargets={hasTargets} key="now" />,
     ]);
   } else if (campaign.status === "preparing") {
@@ -1403,6 +1408,7 @@ const CampaignEmailSection = ({
   readonly organization: Organization;
   readonly unsent: boolean;
 }) => {
+  const tSending = useT("sending");
   const variants = resolveCampaignEmailVariants(campaign);
   const localeEntries = resolveCampaignLocaleEntries(campaign);
   const winnerVariantId = campaign.abState?.winnerVariantId ?? null;
@@ -1442,7 +1448,10 @@ const CampaignEmailSection = ({
   } = resolved;
 
   return (
-    <SettingsSection about={aboutTheEmail(campaign)} title="Email">
+    <SettingsSection
+      about={aboutTheEmail(campaign)}
+      title={tSending("campaignsSectionEmailTitle")}
+    >
       {hasMultipleVariants ? (
         <CampaignEmailAbSwitcher
           activeVariant={activeVariant}
@@ -2022,11 +2031,15 @@ const EditLink = ({
 }: {
   href: string;
   variant: "primary" | "secondary";
-}) => (
-  <LinkButton href={href} icon={PencilSimpleIcon} variant={variant}>
-    Edit
-  </LinkButton>
-);
+}) => {
+  const tCommon = useT("common");
+
+  return (
+    <LinkButton href={href} icon={PencilSimpleIcon} variant={variant}>
+      {tCommon("edit")}
+    </LinkButton>
+  );
+};
 
 const testSendBlockerOf = ({
   connection,
@@ -2211,36 +2224,51 @@ const MoreCampaignActions = ({
   readonly onDelete?: () => void;
   readonly onDuplicate: () => void;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
-}) => (
-  <DropdownMenu>
-    <DropdownMenu.Trigger
-      aria-busy={busy || undefined}
-      className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
-      ref={triggerRef}
-      render={<button aria-label="More campaign actions" type="button" />}
-    >
-      <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
-      {children}
-      <DropdownMenu.Item disabled={busy} icon={CopyIcon} onClick={onDuplicate}>
-        {busy ? "Duplicating…" : "Duplicate"}
-      </DropdownMenu.Item>
-      {onDelete === undefined ? null : (
-        <>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item
-            icon={TrashIcon}
-            onClick={onDelete}
-            variant="danger"
-          >
-            Delete draft
-          </DropdownMenu.Item>
-        </>
-      )}
-    </DropdownMenu.Content>
-  </DropdownMenu>
-);
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <DropdownMenu>
+      <DropdownMenu.Trigger
+        aria-busy={busy || undefined}
+        className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
+        ref={triggerRef}
+        render={
+          <button
+            aria-label={tSending("campaignsStudioMoreActionsAria")}
+            type="button"
+          />
+        }
+      >
+        <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+        {children}
+        <DropdownMenu.Item
+          disabled={busy}
+          icon={CopyIcon}
+          onClick={onDuplicate}
+        >
+          {busy
+            ? tSending("campaignsActionDuplicating")
+            : tSending("campaignsActionDuplicate")}
+        </DropdownMenu.Item>
+        {onDelete === undefined ? null : (
+          <>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              icon={TrashIcon}
+              onClick={onDelete}
+              variant="danger"
+            >
+              {tSending("campaignsActionDeleteDraft")}
+            </DropdownMenu.Item>
+          </>
+        )}
+      </DropdownMenu.Content>
+    </DropdownMenu>
+  );
+};
 
 const sampleFailedBannerCopy = ({
   bounceDenominator,
@@ -2458,6 +2486,8 @@ const CampaignHeaderActions = ({
   readonly sendButton: React.RefObject<HTMLButtonElement | null>;
   readonly shareButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const tSending = useT("sending");
+
   const shareAction = (
     <Button
       icon={LinkIcon}
@@ -2466,7 +2496,7 @@ const CampaignHeaderActions = ({
       type="button"
       variant="secondary"
     >
-      Share
+      {tSending("campaignsActionShare")}
     </Button>
   );
 
@@ -2493,14 +2523,14 @@ const CampaignHeaderActions = ({
           busyLabel={
             <>
               <PauseIcon aria-hidden="true" className="size-4" />
-              Pausing…
+              {tSending("campaignsActionPausing")}
             </>
           }
           onClick={onPause}
           variant="secondary"
         >
           <PauseIcon aria-hidden="true" className="size-4" />
-          Pause
+          {tSending("campaignsActionPause")}
         </BusyButton>
         <MoreCampaignActions
           busy={duplicating}
@@ -2523,7 +2553,7 @@ const CampaignHeaderActions = ({
           busyLabel={
             <>
               <PlayIcon aria-hidden="true" className="size-4" />
-              Resuming…
+              {tSending("campaignsActionResuming")}
             </>
           }
           disabled={organization.suspendedAt !== null}
@@ -2532,7 +2562,9 @@ const CampaignHeaderActions = ({
           variant="primary"
         >
           <PlayIcon aria-hidden="true" className="size-4" />
-          {autoPaused ? "Resume sending" : "Resume"}
+          {autoPaused
+            ? tSending("campaignsActionResumeSending")
+            : tSending("campaignsActionResume")}
         </BusyButton>
         <MoreCampaignActions
           busy={duplicating}
@@ -2548,11 +2580,11 @@ const CampaignHeaderActions = ({
       <>
         <BusyButton
           busy={cancellingSchedule}
-          busyLabel="Cancelling…"
+          busyLabel={tSending("campaignsActionCancelling")}
           onClick={onCancelSchedule}
           variant="secondary"
         >
-          Cancel schedule
+          {tSending("campaignsActionCancelSchedule")}
         </BusyButton>
         <Button
           icon={CalendarIcon}
@@ -2560,7 +2592,7 @@ const CampaignHeaderActions = ({
           ref={scheduleButton}
           variant="secondary"
         >
-          Change time
+          {tSending("campaignsActionChangeTime")}
         </Button>
         <MoreCampaignActions
           busy={duplicating}
@@ -2585,7 +2617,7 @@ const CampaignHeaderActions = ({
           ref={scheduleButton}
           variant="secondary"
         >
-          Schedule
+          {tSending("campaignsActionSchedule")}
         </Button>
         <Button
           disabled={blocked}
@@ -2594,7 +2626,7 @@ const CampaignHeaderActions = ({
           ref={sendButton}
           variant="primary"
         >
-          Send now
+          {tSending("campaignsActionSendNow")}
         </Button>
         <MoreCampaignActions
           busy={duplicating}
@@ -2609,7 +2641,7 @@ const CampaignHeaderActions = ({
               icon={PaperPlaneTiltIcon}
               onClick={() => onOpenTest(moreActionsButton.current)}
             >
-              Send test
+              {tSending("campaignsActionSendTest")}
             </DropdownMenu.Item>
           ) : null}
         </MoreCampaignActions>
@@ -2625,7 +2657,7 @@ const CampaignHeaderActions = ({
         busyLabel={
           <>
             <CopyIcon aria-hidden="true" className="size-4" />
-            Duplicating…
+            {tSending("campaignsActionDuplicating")}
           </>
         }
         onClick={() => onDuplicate(duplicateButton.current)}
@@ -2633,7 +2665,7 @@ const CampaignHeaderActions = ({
         variant="secondary"
       >
         <CopyIcon aria-hidden="true" className="size-4" />
-        Duplicate
+        {tSending("campaignsActionDuplicate")}
       </BusyButton>
     </>
   );
@@ -2845,6 +2877,7 @@ const CampaignView = ({
   trackingDomainRequired: boolean;
   trialCap?: TrialCapInfo;
 }) => {
+  const tSending = useT("sending");
   const [refused, setRefused] = useState<Refused>();
 
   const loaded: Loaded = {
@@ -3120,7 +3153,7 @@ const CampaignView = ({
       ref={cancelCampaignButton}
       variant="secondary"
     >
-      Cancel campaign
+      {tSending("campaignsActionCancelCampaign")}
     </Button>
   );
 
@@ -3192,7 +3225,9 @@ const CampaignView = ({
       <div className="mq-capped">
         <PageHeader
           actions={actions}
-          crumbs={CRUMBS}
+          crumbs={[
+            { href: "/campaigns", label: tSending("campaignsPageTitle") },
+          ]}
           description={
             <StatusLine
               campaign={campaign}
@@ -3266,14 +3301,18 @@ const CampaignView = ({
           <SettingsSection
             about={aboutTheAudience(campaign)}
             title={
-              unsent || isUnderway(campaign) ? "Who gets it" : "Who got it"
+              unsent || isUnderway(campaign)
+                ? tSending("campaignsSectionWhoGetsIt")
+                : tSending("campaignsSectionWhoGotIt")
             }
           >
-            <Facts rows={audienceFacts(campaign, lists, segments, count)} />
+            <Facts
+              rows={audienceFacts(campaign, lists, segments, count, tSending)}
+            />
           </SettingsSection>
           <SettingsSection
-            about="Who it says it’s from, and the provider connection it goes out through."
-            title="From"
+            about={tSending("campaignsSectionFromAbout")}
+            title={tSending("campaignsSectionFromTitle")}
           >
             <Facts
               rows={senderFacts(
@@ -3286,8 +3325,8 @@ const CampaignView = ({
             />
           </SettingsSection>
           <SettingsSection
-            about="Deliverability safeguards and tracking settings for this campaign."
-            title="Delivery & tracking"
+            about={tSending("campaignsSectionDeliveryAbout")}
+            title={tSending("campaignsSectionDeliveryTitle")}
           >
             <Facts
               rows={deliveryAndTrackingFacts(
@@ -3524,24 +3563,30 @@ const CampaignLoadError = ({
 }: {
   onRetry: () => void;
   retrying: boolean;
-}) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <PageHeader
-        crumbs={CRUMBS}
-        description={ABOUT_THE_PAGE}
-        title="Campaign"
-      />
-      <TableRegion label="Campaign">
-        <LoadFailed
-          onRetry={onRetry}
-          retrying={retrying}
-          title="This campaign didn’t load"
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          crumbs={[
+            { href: "/campaigns", label: tSending("campaignsPageTitle") },
+          ]}
+          description={tSending("campaignsDetailDescription")}
+          title={tSending("campaignsDetailTitleFallback")}
         />
-      </TableRegion>
-    </div>
-  </PageFrame>
-);
+        <TableRegion label={tSending("campaignsDetailTitleFallback")}>
+          <LoadFailed
+            onRetry={onRetry}
+            retrying={retrying}
+            title={tSending("campaignsDetailLoadFailedTitle")}
+          />
+        </TableRegion>
+      </div>
+    </PageFrame>
+  );
+};
 
 const isTrackedUnsent = (campaign: Campaign | null | undefined) =>
   campaign !== undefined &&
@@ -3642,6 +3687,7 @@ export const CampaignPage = ({
   openTestOnMount?: boolean;
   organization: Organization;
 }) => {
+  const tSending = useT("sending");
   const campaign = useCampaign(organization.id, campaignId, { poll: true });
   const connections = useProviderConnections(organization.id);
   const domains = useSendingDomains(organization.id);
@@ -3803,7 +3849,7 @@ export const CampaignPage = ({
   });
 
   if (waiting) {
-    return <PageAreaLoading label="Loading the campaign" />;
+    return <PageAreaLoading label={tSending("campaignsDetailLoadingLabel")} />;
   }
 
   if (campaign.data === null) {
@@ -3811,19 +3857,21 @@ export const CampaignPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            crumbs={CRUMBS}
-            description={ABOUT_THE_PAGE}
-            title="Campaign"
+            crumbs={[
+              { href: "/campaigns", label: tSending("campaignsPageTitle") },
+            ]}
+            description={tSending("campaignsDetailDescription")}
+            title={tSending("campaignsDetailTitleFallback")}
           />
-          <TableRegion label="Campaign">
+          <TableRegion label={tSending("campaignsDetailTitleFallback")}>
             <EmptyState
               actions={
                 <LinkButton href="/campaigns" variant="primary">
-                  Go to Campaigns
+                  {tSending("campaignsActionGoToCampaigns")}
                 </LinkButton>
               }
               description={`${organization.name} has no such campaign. It may belong to another organization, or the link is out of date.`}
-              title="This campaign isn’t here"
+              title={tSending("campaignsDetailNotFoundTitle")}
             />
           </TableRegion>
         </div>

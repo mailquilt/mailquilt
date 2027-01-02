@@ -119,9 +119,41 @@ const ACCOUNT_LOADERS: Record<
   },
 };
 
+const SENDING_LOADERS: Record<
+  NonEnglishLocale,
+  () => Promise<NamespaceMessagesMap["sending"]>
+> = {
+  de: async () => {
+    const mod = await import("./locales/de/sending.ts");
+
+    return mod.deSending;
+  },
+  es: async () => {
+    const mod = await import("./locales/es/sending.ts");
+
+    return mod.esSending;
+  },
+  fr: async () => {
+    const mod = await import("./locales/fr/sending.ts");
+
+    return mod.frSending;
+  },
+  it: async () => {
+    const mod = await import("./locales/it/sending.ts");
+
+    return mod.itSending;
+  },
+  pt: async () => {
+    const mod = await import("./locales/pt/sending.ts");
+
+    return mod.ptSending;
+  },
+};
+
 const NAMESPACE_LOADERS = {
   account: ACCOUNT_LOADERS,
   common: COMMON_LOADERS,
+  sending: SENDING_LOADERS,
   shell: SHELL_LOADERS,
 } as const;
 

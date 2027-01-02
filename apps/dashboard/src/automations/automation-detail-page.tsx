@@ -40,6 +40,7 @@ import {
 import { formatCappedCount } from "../audience/format.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   ArchiveIcon,
   CopyIcon,
@@ -399,19 +400,20 @@ const RenameDialog = ({
   const labelId = useId();
   const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const tSending = useT("sending");
 
   return (
     <ActionDialog
-      actionLabel="Rename"
+      actionLabel={tSending("automationsActionRename")}
       busy={busy}
-      description="Choose a new name for this automation."
+      description={tSending("automationsRenameDialogDescription")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={inputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Rename automation"
+      title={tSending("automationsRenameDialogTitle")}
     >
       <form
         className="flex flex-col gap-3"
@@ -461,7 +463,7 @@ const RenameDialog = ({
             htmlFor={inputId}
             id={labelId}
           >
-            Automation name
+            {tSending("automationsFieldName")}
           </label>
           <Input
             aria-describedby={error === undefined ? undefined : errorId}
@@ -551,6 +553,7 @@ const DraftChangesBar = ({
   readonly publishedVersionNumber: number;
   readonly versionView: "draft" | "live";
 }) => {
+  const tSending = useT("sending");
   const draftTabRef = useRef<HTMLButtonElement>(null);
   const viewingLive = versionView === "live";
 
@@ -558,7 +561,7 @@ const DraftChangesBar = ({
     <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm sm:px-6">
       <div className="flex flex-wrap items-center gap-2.5">
         <div
-          aria-label="Automation version"
+          aria-label={tSending("automationsVersionTabsAria")}
           className="mq-auto-tabs h-8 max-sm:h-11 pointer-coarse:h-11"
           role="tablist"
         >
@@ -582,7 +585,9 @@ const DraftChangesBar = ({
             tabIndex={viewingLive ? -1 : 0}
             type="button"
           >
-            Draft (v{nextVersionNumber})
+            {tSending("automationsDraftTabLabel", {
+              version: nextVersionNumber,
+            })}
           </button>
           <button
             aria-selected={viewingLive}
@@ -603,7 +608,9 @@ const DraftChangesBar = ({
             tabIndex={viewingLive ? 0 : -1}
             type="button"
           >
-            Live (v{publishedVersionNumber})
+            {tSending("automationsLiveTabLabel", {
+              version: publishedVersionNumber,
+            })}
           </button>
         </div>
         {viewingLive ? (
@@ -614,7 +621,7 @@ const DraftChangesBar = ({
         ) : (
           <>
             <span className="inline-flex h-6 items-center rounded border border-dashed border-(--mq-logo-slot) bg-kumo-base px-2 text-xs font-medium text-kumo-strong">
-              Draft changes
+              {tSending("automationsDraftChangesBadge")}
             </span>
             <p className="text-kumo-subtle">
               Active contacts finish on v{publishedVersionNumber}. Publishing
@@ -634,12 +641,12 @@ const DraftChangesBar = ({
           type="button"
           variant="secondary"
         >
-          Back to draft
+          {tSending("automationsActionBackToDraft")}
         </Button>
       ) : (
         <BusyButton
           busy={discarding}
-          busyLabel="Discarding…"
+          busyLabel={tSending("automationsActionDiscarding")}
           className="h-8 max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onDiscardDraft}
           ref={discardBtnRef}
@@ -647,7 +654,7 @@ const DraftChangesBar = ({
           type="button"
           variant="secondary"
         >
-          Discard draft
+          {tSending("automationsActionDiscardDraft")}
         </BusyButton>
       )}
     </div>
@@ -690,6 +697,8 @@ const DetailSubbar = ({
   readonly validationIssues: readonly DraftValidationIssue[];
   readonly versionView: "draft" | "live";
 }) => {
+  const tSending = useT("sending");
+
   const showDraftBar =
     activeTab === "flow" &&
     status !== "archived" &&
@@ -781,10 +790,7 @@ const DetailSubbar = ({
         <span className="flex h-lh shrink-0 items-center">
           <InfoIcon aria-hidden="true" className="size-4" />
         </span>
-        <p>
-          This automation is archived and read-only. Duplicate it to edit or
-          publish a new version.
-        </p>
+        <p>{tSending("automationsArchivedNotice")}</p>
       </output>
     );
   }
@@ -796,10 +802,7 @@ const DetailSubbar = ({
           <span className="flex h-lh shrink-0 items-center">
             <WarningIcon aria-hidden="true" className="size-4" />
           </span>
-          <p>
-            New contacts won’t enter, and waiting contacts stay paused until you
-            resume. Any elapsed waits run once resumed.
-          </p>
+          <p>{tSending("automationsPausedNotice")}</p>
         </output>
         {draftBar}
       </>
@@ -809,7 +812,7 @@ const DetailSubbar = ({
   if (status === "draft" && stepsCount === 0) {
     return (
       <div className="border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm text-kumo-subtle sm:px-6">
-        Add at least one step before publishing this automation.
+        {tSending("automationsDraftEmptyNotice")}
       </div>
     );
   }
@@ -866,6 +869,7 @@ const DetailHeaderActions = ({
   readonly simulateBtnRef: React.RefObject<HTMLButtonElement | null>;
   readonly status: Automation["status"];
 }) => {
+  const tSending = useT("sending");
   const readOnly = status === "archived";
 
   return (
@@ -880,21 +884,21 @@ const DetailHeaderActions = ({
           type="button"
           variant="secondary"
         >
-          Simulate
+          {tSending("automationsActionSimulate")}
         </Button>
       )}
 
       {!readOnly && isDirty ? (
         <BusyButton
           busy={saving}
-          busyLabel="Saving…"
+          busyLabel={tSending("automationsActionSaving")}
           className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onSaveDraft}
           size="base"
           type="button"
           variant="secondary"
         >
-          Save draft
+          {tSending("automationsActionSaveDraft")}
         </BusyButton>
       ) : null}
 
@@ -902,26 +906,28 @@ const DetailHeaderActions = ({
         <>
           <BusyButton
             busy={pausing}
-            busyLabel="Pausing…"
+            busyLabel={tSending("automationsActionPausing")}
             className="hidden sm:inline-flex pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onPause}
             size="base"
             type="button"
             variant="secondary"
           >
-            Pause
+            {tSending("automationsActionPause")}
           </BusyButton>
           {hasUnpublishedChanges ? (
             <BusyButton
               busy={publishing || saving}
-              busyLabel="Publishing…"
+              busyLabel={tSending("automationsActionPublishing")}
               className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={onPublish}
               size="base"
               type="button"
               variant={canPublish ? "primary" : "secondary"}
             >
-              Publish v{nextVersionNumber}
+              {tSending("automationsActionPublishVersion", {
+                version: nextVersionNumber,
+              })}
             </BusyButton>
           ) : null}
         </>
@@ -932,26 +938,28 @@ const DetailHeaderActions = ({
           {hasUnpublishedChanges ? (
             <BusyButton
               busy={publishing || saving}
-              busyLabel="Publishing…"
+              busyLabel={tSending("automationsActionPublishing")}
               className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={onPublish}
               size="base"
               type="button"
               variant="secondary"
             >
-              Publish v{nextVersionNumber}
+              {tSending("automationsActionPublishVersion", {
+                version: nextVersionNumber,
+              })}
             </BusyButton>
           ) : null}
           <BusyButton
             busy={resuming}
-            busyLabel="Resuming…"
+            busyLabel={tSending("automationsActionResuming")}
             className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onResume}
             size="base"
             type="button"
             variant="primary"
           >
-            Resume
+            {tSending("automationsActionResume")}
           </BusyButton>
         </>
       ) : null}
@@ -959,21 +967,21 @@ const DetailHeaderActions = ({
       {status === "draft" ? (
         <BusyButton
           busy={publishing || saving}
-          busyLabel="Publishing…"
+          busyLabel={tSending("automationsActionPublishing")}
           className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onPublish}
           size="base"
           type="button"
           variant={canPublish ? "primary" : "secondary"}
         >
-          Publish
+          {tSending("automationsActionPublish")}
         </BusyButton>
       ) : null}
 
       {status === "archived" ? (
         <BusyButton
           busy={duplicating}
-          busyLabel="Duplicating…"
+          busyLabel={tSending("automationsActionDuplicating")}
           className="max-sm:h-11 max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={onDuplicate}
           size="base"
@@ -981,7 +989,7 @@ const DetailHeaderActions = ({
           variant="secondary"
         >
           <CopyIcon aria-hidden="true" className="size-4" />
-          Duplicate
+          {tSending("automationsActionDuplicate")}
         </BusyButton>
       ) : null}
 
@@ -991,7 +999,10 @@ const DetailHeaderActions = ({
             className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
             ref={moreMenuRef}
             render={
-              <button aria-label="More automation actions" type="button" />
+              <button
+                aria-label={tSending("automationsActionMore")}
+                type="button"
+              />
             }
           >
             <DotsThreeIcon
@@ -1002,14 +1013,14 @@ const DetailHeaderActions = ({
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
             <DropdownMenu.Item icon={PencilSimpleIcon} onClick={onRenameOpen}>
-              Rename
+              {tSending("automationsActionRename")}
             </DropdownMenu.Item>
             <DropdownMenu.Item icon={CopyIcon} onClick={onDuplicate}>
-              Duplicate
+              {tSending("automationsActionDuplicate")}
             </DropdownMenu.Item>
             {canClone ? (
               <DropdownMenu.Item icon={CopySimpleIcon} onClick={onCloneOpen}>
-                Clone to another organization
+                {tSending("automationsActionCloneToOrg")}
               </DropdownMenu.Item>
             ) : null}
             {status === "active" ? (
@@ -1018,7 +1029,7 @@ const DetailHeaderActions = ({
                 icon={PauseIcon}
                 onClick={onPause}
               >
-                Pause
+                {tSending("automationsActionPause")}
               </DropdownMenu.Item>
             ) : null}
             <DropdownMenu.Separator />
@@ -1028,7 +1039,7 @@ const DetailHeaderActions = ({
                 onClick={onDeleteOpen}
                 variant="danger"
               >
-                Delete draft
+                {tSending("automationsActionDeleteDraft")}
               </DropdownMenu.Item>
             ) : (
               <DropdownMenu.Item
@@ -1036,7 +1047,7 @@ const DetailHeaderActions = ({
                 onClick={onArchiveOpen}
                 variant="danger"
               >
-                Archive
+                {tSending("automationsActionArchive")}
               </DropdownMenu.Item>
             )}
           </DropdownMenu.Content>
@@ -1158,43 +1169,47 @@ const DiscardDraftDialog = ({
   readonly onConfirm: () => void;
   readonly onExited: () => void;
   readonly publishedVersionNumber: number | null;
-}) => (
-  <ActionDialog
-    actionLabel="Discard draft"
-    busy={busy}
-    description={
-      publishedVersionNumber === null
-        ? "Discard unsaved changes to this automation draft? This cannot be undone."
-        : `Discard all unpublished draft changes and revert the editor back to live v${publishedVersionNumber}? This cannot be undone.`
-    }
-    destructive
-    finalFocus={finalFocus}
-    formId={formId}
-    key={dialog.key}
-    onExited={onExited}
-    onOpenChange={dialog.handleOpenChange}
-    open={dialog.open}
-    title="Discard draft changes?"
-  >
-    <form
-      className="flex flex-col gap-3"
-      id={formId}
-      onSubmit={(event) => {
-        event.preventDefault();
-        onConfirm();
-      }}
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <ActionDialog
+      actionLabel={tSending("automationsActionDiscardDraft")}
+      busy={busy}
+      description={
+        publishedVersionNumber === null
+          ? "Discard unsaved changes to this automation draft? This cannot be undone."
+          : `Discard all unpublished draft changes and revert the editor back to live v${publishedVersionNumber}? This cannot be undone.`
+      }
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      key={dialog.key}
+      onExited={onExited}
+      onOpenChange={dialog.handleOpenChange}
+      open={dialog.open}
+      title={tSending("automationsDiscardDialogTitle")}
     >
-      {error === null ? null : (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={error}
-          variant="error"
-        />
-      )}
-    </form>
-  </ActionDialog>
-);
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onConfirm();
+        }}
+      >
+        {error === null ? null : (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={error}
+            variant="error"
+          />
+        )}
+      </form>
+    </ActionDialog>
+  );
+};
 
 const AutomationLifecycleDialogs = ({
   archive,
@@ -1402,6 +1417,8 @@ const AutomationViewTabs = ({
   readonly runsTotal: number | undefined;
   readonly runsTotalCapped?: boolean | undefined;
 }) => {
+  const tSending = useT("sending");
+
   const handleSelect = (
     nextTab: "flow" | "runs",
     focusSelected: () => void
@@ -1416,7 +1433,7 @@ const AutomationViewTabs = ({
 
   return (
     <div
-      aria-label="Automation views"
+      aria-label={tSending("automationsViewTabsAria")}
       className="mq-auto-tabs h-9 max-sm:h-11 pointer-coarse:h-11"
       role="tablist"
     >
@@ -1437,7 +1454,7 @@ const AutomationViewTabs = ({
         tabIndex={activeTab === "flow" ? 0 : -1}
         type="button"
       >
-        Flow
+        {tSending("automationsTabFlow")}
       </button>
       <button
         aria-selected={activeTab === "runs"}
@@ -1456,7 +1473,7 @@ const AutomationViewTabs = ({
         tabIndex={activeTab === "runs" ? 0 : -1}
         type="button"
       >
-        <span>Runs</span>
+        <span>{tSending("automationsTabRuns")}</span>
         {runsTotal !== undefined && runsTotal > 0 ? (
           <span className="text-xs text-kumo-subtle tabular-nums">
             {formatCappedCount(runsTotal, runsTotalCapped)}
@@ -1532,6 +1549,7 @@ const AutomationDetailWorkspace = ({
   readonly organization: Organization;
   readonly search: AutomationDetailSearch;
 }) => {
+  const tSending = useT("sending");
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
 
@@ -2394,7 +2412,9 @@ const AutomationDetailWorkspace = ({
       <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-kumo-hairline bg-kumo-base px-4 py-4 sm:px-6">
         <div className="flex min-w-0 flex-col gap-1">
           <Breadcrumbs className="mq-crumbs" size="sm">
-            <Breadcrumbs.Link href="/automations">Automations</Breadcrumbs.Link>
+            <Breadcrumbs.Link href="/automations">
+              {tSending("automationsPageTitle")}
+            </Breadcrumbs.Link>
             <Breadcrumbs.Separator />
             <Breadcrumbs.Current>{draftName}</Breadcrumbs.Current>
           </Breadcrumbs>
@@ -2755,6 +2775,7 @@ export const AutomationDetailPage = ({
   readonly organization: Organization;
   readonly search: AutomationDetailSearch;
 }) => {
+  const tSending = useT("sending");
   const automationQuery = useAutomation(organization.id, automationId);
   const lists = useLists(organization.id);
   const tags = useTags(organization.id);
@@ -2772,20 +2793,22 @@ export const AutomationDetailPage = ({
   ].some(loadingFirstTime);
 
   if (loading) {
-    return <PageAreaLoading label="Loading automation" />;
+    return (
+      <PageAreaLoading label={tSending("automationsDetailLoadingLabel")} />
+    );
   }
 
   if (failedWithoutRealData(automationQuery)) {
     return (
       <PageFrame>
-        <TableRegion bordered label="Automation">
+        <TableRegion bordered label={tSending("automationsDetailRegionLabel")}>
           <LoadFailed
             headingLevel="h1"
             onRetry={() => {
               void automationQuery.refetch();
             }}
             retrying={automationQuery.isFetching}
-            title="This automation didn’t load"
+            title={tSending("automationsDetailLoadFailedTitle")}
           />
         </TableRegion>
       </PageFrame>
@@ -2797,16 +2820,16 @@ export const AutomationDetailPage = ({
   if (automation === null || automation === undefined) {
     return (
       <PageFrame>
-        <TableRegion bordered label="Automation">
+        <TableRegion bordered label={tSending("automationsDetailRegionLabel")}>
           <EmptyState
             actions={
               <LinkButton href="/automations" variant="primary">
-                Back to automations
+                {tSending("automationsActionBackToAutomations")}
               </LinkButton>
             }
-            description="This automation may have been deleted or belongs to a different organization."
+            description={tSending("automationsDetailNotFoundDescription")}
             headingLevel="h1"
-            title="Automation not found"
+            title={tSending("automationsDetailNotFoundTitle")}
           />
         </TableRegion>
       </PageFrame>
@@ -2832,7 +2855,7 @@ export const AutomationDetailPage = ({
 
     return (
       <PageFrame>
-        <TableRegion bordered label="Automation">
+        <TableRegion bordered label={tSending("automationsDetailRegionLabel")}>
           <LoadFailed
             description={`Mailquilt couldn’t load ${failedNames} needed to open this automation. Check your connection, then try again.`}
             headingLevel="h1"
@@ -2842,7 +2865,7 @@ export const AutomationDetailPage = ({
               }
             }}
             retrying={failedSupporting.some(({ query }) => query.isFetching)}
-            title="This automation didn’t load"
+            title={tSending("automationsDetailLoadFailedTitle")}
           />
         </TableRegion>
       </PageFrame>

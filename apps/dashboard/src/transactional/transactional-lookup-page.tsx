@@ -20,6 +20,7 @@ import { formatCappedCount, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CaretRightIcon,
   CodeIcon,
@@ -53,7 +54,6 @@ import {
   useTransactionalPage,
 } from "./transactional-api.ts";
 import {
-  TRANSACTIONAL_STATUS_LABELS,
   TransactionalInspector,
   TransactionalStatusLabel,
 } from "./transactional-inspector.tsx";
@@ -80,9 +80,18 @@ const STATUSES: readonly TransactionalMessageStatus[] = [
 
 type StatusSelectKey = typeof ALL_STATUS | TransactionalMessageStatus;
 
-const STATUS_ITEMS: Record<StatusSelectKey, string> = {
-  [ALL_STATUS]: "All statuses",
-  ...TRANSACTIONAL_STATUS_LABELS,
+const transactionalStatusKey = (status: TransactionalMessageStatus) => {
+  const map = {
+    cancelled: "transactionalStatusCancelled",
+    failed: "transactionalStatusFailed",
+    queued: "transactionalStatusQueued",
+    sandbox: "transactionalStatusSandbox",
+    scheduled: "transactionalStatusScheduled",
+    sending: "transactionalStatusSending",
+    sent: "transactionalStatusSent",
+  } as const;
+
+  return map[status];
 };
 
 const isTransactionalStatus = (
@@ -118,6 +127,7 @@ const TransactionalSearchInput = ({
   readonly onApply: (next: string | undefined) => void;
   readonly value: string | undefined;
 }) => {
+  const tSending = useT("sending");
   const [draft, setDraft] = useState(value ?? "");
   const [syncedValue, setSyncedValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -161,18 +171,18 @@ const TransactionalSearchInput = ({
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
         />
         <Input
-          aria-label="Search transactional messages"
+          aria-label={tSending("transactionalSearchAria")}
           className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
           maxLength={MAX_CONTACT_SEARCH_LENGTH}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Search recipient, subject, or trx_ ID"
+          placeholder={tSending("transactionalSearchPlaceholder")}
           ref={inputRef}
           type="search"
           value={draft}
         />
         {draft === "" ? null : (
           <button
-            aria-label="Clear search"
+            aria-label={tSending("transactionalClearSearchAria")}
             className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               setDraft("");
@@ -189,26 +199,30 @@ const TransactionalSearchInput = ({
   );
 };
 
-const NoDefaultProviderBanner = () => (
-  <div className="mb-5">
-    <Banner
-      description={
-        <>
-          Transactional API sends need a default provider connection.{" "}
-          <Link
-            className="font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-            to="/providers"
-          >
-            Set default provider
-          </Link>
-        </>
-      }
-      icon={<WarningIcon />}
-      title="No default transactional provider set"
-      variant="alert"
-    />
-  </div>
-);
+const NoDefaultProviderBanner = () => {
+  const tSending = useT("sending");
+
+  return (
+    <div className="mb-5">
+      <Banner
+        description={
+          <>
+            Transactional API sends need a default provider connection.{" "}
+            <Link
+              className="font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              to="/providers"
+            >
+              {tSending("transactionalNoDefaultProviderLink")}
+            </Link>
+          </>
+        }
+        icon={<WarningIcon />}
+        title={tSending("transactionalNoDefaultProviderTitle")}
+        variant="alert"
+      />
+    </div>
+  );
+};
 
 const TransactionalFiltersToolbar = ({
   onSearch,
@@ -221,6 +235,22 @@ const TransactionalFiltersToolbar = ({
   readonly templateItems: Readonly<Record<string, string>>;
   readonly templateOptions: readonly (readonly [TemplateId, string])[];
 }) => {
+  const tSending = useT("sending");
+
+  const statusItems = useMemo<Record<StatusSelectKey, string>>(
+    () => ({
+      [ALL_STATUS]: tSending("transactionalFilterAllStatuses"),
+      cancelled: tSending("transactionalStatusCancelled"),
+      failed: tSending("transactionalStatusFailed"),
+      queued: tSending("transactionalStatusQueued"),
+      sandbox: tSending("transactionalStatusSandbox"),
+      scheduled: tSending("transactionalStatusScheduled"),
+      sending: tSending("transactionalStatusSending"),
+      sent: tSending("transactionalStatusSent"),
+    }),
+    [tSending]
+  );
+
   const hasUnknownTemplate =
     search.templateId !== undefined &&
     !templateOptions.some(([id]) => id === search.templateId);
@@ -243,9 +273,9 @@ const TransactionalFiltersToolbar = ({
 
       <div className="w-full sm:w-40">
         <LabeledSelect
-          aria-label="Filter by status"
+          aria-label={tSending("transactionalFilterByStatusAria")}
           className="w-full"
-          items={STATUS_ITEMS}
+          items={statusItems}
           onValueChange={(value) => {
             if (!Predicate.isString(value)) {
               return;
@@ -265,11 +295,11 @@ const TransactionalFiltersToolbar = ({
           value={search.status ?? ALL_STATUS}
         >
           <LabeledSelect.Option value={ALL_STATUS}>
-            All statuses
+            {tSending("transactionalFilterAllStatuses")}
           </LabeledSelect.Option>
           {STATUSES.map((status) => (
             <LabeledSelect.Option key={status} value={status}>
-              {STATUS_ITEMS[status]}
+              {statusItems[status]}
             </LabeledSelect.Option>
           ))}
         </LabeledSelect>
@@ -278,7 +308,7 @@ const TransactionalFiltersToolbar = ({
       {templateOptions.length > 0 || hasUnknownTemplate ? (
         <div className="w-full sm:w-48">
           <LabeledSelect
-            aria-label="Filter by template"
+            aria-label={tSending("transactionalFilterByTemplateAria")}
             className="w-full"
             items={templateItems}
             onValueChange={(value) => {
@@ -306,7 +336,7 @@ const TransactionalFiltersToolbar = ({
             value={search.templateId ?? ALL_TEMPLATES}
           >
             <LabeledSelect.Option value={ALL_TEMPLATES}>
-              All templates
+              {tSending("transactionalFilterAllTemplates")}
             </LabeledSelect.Option>
             {templateOptions.map(([id, name]) => (
               <LabeledSelect.Option key={id} value={id}>
@@ -315,7 +345,7 @@ const TransactionalFiltersToolbar = ({
             ))}
             {hasUnknownTemplate && search.templateId !== undefined ? (
               <LabeledSelect.Option value={search.templateId}>
-                Selected template
+                {tSending("transactionalFilterSelectedTemplate")}
               </LabeledSelect.Option>
             ) : null}
           </LabeledSelect>
@@ -342,147 +372,161 @@ const TransactionalFeedRows = ({
   readonly selectedMessageId: TransactionalMessageId | undefined;
   readonly selectedRowRef: React.RefObject<HTMLElement | null>;
   readonly templatesById: ReadonlyMap<TemplateId, string>;
-}) => (
-  <div aria-label="Transactional messages" role="table">
-    <div
-      className="hidden border-b border-kumo-hairline bg-kumo-elevated sm:block"
-      role="rowgroup"
-    >
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <div aria-label={tSending("transactionalRegionLabel")} role="table">
       <div
-        className="grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] items-center gap-3 px-4 py-2.5 text-sm font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
-        role="row"
+        className="hidden border-b border-kumo-hairline bg-kumo-elevated sm:block"
+        role="rowgroup"
       >
-        <div role="columnheader">Recipient &amp; subject</div>
-        <div role="columnheader">Status</div>
-        <div role="columnheader">Template</div>
-        <div className="text-right" role="columnheader">
-          Sent
-        </div>
-        <div role="columnheader">
-          <span className="sr-only">Inspect</span>
+        <div
+          className="grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] items-center gap-3 px-4 py-2.5 text-sm font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
+          role="row"
+        >
+          <div role="columnheader">
+            {tSending("transactionalColRecipientSubject")}
+          </div>
+          <div role="columnheader">{tSending("transactionalColStatus")}</div>
+          <div role="columnheader">{tSending("transactionalColTemplate")}</div>
+          <div className="text-right" role="columnheader">
+            {tSending("transactionalColSent")}
+          </div>
+          <div role="columnheader">
+            <span className="sr-only">
+              {tSending("transactionalColInspect")}
+            </span>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div role="rowgroup">
-      {messages.map((message) => {
-        const isSelected = selectedMessageId === message.id;
+      <div role="rowgroup">
+        {messages.map((message) => {
+          const isSelected = selectedMessageId === message.id;
 
-        const sentLabel = formatDay(
-          message.sentAt ?? message.scheduledFor ?? message.createdAt
-        );
+          const sentLabel = formatDay(
+            message.sentAt ?? message.scheduledFor ?? message.createdAt
+          );
 
-        const knownTemplateName =
-          message.templateId === null
-            ? null
-            : templatesById.get(message.templateId);
+          const knownTemplateName =
+            message.templateId === null
+              ? null
+              : templatesById.get(message.templateId);
 
-        const isDeletedTemplateFallback =
-          message.templateId !== null && knownTemplateName === undefined;
+          const isDeletedTemplateFallback =
+            message.templateId !== null && knownTemplateName === undefined;
 
-        const templateLabel =
-          message.templateId === null
-            ? "Inline HTML"
-            : (knownTemplateName ?? message.templateId);
+          const templateLabel =
+            message.templateId === null
+              ? tSending("transactionalInlineHtml")
+              : (knownTemplateName ?? message.templateId);
 
-        return (
-          <div
-            className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] sm:gap-3 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
-            data-selected={isSelected ? "true" : undefined}
-            key={message.id}
-            role="row"
-          >
-            <div className="min-w-0" role="cell">
-              <button
-                aria-current={isSelected ? "true" : undefined}
-                aria-label={`Inspect message to ${message.to}, ${TRANSACTIONAL_STATUS_LABELS[message.status]}, ${message.subject}`}
-                className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
-                onClick={(event) => {
-                  selectedRowRef.current = event.currentTarget;
-                  onSelectMessage(message.id);
-                }}
-                ref={(node) => onRowButtonRef(message.id, node)}
-                type="button"
+          return (
+            <div
+              className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] sm:gap-3 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
+              data-selected={isSelected ? "true" : undefined}
+              key={message.id}
+              role="row"
+            >
+              <div className="min-w-0" role="cell">
+                <button
+                  aria-current={isSelected ? "true" : undefined}
+                  aria-label={`Inspect message to ${message.to}, ${tSending(transactionalStatusKey(message.status))}, ${message.subject}`}
+                  className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
+                  onClick={(event) => {
+                    selectedRowRef.current = event.currentTarget;
+                    onSelectMessage(message.id);
+                  }}
+                  ref={(node) => onRowButtonRef(message.id, node)}
+                  type="button"
+                >
+                  <span className="block text-base font-medium text-kumo-strong">
+                    <Breakable value={message.to} />
+                  </span>
+                  <span className="mt-0.5 flex items-baseline justify-between gap-2 text-sm text-kumo-subtle">
+                    <span className="min-w-0 truncate">{message.subject}</span>
+                    <span className="shrink-0 tabular-nums sm:hidden">
+                      {sentLabel}
+                    </span>
+                  </span>
+                  {message.attachments.length > 0 ||
+                  message.cc.length > 0 ||
+                  message.bcc.length > 0 ||
+                  message.bodyRedactedAt !== null ? (
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {message.attachments.length > 0 ? (
+                        <SquareChip>
+                          {message.attachments.length}{" "}
+                          {message.attachments.length === 1
+                            ? "attachment"
+                            : "attachments"}
+                        </SquareChip>
+                      ) : null}
+                      {message.cc.length + message.bcc.length > 0 ? (
+                        <SquareChip>
+                          +{message.cc.length + message.bcc.length} cc/bcc
+                        </SquareChip>
+                      ) : null}
+                      {message.bodyRedactedAt === null ? null : (
+                        <SquareChip>
+                          {tSending("transactionalRedactedChip")}
+                        </SquareChip>
+                      )}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+
+              <div className="flex justify-end sm:justify-start" role="cell">
+                <TransactionalStatusLabel status={message.status} />
+              </div>
+
+              <div
+                className="hidden min-w-0 text-base text-kumo-subtle sm:block"
+                role="cell"
               >
-                <span className="block text-base font-medium text-kumo-strong">
-                  <Breakable value={message.to} />
-                </span>
-                <span className="mt-0.5 flex items-baseline justify-between gap-2 text-sm text-kumo-subtle">
-                  <span className="min-w-0 truncate">{message.subject}</span>
-                  <span className="shrink-0 tabular-nums sm:hidden">
-                    {sentLabel}
-                  </span>
-                </span>
-                {message.attachments.length > 0 ||
-                message.cc.length > 0 ||
-                message.bcc.length > 0 ||
-                message.bodyRedactedAt !== null ? (
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {message.attachments.length > 0 ? (
-                      <SquareChip>
-                        {message.attachments.length}{" "}
-                        {message.attachments.length === 1
-                          ? "attachment"
-                          : "attachments"}
-                      </SquareChip>
-                    ) : null}
-                    {message.cc.length + message.bcc.length > 0 ? (
-                      <SquareChip>
-                        +{message.cc.length + message.bcc.length} cc/bcc
-                      </SquareChip>
-                    ) : null}
-                    {message.bodyRedactedAt === null ? null : (
-                      <SquareChip>Redacted</SquareChip>
-                    )}
-                  </span>
-                ) : null}
-              </button>
-            </div>
+                {isDeletedTemplateFallback ? (
+                  <code className="mq-inline-mono block truncate text-xs text-kumo-subtle">
+                    {templateLabel}
+                  </code>
+                ) : (
+                  <span className="block truncate">{templateLabel}</span>
+                )}
+              </div>
 
-            <div className="flex justify-end sm:justify-start" role="cell">
-              <TransactionalStatusLabel status={message.status} />
-            </div>
+              <div
+                className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
+                role="cell"
+              >
+                {sentLabel}
+              </div>
 
-            <div
-              className="hidden min-w-0 text-base text-kumo-subtle sm:block"
-              role="cell"
-            >
-              {isDeletedTemplateFallback ? (
-                <code className="mq-inline-mono block truncate text-xs text-kumo-subtle">
-                  {templateLabel}
-                </code>
-              ) : (
-                <span className="block truncate">{templateLabel}</span>
-              )}
+              <div
+                className={`hidden justify-end sm:flex ${isSelected ? "text-kumo-strong" : "text-kumo-subtle"}`}
+                role="cell"
+              >
+                <CaretRightIcon aria-hidden="true" className="size-4" />
+              </div>
             </div>
-
-            <div
-              className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
-              role="cell"
-            >
-              {sentLabel}
-            </div>
-
-            <div
-              className={`hidden justify-end sm:flex ${isSelected ? "text-kumo-strong" : "text-kumo-subtle"}`}
-              role="cell"
-            >
-              <CaretRightIcon aria-hidden="true" className="size-4" />
-            </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 const buildTemplateItems = (
   templateOptions: readonly (readonly [TemplateId, string])[],
   templatesById: ReadonlyMap<TemplateId, string>,
-  selectedTemplateId: TemplateId | undefined
+  selectedTemplateId: TemplateId | undefined,
+  labels: {
+    readonly allTemplates: string;
+    readonly selectedTemplate: string;
+  }
 ) => {
   const entries: (readonly [string, string])[] = [
-    [ALL_TEMPLATES, "All templates"],
+    [ALL_TEMPLATES, labels.allTemplates],
     ...templateOptions,
   ];
 
@@ -490,7 +534,7 @@ const buildTemplateItems = (
     selectedTemplateId !== undefined &&
     !templatesById.has(selectedTemplateId)
   ) {
-    entries.push([selectedTemplateId, "Selected template"]);
+    entries.push([selectedTemplateId, labels.selectedTemplate]);
   }
 
   return Object.fromEntries(entries);
@@ -569,15 +613,17 @@ const TransactionalPageBody = ({
   readonly templatesById: ReadonlyMap<TemplateId, string>;
   readonly total: number;
 }) => {
+  const tSending = useT("sending");
+
   if (failed || page.data === undefined) {
     return (
-      <TableRegion bordered label="Transactional messages">
+      <TableRegion bordered label={tSending("transactionalRegionLabel")}>
         <LoadFailed
           onRetry={() => {
             void page.refetch();
           }}
           retrying={page.isFetching}
-          title="Transactional messages didn’t load"
+          title={tSending("transactionalLoadFailedTitle")}
         />
       </TableRegion>
     );
@@ -585,7 +631,7 @@ const TransactionalPageBody = ({
 
   if (showQuickstart) {
     return (
-      <TableRegion bordered label="Transactional messages">
+      <TableRegion bordered label={tSending("transactionalRegionLabel")}>
         <TransactionalQuickstartCard
           defaultProvider={defaultTransactionalProvider}
           domains={domains}
@@ -622,16 +668,16 @@ const TransactionalPageBody = ({
         <TableRegion
           bordered
           busy={page.isPlaceholderData}
-          label="Transactional messages"
+          label={tSending("transactionalRegionLabel")}
         >
           <EmptyState
             actions={
               <Button onClick={() => onSearch({})} variant="secondary">
-                Clear filters
+                {tSending("transactionalActionClearFilters")}
               </Button>
             }
-            description="No transactional messages match your current search or filters."
-            title="No matching transactional messages"
+            description={tSending("transactionalNoMatchesDescription")}
+            title={tSending("transactionalNoMatchesTitle")}
           />
         </TableRegion>
       </>
@@ -648,7 +694,7 @@ const TransactionalPageBody = ({
         busy={page.isPlaceholderData}
         footer={
           <CursorPager
-            label="Pages of transactional messages"
+            label={tSending("transactionalPagerLabel")}
             loading={page.isPlaceholderData}
             next={shown.next}
             onPage={(cursor) =>
@@ -664,7 +710,7 @@ const TransactionalPageBody = ({
             totalCapped={shown.totalCapped}
           />
         }
-        label="Transactional messages"
+        label={tSending("transactionalRegionLabel")}
       >
         <TransactionalFeedRows
           messages={displayedMessages}
@@ -681,7 +727,11 @@ const TransactionalPageBody = ({
 
 const useTransactionalReferenceMaps = (
   organizationId: Organization["id"],
-  selectedTemplateId: TemplateId | undefined
+  selectedTemplateId: TemplateId | undefined,
+  templateLabels: {
+    readonly allTemplates: string;
+    readonly selectedTemplate: string;
+  }
 ) => {
   const providersQuery = useProviderConnections(organizationId);
   const domainsQuery = useSendingDomains(organizationId);
@@ -725,8 +775,13 @@ const useTransactionalReferenceMaps = (
 
   const templateItems = useMemo(
     () =>
-      buildTemplateItems(templateOptions, templatesById, selectedTemplateId),
-    [selectedTemplateId, templateOptions, templatesById]
+      buildTemplateItems(
+        templateOptions,
+        templatesById,
+        selectedTemplateId,
+        templateLabels
+      ),
+    [selectedTemplateId, templateLabels, templateOptions, templatesById]
   );
 
   return {
@@ -803,10 +858,12 @@ const TransactionalHeaderActions = ({
   readonly showQuickstart: boolean;
   readonly total: number;
 }) => {
+  const tSending = useT("sending");
+
   if (showQuickstart && quickstartHold && total > 0 && sentTest === null) {
     return (
       <Button onClick={onReturnToLog} variant="secondary">
-        View log
+        {tSending("transactionalActionViewLog")}
       </Button>
     );
   }
@@ -822,7 +879,7 @@ const TransactionalHeaderActions = ({
       ref={quickstartButtonRef}
       variant="secondary"
     >
-      API quickstart
+      {tSending("transactionalActionApiQuickstart")}
     </Button>
   );
 };
@@ -832,10 +889,14 @@ const isTransactionalTab = (value: string): value is "recent" | "analytics" =>
 
 const buildTransactionalTabs = (
   tabsId: string,
-  activeTab: "recent" | "analytics"
+  activeTab: "recent" | "analytics",
+  labels: {
+    readonly analytics: string;
+    readonly recent: string;
+  }
 ) => [
   {
-    label: "Recent sends",
+    label: labels.recent,
     render: (props: React.ComponentPropsWithoutRef<"button">) => (
       <button
         {...props}
@@ -849,7 +910,7 @@ const buildTransactionalTabs = (
     value: "recent",
   },
   {
-    label: "Analytics",
+    label: labels.analytics,
     render: (props: React.ComponentPropsWithoutRef<"button">) => (
       <button
         {...props}
@@ -935,6 +996,7 @@ export const TransactionalLookupPage = ({
   readonly organization: Organization;
   readonly search: TransactionalSearch;
 }) => {
+  const tSending = useT("sending");
   const tabsId = useId();
   const isAnalytics = search.tab === "analytics";
   const activeTab = isAnalytics ? "analytics" : "recent";
@@ -968,9 +1030,18 @@ export const TransactionalLookupPage = ({
     selectedMessageId
   );
 
+  const templateLabels = useMemo(
+    () => ({
+      allTemplates: tSending("transactionalFilterAllTemplates"),
+      selectedTemplate: tSending("transactionalFilterSelectedTemplate"),
+    }),
+    [tSending]
+  );
+
   const refs = useTransactionalReferenceMaps(
     organization.id,
-    search.templateId
+    search.templateId,
+    templateLabels
   );
 
   const [shownSearch, setShownSearch] = useState(search);
@@ -1101,7 +1172,10 @@ export const TransactionalLookupPage = ({
     onSearch(value === "analytics" ? { tab: "analytics" } : {});
   };
 
-  const tabs = buildTransactionalTabs(tabsId, activeTab);
+  const tabs = buildTransactionalTabs(tabsId, activeTab, {
+    analytics: tSending("transactionalTabAnalytics"),
+    recent: tSending("transactionalTabRecentSends"),
+  });
 
   let tabPanelContent: React.ReactNode;
 
@@ -1121,7 +1195,7 @@ export const TransactionalLookupPage = ({
     );
   } else if (recentLoading) {
     tabPanelContent = (
-      <PageAreaLoading label="Loading transactional messages" />
+      <PageAreaLoading label={tSending("transactionalLoadingLabel")} />
     );
   } else {
     tabPanelContent = (
@@ -1177,8 +1251,8 @@ export const TransactionalLookupPage = ({
               total={total}
             />
           }
-          description="Inspect one-to-one API emails, delivery status, and provider responses."
-          title="Transactional"
+          description={tSending("transactionalPageDescription")}
+          title={tSending("transactionalPageTitle")}
           titleDetail={headerTitleDetail}
         />
 
@@ -1196,7 +1270,7 @@ export const TransactionalLookupPage = ({
               <DateRangePicker
                 align="end"
                 from={analyticsRange.activeFrom}
-                label="Date range"
+                label={tSending("analyticsDateRangeLabel")}
                 onApply={(selection) => {
                   handleSearch(buildAnalyticsSearchForRange(selection));
                 }}

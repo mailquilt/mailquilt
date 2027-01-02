@@ -21,6 +21,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { formatMoment } from "../campaigns/campaign-dates.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -76,7 +77,13 @@ interface VersionStatusPresentation {
 
 const versionStatusPresentation = (
   version: ProofingVersionSummary,
-  latestVersionNumber: number | undefined
+  latestVersionNumber: number | undefined,
+  labels: {
+    readonly approved: string;
+    readonly awaiting: string;
+    readonly invalidated: string;
+    readonly superseded: string;
+  }
 ) => {
   const { approval } = version;
 
@@ -85,7 +92,7 @@ const versionStatusPresentation = (
       approval.approverEmail === null ? "" : ` (${approval.approverEmail})`;
 
     return {
-      label: "Approved",
+      label: labels.approved,
       subtext: `Signed off by ${approval.approverName}${emailPart} ${formatMoment(approval.approvedAt)} · Fingerprint ${approval.verificationId}`,
       tone: "ink",
     } satisfies VersionStatusPresentation;
@@ -93,7 +100,7 @@ const versionStatusPresentation = (
 
   if (approval !== null && approval.invalidatedAt !== null) {
     return {
-      label: "Invalidated by edit",
+      label: labels.invalidated,
       subtext: `Cleared ${formatMoment(approval.invalidatedAt)} · Previously approved by ${approval.approverName}`,
       tone: "slot-warn",
     } satisfies VersionStatusPresentation;
@@ -101,14 +108,14 @@ const versionStatusPresentation = (
 
   if (version.versionNumber === latestVersionNumber) {
     return {
-      label: "Awaiting sign-off",
+      label: labels.awaiting,
       subtext: `Current version · Fingerprint ${version.verificationId}`,
       tone: "slot",
     } satisfies VersionStatusPresentation;
   }
 
   return {
-    label: "Superseded",
+    label: labels.superseded,
     subtext: `Snapshot ${formatMoment(version.createdAt)} · Fingerprint ${version.verificationId}`,
     tone: "grey",
   } satisfies VersionStatusPresentation;
@@ -119,22 +126,32 @@ const VersionHistoryList = ({
 }: {
   readonly versions: readonly ProofingVersionSummary[];
 }) => {
+  const tSending = useT("sending");
+
   if (versions.length === 0) {
     return null;
   }
 
   const latestVersionNumber = versions[0]?.versionNumber;
 
+  const statusLabels = {
+    approved: tSending("proofingShareVersionStatusApproved"),
+    awaiting: tSending("proofingShareVersionStatusAwaiting"),
+    invalidated: tSending("proofingShareVersionStatusInvalidated"),
+    superseded: tSending("proofingShareVersionStatusSuperseded"),
+  };
+
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-xs font-medium text-kumo-subtle">
-        Version &amp; approval history
+        {tSending("proofingShareVersionHistoryHeading")}
       </h3>
       <ul className="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline bg-kumo-base">
         {versions.map((version) => {
           const presentation = versionStatusPresentation(
             version,
-            latestVersionNumber
+            latestVersionNumber,
+            statusLabels
           );
 
           return (
@@ -172,6 +189,8 @@ const ShareLinkBox = ({
   readonly onCopy: () => void;
   readonly openLabel: string;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const labelId = useId();
 
   return (
@@ -193,7 +212,7 @@ const ShareLinkBox = ({
           type="button"
           variant="secondary"
         >
-          Copy
+          {tCommon("copy")}
         </Button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-0.5 text-xs text-kumo-subtle">
@@ -206,7 +225,9 @@ const ShareLinkBox = ({
         >
           <span>{openLabel}</span>
           <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-          <span className="sr-only"> (opens in a new tab)</span>
+          <span className="sr-only">
+            {tSending("proofingShareOpensNewTabSr")}
+          </span>
         </a>
       </div>
     </div>
@@ -226,6 +247,8 @@ const CompactLoadFailed = ({
   readonly retrying: boolean;
   readonly title: string;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const containerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -255,13 +278,13 @@ const CompactLoadFailed = ({
       </div>
       <BusyButton
         busy={retrying}
-        busyLabel="Trying again…"
+        busyLabel={tSending("proofingShareTryingAgain")}
         onClick={onRetry}
         size="sm"
         type="button"
         variant="secondary"
       >
-        Try again
+        {tCommon("tryAgain")}
       </BusyButton>
     </div>
   );
@@ -325,6 +348,7 @@ const ShareLinkBody = ({
   readonly retrying: boolean;
   readonly status: ProofingStatus | null | undefined;
 }) => {
+  const tSending = useT("sending");
   let linkContent: React.ReactNode = null;
 
   if (loadFailed) {
@@ -339,18 +363,18 @@ const ShareLinkBody = ({
         retrying={retrying}
         title={
           mode === "live_report"
-            ? "Live report settings didn’t load"
-            : "Share settings didn’t load"
+            ? tSending("proofingShareLiveReportLoadFailedTitle")
+            : tSending("proofingShareProofingLoadFailedTitle")
         }
       />
     );
   } else if (loading && status === undefined) {
     linkContent = (
       <div className="flex items-center gap-2 py-2 text-sm text-kumo-subtle">
-        <output aria-label="Loading share settings">
+        <output aria-label={tSending("proofingShareLoadingLabel")}>
           <PatchLoader immediate size="sm" />
         </output>
-        <span>Loading share settings…</span>
+        <span>{tSending("proofingShareLoadingText")}</span>
       </div>
     );
   } else if (activeLink !== null) {
@@ -381,7 +405,7 @@ const ShareLinkBody = ({
       {error === null ? null : (
         <Banner
           description={error}
-          title="Couldn’t update link"
+          title={tSending("proofingShareUpdateFailedTitle")}
           variant="error"
         />
       )}
@@ -410,6 +434,8 @@ const DesktopShareFooter = ({
   readonly onCreateLink: () => void;
   readonly onRequestRevoke: () => void;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   let trailingAction: React.ReactNode = null;
 
   if (activeLink !== null) {
@@ -418,14 +444,14 @@ const DesktopShareFooter = ({
         disabled={busy}
         render={<Button type="button" variant="secondary" />}
       >
-        Close
+        {tCommon("close")}
       </Dialog.Close>
     );
   } else if (canCreate) {
     trailingAction = (
       <BusyButton
         busy={creating}
-        busyLabel="Creating link…"
+        busyLabel={tSending("proofingShareCreatingLink")}
         onClick={onCreateLink}
         type="button"
         variant="primary"
@@ -445,46 +471,20 @@ const DesktopShareFooter = ({
           type="button"
           variant="ghost"
         >
-          Revoke link
+          {tSending("proofingShareRevokeLink")}
         </Button>
       ) : (
         <Dialog.Close
           disabled={busy}
           render={<Button type="button" variant="secondary" />}
         >
-          Close
+          {tCommon("close")}
         </Dialog.Close>
       )}
       {trailingAction}
     </div>
   );
 };
-
-const SHARE_COPY_BY_MODE = {
-  live_report: {
-    description:
-      "Anyone with this link can view live delivery, click, and mailbox-provider metrics for this campaign — no sign-in required.",
-    helperText:
-      "Aggregate metrics only. No subscriber personal data is included.",
-    linkLabel: "Live report link",
-    openLabel: "Open report",
-    revokeDescription:
-      "Anyone opening the existing report URL will immediately see an unavailable page. You can create a new link later.",
-    revokeTitle: "Revoke live report link?",
-    title: "Share live campaign report",
-  },
-  proofing: {
-    description:
-      "Anyone with this link can preview the email, leave anchored comments, and approve the current version — no Mailquilt account needed.",
-    helperText: "Revoking disables this address immediately.",
-    linkLabel: "Proofing link",
-    openLabel: "Open preview",
-    revokeDescription:
-      "Anyone opening the existing URL will immediately see an unavailable page. Existing comments and version history stay saved in Mailquilt.",
-    revokeTitle: "Revoke client proofing link?",
-    title: "Share draft for proofing",
-  },
-} as const;
 
 const ShareDialogSurface = ({
   activeLink,
@@ -541,6 +541,9 @@ const ShareDialogSurface = ({
   readonly status: ProofingStatus | null | undefined;
   readonly title: string;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
@@ -561,7 +564,9 @@ const ShareDialogSurface = ({
   };
 
   const createLabel =
-    mode === "live_report" ? "Create live report link" : "Create proofing link";
+    mode === "live_report"
+      ? tSending("proofingShareLiveReportCreateLabel")
+      : tSending("proofingShareProofingCreateLabel");
 
   const canCreate =
     canManage &&
@@ -693,7 +698,7 @@ const ShareDialogSurface = ({
               {canCreate ? (
                 <BusyButton
                   busy={creating}
-                  busyLabel="Creating link…"
+                  busyLabel={tSending("proofingShareCreatingLink")}
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
                   onClick={onCreateLink}
                   type="button"
@@ -710,7 +715,7 @@ const ShareDialogSurface = ({
                   type="button"
                   variant="ghost"
                 >
-                  Revoke link
+                  {tSending("proofingShareRevokeLink")}
                 </Button>
               ) : null}
               <Drawer.Close
@@ -723,7 +728,7 @@ const ShareDialogSurface = ({
                   />
                 }
               >
-                Close
+                {tCommon("close")}
               </Drawer.Close>
             </div>
           </Drawer.Popup>
@@ -786,6 +791,8 @@ export const ShareProofingDialog = ({
   readonly organizationId: OrganizationId;
   readonly target: ProofingTarget | null;
 }) => {
+  const tSending = useT("sending");
+
   const statusQuery = useProofingStatus(organizationId, target, {
     enabled: open && target !== null,
   });
@@ -824,7 +831,25 @@ export const ShareProofingDialog = ({
   const revoking =
     mode === "live_report" ? revokeReport.isPending : revokeProofing.isPending;
 
-  const copy = SHARE_COPY_BY_MODE[mode];
+  const copy =
+    mode === "live_report"
+      ? {
+          description: tSending("proofingShareLiveReportDescription"),
+          helperText: tSending("proofingShareLiveReportHelper"),
+          linkLabel: tSending("proofingShareLiveReportLinkLabel"),
+          openLabel: tSending("proofingShareLiveReportOpenLabel"),
+          revokeTitle: tSending("proofingShareLiveReportRevokeTitle"),
+          title: tSending("proofingShareLiveReportTitle"),
+        }
+      : {
+          description: tSending("proofingShareProofingDescription"),
+          helperText: tSending("proofingShareProofingHelper"),
+          linkLabel: tSending("proofingShareProofingLinkLabel"),
+          openLabel: tSending("proofingShareProofingOpenLabel"),
+          revokeTitle: tSending("proofingShareProofingRevokeTitle"),
+          title: tSending("proofingShareProofingTitle"),
+        };
+
   const { description, helperText, linkLabel, openLabel, title } = copy;
 
   const handleCopy = () => {
@@ -835,8 +860,8 @@ export const ShareProofingDialog = ({
     void (async () => {
       if (navigator.clipboard === undefined) {
         copyProblem.show({
-          description: "Select the link manually to copy it.",
-          title: "Couldn’t copy link",
+          description: tSending("proofingShareCopyFailedDescription"),
+          title: tSending("proofingShareCopyFailedTitle"),
         });
 
         return;
@@ -848,13 +873,13 @@ export const ShareProofingDialog = ({
         toasts.add({
           title:
             mode === "live_report"
-              ? "Copied live report link"
-              : "Copied proofing link",
+              ? tSending("proofingShareLiveReportCopiedToast")
+              : tSending("proofingShareProofingCopiedToast"),
         });
       } catch {
         copyProblem.show({
-          description: "Select the link manually to copy it.",
-          title: "Couldn’t copy link",
+          description: tSending("proofingShareCopyFailedDescription"),
+          title: tSending("proofingShareCopyFailedTitle"),
         });
       }
     })();
@@ -876,7 +901,9 @@ export const ShareProofingDialog = ({
             );
           },
           onSuccess: () => {
-            toasts.add({ title: "Live report link created" });
+            toasts.add({
+              title: tSending("proofingShareLiveReportCreatedToast"),
+            });
           },
         }
       );
@@ -896,7 +923,7 @@ export const ShareProofingDialog = ({
           );
         },
         onSuccess: () => {
-          toasts.add({ title: "Proofing link created" });
+          toasts.add({ title: tSending("proofingShareProofingCreatedToast") });
         },
       }
     );
@@ -918,8 +945,8 @@ export const ShareProofingDialog = ({
       toasts.add({
         title:
           mode === "live_report"
-            ? "Live report link revoked"
-            : "Proofing link revoked",
+            ? tSending("proofingShareLiveReportRevokedToast")
+            : tSending("proofingShareProofingRevokedToast"),
       });
     };
 
@@ -980,12 +1007,12 @@ export const ShareProofingDialog = ({
       />
 
       <ActionDialog
-        actionLabel="Revoke link"
+        actionLabel={tSending("proofingShareRevokeLink")}
         busy={revoking}
-        busyLabel="Revoking…"
+        busyLabel={tSending("proofingShareRevoking")}
         description={activeRevokeDescription({ mode, status })}
         destructive
-        dismissLabel="Keep active"
+        dismissLabel={tSending("proofingShareKeepActive")}
         finalFocus={open ? sharePopupRef : finalFocus}
         formId={revokeFormId}
         key={revokeDialog.key}
@@ -1009,7 +1036,7 @@ export const ShareProofingDialog = ({
           {revokeError === null ? null : (
             <Banner
               description={revokeError}
-              title="Couldn’t revoke link"
+              title={tSending("proofingShareRevokeFailedTitle")}
               variant="error"
             />
           )}

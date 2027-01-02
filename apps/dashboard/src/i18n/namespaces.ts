@@ -2,6 +2,8 @@ import { enAccount } from "./locales/en/account.ts";
 import type { AccountMessages } from "./locales/en/account.ts";
 import { enCommon } from "./locales/en/common.ts";
 import type { CommonMessages } from "./locales/en/common.ts";
+import { enSending } from "./locales/en/sending.ts";
+import type { SendingMessages } from "./locales/en/sending.ts";
 import { enShell } from "./locales/en/shell.ts";
 import type { ShellMessages } from "./locales/en/shell.ts";
 
@@ -11,7 +13,12 @@ import type { ShellMessages } from "./locales/en/shell.ts";
  * Wave 3 feature extractions append disjoint namespaces here (such as
  * `"audience"`, `"sending"`, and `"settings"`) alongside their lazy loaders.
  */
-export const I18N_NAMESPACES = ["common", "shell", "account"] as const;
+export const I18N_NAMESPACES = [
+  "common",
+  "shell",
+  "account",
+  "sending",
+] as const;
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
 
@@ -19,12 +26,14 @@ export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
 export const EN_BASE_CATALOGS = {
   account: enAccount,
   common: enCommon,
+  sending: enSending,
   shell: enShell,
 } as const;
 
 export interface NamespaceMessagesMap {
   readonly account: AccountMessages;
   readonly common: CommonMessages;
+  readonly sending: SendingMessages;
   readonly shell: ShellMessages;
 }
 
