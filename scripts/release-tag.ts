@@ -308,7 +308,7 @@ const printExternalChecklist = (version: string) => {
     `${[
       "Release preflight checks passed (CLI/SDK/CHANGELOG versions + live S3 CloudFormation templates).",
       "External operator checklist:",
-      "  1. Hosted Cloud env & upgrades: confirm any new optional/changed env vars (e.g. SECURITY_LOG_RETENTION_DAYS, AUTH_CAPTCHA_PROVIDER/HCAPTCHA_*, POSTHOG_API_KEY/POSTHOG_HOST, DOMAIN_CONNECT_*) and stop v0.12.0 replicas before running v0.13.0 migrations.",
+      "  1. Hosted Cloud env & upgrades: confirm existing optional env vars (e.g. TLS_ALLOW_SECRET and TRACKING_CNAME_TARGET for custom Public Pages Domains, SECURITY_LOG_RETENTION_DAYS, AUTH_CAPTCHA_PROVIDER/HCAPTCHA_*, POSTHOG_API_KEY/POSTHOG_HOST, DOMAIN_CONNECT_*) are configured, and stop previous-version replicas before booting v0.14.0 (avoid mixed-version rolling deploys across v0.13.0/v0.14.0).",
       "  2. Docs site deploy: confirm Cloudflare build has INDEXNOW_KEY set and deploys using root wrangler.json.",
       `  3. External PaaS registries: sync any pinned external templates (Cloudron, PikaPods) after ${version} publishes to GHCR.`,
       `  4. GitHub: close the ${version} milestone after verifying the GitHub Release and npm publish workflow.`,

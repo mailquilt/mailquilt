@@ -28,7 +28,7 @@ const MAX_RETRY_DELAY_MS = 60_000;
 const MAX_RETRY_AFTER_SECONDS = 86_400;
 const BASE_BACKOFF_MS = 250;
 const MAX_BACKOFF_MS = 10_000;
-const DEFAULT_USER_AGENT = "@mailquilt/sdk/0.13.0";
+const DEFAULT_USER_AGENT = "@mailquilt/sdk/0.14.0";
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
 const HEADER_CONTROL_CHARS = /[\r\n\0]/u;
@@ -68,7 +68,7 @@ export interface MailquiltClientOptions {
     | undefined;
   /** Default per-attempt request timeout in milliseconds (defaults to `30000`). */
   readonly timeoutMs?: number | undefined;
-  /** Custom `User-Agent` header value (defaults to `@mailquilt/sdk/0.13.0`). */
+  /** Custom `User-Agent` header value (defaults to `@mailquilt/sdk/0.14.0`). */
   readonly userAgent?: string | undefined;
 }
 
@@ -1067,7 +1067,7 @@ const bindNamespaces = (
 
 /**
  * Zero-dependency typed client for Mailquilt's bearer-authenticated HTTP API
- * covering all 16 resource namespaces and 125 OpenAPI operations.
+ * covering all 17 resource namespaces and 149 OpenAPI operations.
  * @public
  */
 export class MailquiltClient implements MailquiltResources<RequestOptions> {

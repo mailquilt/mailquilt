@@ -15,9 +15,9 @@ Plunk Cloud is cheaper below 20,000 emails a month (about €5 at 5,000 emails v
   stay blocked after cutover.
 </Callout>
 
-## What maps from Plunk to Mailquilt (`v0.13.0`)
+## What maps from Plunk to Mailquilt (`v0.14.0`)
 
-| Plunk concept | Mailquilt equivalent (`v0.13.0`) | Notes |
+| Plunk concept | Mailquilt equivalent (`v0.14.0`) | Notes |
 | --- | --- | --- |
 | Contacts & `data` properties | **Contacts** (`cnt_…`) & typed **Custom Fields** (`text`, `number`, `date`, `boolean`) | Up to 100 custom fields per Organization with lowercase snake_case keys (`^[a-z][a-z0-9_]{0,63}$`). |
 | `subscribed: false` / suppressed | **Opt-out** (`opted_out_at`) / **Suppression** | Import bounces and complaints first as non-removable Suppressions before active Contacts. |
@@ -26,7 +26,7 @@ Plunk Cloud is cheaper below 20,000 emails a month (about €5 at 5,000 emails v
 | Plunk Actions | **Core Automations** (`aut_…`) | Immutable versioned acyclic DAG (up to 50 Steps) with `event_recorded`, `wait_for_event`, `goal`, `branch`, `ab_split`, and dry-run simulator. |
 | Campaigns | **Campaigns** | Live DKIM/DMARC send gate, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, and a **102 KiB** Gmail clip meter. |
 | Amazon SES connection | **Provider Connection** + **Sending Domain** | Reuse your existing SES account and verified domain, or connect Lettermint (EU), Postmark, Mailgun, SendGrid, or SMTP. |
-| Inbound replies / generic action webhooks | Planned in Phase 3 (`v1.3.0`) | Not shipped in `v0.13.0`. Keep Plunk or an inbound router if you depend on `exit_on_reply` or generic webhook Action steps today. |
+| Inbound replies / generic action webhooks | Planned in Phase 3 (`v1.3.0`) | Not shipped in `v0.14.0`. Keep Plunk or an inbound router if you depend on `exit_on_reply` or generic webhook Action steps today. |
 
 ## Step 1: Connect your Amazon SES account (or add another provider)
 

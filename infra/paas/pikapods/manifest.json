@@ -131,7 +131,7 @@
     "timeoutSeconds": 5
   },
   "id": "mailquilt",
-  "image": "ghcr.io/mailquilt/mailquilt:0.13.0",
+  "image": "ghcr.io/mailquilt/mailquilt:0.14.0",
   "license": "AGPL-3.0-only",
   "name": "Mailquilt",
   "port": 3000,
@@ -145,7 +145,7 @@
     "gid": 1000,
     "uid": 1000
   },
-  "version": "0.13.0",
+  "version": "0.14.0",
   "volumes": [
     {
       "description": "Persistent local disk storage for uploaded Template images (uid/gid 1000).",

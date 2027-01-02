@@ -1,0 +1,171 @@
+---
+title: "Snooze, Sunset, Custom Domains & i18n (v0.14)"
+description: "Preference Center Snooze and topics, UTM-safe automation link triggers, automated sunset cleanup, custom public domains, and 6-locale dashboard i18n."
+date: "2027-01-02"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 6
+stampCode: "V0.14"
+stampColor: "blue"
+airmail: true
+envelopeTo: "Newsletters, SaaS & global teams"
+envelopeHeading: "v0.14: Retention, Custom Domains & i18n"
+ogImage: "/images/blog/og-v0-14-retention-custom-domains-i18n.png"
+---
+
+Many unsubscribes are temporary inbox overload, not permanent rejection. Yet most email tools offer a binary trap: receive every broadcast, or opt out forever. Worse, inactive subscribers linger on sending lists because Apple Mail Privacy Protection inflates open counts, until Gmail's Manage Subscriptions view turns silent readers into bulk unsubscribes or spam reports. In v0.14, Mailquilt ships Preference Center retention controls, Automated Sunset Policies, unified link triggers, custom Public Pages Domains, and 6-locale dashboard internationalization.
+
+## Preference Center Snooze, Public Topics, and frequency controls
+
+Give subscribers a pause button before they opt out. Organizations can configure their Preference Center under **Settings → General → Preference center** (`PUT /api/organizations/:organizationId/preference-center`) with three retention controls:
+
+- **Snooze without losing Subscriptions:** Choose which pause windows to offer from `7`, `14`, `30`, `60`, and `90` days (defaulting to `7`, `30`, and `60`). Readers can pause marketing mail from `/preferences` or pick a 30-day Snooze directly on `/unsubscribe`. Snoozed Contacts stay excluded from Campaign recipient counts, Campaign sends, and Automation Send Steps until their pause expires, while their List Subscriptions remain intact, non-send Automation steps continue cleanly, and Transactional Messages stay unaffected.
+- **Public Topics without exposing private Lists:** Opt specific Lists into the Preference Center with a short description so Contacts can self-manage topics, while private Lists appear only to Contacts who already hold a Subscription on them.
+- **Email frequency preferences:** Let Contacts pick `all`, `weekly`, or `monthly` marketing cadence. Mailquilt stores the preference on the Contact (recording a `frequency_updated` consent event alongside `snoozed` and `snooze_resumed`) and exposes it as a Segment filter and Campaign recipient-count filter so teams can target weekly or monthly digests without duplicating Lists (see [Consent, Opt-outs & Suppressions](/docs/deliverability/consent-and-suppressions)).
+
+## Automated Sunset Policies built on verified-human engagement
+
+Keeping dead addresses on marketing lists hurts sender reputation, yet pruning on raw opens gets fooled by Apple Mail Privacy Protection (MPP) and corporate email scanners that inflate open and click counts. In v0.14, Mailquilt tracks verified-human open and click timestamps separately from machine opens and Non-Human Interaction (NHI) security-scanner clicks so automated cleanup ignores automated fetches.
+
+```sql
+-- Database-enforced Sunset Policy guardrails (sunset_policies)
+CHECK (inactivity_days BETWEEN 30 AND 730)
+CHECK (min_emails_delivered BETWEEN 1 AND 100)
+CHECK (engagement_basis IN (
+  'verified_human_clicks',
+  'human_clicks_or_non_machine_opens',
+  'clicks_or_opens_with_mpp_caveat'
+))
+CHECK (action IN ('unsubscribe_all_lists', 'opt_out', 'tag_only'))
+```
+
+| Control | How Mailquilt enforces it |
+| --- | --- |
+| **Default engagement basis** | `verified_human_clicks` — ignores Apple MPP opens and NHI security-scanner clicks by default (classified per event by latency, burst order, and canary checks) |
+| **Dry-run preview & win-back** | Preview exact matching counts (`POST /api/organizations/:organizationId/sunset-policy/preview`) before enabling; require explicit confirmation when a rule matches over 50% of subscribed Contacts; optionally set a `1`–`30` day warning window with a 1-click win-back Automation starter |
+| **Snooze & List exclusions** | Actively snoozed Contacts are skipped automatically, and up to 50 excluded Lists stay protected |
+| **Daily per-Org evaluation** | A daily `04:00 UTC` scheduler fans out isolated per-Organization jobs, recording auditable run history and `sunset_warned` / `sunset_tagged` consent events |
+
+Automated Sunset Policies are intentionally conservative: they never delete Contact records or wipe consent history, and a Contact with fewer delivered emails than `min_emails_delivered` will never be sunsetted prematurely.
+
+## Unified UTM-safe Automation Link Triggers
+
+Rather than splitting link actions across a separate feature with duplicated logs, v0.14 unifies link triggers directly inside [Automations](/docs/guides/automations):
+
+- **UTM- and fragment-safe URL matching:** `link_clicked` triggers and `clicked_step` conditions normalize URLs so campaign `utm_*` parameters and `#fragments` never break link matching.
+- **In-editor link picker & starter blueprint:** Pick destination links directly from visual, Markdown, or HTML email content while building an Automation, or launch the 1-click Link Trigger starter blueprint to tag interested readers or trigger follow-ups immediately.
+- **Dry-run parity:** The Automation simulator evaluates UTM-normalized link triggers symmetrically so you can verify branches before publishing.
+
+## Custom Public Pages Domains with strict tenant isolation
+
+Until v0.14, hosted signup forms, preference centers, unsubscribe pages, confirmations, and public web archives lived on the instance's shared `PUBLIC_PAGES_URL` origin. Organizations can now connect a dedicated **Public Pages Domain** (strictly separate from their Tracking Domain) via CNAME verification against `TRACKING_CNAME_TARGET` and one-click Cloudflare DNS publishing using an ephemeral token.
+
+<figure class="exhibit exhibit-map">
+  <div class="exhibit-card">
+    <div class="exhibit-head">
+      <b>Route Map · Custom Public Pages Domain isolation</b>
+      <span>Cookieless origin · Host-bound tenant checks</span>
+    </div>
+    <div class="exhibit-map-stage">
+      <svg
+        role="img"
+        aria-label="Route map of custom Public Pages Domain isolation: requests to pages.acme.example pass Caddy on_demand_tls via /api/internal/tls-allow on the primary black track, then split into two branches. The blue track serves only that Organization's cookieless public pages (/subscribe, /preferences, /unsubscribe, /confirm, /reconfirm, /archive) while linking /abuse and /legal to the operator origin. The red track rejects dashboard routes, /t/* tracking, API calls, and other Organizations' tokens with cookie-free 404 responses."
+        width="820"
+        height="292"
+        viewBox="0 0 820 292"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 8 118 H 36" stroke="#111113" stroke-width="10" />
+          <path d="M 196 118 H 256" stroke="#111113" stroke-width="10" />
+
+          <path d="M 380 104 H 410 Q 434 104 446 76 Q 456 58 478 58 H 492" stroke="#1d3fbf" stroke-width="9" />
+          <path d="M 380 132 H 410 Q 434 132 446 178 L 452 198 Q 460 218 478 218 H 492" stroke="#d4380f" stroke-width="8.5" />
+        </g>
+
+        <text x="116" y="76" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="11" font-weight="700" fill="#5c5c66" letter-spacing="0.8">CUSTOM HOST</text>
+        <rect x="36" y="90" width="160" height="56" rx="16" fill="#ffffff" stroke="#111113" stroke-width="4.5" />
+        <text x="116" y="123" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="12.5" font-weight="700" fill="#111113">pages.acme.example</text>
+
+        <text x="318" y="76" text-anchor="middle" font-family="Funnel Display, sans-serif" font-size="14.5" font-weight="700" fill="#111113">TLS &amp; Host Gate</text>
+        <rect x="256" y="90" width="124" height="56" rx="16" fill="#111113" stroke="#111113" stroke-width="4.5" />
+        <text x="318" y="123" text-anchor="middle" font-family="Fragment Mono, monospace" font-size="13" font-weight="700" fill="#ffffff">tls-allow</text>
+
+        <circle cx="492" cy="58" r="11" fill="#ffffff" stroke="#1d3fbf" stroke-width="4.5" />
+        <text x="514" y="54" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">Org public pages only</text>
+        <text x="514" y="73" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">/subscribe, /preferences, /unsubscribe</text>
+        <text x="514" y="90" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">/confirm, /reconfirm, /archive/*</text>
+
+        <circle cx="492" cy="218" r="11" fill="#ffffff" stroke="#d4380f" stroke-width="4.5" />
+        <text x="514" y="214" font-family="Funnel Display, sans-serif" font-size="16" font-weight="700" fill="#111113">Blocked with cookie-free 404</text>
+        <text x="514" y="233" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">Dashboard, /api/*, /t/* tracking,</text>
+        <text x="514" y="250" font-family="Funnel Sans, sans-serif" font-size="12.5" fill="#55555d">other Organizations&apos; signed tokens</text>
+
+        <g transform="translate(54 196) rotate(-2)">
+          <rect x="0" y="0" width="302" height="58" rx="8" fill="#ffffff" stroke="#1d3fbf" stroke-width="2.5" />
+          <text x="16" y="24" font-family="Funnel Display, sans-serif" font-size="14" font-weight="700" fill="#1d3fbf">Separate from Tracking Domain</text>
+          <text x="16" y="44" font-family="Funnel Sans, sans-serif" font-size="12" fill="#44444c">Operator /abuse &amp; /legal stay on operator origin</text>
+        </g>
+      </svg>
+    </div>
+    <div class="exhibit-map-key">
+      <span><i style="background:#111113"></i>Verified CNAME + Caddy TLS check</span>
+      <span><i style="background:#1d3fbf"></i>Tenant-scoped cookieless pages</span>
+      <span><i style="background:#d4380f"></i>Cross-tenant &amp; app routes blocked</span>
+    </div>
+
+  </div>
+  <p class="exhibit-swipe">Swipe sideways to see the whole route.</p>
+  <figcaption>
+    Custom Public Pages Domains isolate each Organization&apos;s subscriber-facing
+    pages behind host-header tenant checks and Caddy{" "}
+    <code>on_demand_tls</code> allowlisting without exposing dashboard cookies
+    or sibling Organizations.
+  </figcaption>
+</figure>
+
+Reverse proxies configured with `TLS_ALLOW_SECRET` and `/api/internal/tls-allow` automatically allowlist verified Public Pages Domains alongside Tracking Domains (see [Tracking & Custom Public Domains](/docs/deliverability/tracking-domains)). One intentional trade-off: your Public Pages Domain must be a distinct hostname from your Tracking Domain so click-tracking redirects and public HTML forms never share one Content Security Policy (CSP) and origin boundary.
+
+## Dashboard UI internationalization across 6 locales
+
+Mailquilt already supported 50 locales for subscriber-facing public pages; now operators can use the dashboard in their own language too. In v0.14, the dashboard ships lazy-loaded translations across **6 locales**: English (`en`), German (`de`), French (`fr`), Spanish (`es`), Italian (`it`), and Portuguese (`pt`).
+
+Choose your interface language in the account menu (`GET` / `PUT /api/account/ui-locale`, saved per user). English loads synchronously as the baseline while secondary locales lazy-load per screen with `Intl` date and number formatting, CI key-parity checks, and runtime text-direction hooks preparing for future RTL dashboard locales.
+
+## Performance, OpenAPI 3.1, SDK, and upgrade notes
+
+- **Faster first-page Contacts loads:** First-page `GET /api/organizations/:organizationId/contacts` SQL execution plans and JSON encoding were optimized so large audience tables load faster under concurrent traffic, backed by automated PostgreSQL query-plan checks.
+- **OpenAPI 3.1 & SDK:** The [OpenAPI 3.1 contract](/docs/api-reference) grows to **311 operations across 240 paths** (`+12` added, `0` removed; `149` `bearerAuth`, `157` `cookieAuth`, `5` public). [`@mailquilt/sdk`](/docs/guides/sdk) `0.14.0` covers all `149` API-key operations across **17 namespaces** (`329` exported types and schemas in total, adding the new `sunsetPolicies` namespace).
+- **Upgrade note (stop older replicas before starting `v0.14.0`):** Back up PostgreSQL and stop previous-version `app`, `api`, and `worker` containers before starting `v0.14.0` rather than running a mixed-version rolling deploy. Once `v0.14.0` writes new consent-event, snooze, or Segment records, draining `v0.13.0` replicas reject new schema literals and ignore `snoozed_until` (and direct upgrades from `v0.12.0` or earlier also execute `v0.13.0`'s `suppressions.email` `DROP NOT NULL` migration). Both `v0.14.0` migrations (`20270102072752_v014_schema_foundations` and `20270102095241_drop_unused_v014_link_triggers_and_lead_magnets`, which only removes unused pre-release tables and touches no `v0.13.0` data) run automatically on boot behind the Postgres advisory lock with zero new environment variables (see [Operations & Troubleshooting](/docs/self-hosting/operations-and-troubleshooting)).
+
+<div class="ps">
+  <b>Try v0.14 today</b>
+  <ol>
+    <li>
+      <strong>Self-hosted:</strong> Back up PostgreSQL, stop older containers,
+      and pull <code>ghcr.io/mailquilt/mailquilt:0.14.0</code> (or{" "}
+      <code>0.14.0-aot</code>) using the{" "}
+      <a href="/self-host">self-hosting guide</a>.
+    </li>
+    <li>
+      <strong>Mailquilt Cloud:</strong> Start a{" "}
+      <a href="/pricing">14-day cardless trial</a> on Mailquilt Cloud to
+      configure Preference Center Snooze, Automated Sunset Policies, custom
+      Public Pages Domains, and dashboard locales.
+    </li>
+    <li>
+      <strong>SDK and CLI users:</strong> Upgrade to{" "}
+      <a href="/docs/guides/sdk">
+        <code>@mailquilt/sdk@0.14.0</code>
+      </a>{" "}
+      and{" "}
+      <a href="/docs/guides/cli">
+        <code>mailquilt@0.14.0</code>
+      </a>{" "}
+      for all 149 bearer-authenticated operations, including the new{" "}
+      <code>sunsetPolicies</code> namespace.
+    </li>
+  </ol>
+</div>

@@ -1,6 +1,6 @@
 ---
 name: mailquilt-sdk
-description: Use when building TypeScript or JavaScript integrations with the MIT-licensed @mailquilt/sdk, including client setup, all 145 bearerAuth operations across 16 namespaces, binary CSV/image uploads, idempotent retries, sandbox and 0-day redaction, paginateCursor, MailquiltApiError _tag helpers, and verifyWebhookSignature.
+description: Use when building TypeScript or JavaScript integrations with the MIT-licensed @mailquilt/sdk, including client setup, all 149 bearerAuth operations across 17 namespaces, binary CSV/image uploads, idempotent retries, sandbox and 0-day redaction, paginateCursor, MailquiltApiError _tag helpers, and verifyWebhookSignature.
 ---
 
 # Mailquilt TypeScript SDK (`@mailquilt/sdk`)
@@ -32,11 +32,11 @@ const mailquilt = createMailquiltClient({
 - `baseUrl` must be `http://` or `https://` with no embedded credentials, query parameters, or fragments.
 - Setting `organizationId` binds a default Organization for all tenant-scoped operations; pass `{ organizationId: "org_..." }` on any call to override it.
 
-## Scoped Resource Namespaces (16 Tags, 145 `bearerAuth` Operations)
+## Scoped Resource Namespaces (17 Tags, 149 `bearerAuth` Operations)
 
-`@mailquilt/sdk` intentionally generates only the **145 bearer-authenticated operations across 16 namespaces** that accept API keys (cookie-only browser admin routes are excluded):
+`@mailquilt/sdk` intentionally generates only the **149 bearer-authenticated operations across 17 namespaces** that accept API keys (cookie-only browser admin routes are excluded):
 
-- Audience: `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `events`
+- Audience & Hygiene: `contacts`, `lists`, `segments`, `tags`, `contactFields`, `contactImports`, `suppressions`, `sunsetPolicies`, `events`
 - Authoring & Sending: `templates`, `contentBlocks`, `images`, `campaigns`, `automations`, `transactional`
 - Analytics & Webhooks: `analytics`, `outboundWebhooks`
 
@@ -150,7 +150,7 @@ if (!result.ok) {
 }
 ```
 
-## Deliverability & Compliance Guardrails (`v0.13.0`)
+## Deliverability & Compliance Guardrails (`v0.14.0`)
 
 - **Providers:** Use **Lettermint** for EU-sovereign dual-stream (Broadcast + Transactional) routing; treat **Cloudflare Email**, **Resend**, and **Brevo** SMTP presets as transactional-only.
 - **Guardrails & analytics:** Configure progressive warm-up ramps (`warmupRamp`) on Campaigns, evaluate **Verified Human CTR** over raw clicks, respect live auto-pause ceilings (**`0.08%` complaints** / **`2.0%` hard bounces**), stay below Gmail's **`102 KiB` post-tracking clip meter**, follow **Apple Intelligence opening lint**, use **`§ 5 DDG`** legal footers (never repealed `§ 5 TMG`), and preserve immutable **`consent_artifacts`**.

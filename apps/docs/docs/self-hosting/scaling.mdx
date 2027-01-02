@@ -25,7 +25,7 @@ The repository includes [`compose.cloud.yaml`](https://github.com/mailquilt/mail
 curl -fsSLO https://raw.githubusercontent.com/mailquilt/mailquilt/main/compose.cloud.yaml
 
 cat <<EOF > .env
-MAILQUILT_VERSION=0.13.0
+MAILQUILT_VERSION=0.14.0
 
 # Dashboard & API origin and distinct cookieless public pages origin
 APP_URL=https://app.example.com
@@ -165,7 +165,7 @@ REDIS_URL=redis://:<password>@valkey:6379
 
 1. **Atomic rate limiting:** Setting `REDIS_URL` automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed fixed-window Lua counters). You can still override `RATE_LIMITER_BACKEND=postgres` or `memory` explicitly if needed.
 2. **Provider send-slot pacing (`send_slots`):** Atomic Redis Lua pacing coordinates per-minute Provider Connection rate limits across all `worker` replicas without row-lock contention on PostgreSQL, falling back automatically to PostgreSQL if Redis is briefly unreachable.
-3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast and subscribe to best-effort Pub/Sub invalidations for uploaded images (`mailquilt:cache:image:evict`), Tracking Domains (`mailquilt:cache:tracking:evict`), signup pages (`mailquilt:cache:signup-page:evict`), Sending Domain readiness (`mailquilt:cache:sending-domain-ready:evict`), and Billing Account guards (`mailquilt:cache:billing-guard:evict`). `worker` replicas skip HTTP cache subscribers (keeping them publish-only), while opening **two** Pub/Sub subscribers: `mailquilt:cache:sending-domain-ready:evict` and `mailquilt:cache:billing-guard:evict`.
+3. **Cross-replica cache invalidation:** `all` and `api` replicas broadcast and subscribe to best-effort Pub/Sub invalidations for uploaded images (`mailquilt:cache:image:evict`), Tracking and custom Public Pages Domains (`mailquilt:cache:tracking:evict`), signup pages (`mailquilt:cache:signup-page:evict`), Sending Domain readiness (`mailquilt:cache:sending-domain-ready:evict`), Billing Account guards (`mailquilt:cache:billing-guard:evict`), and per-Organization suppression hash keys (`mailquilt:cache:suppression-hash-key:evict`). `worker` replicas skip HTTP cache subscribers (keeping them publish-only), while opening **three** Pub/Sub subscribers: `mailquilt:cache:sending-domain-ready:evict`, `mailquilt:cache:billing-guard:evict`, and `mailquilt:cache:suppression-hash-key:evict`.
 
 Run Valkey as an ephemeral cache with persistence disabled (`--save "" --appendonly no --maxmemory 256mb --maxmemory-policy volatile-lru`) because PostgreSQL remains the source of truth for all durable state.
 

@@ -91,7 +91,7 @@ Organization admins and owners configure Preference Center behavior under **Sett
 
 ## Automated Sunset Policy (inactive Contact cleanup)
 
-Under **Audience → Automated sunset** (`/contacts/sunset`), Organization admins and owners (or scoped API keys with `contacts:read` / `contacts:write`) can configure a per-Organization **Sunset Policy** (`GET` / `PUT /api/organizations/:organizationId/sunset-policy`) to remove or tag long-inactive Contacts automatically:
+Under **Audience → Automated sunset** (`/contacts/sunset`), Organization admins and owners (or scoped API keys with `contacts:read` / `contacts:write`, plus `lists:read` when passing `excludedListIds` and `tags:read` when passing `tagId`) can configure a per-Organization **Sunset Policy** (`GET` / `PUT /api/organizations/:organizationId/sunset-policy`) to remove or tag long-inactive Contacts automatically:
 
 - **Verified-human engagement basis:** Sunset eligibility reads verified-human timestamps (`contact_engagement.last_human_clicked_at` and `last_human_opened_at`) rather than raw open counts so Apple Mail Privacy Protection and bot opens do not keep dead addresses active. Pick from `verified_human_clicks` (default), `human_clicks_or_non_machine_opens`, or `clicks_or_opens_with_mpp_caveat`.
 - **Rule thresholds & actions:** Configure `inactivityDays` (`30`–`730`, default `180`), `minEmailsDelivered` (`1`–`100`, default `5`), up to `50` `excludedListIds`, and one action: `unsubscribe_all_lists` (default), `opt_out`, or `tag_only` (which requires a same-Organization `tagId`, returning `422 SunsetTagRequired` when enabling `tag_only` without a `tagId`).

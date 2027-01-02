@@ -17,9 +17,9 @@ Mautic is a mature GPL-3.0 marketing suite built on PHP 8.2+ (Symfony), MySQL or
 
 Check scope fit before leaving Mautic:
 
-- **Shipped today (`v0.13.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, live SQL Segments v2 (zero cron rebuilds), hosted and embeddable Signup Forms v2 (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated client Organizations.
-- **On the roadmap (not in `v0.13.0`):** Visual landing pages, popups, slide-ins, and native HubSpot, Attio, and PostHog connectors are planned for **`v1.1.0`**. BYO-SMS Automation webhook steps (Twilio, Vonage, Sinch) are planned for **`v1.2.0`**, and B2B Account Objects are planned for **`v1.3.0`**.
-- **Not built in `v0.13.0`:** CRM lead scoring, anonymous web-visitor tracking, web push, and Salesforce or Zoho connectors. Stay on Mautic if your team relies on those workflows today.
+- **Shipped today (`v0.14.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, live SQL Segments v2 (zero cron rebuilds), hosted and embeddable Signup Forms v2 (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated client Organizations.
+- **On the roadmap (not in `v0.14.0`):** Visual landing pages, popups, slide-ins, and native HubSpot, Attio, and PostHog connectors are planned for **`v1.1.0`**. BYO-SMS Automation webhook steps (Twilio, Vonage, Sinch) are planned for **`v1.2.0`**, and B2B Account Objects are planned for **`v1.3.0`**.
+- **Not built in `v0.14.0`:** CRM lead scoring, anonymous web-visitor tracking, web push, and Salesforce or Zoho connectors. Stay on Mautic if your team relies on those workflows today.
 
 ## Step 1: Choose two-container self-hosting or EU-hosted Cloud
 
@@ -99,7 +99,7 @@ For Mautic **Segments**, record each segment's filter rules rather than only its
 
 ## Step 5: Map Mautic Campaigns, Segments, and emails
 
-| Mautic feature | Mailquilt equivalent (`v0.13.0`) | Migration note |
+| Mautic feature | Mailquilt equivalent (`v0.14.0`) | Migration note |
 | --- | --- | --- |
 | **Cron-rebuilt Segments** | [**Segments v2**](/guides/segments-and-tags) | Live SQL rule trees (up to 25 predicates across fields, Tags, Lists, Campaign activity, Contact dates, and Events). Zero cron jobs required. |
 | **Mautic Campaigns** | [**Automations v2**](/guides/automations) | Immutable versioned acyclic DAG (up to 50 Steps) with `list_joined`, `tag_added`, `field_changed`, `event_recorded`, `wait`, `wait_for_event`, `branch`, `ab_split`, Exit-on-Event `goal`, and dry-run simulator. |

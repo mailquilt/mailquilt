@@ -17,7 +17,7 @@ MailerLite prices by active subscriber tier (Comfort starts at $12/mo for 500 su
 
 Be clear on feature fit before switching:
 
-- **Shipped today (`v0.13.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, dynamic SQL Segments v2, hosted and embeddable **Signup Forms v2** (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated agency client Organizations.
+- **Shipped today (`v0.14.0`):** Campaigns, visual Automations v2, Transactional Messages API + SMTP relay, typed Custom Fields, Lists, Tags, dynamic SQL Segments v2, hosted and embeddable **Signup Forms v2** (with self-hosted ALTCHA and immutable `consent_artifacts`), DKIM/DMARC send gates, **Sample-first sending**, **2.0% / 0.08% Auto-pause**, Verified Human CTR, and isolated agency client Organizations.
 - **Not shipped yet:** MailerLite's built-in visual website builder, standalone landing pages, slide-ins, and popups are planned for **`v1.1.0`**. Native e-commerce store sync (WooCommerce and Shopify cart recovery, product blocks, and coupon pools) is planned for **`v1.2.0`**. If you depend on those features right now without a separate site builder or CMS, stay on MailerLite or run Mailquilt only for email delivery until those milestones ship.
 
 ## Step 1: Connect your sending provider and domains
@@ -90,7 +90,7 @@ After the import finishes, open **Audience → Suppressions** to verify that you
 
 ## Step 4: Map Groups, Segments, Forms, and Automations
 
-| MailerLite feature | Mailquilt equivalent (`v0.13.0`) | Migration tip |
+| MailerLite feature | Mailquilt equivalent (`v0.14.0`) | Migration tip |
 | --- | --- | --- |
 | **Groups** | **Lists** (`lst_…`) or **Tags** (`tag_…`) | Use **Lists** when subscribers manage topic consent in the preference center. Use **Tags** for internal labels (up to 500 per Organization, 50 per Contact) with no separate consent meaning. |
 | **Segments** | **Dynamic Segments** (`seg_…`) | Rebuild as live SQL rules (two-level `all`/`any` tree, up to 25 predicates) under **Audience → Contacts → Segments**. |
