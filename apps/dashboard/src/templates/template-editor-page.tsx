@@ -89,6 +89,7 @@ import {
 } from "../campaigns/email-clip-meter.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   LocaleSwitcher,
   parseRecipientLocaleOption,
@@ -1484,6 +1485,8 @@ const CodeWorkspaceLayout = ({
   readonly variablesPane: React.ReactNode;
   readonly writePane: React.ReactNode;
 }) => {
+  const tSending = useT("sending");
+
   if (isStacked) {
     let activeStackedPane = writePane;
 
@@ -1511,12 +1514,12 @@ const CodeWorkspaceLayout = ({
               tabs={[
                 {
                   className: "w-full justify-center",
-                  label: "Write",
+                  label: tSending("templatesEditorTabWrite"),
                   value: "write",
                 },
                 {
                   className: "w-full justify-center",
-                  label: "Preview",
+                  label: tSending("templatesEditorTabPreview"),
                   value: "preview",
                 },
                 {
@@ -1548,7 +1551,10 @@ const CodeWorkspaceLayout = ({
                 }
               }}
               tabs={[
-                { label: "Preview", value: "preview" },
+                {
+                  label: tSending("templatesEditorTabPreview"),
+                  value: "preview",
+                },
                 { label: variablesLabel, value: "variables" },
               ]}
               value={rightTab}
@@ -2595,29 +2601,43 @@ const StudioTopBar = ({
   readonly shareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly versionsButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+
   const commentsLabel =
-    openCommentsCount > 0 ? `Comments (${openCommentsCount})` : "Comments";
+    openCommentsCount > 0
+      ? tSending("campaignsStudioCommentsCount", { count: openCommentsCount })
+      : tSending("campaignsStudioComments");
 
   const commentsAriaLabel =
-    openCommentsCount > 0 ? `Comments (${openCommentsCount} open)` : "Comments";
+    openCommentsCount > 0
+      ? tSending("campaignsStudioCommentsOpenAria", {
+          count: openCommentsCount,
+        })
+      : tSending("campaignsStudioComments");
+
+  let pageHeading = tSending("templatesEditorNewHeading");
+
+  if (savedId !== null) {
+    pageHeading =
+      name.trim() === ""
+        ? tSending("templatesEditorEditHeading")
+        : tSending("templatesEditorEditHeadingNamed", { name: name.trim() });
+  }
 
   return (
     <div className="border-b border-kumo-hairline bg-kumo-base px-6 pt-4 pb-3 max-sm:px-4 max-sm:pt-3.5 max-sm:pb-3">
-      <h1 className="sr-only">
-        {savedId === null
-          ? "New template"
-          : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
-      </h1>
+      <h1 className="sr-only">{pageHeading}</h1>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 lg:flex-nowrap">
         <nav
-          aria-label="Breadcrumb"
+          aria-label={tSending("templatesEditorBreadcrumbAria")}
           className="order-1 inline-flex shrink-0 items-center gap-2 text-sm text-kumo-subtle"
         >
           <Link
             className="inline-flex min-h-6 items-center text-kumo-subtle hover:text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             to="/templates"
           >
-            Templates
+            {tSending("templatesPageTitle")}
           </Link>
           <span aria-hidden="true" className="text-kumo-subtle">
             /
@@ -2625,14 +2645,14 @@ const StudioTopBar = ({
         </nav>
         <div className="order-3 w-full min-w-0 sm:order-2 sm:w-56 sm:max-w-xs sm:shrink">
           <label className="sr-only" htmlFor="template-name">
-            Name
+            {tSending("templatesEditorNameLabel")}
           </label>
           <Input
-            aria-label="Template name"
+            aria-label={tSending("templatesEditorNamePlaceholder")}
             className="h-9 w-full min-w-0 font-semibold text-kumo-strong max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
             id="template-name"
             onValueChange={onChangeName}
-            placeholder="Template name"
+            placeholder={tSending("templatesEditorNamePlaceholder")}
             value={name}
           />
         </div>
@@ -2653,7 +2673,11 @@ const StudioTopBar = ({
                   aria-hidden="true"
                   className="size-3.5 shrink-0"
                 />
-                <span>{`${lockedRegionCount} locked`}</span>
+                <span>
+                  {tSending("campaignsStudioLockedCount", {
+                    count: lockedRegionCount,
+                  })}
+                </span>
               </span>
             ) : null}
           </div>
@@ -2677,7 +2701,7 @@ const StudioTopBar = ({
                 <span className="hidden md:inline">{commentsLabel}</span>
               </Button>
               <Button
-                aria-label="Share"
+                aria-label={tSending("templatesActionShare")}
                 className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
                 icon={LinkIcon}
                 onClick={onOpenShare}
@@ -2685,19 +2709,21 @@ const StudioTopBar = ({
                 type="button"
                 variant="secondary"
               >
-                <span className="hidden md:inline">Share</span>
+                <span className="hidden md:inline">
+                  {tSending("templatesActionShare")}
+                </span>
               </Button>
             </>
           )}
           <BusyButton
             busy={saving}
-            busyLabel="Saving…"
+            busyLabel={tSending("templatesActionSaving")}
             className="h-9 shrink-0 max-sm:h-11 max-sm:flex-1 max-sm:justify-center max-sm:text-base pointer-coarse:h-11 pointer-coarse:text-base"
             onClick={onSave}
             type="button"
             variant={savedId === null || isDirty ? "primary" : "secondary"}
           >
-            Save
+            {tCommon("save")}
           </BusyButton>
           {savedId === null ? null : (
             <Button
@@ -2708,7 +2734,7 @@ const StudioTopBar = ({
               type="button"
               variant={isDirty ? "secondary" : "primary"}
             >
-              Publish
+              {tSending("templatesActionPublish")}
             </Button>
           )}
           <DropdownMenu>
@@ -2716,7 +2742,10 @@ const StudioTopBar = ({
               className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
               ref={versionsButtonRef}
               render={
-                <button aria-label="More template actions" type="button" />
+                <button
+                  aria-label={tSending("templatesActionMoreTemplate")}
+                  type="button"
+                />
               }
             >
               <DotsThreeIcon
@@ -2740,24 +2769,24 @@ const StudioTopBar = ({
                     icon={LinkIcon}
                     onClick={onOpenShareFromMenu}
                   >
-                    Share proofing link
+                    {tSending("templatesActionShareProofingLink")}
                   </DropdownMenu.Item>
                   <DropdownMenu.Item icon={CopyIcon} onClick={onCopyId}>
-                    Copy template ID
+                    {tSending("templatesActionCopyId")}
                   </DropdownMenu.Item>
                   {onClone === undefined ? null : (
                     <DropdownMenu.Item icon={CopySimpleIcon} onClick={onClone}>
-                      Clone to another organization
+                      {tSending("templatesActionCloneToOrg")}
                     </DropdownMenu.Item>
                   )}
                   <DropdownMenu.Item icon={ClockIcon} onClick={onOpenVersions}>
-                    Versions
+                    {tSending("templatesActionVersions")}
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     href={`/campaigns/new?templateId=${savedId}`}
                     icon={MegaphoneIcon}
                   >
-                    Use in campaign
+                    {tSending("templatesActionUseInCampaign")}
                   </DropdownMenu.Item>
                 </>
               )}
@@ -2765,7 +2794,7 @@ const StudioTopBar = ({
                 icon={GlobeHemisphereWestIcon}
                 onClick={onOpenLanguages}
               >
-                Languages
+                {tSending("templatesActionLanguages")}
               </DropdownMenu.Item>
               <DropdownMenu.Separator />
               <DropdownMenu.LinkItem
@@ -2774,8 +2803,10 @@ const StudioTopBar = ({
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                Read the guide
-                <span className="sr-only"> (opens in a new tab)</span>
+                {tSending("templatesActionReadGuide")}
+                <span className="sr-only">
+                  {tSending("proofingShareOpensNewTabSr")}
+                </span>
               </DropdownMenu.LinkItem>
             </DropdownMenu.Content>
           </DropdownMenu>
@@ -4963,6 +4994,7 @@ export const EditTemplatePage = ({
   readonly organization: Organization;
   readonly templateId: TemplateId;
 }) => {
+  const tSending = useT("sending");
   const query = useTemplate(organization.id, templateId);
   const targetKey = `${organization.id}:${templateId}`;
   const [dirtyKey, setDirtyKey] = useState<string | null>(null);
@@ -5008,7 +5040,7 @@ export const EditTemplatePage = ({
   if (template === undefined && loadingFirstTime(query)) {
     return (
       <PageFrame>
-        <PageAreaLoading label="Template" />
+        <PageAreaLoading label={tSending("templatesEditorRegionLabel")} />
       </PageFrame>
     );
   }
@@ -5016,12 +5048,12 @@ export const EditTemplatePage = ({
   if (template === undefined) {
     return (
       <PageFrame>
-        <h1 className="sr-only">Template</h1>
-        <TableRegion bordered label="Template">
+        <h1 className="sr-only">{tSending("templatesEditorRegionLabel")}</h1>
+        <TableRegion bordered label={tSending("templatesEditorRegionLabel")}>
           <LoadFailed
             onRetry={() => query.refetch()}
             retrying={query.isFetching}
-            title="This template didn’t load"
+            title={tSending("templatesEditorLoadFailedTitle")}
           />
         </TableRegion>
       </PageFrame>
@@ -5031,16 +5063,16 @@ export const EditTemplatePage = ({
   if (template === null) {
     return (
       <PageFrame>
-        <h1 className="sr-only">Template</h1>
-        <TableRegion bordered label="Template">
+        <h1 className="sr-only">{tSending("templatesEditorRegionLabel")}</h1>
+        <TableRegion bordered label={tSending("templatesEditorRegionLabel")}>
           <EmptyState
             actions={
               <LinkButton href="/templates" variant="primary">
-                Back to templates
+                {tSending("templatesActionBackToTemplates")}
               </LinkButton>
             }
-            description="It may have been deleted."
-            title="Template not found"
+            description={tSending("templatesEditorNotFoundDescription")}
+            title={tSending("templatesEditorNotFoundTitle")}
           />
         </TableRegion>
       </PageFrame>

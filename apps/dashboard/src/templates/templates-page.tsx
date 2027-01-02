@@ -19,6 +19,7 @@ import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCappedCount, formatDay } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CopyIcon,
   CopySimpleIcon,
@@ -45,19 +46,18 @@ import type { TemplateSearch } from "./template-search.ts";
 import { TemplateStatusLabel } from "./template-status.tsx";
 import { useDeleteTemplate, useTemplatePage } from "./templates-api.ts";
 
-const DESCRIPTION =
-  "Reusable email designs for campaigns and transactional emails. Publish immutable versions for live transactional sends while editing drafts safely.";
-
-const formatLabel = (format: TemplateFormat) => {
+const formatLabelKey = (format: TemplateFormat) => {
   if (format === "visual") {
-    return "Visual";
+    return "templatesFormatVisual" as const;
   }
 
   if (format === "markdown") {
-    return "Markdown";
+    return "templatesFormatMarkdown" as const;
   }
 
-  return format === "mjml" ? "MJML" : "HTML";
+  return format === "mjml"
+    ? ("templatesFormatMjml" as const)
+    : ("templatesFormatHtml" as const);
 };
 
 const deleteErrorMessage = (error: Error | null) => {
@@ -96,24 +96,33 @@ const TemplateActions = ({
   onDelete,
   template,
 }: TemplateRow) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
     <span className="flex items-center justify-end gap-1.5 max-sm:gap-2">
       <LinkButton
-        aria-label={`Use ${template.name} in campaign`}
+        aria-label={tSending("templatesActionUseInCampaignAria", {
+          name: template.name,
+        })}
         className="max-sm:h-11 max-sm:flex-1 max-sm:justify-center"
         href={`/campaigns/new?templateId=${template.id}`}
         variant="secondary"
       >
-        Use in campaign
+        {tSending("templatesActionUseInCampaign")}
       </LinkButton>
       <DropdownMenu>
         <DropdownMenu.Trigger
           className="mq-press flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 max-sm:bg-kumo-base max-sm:shadow-xs max-sm:ring max-sm:ring-kumo-line"
           ref={menuButton}
           render={
-            <button aria-label={`More for ${template.name}`} type="button" />
+            <button
+              aria-label={tSending("templatesActionMoreFor", {
+                name: template.name,
+              })}
+              type="button"
+            />
           }
         >
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
@@ -123,10 +132,10 @@ const TemplateActions = ({
             href={`/templates/${template.id}`}
             icon={PencilSimpleIcon}
           >
-            Edit
+            {tCommon("edit")}
           </DropdownMenu.Item>
           <DropdownMenu.Item icon={CopyIcon} onClick={() => onCopyId(template)}>
-            Copy template ID
+            {tSending("templatesActionCopyId")}
           </DropdownMenu.Item>
           {onClone === undefined ? null : (
             <DropdownMenu.Item
@@ -137,7 +146,7 @@ const TemplateActions = ({
                 }
               }}
             >
-              Clone to another organization
+              {tSending("templatesActionCloneToOrg")}
             </DropdownMenu.Item>
           )}
           <DropdownMenu.Separator />
@@ -150,12 +159,45 @@ const TemplateActions = ({
             }}
             variant="danger"
           >
-            Delete
+            {tCommon("delete")}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu>
     </span>
   );
+};
+
+const TemplateFormatChip = ({
+  format,
+}: {
+  readonly format: TemplateFormat;
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <SquareChip className="shrink-0">
+      {tSending(formatLabelKey(format))}
+    </SquareChip>
+  );
+};
+
+const TemplateColHeader = ({
+  messageKey,
+}: {
+  readonly messageKey:
+    | "templatesColStatus"
+    | "templatesColTemplate"
+    | "templatesColUpdated";
+}) => {
+  const tSending = useT("sending");
+
+  return <>{tSending(messageKey)}</>;
+};
+
+const TemplateActionsHeader = () => {
+  const tSending = useT("sending");
+
+  return <span className="sr-only">{tSending("templatesColActions")}</span>;
 };
 
 const COLUMNS = helper.columns([
@@ -178,9 +220,7 @@ const COLUMNS = helper.columns([
             {template.name}
           </Link>
           <div className="flex min-w-0 items-center gap-2">
-            <SquareChip className="shrink-0">
-              {formatLabel(template.format)}
-            </SquareChip>
+            <TemplateFormatChip format={template.format} />
             {subject === null ? null : (
               <span
                 className="min-w-0 truncate text-sm text-kumo-subtle"
@@ -193,14 +233,14 @@ const COLUMNS = helper.columns([
         </div>
       );
     },
-    header: "Template",
+    header: () => <TemplateColHeader messageKey="templatesColTemplate" />,
     id: "name",
   }),
   helper.accessor((row) => row.template.publishedVersionNumber, {
     cell: ({ row }) => (
       <TemplateStatusLabel compact template={row.original.template} />
     ),
-    header: "Status",
+    header: () => <TemplateColHeader messageKey="templatesColStatus" />,
     id: "status",
   }),
   helper.accessor((row) => row.template.updatedAt, {
@@ -209,12 +249,12 @@ const COLUMNS = helper.columns([
         {formatDay(getValue())}
       </span>
     ),
-    header: "Updated",
+    header: () => <TemplateColHeader messageKey="templatesColUpdated" />,
     id: "updated",
   }),
   helper.display({
     cell: ({ row }) => <TemplateActions {...row.original} />,
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <TemplateActionsHeader />,
     id: "actions",
   }),
 ]);
@@ -234,6 +274,8 @@ const AREAS = {
 } satisfies Record<string, StackedArea>;
 
 const TemplatesTable = ({ rows }: { rows: readonly TemplateRow[] }) => {
+  const tSending = useT("sending");
+
   const table = useTable({
     columns: COLUMNS,
     data: rows,
@@ -245,7 +287,7 @@ const TemplatesTable = ({ rows }: { rows: readonly TemplateRow[] }) => {
     <DataTable
       areas={AREAS}
       columnClassNames={COLUMN_CLASSES}
-      label="Templates"
+      label={tSending("templatesPageTitle")}
       table={table}
     />
   );
@@ -268,6 +310,7 @@ const DeleteTemplateDialog = ({
   readonly organization: Organization;
   readonly template: TemplateSummary | null;
 }) => {
+  const tSending = useT("sending");
   const remove = useDeleteTemplate(organization.id);
   const formId = useId();
 
@@ -288,18 +331,20 @@ const DeleteTemplateDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Delete template"
+      actionLabel={tSending("templatesActionDeleteTemplate")}
       busy={remove.isPending}
-      description="Campaigns already created from this template keep their own copy of the content and won’t be affected."
+      description={tSending("templatesDeleteDialogDescription")}
       destructive
-      dismissLabel="Keep template"
+      dismissLabel={tSending("templatesActionKeepTemplate")}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
       title={
-        template === null ? "Delete template" : `Delete “${template.name}”?`
+        template === null
+          ? tSending("templatesActionDeleteTemplate")
+          : tSending("templatesDeleteDialogTitleNamed", { name: template.name })
       }
     >
       <form
@@ -331,6 +376,7 @@ export const TemplatesPage = ({
   readonly organization: Organization;
   readonly search: TemplateSearch;
 }) => {
+  const tSending = useT("sending");
   const page = useTemplatePage(organization.id, oneCursor(search));
   const navigate = useNavigate();
   const toast = useConfirmationToast();
@@ -380,14 +426,16 @@ export const TemplatesPage = ({
 
     const statusLabel =
       template.publishedVersionNumber === null
-        ? "Draft"
-        : `Published v${template.publishedVersionNumber}`;
+        ? tSending("templatesStatusDraft")
+        : tSending("templatesStatusPublishedVersion", {
+            version: template.publishedVersionNumber,
+          });
 
     setCloning({
       id: template.id,
       kind: "template",
       name: template.name,
-      subtitle: `${formatLabel(template.format)} template · ${statusLabel}`,
+      subtitle: `${tSending(formatLabelKey(template.format))} template · ${statusLabel}`,
     });
     cloneDialog.setOpen(true);
   };
@@ -397,7 +445,7 @@ export const TemplatesPage = ({
       if (navigator.clipboard === undefined) {
         toast.add({
           description: "Your browser blocked clipboard access.",
-          title: "Couldn’t copy template ID",
+          title: tSending("templatesCopyIdFailedTitle"),
         });
 
         return;
@@ -405,11 +453,11 @@ export const TemplatesPage = ({
 
       try {
         await navigator.clipboard.writeText(template.id);
-        toast.add({ title: "Copied template ID." });
+        toast.add({ title: tSending("templatesCopiedIdToast") });
       } catch {
         toast.add({
           description: "Your browser blocked clipboard access.",
-          title: "Couldn’t copy template ID",
+          title: tSending("templatesCopyIdFailedTitle"),
         });
       }
     };
@@ -418,7 +466,7 @@ export const TemplatesPage = ({
   };
 
   if (isFirstLoad) {
-    return <PageAreaLoading label="Loading templates" />;
+    return <PageAreaLoading label={tSending("templatesLoadingLabel")} />;
   }
 
   const failed = failedWithoutRealData(page);
@@ -441,7 +489,7 @@ export const TemplatesPage = ({
       ref={importTemplateRef}
       variant="secondary"
     >
-      Import HTML / MJML
+      {tSending("templatesActionImportHtmlMjml")}
     </Button>
   );
 
@@ -451,13 +499,13 @@ export const TemplatesPage = ({
       ref={browseStartersRef}
       variant="secondary"
     >
-      Browse starters
+      {tSending("templatesActionBrowseStarters")}
     </Button>
   );
 
   const newButton = (
     <LinkButton href="/templates/new" icon={PlusIcon} variant="primary">
-      New template
+      {tSending("templatesActionNew")}
     </LinkButton>
   );
 
@@ -465,17 +513,17 @@ export const TemplatesPage = ({
 
   if (failed || page.data === undefined) {
     body = (
-      <TableRegion bordered label="Templates">
+      <TableRegion bordered label={tSending("templatesPageTitle")}>
         <LoadFailed
           onRetry={() => page.refetch()}
           retrying={page.isFetching}
-          title="Your templates didn’t load"
+          title={tSending("templatesLoadFailedTitle")}
         />
       </TableRegion>
     );
   } else if (page.data.templates.length === 0) {
     body = (
-      <TableRegion bordered label="Templates">
+      <TableRegion bordered label={tSending("templatesPageTitle")}>
         <EmptyState
           actions={
             <>
@@ -484,8 +532,8 @@ export const TemplatesPage = ({
               {importButton}
             </>
           }
-          description="Design reusable emails in the visual Mailquilt editor, MJML, or raw HTML. Creating a campaign from a template copies its content so later edits never touch past campaigns."
-          title="No templates yet"
+          description={tSending("templatesEmptyDescription")}
+          title={tSending("templatesEmptyTitle")}
         />
       </TableRegion>
     );
@@ -497,7 +545,7 @@ export const TemplatesPage = ({
         footer={
           page.data.previous === null && page.data.next === null ? undefined : (
             <CursorPager
-              label="Templates"
+              label={tSending("templatesPageTitle")}
               loading={page.isPlaceholderData && page.isFetching}
               next={page.data.next}
               onPage={onSearch}
@@ -509,7 +557,7 @@ export const TemplatesPage = ({
             />
           )
         }
-        label="Templates"
+        label={tSending("templatesPageTitle")}
       >
         <TemplatesTable rows={rows} />
       </TableRegion>
@@ -528,8 +576,8 @@ export const TemplatesPage = ({
             </>
           )
         }
-        description={DESCRIPTION}
-        title="Templates"
+        description={tSending("templatesPageDescription")}
+        title={tSending("templatesPageTitle")}
         titleDetail={
           count === undefined || count === 0
             ? undefined

@@ -1,6 +1,7 @@
 import type { TemplateSummary } from "@repo/domain";
 
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 
 type TemplateVersionState = Pick<
   TemplateSummary,
@@ -20,6 +21,8 @@ export const TemplateStatusLabel = ({
   readonly template: TemplateVersionState;
   readonly unified?: boolean;
 }) => {
+  const tSending = useT("sending");
+
   if (
     template.publishedVersionId === null ||
     template.publishedVersionNumber === null
@@ -27,7 +30,7 @@ export const TemplateStatusLabel = ({
     return (
       <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle">
         <QuiltStatusBlock tone="slot" />
-        <span>Draft</span>
+        <span>{tSending("templatesStatusDraft")}</span>
       </span>
     );
   }
@@ -37,7 +40,11 @@ export const TemplateStatusLabel = ({
       return (
         <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle tabular-nums">
           <QuiltStatusBlock tone="warn" />
-          <span>{`v${template.publishedVersionNumber}, unpublished changes`}</span>
+          <span>
+            {tSending("templatesStatusVersionUnpublished", {
+              version: template.publishedVersionNumber,
+            })}
+          </span>
         </span>
       );
     }
@@ -45,7 +52,11 @@ export const TemplateStatusLabel = ({
     return (
       <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle tabular-nums">
         <QuiltStatusBlock tone="ink" />
-        <span>{`Published v${template.publishedVersionNumber}`}</span>
+        <span>
+          {tSending("templatesStatusPublishedVersion", {
+            version: template.publishedVersionNumber,
+          })}
+        </span>
       </span>
     );
   }
@@ -54,11 +65,15 @@ export const TemplateStatusLabel = ({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-kumo-strong tabular-nums">
         <QuiltStatusBlock tone="ink" />
-        <span>{`Published v${template.publishedVersionNumber}`}</span>
+        <span>
+          {tSending("templatesStatusPublishedVersion", {
+            version: template.publishedVersionNumber,
+          })}
+        </span>
       </span>
       {template.hasUnpublishedChanges ? (
         <SquareChip className={compact ? "text-xs" : undefined} tone="warn">
-          Unpublished changes
+          {tSending("templatesStatusUnpublishedChanges")}
         </SquareChip>
       ) : null}
     </span>

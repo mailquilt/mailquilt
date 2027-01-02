@@ -72,6 +72,7 @@ import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   LocaleSwitcher,
   parseRecipientLocaleOption,
@@ -165,18 +166,6 @@ import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 
 const EMPTY_DOMAINS: readonly SendingDomain[] = [];
 const AUTOSAVE_DEBOUNCE_MS = 1200;
-
-const FORMAT_TABS = [
-  { label: "Visual", value: "visual" },
-  { label: "Markdown", value: "markdown" },
-  { label: "HTML", value: "html" },
-];
-
-const FORMAT_LABELS: Record<CampaignFormat, string> = {
-  html: "HTML",
-  markdown: "Markdown",
-  visual: "Visual",
-};
 
 const STUDIO_EDITOR_STRINGS: MailquiltStrings = {
   "check.ready": "Ready to send",
@@ -913,10 +902,13 @@ const StudioStatusText = ({
   readonly onRetry: () => void;
   readonly saveState: SaveState;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+
   if (saveState.kind === "saving") {
     return (
       <span aria-live="polite" className="text-xs text-kumo-subtle">
-        Saving…
+        {tSending("templatesActionSaving")}
       </span>
     );
   }
@@ -924,13 +916,13 @@ const StudioStatusText = ({
   if (saveState.kind === "error") {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-kumo-danger">
-        <span>Save failed</span>
+        <span>{tSending("campaignsStudioSaveFailed")}</span>
         <button
           className="cursor-pointer font-medium underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={onRetry}
           type="button"
         >
-          Retry
+          {tCommon("retry")}
         </button>
       </span>
     );
@@ -939,7 +931,7 @@ const StudioStatusText = ({
   if (saveState.kind === "conflict") {
     return (
       <span className="text-xs font-medium text-(--mq-warning-text)">
-        Out of date
+        {tSending("campaignsStudioSaveConflict")}
       </span>
     );
   }
@@ -947,22 +939,30 @@ const StudioStatusText = ({
   if (saveState.kind === "locked") {
     return (
       <span className="text-xs font-medium text-kumo-danger">
-        Locked regions changed
+        {tSending("campaignsStudioSaveLocked")}
       </span>
     );
   }
 
   if (!hasSavedCampaign) {
-    return <span className="text-xs text-kumo-subtle">Not saved yet</span>;
+    return (
+      <span className="text-xs text-kumo-subtle">
+        {tSending("campaignsStudioSaveNotSavedYet")}
+      </span>
+    );
   }
 
   if (isDirty) {
-    return <span className="text-xs text-kumo-subtle">Unsaved changes</span>;
+    return (
+      <span className="text-xs text-kumo-subtle">
+        {tSending("campaignsStudioSaveUnsaved")}
+      </span>
+    );
   }
 
   return (
     <span aria-live="polite" className="text-xs text-kumo-subtle">
-      Saved
+      {tSending("campaignsStudioSaveSaved")}
     </span>
   );
 };
@@ -991,68 +991,81 @@ const StudioMoreMenu = ({
   readonly openCommentsCount: number;
   readonly triggerClassName: string;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
-}) => (
-  <DropdownMenu>
-    <DropdownMenu.Trigger
-      className={triggerClassName}
-      ref={triggerRef}
-      render={<button aria-label="More campaign actions" type="button" />}
-    >
-      <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
-      {hasSavedCampaign ? (
-        <DropdownMenu.Item
-          className="sm:hidden"
-          icon={ChatCircleIcon}
-          onClick={onOpenComments}
-        >
-          {openCommentsCount > 0
-            ? `Comments (${openCommentsCount})`
-            : "Comments"}
-        </DropdownMenu.Item>
-      ) : null}
-      {hasSavedCampaign ? (
-        <DropdownMenu.Item
-          className="sm:hidden"
-          icon={LinkIcon}
-          onClick={onOpenShare}
-        >
-          Share proofing link
-        </DropdownMenu.Item>
-      ) : null}
-      <DropdownMenu.Item icon={LayoutIcon} onClick={onStartFromTemplate}>
-        Start from template
-      </DropdownMenu.Item>
-      {hasSavedCampaign ? (
-        <DropdownMenu.Item icon={PaperPlaneTiltIcon} onClick={onSendTest}>
-          Send test
-        </DropdownMenu.Item>
-      ) : null}
-      {hasSavedCampaign ? (
-        <DropdownMenu.Item
-          disabled={duplicating}
-          icon={CopyIcon}
-          onClick={onDuplicate}
-        >
-          {duplicating ? "Duplicating…" : "Duplicate"}
-        </DropdownMenu.Item>
-      ) : null}
-      {hasSavedCampaign ? (
-        <>
-          <DropdownMenu.Separator />
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <DropdownMenu>
+      <DropdownMenu.Trigger
+        className={triggerClassName}
+        ref={triggerRef}
+        render={
+          <button
+            aria-label={tSending("campaignsStudioMoreActionsAria")}
+            type="button"
+          />
+        }
+      >
+        <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
+        {hasSavedCampaign ? (
           <DropdownMenu.Item
-            icon={TrashIcon}
-            onClick={onDelete}
-            variant="danger"
+            className="sm:hidden"
+            icon={ChatCircleIcon}
+            onClick={onOpenComments}
           >
-            Delete draft
+            {openCommentsCount > 0
+              ? tSending("campaignsStudioCommentsCount", {
+                  count: openCommentsCount,
+                })
+              : tSending("campaignsStudioComments")}
           </DropdownMenu.Item>
-        </>
-      ) : null}
-    </DropdownMenu.Content>
-  </DropdownMenu>
-);
+        ) : null}
+        {hasSavedCampaign ? (
+          <DropdownMenu.Item
+            className="sm:hidden"
+            icon={LinkIcon}
+            onClick={onOpenShare}
+          >
+            {tSending("campaignsStudioShareProofingLink")}
+          </DropdownMenu.Item>
+        ) : null}
+        <DropdownMenu.Item icon={LayoutIcon} onClick={onStartFromTemplate}>
+          {tSending("campaignsStudioStartFromTemplate")}
+        </DropdownMenu.Item>
+        {hasSavedCampaign ? (
+          <DropdownMenu.Item icon={PaperPlaneTiltIcon} onClick={onSendTest}>
+            {tSending("campaignsActionSendTest")}
+          </DropdownMenu.Item>
+        ) : null}
+        {hasSavedCampaign ? (
+          <DropdownMenu.Item
+            disabled={duplicating}
+            icon={CopyIcon}
+            onClick={onDuplicate}
+          >
+            {duplicating
+              ? tSending("campaignsActionDuplicating")
+              : tSending("campaignsActionDuplicate")}
+          </DropdownMenu.Item>
+        ) : null}
+        {hasSavedCampaign ? (
+          <>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              icon={TrashIcon}
+              onClick={onDelete}
+              variant="danger"
+            >
+              {tSending("campaignsActionDeleteDraft")}
+            </DropdownMenu.Item>
+          </>
+        ) : null}
+      </DropdownMenu.Content>
+    </DropdownMenu>
+  );
+};
 
 const StudioTopBar = ({
   activeLocale,
@@ -1118,175 +1131,209 @@ const StudioTopBar = ({
   readonly shareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly trackClicks: boolean;
   readonly trackOpens: boolean;
-}) => (
-  <header className="sticky top-0 z-20 shrink-0 border-b border-kumo-hairline bg-kumo-base">
-    <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 max-sm:px-4 max-sm:py-3 sm:flex-nowrap">
-      <div className="order-1 flex min-w-0 items-center gap-2.5 max-sm:gap-2">
-        <Link
-          className="inline-flex min-h-6 items-center text-sm text-kumo-subtle hover:text-kumo-strong focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
-          to="/campaigns"
-        >
-          Campaigns
-        </Link>
-        <span aria-hidden="true" className="text-sm text-kumo-subtle/60">
-          /
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-kumo-strong">
-          <CampaignBlock status="draft" />
-          <span>Draft</span>
-        </span>
-        {lockedRegionCount > 0 ? (
-          <>
-            <span aria-hidden="true" className="h-3.5 w-px bg-kumo-hairline" />
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-subtle tabular-nums">
-              <LockSimpleIcon
+}) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+
+  const formatLabels: Record<CampaignFormat, string> = {
+    html: tSending("campaignsStudioFormatHtml"),
+    markdown: tSending("campaignsStudioFormatMarkdown"),
+    visual: tSending("campaignsStudioFormatVisual"),
+  };
+
+  const formatTabs = [
+    { label: formatLabels.visual, value: "visual" },
+    { label: formatLabels.markdown, value: "markdown" },
+    { label: formatLabels.html, value: "html" },
+  ];
+
+  return (
+    <header className="sticky top-0 z-20 shrink-0 border-b border-kumo-hairline bg-kumo-base">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 max-sm:px-4 max-sm:py-3 sm:flex-nowrap">
+        <div className="order-1 flex min-w-0 items-center gap-2.5 max-sm:gap-2">
+          <Link
+            className="inline-flex min-h-6 items-center text-sm text-kumo-subtle hover:text-kumo-strong focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            to="/campaigns"
+          >
+            {tSending("campaignsPageTitle")}
+          </Link>
+          <span aria-hidden="true" className="text-sm text-kumo-subtle/60">
+            /
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-kumo-strong">
+            <CampaignBlock status="draft" />
+            <span>{tSending("campaignsStatusDraft")}</span>
+          </span>
+          {lockedRegionCount > 0 ? (
+            <>
+              <span
                 aria-hidden="true"
-                className="size-3.5 shrink-0"
+                className="h-3.5 w-px bg-kumo-hairline"
               />
-              <span>{`${lockedRegionCount} locked`}</span>
-            </span>
-          </>
-        ) : null}
-        <StudioStatusText
-          hasSavedCampaign={hasSavedCampaign}
-          isDirty={isDirty}
-          onRetry={onRetrySave}
-          saveState={saveState}
-        />
-      </div>
-
-      <div className="order-2 ml-auto flex shrink-0 items-center">
-        <StudioEmailClipMeter
-          html={effectiveHtml}
-          locale={activeLocale}
-          organization={organization}
-          preheader={preheader.trim() === "" ? null : preheader.trim()}
-          publicPagesOrigin={publicPagesOrigin}
-          trackClicks={trackClicks}
-          trackOpens={trackOpens}
-        />
-      </div>
-
-      <div className="order-3 flex shrink-0 items-center gap-2 max-sm:w-full max-sm:gap-1.5">
-        <div className="-m-px hidden p-px sm:block">
-          <Tabs
-            onValueChange={(value) => {
-              if (
-                value === "visual" ||
-                value === "markdown" ||
-                value === "html"
-              ) {
-                onChangeFormat(value);
-              }
-            }}
-            tabs={FORMAT_TABS}
-            value={format}
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kumo-subtle tabular-nums">
+                <LockSimpleIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span>
+                  {tSending("campaignsStudioLockedCount", {
+                    count: lockedRegionCount,
+                  })}
+                </span>
+              </span>
+            </>
+          ) : null}
+          <StudioStatusText
+            hasSavedCampaign={hasSavedCampaign}
+            isDirty={isDirty}
+            onRetry={onRetrySave}
+            saveState={saveState}
           />
         </div>
 
-        <div className="shrink-0 sm:hidden">
-          <LabeledSelect
-            aria-label="Editor format"
-            items={FORMAT_LABELS}
-            onValueChange={(value) => {
-              if (
-                value === "visual" ||
-                value === "markdown" ||
-                value === "html"
-              ) {
-                onChangeFormat(value);
-              }
-            }}
-            touchTall
-            value={format}
-          >
-            <LabeledSelect.Option value="visual">Visual</LabeledSelect.Option>
-            <LabeledSelect.Option value="markdown">
-              Markdown
-            </LabeledSelect.Option>
-            <LabeledSelect.Option value="html">HTML</LabeledSelect.Option>
-          </LabeledSelect>
+        <div className="order-2 ml-auto flex shrink-0 items-center">
+          <StudioEmailClipMeter
+            html={effectiveHtml}
+            locale={activeLocale}
+            organization={organization}
+            preheader={preheader.trim() === "" ? null : preheader.trim()}
+            publicPagesOrigin={publicPagesOrigin}
+            trackClicks={trackClicks}
+            trackOpens={trackOpens}
+          />
         </div>
 
-        {hasSavedCampaign ? (
-          <>
-            <Button
-              aria-expanded={commentsOpen}
-              aria-haspopup="dialog"
-              aria-label={
-                openCommentsCount > 0
-                  ? `Comments (${openCommentsCount} open)`
-                  : "Comments"
-              }
-              className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
-              icon={ChatCircleIcon}
-              onClick={onOpenComments}
-              ref={commentsButtonRef}
-              type="button"
-              variant="secondary"
+        <div className="order-3 flex shrink-0 items-center gap-2 max-sm:w-full max-sm:gap-1.5">
+          <div className="-m-px hidden p-px sm:block">
+            <Tabs
+              onValueChange={(value) => {
+                if (
+                  value === "visual" ||
+                  value === "markdown" ||
+                  value === "html"
+                ) {
+                  onChangeFormat(value);
+                }
+              }}
+              tabs={formatTabs}
+              value={format}
+            />
+          </div>
+
+          <div className="shrink-0 sm:hidden">
+            <LabeledSelect
+              aria-label={tSending("campaignsStudioEditorFormatAria")}
+              items={formatLabels}
+              onValueChange={(value) => {
+                if (
+                  value === "visual" ||
+                  value === "markdown" ||
+                  value === "html"
+                ) {
+                  onChangeFormat(value);
+                }
+              }}
+              touchTall
+              value={format}
             >
-              <span className="hidden md:inline">
-                {openCommentsCount > 0
-                  ? `Comments (${openCommentsCount})`
-                  : "Comments"}
-              </span>
-            </Button>
+              <LabeledSelect.Option value="visual">
+                {formatLabels.visual}
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="markdown">
+                {formatLabels.markdown}
+              </LabeledSelect.Option>
+              <LabeledSelect.Option value="html">
+                {formatLabels.html}
+              </LabeledSelect.Option>
+            </LabeledSelect>
+          </div>
 
-            <Button
-              aria-label="Share"
-              className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
-              icon={LinkIcon}
-              onClick={onOpenShare}
-              ref={shareButtonRef}
-              type="button"
-              variant="secondary"
-            >
-              <span className="hidden md:inline">Share</span>
-            </Button>
-          </>
-        ) : null}
+          {hasSavedCampaign ? (
+            <>
+              <Button
+                aria-expanded={commentsOpen}
+                aria-haspopup="dialog"
+                aria-label={
+                  openCommentsCount > 0
+                    ? tSending("campaignsStudioCommentsOpenAria", {
+                        count: openCommentsCount,
+                      })
+                    : tSending("campaignsStudioComments")
+                }
+                className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
+                icon={ChatCircleIcon}
+                onClick={onOpenComments}
+                ref={commentsButtonRef}
+                type="button"
+                variant="secondary"
+              >
+                <span className="hidden md:inline">
+                  {openCommentsCount > 0
+                    ? tSending("campaignsStudioCommentsCount", {
+                        count: openCommentsCount,
+                      })
+                    : tSending("campaignsStudioComments")}
+                </span>
+              </Button>
 
-        <Button
-          aria-label="Settings"
-          className="h-9 shrink-0 whitespace-nowrap max-sm:size-11 max-sm:justify-center max-sm:px-0 pointer-coarse:h-11"
-          icon={GearSixIcon}
-          onClick={onOpenSettings}
-          ref={settingsButtonRef}
-          type="button"
-          variant="secondary"
-        >
-          <span className="hidden sm:inline">Settings</span>
-        </Button>
+              <Button
+                aria-label={tSending("campaignsActionShare")}
+                className="hidden h-9 shrink-0 whitespace-nowrap sm:inline-flex pointer-coarse:h-11"
+                icon={LinkIcon}
+                onClick={onOpenShare}
+                ref={shareButtonRef}
+                type="button"
+                variant="secondary"
+              >
+                <span className="hidden md:inline">
+                  {tSending("campaignsActionShare")}
+                </span>
+              </Button>
+            </>
+          ) : null}
 
-        <BusyButton
-          busy={savingReview}
-          busyLabel="Saving draft…"
-          className="h-9 shrink-0 whitespace-nowrap max-sm:h-11 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-center max-sm:px-2.5 max-sm:text-base pointer-coarse:h-11"
-          onClick={onOpenReview}
-          ref={reviewButtonRef}
-          type="button"
-          variant="primary"
-        >
-          Review &amp; send
-        </BusyButton>
+          <Button
+            aria-label={tCommon("settings")}
+            className="h-9 shrink-0 whitespace-nowrap max-sm:size-11 max-sm:justify-center max-sm:px-0 pointer-coarse:h-11"
+            icon={GearSixIcon}
+            onClick={onOpenSettings}
+            ref={settingsButtonRef}
+            type="button"
+            variant="secondary"
+          >
+            <span className="hidden sm:inline">{tCommon("settings")}</span>
+          </Button>
 
-        <StudioMoreMenu
-          duplicating={duplicating}
-          hasSavedCampaign={hasSavedCampaign}
-          onDelete={onDelete}
-          onDuplicate={onDuplicate}
-          onOpenComments={onOpenComments}
-          onOpenShare={onOpenShare}
-          onSendTest={onSendTest}
-          onStartFromTemplate={onStartFromTemplate}
-          openCommentsCount={openCommentsCount}
-          triggerClassName="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
-          triggerRef={moreButtonRef}
-        />
+          <BusyButton
+            busy={savingReview}
+            busyLabel={tSending("campaignsStudioSavingDraft")}
+            className="h-9 shrink-0 whitespace-nowrap max-sm:h-11 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-center max-sm:px-2.5 max-sm:text-base pointer-coarse:h-11"
+            onClick={onOpenReview}
+            ref={reviewButtonRef}
+            type="button"
+            variant="primary"
+          >
+            {tSending("campaignsStudioReviewAndSend")}
+          </BusyButton>
+
+          <StudioMoreMenu
+            duplicating={duplicating}
+            hasSavedCampaign={hasSavedCampaign}
+            onDelete={onDelete}
+            onDuplicate={onDuplicate}
+            onOpenComments={onOpenComments}
+            onOpenShare={onOpenShare}
+            onSendTest={onSendTest}
+            onStartFromTemplate={onStartFromTemplate}
+            openCommentsCount={openCommentsCount}
+            triggerClassName="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:size-11 pointer-coarse:size-11"
+            triggerRef={moreButtonRef}
+          />
+        </div>
       </div>
-    </div>
-  </header>
-);
+    </header>
+  );
+};
 
 const VariantKeycap = ({
   label,
@@ -1318,6 +1365,7 @@ const AbContentVariantBar = ({
   readonly variantCount: number;
   readonly winningMetric: AbTestWinningMetric;
 }) => {
+  const tSending = useT("sending");
   const perVariantPct = Math.round(samplePercent / variantCount);
   const holdoutPct = 100 - samplePercent;
 
@@ -1341,8 +1389,8 @@ const AbContentVariantBar = ({
           }
         }}
         tabs={[
-          { label: "Variant A", value: "A" },
-          { label: "Variant B", value: "B" },
+          { label: tSending("campaignsStudioVariantA"), value: "A" },
+          { label: tSending("campaignsStudioVariantB"), value: "B" },
         ]}
         value={activeVariant}
       />

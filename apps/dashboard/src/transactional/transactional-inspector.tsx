@@ -26,6 +26,7 @@ import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CalendarIcon,
   CaretDownIcon,
@@ -66,20 +67,6 @@ const resolveFinalFocus = (target: HTMLElement | null) =>
   isReachableFocusTarget(target)
     ? target
     : document.querySelector<HTMLElement>("#main");
-
-/** Display labels for transactional delivery statuses. */
-export const TRANSACTIONAL_STATUS_LABELS: Record<
-  TransactionalMessageStatus,
-  string
-> = {
-  cancelled: "Cancelled",
-  failed: "Failed",
-  queued: "Queued",
-  sandbox: "Sandbox",
-  scheduled: "Scheduled",
-  sending: "Sending",
-  sent: "Sent",
-};
 
 const TransactionalStatusBlock = ({
   status,
@@ -133,23 +120,37 @@ const formatRetentionSummary = (days: number) =>
     ? "0 days (immediate redact-on-delivery)"
     : `${days} ${days === 1 ? "day" : "days"}`;
 
+const TRANSACTIONAL_STATUS_KEYS = {
+  cancelled: "transactionalStatusCancelled",
+  failed: "transactionalStatusFailed",
+  queued: "transactionalStatusQueued",
+  sandbox: "transactionalStatusSandbox",
+  scheduled: "transactionalStatusScheduled",
+  sending: "transactionalStatusSending",
+  sent: "transactionalStatusSent",
+} as const satisfies Record<TransactionalMessageStatus, string>;
+
 /** Mailquilt 12x12 quilt block status indicator paired with the delivery status label. */
 export const TransactionalStatusLabel = ({
   status,
 }: {
   readonly status: TransactionalMessageStatus;
-}) => (
-  <span
-    className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${
-      status === "queued" || status === "cancelled" || status === "sandbox"
-        ? "text-kumo-subtle"
-        : "text-kumo-strong"
-    }`}
-  >
-    <TransactionalStatusBlock status={status} />
-    <span>{TRANSACTIONAL_STATUS_LABELS[status]}</span>
-  </span>
-);
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${
+        status === "queued" || status === "cancelled" || status === "sandbox"
+          ? "text-kumo-subtle"
+          : "text-kumo-strong"
+      }`}
+    >
+      <TransactionalStatusBlock status={status} />
+      <span>{tSending(TRANSACTIONAL_STATUS_KEYS[status])}</span>
+    </span>
+  );
+};
 
 const FAILURE_TITLES: Record<SendFailureReason, string> = {
   auth: "Provider authentication failed",
@@ -261,21 +262,28 @@ const FailureBanner = ({
   );
 };
 
-const SandboxNotice = () => (
-  <div className="mb-4 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5 text-sm text-kumo-default">
-    <p className="font-medium text-kumo-strong">Sandbox dry-run</p>
-    <p className="mt-0.5 text-kumo-subtle">
-      Validated without sending through a provider or counting toward send
-      volume.
-    </p>
-  </div>
-);
+const SandboxNotice = () => {
+  const tSending = useT("sending");
+
+  return (
+    <div className="mb-4 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5 text-sm text-kumo-default">
+      <p className="font-medium text-kumo-strong">
+        {tSending("transactionalInspectorSandboxTitle")}
+      </p>
+      <p className="mt-0.5 text-kumo-subtle">
+        {tSending("transactionalInspectorSandboxDescription")}
+      </p>
+    </div>
+  );
+};
 
 const BodyRedactedNotice = ({
   message,
 }: {
   readonly message: TransactionalMessage;
 }) => {
+  const tSending = useT("sending");
+
   if (message.bodyRedactedAt === null) {
     return null;
   }
@@ -287,7 +295,9 @@ const BodyRedactedNotice = ({
         className="mt-0.5 size-4 shrink-0 text-kumo-subtle"
       />
       <div className="min-w-0">
-        <p className="font-medium text-kumo-strong">Body redacted</p>
+        <p className="font-medium text-kumo-strong">
+          {tSending("transactionalInspectorBodyRedactedTitle")}
+        </p>
         <p className="mt-0.5 text-kumo-subtle">
           Rendered HTML, plain text, and attachments were cleared on{" "}
           {formatDateTime(message.bodyRedactedAt)}.

@@ -17,6 +17,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
   currentCalendarDayInTimeZone,
@@ -87,9 +88,13 @@ const formatSignedPercent = (ratio: number) => {
   return ratio > 0 ? `+${pct}%` : `${pct}%`;
 };
 
-const formatSentDate = (sentAt: DateTime.Utc | null, timeZone: string) =>
+const formatSentDate = (
+  sentAt: DateTime.Utc | null,
+  timeZone: string,
+  notSentLabel: string
+) =>
   sentAt === null
-    ? "Not sent"
+    ? notSentLabel
     : new Intl.DateTimeFormat(undefined, {
         dateStyle: "medium",
         timeZone,
@@ -154,6 +159,7 @@ const EmptyQuiltMark = () => (
 );
 
 const KpiStrip = ({ analytics }: { readonly analytics: GrowthAnalytics }) => {
+  const tSending = useT("sending");
   const { summary } = analytics;
 
   const totalChurn =
@@ -164,56 +170,65 @@ const KpiStrip = ({ analytics }: { readonly analytics: GrowthAnalytics }) => {
 
   return (
     <section
-      aria-label="Growth and engagement summary"
+      aria-label={tSending("analyticsKpiSectionAria")}
       className="grid grid-cols-2 gap-x-6 gap-y-5 border-y border-kumo-hairline py-5 lg:grid-cols-4"
     >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs font-medium text-kumo-subtle">
-          Active subscribed
+          {tSending("analyticsKpiActiveSubscribed")}
         </span>
         <span className="font-display text-2xl font-semibold text-kumo-strong tabular-nums">
           {formatCount(summary.activeSubscribedContacts)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatSignedPercent(summary.growthRate)} over {analytics.windowDays}d
+          {tSending("analyticsKpiGrowthRateOverDays", {
+            days: analytics.windowDays,
+            rate: formatSignedPercent(summary.growthRate),
+          })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs font-medium text-kumo-subtle">
-          Net subscriber growth
+          {tSending("analyticsKpiNetGrowth")}
         </span>
         <span className="font-display text-2xl font-semibold text-kumo-strong tabular-nums">
           {formatSignedCount(summary.netDelta)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          +{formatCount(summary.newContacts)} new, {formatCount(totalChurn)}{" "}
-          lost
+          {tSending("analyticsKpiNewAndLost", {
+            lostCount: formatCount(totalChurn),
+            newCount: formatCount(summary.newContacts),
+          })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs font-medium text-kumo-subtle">
-          Verified human CTR
+          {tSending("analyticsKpiVerifiedHumanCtr")}
         </span>
         <span className="font-display text-2xl font-semibold text-kumo-strong tabular-nums">
           {formatPercent(summary.verifiedHumanCtr)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatCount(summary.totalHumanClicked)} human,{" "}
-          {formatCount(summary.totalBotClicked)} bot/NHI filtered
+          {tSending("analyticsKpiHumanBotSummary", {
+            bot: formatCount(summary.totalBotClicked),
+            human: formatCount(summary.totalHumanClicked),
+          })}
         </span>
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-xs font-medium text-kumo-subtle">
-          Sends & opens
+          {tSending("analyticsKpiSendsAndOpens")}
         </span>
         <span className="font-display text-2xl font-semibold text-kumo-strong tabular-nums">
           {formatCount(summary.totalSent)}
         </span>
         <span className="text-xs text-kumo-subtle tabular-nums">
-          {formatCount(summary.totalOpened)} opens recorded
+          {tSending("analyticsKpiOpensRecorded", {
+            count: formatCount(summary.totalOpened),
+          })}
         </span>
       </div>
     </section>
@@ -231,6 +246,7 @@ const SubscriberGrowthChart = ({
   readonly timeZoneShort: string;
   readonly windowDays: number;
 }) => {
+  const tSending = useT("sending");
   const totalNew = series.reduce((sum, item) => sum + item.newContacts, 0);
   const totalUnsub = series.reduce((sum, item) => sum + item.unsubscribed, 0);
   const totalOptOut = series.reduce((sum, item) => sum + item.optedOut, 0);
@@ -251,11 +267,10 @@ const SubscriberGrowthChart = ({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold text-kumo-strong">
-            Subscriber growth
+            {tSending("analyticsGrowthHeading")}
           </h2>
           <p className="text-sm text-kumo-subtle">
-            Daily new contacts above the baseline and unsubscribes, opt-outs,
-            and suppressions below.
+            {tSending("analyticsGrowthDescription")}
           </p>
         </div>
         {hasData ? (
@@ -265,14 +280,18 @@ const SubscriberGrowthChart = ({
                 aria-hidden="true"
                 className="inline-block size-2.5 rounded-xs bg-(--mq-block-ink)"
               />
-              New ({formatCount(totalNew)})
+              {tSending("analyticsGrowthLegendNew", {
+                count: formatCount(totalNew),
+              })}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
                 className="inline-block size-2.5 rounded-xs bg-(--mq-accent)"
               />
-              Churn ({formatCount(totalChurn)})
+              {tSending("analyticsGrowthLegendChurn", {
+                count: formatCount(totalChurn),
+              })}
             </span>
           </div>
         ) : null}
@@ -286,40 +305,67 @@ const SubscriberGrowthChart = ({
         <div className="flex min-h-44 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-kumo-line bg-kumo-recessed px-4 py-8 text-center">
           <EmptyQuiltMark />
           <p className="text-sm font-semibold text-kumo-strong">
-            No subscriber activity in this window
+            {tSending("analyticsGrowthEmptyTitle")}
           </p>
           <p className="max-w-sm text-xs text-kumo-subtle">
             {windowDays >= 90
-              ? "Import contacts to start tracking daily growth and churn."
-              : "Try expanding the date range or import contacts to start tracking daily growth and churn."}
+              ? tSending("analyticsGrowthEmptyDescImport")
+              : tSending("analyticsGrowthEmptyDescExpand")}
           </p>
         </div>
       )}
 
       <figcaption className="flex flex-col gap-3 pt-1">
         <div className="flex flex-wrap gap-2">
-          <SquareChip>Unsubscribed: {formatCount(totalUnsub)}</SquareChip>
-          <SquareChip>Opted out: {formatCount(totalOptOut)}</SquareChip>
           <SquareChip>
-            Bounced & complained: {formatCount(totalSuppressed)}
+            {tSending("analyticsGrowthChipUnsubscribed", {
+              count: formatCount(totalUnsub),
+            })}
+          </SquareChip>
+          <SquareChip>
+            {tSending("analyticsGrowthChipOptedOut", {
+              count: formatCount(totalOptOut),
+            })}
+          </SquareChip>
+          <SquareChip>
+            {tSending("analyticsGrowthChipSuppressed", {
+              count: formatCount(totalSuppressed),
+            })}
           </SquareChip>
         </div>
         {series.length > 0 ? (
           <details className="text-xs text-kumo-subtle">
             <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
-              Daily growth breakdown ({series.length}{" "}
-              {series.length === 1 ? "day" : "days"})
+              {series.length === 1
+                ? tSending("analyticsGrowthBreakdownDay")
+                : tSending("analyticsGrowthBreakdownDays", {
+                    count: series.length,
+                  })}
             </summary>
             <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
               <Table>
                 <Table.Header>
                   <Table.Row>
-                    <Table.Head>Date ({timeZoneShort})</Table.Head>
-                    <Table.Head className="text-right">New</Table.Head>
-                    <Table.Head className="text-right">Unsub</Table.Head>
-                    <Table.Head className="text-right">Opt-out</Table.Head>
-                    <Table.Head className="text-right">Suppressed</Table.Head>
-                    <Table.Head className="text-right">Net</Table.Head>
+                    <Table.Head>
+                      {tSending("analyticsColDate", {
+                        timeZone: timeZoneShort,
+                      })}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColNew")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColUnsub")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColOptOut")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColSuppressed")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColNet")}
+                    </Table.Head>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
@@ -364,6 +410,7 @@ const EngagementTrendsChart = ({
   readonly series: readonly EngagementDailyBucket[];
   readonly timeZoneShort: string;
 }) => {
+  const tSending = useT("sending");
   const totalOpened = series.reduce((sum, item) => sum + item.opened, 0);
   const totalHuman = series.reduce((sum, item) => sum + item.humanClicked, 0);
   const totalBot = series.reduce((sum, item) => sum + item.botClicked, 0);
@@ -380,11 +427,10 @@ const EngagementTrendsChart = ({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold text-kumo-strong">
-            Engagement trends
+            {tSending("analyticsEngagementHeading")}
           </h2>
           <p className="text-sm text-kumo-subtle">
-            Opens, verified human clicks, and non-human (bot/scanner) clicks
-            separated daily.
+            {tSending("analyticsEngagementDescription")}
           </p>
         </div>
         {hasEngagement ? (
@@ -404,7 +450,9 @@ const EngagementTrendsChart = ({
                   y2="2"
                 />
               </svg>
-              Verified human clicks ({formatCount(totalHuman)})
+              {tSending("analyticsEngagementLegendHuman", {
+                count: formatCount(totalHuman),
+              })}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <svg
@@ -421,7 +469,9 @@ const EngagementTrendsChart = ({
                   y2="2"
                 />
               </svg>
-              Opens ({formatCount(totalOpened)})
+              {tSending("analyticsEngagementLegendOpens", {
+                count: formatCount(totalOpened),
+              })}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <svg
@@ -439,7 +489,9 @@ const EngagementTrendsChart = ({
                   y2="2"
                 />
               </svg>
-              Bot/NHI clicks ({formatCount(totalBot)})
+              {tSending("analyticsEngagementLegendBot", {
+                count: formatCount(totalBot),
+              })}
             </span>
           </div>
         ) : null}
@@ -451,30 +503,51 @@ const EngagementTrendsChart = ({
         </Suspense>
       ) : (
         <div className="flex h-40 items-center justify-center rounded-lg border border-dashed border-kumo-line bg-kumo-recessed px-4 text-center text-sm text-kumo-subtle">
-          No opens, clicks, or bounces recorded {rangePhrase}.
+          {tSending("analyticsEngagementEmpty", { rangePhrase })}
         </div>
       )}
 
       <figcaption className="flex flex-col gap-3 pt-1">
         <div className="flex flex-wrap gap-2">
-          <SquareChip>Bounces: {formatCount(totalBounced)}</SquareChip>
+          <SquareChip>
+            {tSending("analyticsEngagementChipBounces", {
+              count: formatCount(totalBounced),
+            })}
+          </SquareChip>
         </div>
         {series.length > 0 ? (
           <details className="text-xs text-kumo-subtle">
             <summary className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong hover:underline">
-              Daily engagement breakdown ({series.length}{" "}
-              {series.length === 1 ? "day" : "days"})
+              {series.length === 1
+                ? tSending("analyticsEngagementBreakdownDay")
+                : tSending("analyticsEngagementBreakdownDays", {
+                    count: series.length,
+                  })}
             </summary>
             <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-kumo-hairline">
               <Table>
                 <Table.Header>
                   <Table.Row>
-                    <Table.Head>Date ({timeZoneShort})</Table.Head>
-                    <Table.Head className="text-right">Sent</Table.Head>
-                    <Table.Head className="text-right">Opens</Table.Head>
-                    <Table.Head className="text-right">Human clicks</Table.Head>
-                    <Table.Head className="text-right">Bot clicks</Table.Head>
-                    <Table.Head className="text-right">Bounces</Table.Head>
+                    <Table.Head>
+                      {tSending("analyticsColDate", {
+                        timeZone: timeZoneShort,
+                      })}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColSent")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColOpens")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColHumanClicks")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColBotClicks")}
+                    </Table.Head>
+                    <Table.Head className="text-right">
+                      {tSending("analyticsColBounces")}
+                    </Table.Head>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
@@ -516,76 +589,98 @@ const TopCampaignsSection = ({
 }: {
   readonly analytics: GrowthAnalytics;
   readonly rangePhrase: string;
-}) => (
-  <section
-    aria-label="Top recent sent campaigns"
-    className="flex flex-col gap-3"
-  >
-    <div>
-      <h2 className="font-display text-lg font-semibold text-kumo-strong">
-        Top campaigns
-      </h2>
-      <p className="text-sm text-kumo-subtle">
-        Sent campaigns {rangePhrase} ranked by verified human click rate.
-      </p>
-    </div>
+}) => {
+  const tSending = useT("sending");
 
-    {analytics.topCampaigns.length === 0 ? (
-      <TableRegion label="Top campaigns">
-        <EmptyState
-          description={`No campaigns finished sending ${rangePhrase} for this view.`}
-          title="No sent campaigns yet"
-        />
-      </TableRegion>
-    ) : (
-      <LayerCard className="overflow-x-auto">
-        <Table>
-          <Table.Header>
-            <Table.Row>
-              <Table.Head>Campaign</Table.Head>
-              <Table.Head className="text-right">Sent</Table.Head>
-              <Table.Head className="text-right">Open rate</Table.Head>
-              <Table.Head className="text-right">Human CTR</Table.Head>
-              <Table.Head className="text-right">Sent date</Table.Head>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {analytics.topCampaigns.map((campaign) => (
-              <Table.Row key={campaign.id}>
-                <Table.Cell className="max-w-[20rem] font-medium text-kumo-strong">
-                  <Link
-                    className="inline-flex min-h-6 items-center hover:underline"
-                    href={`/campaigns/${campaign.id}`}
-                  >
-                    <span className="truncate">{campaign.name}</span>
-                  </Link>
-                </Table.Cell>
-                <Table.Cell className="text-right tabular-nums">
-                  {formatCount(campaign.sentCount)}
-                </Table.Cell>
-                <Table.Cell className="text-right tabular-nums">
-                  {formatPercent(campaign.openRate)}
-                </Table.Cell>
-                <Table.Cell className="text-right font-medium text-kumo-strong tabular-nums">
-                  {formatPercent(campaign.humanClickRate)}
-                </Table.Cell>
-                <Table.Cell className="text-right whitespace-nowrap text-kumo-subtle tabular-nums">
-                  {formatSentDate(campaign.sentAt, analytics.timeZone)}
-                </Table.Cell>
+  return (
+    <section
+      aria-label={tSending("analyticsTopCampaignsSectionAria")}
+      className="flex flex-col gap-3"
+    >
+      <div>
+        <h2 className="font-display text-lg font-semibold text-kumo-strong">
+          {tSending("analyticsTopCampaignsHeading")}
+        </h2>
+        <p className="text-sm text-kumo-subtle">
+          {tSending("analyticsTopCampaignsDescription", { rangePhrase })}
+        </p>
+      </div>
+
+      {analytics.topCampaigns.length === 0 ? (
+        <TableRegion label={tSending("analyticsTopCampaignsHeading")}>
+          <EmptyState
+            description={tSending("analyticsTopCampaignsEmptyDescription", {
+              rangePhrase,
+            })}
+            title={tSending("analyticsTopCampaignsEmptyTitle")}
+          />
+        </TableRegion>
+      ) : (
+        <LayerCard className="overflow-x-auto">
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>{tSending("analyticsColCampaign")}</Table.Head>
+                <Table.Head className="text-right">
+                  {tSending("analyticsColSent")}
+                </Table.Head>
+                <Table.Head className="text-right">
+                  {tSending("analyticsColOpenRate")}
+                </Table.Head>
+                <Table.Head className="text-right">
+                  {tSending("analyticsColHumanCtr")}
+                </Table.Head>
+                <Table.Head className="text-right">
+                  {tSending("analyticsColSentDate")}
+                </Table.Head>
               </Table.Row>
-            ))}
-          </Table.Body>
-        </Table>
-      </LayerCard>
-    )}
-  </section>
-);
+            </Table.Header>
+            <Table.Body>
+              {analytics.topCampaigns.map((campaign) => (
+                <Table.Row key={campaign.id}>
+                  <Table.Cell className="max-w-[20rem] font-medium text-kumo-strong">
+                    <Link
+                      className="inline-flex min-h-6 items-center hover:underline"
+                      href={`/campaigns/${campaign.id}`}
+                    >
+                      <span className="truncate">{campaign.name}</span>
+                    </Link>
+                  </Table.Cell>
+                  <Table.Cell className="text-right tabular-nums">
+                    {formatCount(campaign.sentCount)}
+                  </Table.Cell>
+                  <Table.Cell className="text-right tabular-nums">
+                    {formatPercent(campaign.openRate)}
+                  </Table.Cell>
+                  <Table.Cell className="text-right font-medium text-kumo-strong tabular-nums">
+                    {formatPercent(campaign.humanClickRate)}
+                  </Table.Cell>
+                  <Table.Cell className="text-right whitespace-nowrap text-kumo-subtle tabular-nums">
+                    {formatSentDate(
+                      campaign.sentAt,
+                      analytics.timeZone,
+                      tSending("analyticsNotSent")
+                    )}
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        </LayerCard>
+      )}
+    </section>
+  );
+};
 
-const listOptionsFor = (lists: readonly List[]) =>
+const listOptionsFor = (
+  lists: readonly List[],
+  allListsLabel: string,
+  formatSubscribed: (count: string) => string
+) =>
   [
-    { id: ALL_LISTS_VALUE, label: "All lists" },
+    { id: ALL_LISTS_VALUE, label: allListsLabel },
     ...lists.map((list) => ({
-      detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+      detail: formatSubscribed(formatCount(list.subscriptions.subscribed)),
       id: list.id,
       label: list.name,
     })),
@@ -682,10 +777,15 @@ const resolveActiveRangeState = (
 const resolveSelectedListLabel = (
   listId: ListId | undefined,
   lists: readonly List[],
-  listsLoaded: boolean
+  listsLoaded: boolean,
+  labels: {
+    readonly allLists: string;
+    readonly selectedList: string;
+    readonly unavailableList: string;
+  }
 ) => {
   if (listId === undefined) {
-    return "All lists";
+    return labels.allLists;
   }
 
   const matched = lists.find((list) => list.id === listId);
@@ -694,7 +794,7 @@ const resolveSelectedListLabel = (
     return matched.name;
   }
 
-  return listsLoaded ? "Unavailable list" : "Selected list";
+  return listsLoaded ? labels.unavailableList : labels.selectedList;
 };
 
 /**
@@ -711,6 +811,8 @@ export const GrowthAnalyticsPage = ({
   readonly organization: Organization;
   readonly search: GrowthAnalyticsSearch;
 }) => {
+  const tSending = useT("sending");
+  const tCommon = useT("common");
   const viewerTimeZone = useMemo(() => detectViewerTimeZone(), []);
 
   const todayInTz = useMemo(
@@ -737,7 +839,7 @@ export const GrowthAnalyticsPage = ({
     loadingFirstTime(analyticsQuery) ||
     (search.listId !== undefined && loadingFirstTime(listsQuery))
   ) {
-    return <PageAreaLoading label="Loading growth analytics" />;
+    return <PageAreaLoading label={tSending("analyticsLoadingLabel")} />;
   }
 
   if (
@@ -747,18 +849,18 @@ export const GrowthAnalyticsPage = ({
     return (
       <PageFrame>
         <PageHeader
-          description="Subscriber growth, churn, verified human clicks, and campaign trends."
-          title="Growth & engagement"
+          description={tSending("analyticsLoadFailedDescription")}
+          title={tSending("analyticsPageTitle")}
           titleDetail={`${expectedSpanDays}d`}
         />
         <div className="mt-6">
-          <TableRegion label="Growth and engagement analytics">
+          <TableRegion label={tSending("analyticsRegionLabel")}>
             <LoadFailed
               onRetry={() => {
                 void analyticsQuery.refetch();
               }}
               retrying={analyticsQuery.isFetching}
-              title="Growth analytics didn’t load"
+              title={tSending("analyticsLoadFailedTitle")}
             />
           </TableRegion>
         </div>
@@ -780,7 +882,12 @@ export const GrowthAnalyticsPage = ({
   const selectedListLabel = resolveSelectedListLabel(
     search.listId,
     lists,
-    listsQuery.data !== undefined
+    listsQuery.data !== undefined,
+    {
+      allLists: tSending("analyticsAllLists"),
+      selectedList: tSending("analyticsSelectedListFallback"),
+      unavailableList: tSending("analyticsUnavailableListFallback"),
+    }
   );
 
   const listsLoadFailed =
@@ -795,7 +902,7 @@ export const GrowthAnalyticsPage = ({
               <DateRangePicker
                 align="end"
                 from={activeFrom}
-                label="Date range"
+                label={tSending("analyticsDateRangeLabel")}
                 onApply={(selection) => {
                   onSearch(buildSearchForRange(selection, search.listId));
                 }}
@@ -809,7 +916,7 @@ export const GrowthAnalyticsPage = ({
             <div className="min-w-0 sm:w-44">
               <SearchablePicker
                 align="end"
-                label="Filter by list"
+                label={tSending("analyticsFilterByListLabel")}
                 mode="single"
                 onSelect={(id) => {
                   if (id === ALL_LISTS_VALUE) {
@@ -824,8 +931,13 @@ export const GrowthAnalyticsPage = ({
                     onSearch(buildSearchForList(search, matched.id));
                   }
                 }}
-                options={listOptionsFor(lists)}
-                searchPlaceholder="Search lists…"
+                options={listOptionsFor(
+                  lists,
+                  tSending("analyticsAllLists"),
+                  (count) =>
+                    tSending("analyticsListDetailSubscribed", { count })
+                )}
+                searchPlaceholder={tSending("analyticsSearchListsPlaceholder")}
                 triggerClassName="h-9 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
                 triggerValue={selectedListLabel}
                 value={search.listId ?? ALL_LISTS_VALUE}
@@ -833,8 +945,8 @@ export const GrowthAnalyticsPage = ({
             </div>
           </div>
         }
-        description="Subscriber growth, unsubscribes, suppressions, verified human clicks, and campaign performance."
-        title="Growth & engagement"
+        description={tSending("analyticsPageDescription")}
+        title={tSending("analyticsPageTitle")}
         titleDetail={`${analytics.windowDays}d`}
       />
 
@@ -844,7 +956,7 @@ export const GrowthAnalyticsPage = ({
             action={
               <BusyButton
                 busy={listsQuery.isFetching}
-                busyLabel="Retrying…"
+                busyLabel={tSending("analyticsRetrying")}
                 onClick={() => {
                   void listsQuery.refetch();
                 }}
@@ -852,12 +964,12 @@ export const GrowthAnalyticsPage = ({
                 type="button"
                 variant="secondary"
               >
-                Try again
+                {tCommon("tryAgain")}
               </BusyButton>
             }
             className="[&>div]:flex-wrap"
             role="alert"
-            title="List names didn’t load. Analytics are still filtered to the selected list."
+            title={tSending("analyticsListsLoadFailedTitle")}
             variant="alert"
           />
         </div>

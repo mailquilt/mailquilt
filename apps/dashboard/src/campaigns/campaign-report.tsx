@@ -21,6 +21,7 @@ import { loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { ArrowSquareOutIcon, WarningIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
@@ -1185,6 +1186,7 @@ const ReportLedger = ({
   organizationId: OrganizationId;
   report: CampaignReport;
 }) => {
+  const tSending = useT("sending");
   const attempted = report.sent + report.failed;
   const bounceDenominator = bounceDenominatorOf(report, report.sent);
 
@@ -1224,19 +1226,19 @@ const ReportLedger = ({
       <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
         <div className="flex flex-col gap-1">
           <h2 className="pb-1 text-base font-semibold text-kumo-strong">
-            Delivery
+            {tSending("campaignsReportDeliveryHeading")}
           </h2>
           {report.feedbackTracked ? (
             <>
               <LedgerRow
-                label="Delivered"
+                label={tSending("campaignsReportDelivered")}
                 rate={pct(report.delivered, report.sent)}
                 tone="ink"
                 value={report.delivered}
               />
               <LedgerRow
                 detail={bounceDetail}
-                label="Bounced"
+                label={tSending("campaignsReportBounced")}
                 rate={pct(report.bounced, bounceDenominator)}
                 tone="danger"
                 value={report.bounced}
@@ -1244,7 +1246,7 @@ const ReportLedger = ({
               {report.failed > 0 ? (
                 <LedgerRow
                   detail="Rejected or unreachable before the mail server accepted them"
-                  label="Couldn’t be sent"
+                  label={tSending("campaignsReportCouldntBeSent")}
                   rate={pct(report.failed, attempted)}
                   tone="grey"
                   value={report.failed}
@@ -1252,13 +1254,13 @@ const ReportLedger = ({
               ) : null}
               <LedgerRow
                 detail="Auto-pause limit: 0.08%"
-                label="Complained"
+                label={tSending("campaignsReportComplained")}
                 rate={pct(report.complained, report.sent)}
                 tone="pale"
                 value={report.complained}
               />
               <LedgerRow
-                label="Unsubscribed"
+                label={tSending("campaignsReportUnsubscribed")}
                 rate={pct(report.unsubscribed, report.sent)}
                 tone="grey"
                 value={report.unsubscribed}
@@ -1267,7 +1269,9 @@ const ReportLedger = ({
           ) : (
             <>
               <LedgerRow
-                label={`Accepted by ${acceptedBy}`}
+                label={tSending("campaignsReportAcceptedBy", {
+                  provider: acceptedBy,
+                })}
                 rate={pct(report.sent, attempted)}
                 tone="ink"
                 value={report.sent}
@@ -1275,14 +1279,14 @@ const ReportLedger = ({
               {report.failed > 0 ? (
                 <LedgerRow
                   detail={syncBounceDetail}
-                  label="Couldn’t be sent"
+                  label={tSending("campaignsReportCouldntBeSent")}
                   rate={pct(report.failed, attempted)}
                   tone="danger"
                   value={report.failed}
                 />
               ) : null}
               <LedgerRow
-                label="Unsubscribed"
+                label={tSending("campaignsReportUnsubscribed")}
                 rate={pct(report.unsubscribed, report.sent)}
                 tone="grey"
                 value={report.unsubscribed}
@@ -1293,21 +1297,21 @@ const ReportLedger = ({
 
         <div className="flex flex-col gap-1">
           <h2 className="pb-1 text-base font-semibold text-kumo-strong">
-            Engagement
+            {tSending("campaignsReportEngagementHeading")}
           </h2>
           {campaign.trackOpens || campaign.trackClicks ? (
             <>
               {campaign.trackOpens ? (
                 <LedgerRow
                   detail={openMetrics.detail}
-                  label="Opened"
+                  label={tSending("campaignsReportOpened")}
                   rate={pct(report.opened, openMetrics.denominator)}
                   tone="ink"
                   value={report.opened}
                 />
               ) : (
                 <p className="border-b border-kumo-hairline py-2.5 text-sm text-kumo-subtle">
-                  Open tracking was off for this campaign.
+                  {tSending("campaignsReportOpenTrackingOff")}
                 </p>
               )}
               <EngagementClickMetrics
@@ -1318,7 +1322,7 @@ const ReportLedger = ({
               {report.untrackedDeliveredCount > 0 ? (
                 <LedgerRow
                   detail="Delivered without tracking pixels or personalized click links"
-                  label="Privacy-protected (untracked)"
+                  label={tSending("campaignsReportPrivacyProtected")}
                   rate={pct(report.untrackedDeliveredCount, report.delivered)}
                   tone="pale"
                   value={report.untrackedDeliveredCount}
@@ -1328,11 +1332,10 @@ const ReportLedger = ({
           ) : (
             <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-3">
               <p className="text-sm font-medium text-kumo-strong">
-                Open and click tracking were off
+                {tSending("campaignsReportTrackingOffTitle")}
               </p>
               <p className="text-sm text-kumo-subtle">
-                Links went straight to their destinations and no tracking pixel
-                was added.
+                {tSending("campaignsReportTrackingOffDescription")}
               </p>
             </div>
           )}
@@ -1399,6 +1402,7 @@ export const CampaignReportSection = ({
   organizationId: OrganizationId;
   reportQuery?: ReturnType<typeof useCampaignReport>;
 }) => {
+  const tSending = useT("sending");
   const sectionRef = useRef<HTMLElement>(null);
   const visible = shouldShowCampaignReport(campaign);
   const poll = campaign.status === "sending";
@@ -1422,7 +1426,7 @@ export const CampaignReportSection = ({
   if (loadingFirstTime(report)) {
     body = (
       <output
-        aria-label="Loading campaign report"
+        aria-label={tSending("campaignsReportLoadingAria")}
         className="flex min-h-36 items-center justify-center"
       >
         <PatchLoader />

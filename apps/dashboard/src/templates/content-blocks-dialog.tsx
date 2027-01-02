@@ -18,6 +18,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { LayoutIcon, PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -30,41 +31,16 @@ import {
   useUpdateContentBlock,
 } from "./content-blocks-api.ts";
 
-const CATEGORY_LABELS: Readonly<Record<ContentBlockCategory, string>> = {
-  callout: "Callout",
-  cta: "CTA",
-  custom: "Custom",
-  footer: "Footer",
-  header: "Header",
-  signature: "Signature",
-};
-
-const CATEGORY_FILTER_ITEMS = {
-  all: "All categories",
-  ...CATEGORY_LABELS,
-} as const;
-
-type CategoryFilter = keyof typeof CATEGORY_FILTER_ITEMS;
+type CategoryFilter = "all" | ContentBlockCategory;
 
 const CATEGORY_FILTER_KEYS: readonly CategoryFilter[] = [
   "all",
   ...CONTENT_BLOCK_CATEGORIES,
 ];
 
-const FORMAT_LABELS: Readonly<Record<ContentBlockFormat, string>> = {
-  html: "HTML",
-  markdown: "Markdown",
-  visual: "Visual JSON",
-};
-
 const SNIPPET_BLOCK_FORMATS = ["html", "markdown"] as const;
 
 type SnippetBlockFormat = (typeof SNIPPET_BLOCK_FORMATS)[number];
-
-const SNIPPET_FORMAT_LABELS: Readonly<Record<SnippetBlockFormat, string>> = {
-  html: "HTML",
-  markdown: "Markdown",
-};
 
 const decodeContentBlockInput = Schema.decodeUnknownResult(ContentBlockInput);
 
@@ -142,6 +118,35 @@ const incompatibilityHintFor = (
   return null;
 };
 
+const useBlockCategoryLabels = () => {
+  const tSending = useT("sending");
+
+  return useMemo<Readonly<Record<ContentBlockCategory, string>>>(
+    () => ({
+      callout: tSending("templatesBlocksCategoryCallout"),
+      cta: tSending("templatesBlocksCategoryCta"),
+      custom: tSending("templatesBlocksCategoryCustom"),
+      footer: tSending("templatesBlocksCategoryFooter"),
+      header: tSending("templatesBlocksCategoryHeader"),
+      signature: tSending("templatesBlocksCategorySignature"),
+    }),
+    [tSending]
+  );
+};
+
+const useBlockFormatLabels = () => {
+  const tSending = useT("sending");
+
+  return useMemo<Readonly<Record<ContentBlockFormat, string>>>(
+    () => ({
+      html: tSending("templatesFormatHtml"),
+      markdown: tSending("templatesFormatMarkdown"),
+      visual: tSending("templatesBlocksFormatVisualJson"),
+    }),
+    [tSending]
+  );
+};
+
 const BlockListSection = ({
   blocks,
   deletePending,
@@ -169,10 +174,15 @@ const BlockListSection = ({
   readonly targetFormat: EditorTargetFormat;
   readonly totalCount: number;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+  const categoryLabels = useBlockCategoryLabels();
+  const formatLabels = useBlockFormatLabels();
+
   if (isLoading) {
     return (
       <p className="py-6 text-center text-sm text-kumo-subtle">
-        Loading saved blocks…
+        {tSending("templatesBlocksLoadingText")}
       </p>
     );
   }
@@ -186,19 +196,19 @@ const BlockListSection = ({
             "load"
           )}
           role="alert"
-          title="Couldn’t load saved blocks"
+          title={tSending("templatesBlocksLoadFailedTitle")}
           variant="error"
         />
         <div className="flex justify-center">
           <BusyButton
             busy={isRetrying}
-            busyLabel="Trying again…"
+            busyLabel={tSending("proofingShareTryingAgain")}
             className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
             onClick={onRetry}
             type="button"
             variant="secondary"
           >
-            Try again
+            {tCommon("tryAgain")}
           </BusyButton>
         </div>
       </div>
@@ -209,12 +219,14 @@ const BlockListSection = ({
     return (
       <div className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-6 text-center">
         <p className="text-sm font-medium text-kumo-strong">
-          {totalCount === 0 ? "No saved blocks yet" : "No matching blocks"}
+          {totalCount === 0
+            ? tSending("templatesBlocksEmptyTitle")
+            : tSending("templatesBlocksNoMatchesTitle")}
         </p>
         <p className="mt-1 text-xs text-kumo-subtle">
           {totalCount === 0
-            ? "Save a reusable header, CTA, or signature to insert it into any template or campaign."
-            : "Try a different search term or category."}
+            ? tSending("templatesBlocksEmptyDescription")
+            : tSending("templatesBlocksNoMatchesDescription")}
         </p>
       </div>
     );
@@ -236,11 +248,13 @@ const BlockListSection = ({
                 <span className="truncate text-sm font-medium text-kumo-strong">
                   {block.name}
                 </span>
-                <SquareChip>{CATEGORY_LABELS[block.category]}</SquareChip>
+                <SquareChip>{categoryLabels[block.category]}</SquareChip>
                 <SquareChip>
                   {isSyncedRow
-                    ? `Synced v${block.version}`
-                    : FORMAT_LABELS[block.format]}
+                    ? tSending("templatesBlocksSyncedVersion", {
+                        version: block.version,
+                      })
+                    : formatLabels[block.format]}
                 </SquareChip>
               </div>
               {isSyncedRow ? null : (
@@ -261,7 +275,7 @@ const BlockListSection = ({
                 type="button"
                 variant="primary"
               >
-                Insert
+                {tSending("templatesBlocksInsertAction")}
               </Button>
               {isSyncedRow ? null : (
                 <Button
@@ -271,7 +285,7 @@ const BlockListSection = ({
                   type="button"
                   variant="secondary"
                 >
-                  Edit
+                  {tCommon("edit")}
                 </Button>
               )}
               <Button
@@ -325,6 +339,9 @@ const BlockEditorSection = ({
   readonly saving: boolean;
   readonly validationError: string | null;
 }) => {
+  const tSending = useT("sending");
+  const categoryLabels = useBlockCategoryLabels();
+  const formatLabels = useBlockFormatLabels();
   const nameId = useId();
   const categoryLabelId = useId();
   const formatLabelId = useId();
@@ -335,9 +352,17 @@ const BlockEditorSection = ({
     ? CONTENT_BLOCK_FORMATS
     : SNIPPET_BLOCK_FORMATS;
 
-  const formatItems = isLegacyVisualEdit
-    ? FORMAT_LABELS
-    : SNIPPET_FORMAT_LABELS;
+  const snippetFormatLabels = useMemo<
+    Readonly<Record<SnippetBlockFormat, string>>
+  >(
+    () => ({
+      html: formatLabels.html,
+      markdown: formatLabels.markdown,
+    }),
+    [formatLabels]
+  );
+
+  const formatItems = isLegacyVisualEdit ? formatLabels : snippetFormatLabels;
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -346,10 +371,10 @@ const BlockEditorSection = ({
           className="text-sm font-medium text-kumo-strong"
           htmlFor={nameId}
         >
-          Block name
+          {tSending("templatesBlocksNameLabel")}
         </label>
         <Input
-          aria-label="Block name"
+          aria-label={tSending("templatesBlocksNameLabel")}
           className={FIELD_CLASS}
           id={nameId}
           onValueChange={onNameChange}
@@ -364,12 +389,12 @@ const BlockEditorSection = ({
             className="text-sm font-medium text-kumo-strong"
             id={categoryLabelId}
           >
-            Category
+            {tSending("templatesBlocksCategoryLabel")}
           </span>
           <LabeledSelect
             aria-labelledby={categoryLabelId}
             className={FIELD_CLASS}
-            items={CATEGORY_LABELS}
+            items={categoryLabels}
             onValueChange={(value) => {
               const matched = CONTENT_BLOCK_CATEGORIES.find(
                 (cat) => cat === value
@@ -383,7 +408,7 @@ const BlockEditorSection = ({
           >
             {CONTENT_BLOCK_CATEGORIES.map((cat) => (
               <LabeledSelect.Option key={cat} value={cat}>
-                {CATEGORY_LABELS[cat]}
+                {categoryLabels[cat]}
               </LabeledSelect.Option>
             ))}
           </LabeledSelect>
@@ -394,7 +419,7 @@ const BlockEditorSection = ({
             className="text-sm font-medium text-kumo-strong"
             id={formatLabelId}
           >
-            Format
+            {tSending("templatesBlocksFormatLabel")}
           </span>
           <LabeledSelect
             aria-labelledby={formatLabelId}
@@ -411,7 +436,7 @@ const BlockEditorSection = ({
           >
             {formatOptions.map((fmt) => (
               <LabeledSelect.Option key={fmt} value={fmt}>
-                {FORMAT_LABELS[fmt]}
+                {formatLabels[fmt]}
               </LabeledSelect.Option>
             ))}
           </LabeledSelect>
@@ -423,7 +448,7 @@ const BlockEditorSection = ({
           className="text-sm font-medium text-kumo-strong"
           htmlFor={contentId}
         >
-          Block content
+          {tSending("templatesBlocksContentLabel")}
         </label>
         <Textarea
           className="max-h-56 min-h-32 w-full resize-y font-mono text-sm max-sm:text-lg pointer-coarse:text-lg"
@@ -452,18 +477,20 @@ const BlockEditorSection = ({
             type="button"
             variant="secondary"
           >
-            Cancel edit
+            {tSending("templatesBlocksCancelEdit")}
           </Button>
         )}
         <BusyButton
           busy={saving}
-          busyLabel="Saving…"
+          busyLabel={tSending("templatesActionSaving")}
           className="h-9 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
           onClick={onSave}
           type="button"
           variant="primary"
         >
-          {editingId === null ? "Save block" : "Update block"}
+          {editingId === null
+            ? tSending("templatesBlocksSaveBlock")
+            : tSending("templatesBlocksUpdateBlock")}
         </BusyButton>
       </div>
     </div>
@@ -474,18 +501,21 @@ const InsertBlockTriggerContent = ({
   compact,
 }: {
   readonly compact: boolean;
-}) =>
-  compact ? (
+}) => {
+  const tSending = useT("sending");
+
+  return compact ? (
     <>
       <PlusIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      Block
+      {tSending("templatesBlocksCompactButton")}
     </>
   ) : (
     <>
       <LayoutIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      Insert block
+      {tSending("templatesBlocksInsertButton")}
     </>
   );
+};
 
 /**
  * Button + modal dialog letting members insert Saved Reusable Content Blocks
@@ -511,6 +541,18 @@ export const InsertContentBlockButton = ({
   readonly size?: "base" | "sm";
   readonly targetFormat?: EditorTargetFormat;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
+  const categoryLabels = useBlockCategoryLabels();
+
+  const categoryFilterItems = useMemo<Readonly<Record<CategoryFilter, string>>>(
+    () => ({
+      all: tSending("templatesBlocksAllCategories"),
+      ...categoryLabels,
+    }),
+    [categoryLabels, tSending]
+  );
+
   const initialSnippetFormat: SnippetBlockFormat =
     defaultFormat === "html" ? "html" : "markdown";
 
@@ -639,7 +681,9 @@ export const InsertContentBlockButton = ({
   return (
     <>
       <Button
-        aria-label={compact ? "Insert block" : undefined}
+        aria-label={
+          compact ? tSending("templatesBlocksInsertButton") : undefined
+        }
         className={buttonClassName}
         onClick={() => {
           createBlock.reset();
@@ -659,8 +703,8 @@ export const InsertContentBlockButton = ({
 
       <ActionDialog
         busy={saving || deleteBlock.isPending}
-        description="Reuse saved headers, CTAs, callouts, and signatures across templates and campaigns."
-        dismissLabel="Close"
+        description={tSending("templatesBlocksDescription")}
+        dismissLabel={tCommon("close")}
         finalFocus={triggerRef}
         key={dialog.key}
         onExited={() => {
@@ -669,7 +713,7 @@ export const InsertContentBlockButton = ({
         }}
         onOpenChange={dialog.handleOpenChange}
         open={dialog.open}
-        title="Saved content blocks"
+        title={tSending("templatesBlocksTitle")}
       >
         <div className="flex min-w-0 flex-col gap-4">
           <div className="-m-px max-w-[calc(100%+2px)] p-px">
@@ -687,12 +731,15 @@ export const InsertContentBlockButton = ({
               tabs={[
                 {
                   className: "justify-center",
-                  label: "Insert block",
+                  label: tSending("templatesBlocksTabInsert"),
                   value: "insert",
                 },
                 {
                   className: "justify-center",
-                  label: editingId === null ? "New block" : "Edit block",
+                  label:
+                    editingId === null
+                      ? tSending("templatesBlocksTabNew")
+                      : tSending("templatesBlocksTabEdit"),
                   value: "manage",
                 },
               ]}
@@ -716,14 +763,14 @@ export const InsertContentBlockButton = ({
                     className="text-sm font-medium text-kumo-strong"
                     htmlFor={searchInputId}
                   >
-                    Search
+                    {tCommon("search")}
                   </label>
                   <Input
-                    aria-label="Filter saved blocks"
+                    aria-label={tSending("templatesBlocksFilterAria")}
                     className={FIELD_CLASS}
                     id={searchInputId}
                     onValueChange={setSearch}
-                    placeholder="Search blocks…"
+                    placeholder={tSending("templatesBlocksSearchPlaceholder")}
                     type="search"
                     value={search}
                   />
@@ -733,12 +780,12 @@ export const InsertContentBlockButton = ({
                     className="text-sm font-medium text-kumo-strong"
                     id={categoryFilterLabelId}
                   >
-                    Category
+                    {tSending("templatesBlocksCategoryLabel")}
                   </span>
                   <LabeledSelect
                     aria-labelledby={categoryFilterLabelId}
                     className={FIELD_CLASS}
-                    items={CATEGORY_FILTER_ITEMS}
+                    items={categoryFilterItems}
                     onValueChange={(value) => {
                       const matched = CATEGORY_FILTER_KEYS.find(
                         (key) => key === value
@@ -751,11 +798,11 @@ export const InsertContentBlockButton = ({
                     value={categoryFilter}
                   >
                     <LabeledSelect.Option value="all">
-                      All categories
+                      {tSending("templatesBlocksAllCategories")}
                     </LabeledSelect.Option>
                     {CONTENT_BLOCK_CATEGORIES.map((cat) => (
                       <LabeledSelect.Option key={cat} value={cat}>
-                        {CATEGORY_LABELS[cat]}
+                        {categoryLabels[cat]}
                       </LabeledSelect.Option>
                     ))}
                   </LabeledSelect>

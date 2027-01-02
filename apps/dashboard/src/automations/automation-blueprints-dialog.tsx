@@ -11,6 +11,7 @@ import { useId, useMemo, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CheckIcon,
   ClockIcon,
@@ -120,21 +121,19 @@ const PreviewNodeCard = ({ card }: { readonly card: BlueprintPreviewCard }) => {
   );
 };
 
-const BranchChip = ({
-  label,
-  outcome,
-}: {
-  readonly label: "No" | "Yes";
-  readonly outcome: "no" | "yes";
-}) => (
-  <span className="inline-flex h-6.5 items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2.5 text-xs font-medium text-kumo-strong">
-    <span
-      aria-hidden="true"
-      className={outcome === "yes" ? "mq-branch-sq-yes" : "mq-branch-sq-no"}
-    />
-    <span>{label}</span>
-  </span>
-);
+const BranchChip = ({ outcome }: { readonly outcome: "no" | "yes" }) => {
+  const tCommon = useT("common");
+
+  return (
+    <span className="inline-flex h-6.5 items-center gap-1.5 rounded-md border border-kumo-line bg-kumo-base px-2.5 text-xs font-medium text-kumo-strong">
+      <span
+        aria-hidden="true"
+        className={outcome === "yes" ? "mq-branch-sq-yes" : "mq-branch-sq-no"}
+      />
+      <span>{outcome === "yes" ? tCommon("yes") : tCommon("no")}</span>
+    </span>
+  );
+};
 
 const BlueprintFlowPreview = ({
   isDesktop,
@@ -200,7 +199,7 @@ const BlueprintFlowPreview = ({
                 aria-hidden="true"
                 className="h-2.5 w-[1.5px] bg-(--mq-seam)"
               />
-              <BranchChip label="Yes" outcome="yes" />
+              <BranchChip outcome="yes" />
               <div
                 aria-hidden="true"
                 className="h-2.5 w-[1.5px] bg-(--mq-seam)"
@@ -217,7 +216,7 @@ const BlueprintFlowPreview = ({
                 aria-hidden="true"
                 className="h-2.5 w-[1.5px] bg-(--mq-seam)"
               />
-              <BranchChip label="No" outcome="no" />
+              <BranchChip outcome="no" />
               <div
                 aria-hidden="true"
                 className="h-2.5 w-[1.5px] bg-(--mq-seam)"
@@ -238,7 +237,7 @@ const BlueprintFlowPreview = ({
                   aria-hidden="true"
                   className="pointer-events-none absolute top-[13px] left-[-14px] h-[1.5px] w-3.5 bg-(--mq-seam)"
                 />
-                <BranchChip label="Yes" outcome="yes" />
+                <BranchChip outcome="yes" />
                 <div className="mt-2.5 w-full">
                   <PreviewNodeCard card={preview.branch.yesStep} />
                 </div>
@@ -255,7 +254,7 @@ const BlueprintFlowPreview = ({
                   aria-hidden="true"
                   className="pointer-events-none absolute top-[13px] left-[-14px] h-[1.5px] w-3.5 bg-(--mq-seam)"
                 />
-                <BranchChip label="No" outcome="no" />
+                <BranchChip outcome="no" />
                 <div className="mt-2.5 w-full">
                   <PreviewNodeCard card={preview.branch.noStep} />
                 </div>
@@ -279,6 +278,7 @@ const AutomationBlueprintRail = ({
   readonly onSelect: (id: AutomationBlueprintId) => void;
   readonly selectedId: AutomationBlueprintId;
 }) => {
+  const tSending = useT("sending");
   const navRef = useRef<HTMLElement>(null);
 
   const buttonRefs = useRef(
@@ -331,7 +331,7 @@ const AutomationBlueprintRail = ({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-kumo-base">
       <nav
-        aria-label="Automation blueprints"
+        aria-label={tSending("automationsBlueprintsNavAria")}
         className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-3.5"
         onScroll={handleScroll}
         ref={navRef}
@@ -409,12 +409,13 @@ const BlueprintPickerSelect = ({
   readonly selectRef: React.RefObject<HTMLSelectElement | null>;
   readonly selectedId: AutomationBlueprintId;
 }) => {
+  const tSending = useT("sending");
   const selectId = useId();
 
   return (
     <div className="border-b border-kumo-hairline bg-kumo-base px-4 py-3">
       <label className="sr-only" htmlFor={selectId}>
-        Choose an automation blueprint
+        {tSending("automationsBlueprintsPickerLabel")}
       </label>
       <select
         className="h-9 w-full rounded-lg border border-kumo-line bg-kumo-control px-3 text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-60 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
@@ -540,6 +541,8 @@ const BlueprintMissingBanner = ({
   readonly onNavigate: (to: "/lists" | "/tags") => void;
   readonly tagsFailed: boolean;
 }) => {
+  const tSending = useT("sending");
+
   if (missingList && listsFailed) {
     return (
       <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
@@ -570,7 +573,10 @@ const BlueprintMissingBanner = ({
     ? "Create a list first to trigger on list join, or pick Product onboarding drip (event-triggered)."
     : "Create a tag first to apply tags in this blueprint, or pick Product onboarding drip (event-triggered).";
 
-  const actionLabel = missingList ? "Create a list" : "Create a tag";
+  const actionLabel = missingList
+    ? tSending("automationsBlueprintsCreateList")
+    : tSending("automationsBlueprintsCreateTag");
+
   const target = missingList ? "/lists" : "/tags";
 
   return (
@@ -671,6 +677,7 @@ const BlueprintTriggerFields = ({
     | "list_joined"
     | "tag_added";
 }) => {
+  const tSending = useT("sending");
   const eventId = useId();
   const eventLabelId = useId();
   const eventErrorId = useId();
@@ -683,16 +690,22 @@ const BlueprintTriggerFields = ({
       <BlueprintPickerField
         busy={busy}
         empty={listsEmpty}
-        emptyLabel={listsFailed ? "Lists didn’t load" : "No lists yet"}
-        emptyMessage="No lists match."
+        emptyLabel={
+          listsFailed
+            ? tSending("automationsBlueprintsListsFailedLabel")
+            : tSending("automationsBlueprintsNoListsYet")
+        }
+        emptyMessage={tSending("automationsBlueprintsNoListsMatch")}
         error={targetError}
         itemPlural="lists"
         itemSingular="list"
-        label="Trigger list"
+        label={tSending("automationsBlueprintsTriggerListLabel")}
         onSelect={onListChange}
         options={listOptions}
-        placeholder="Choose a list"
-        searchPlaceholder="Filter lists…"
+        placeholder={tSending("automationsBlueprintsChooseList")}
+        searchPlaceholder={tSending(
+          "automationsBlueprintsFilterListsPlaceholder"
+        )}
         triggerRef={targetPickerRef}
         value={listId}
       />
@@ -705,32 +718,44 @@ const BlueprintTriggerFields = ({
         <BlueprintPickerField
           busy={busy}
           empty={tagsEmpty}
-          emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
-          emptyMessage="No tags match."
+          emptyLabel={
+            tagsFailed
+              ? tSending("automationsBlueprintsTagsFailedLabel")
+              : tSending("automationsBlueprintsNoTagsYet")
+          }
+          emptyMessage={tSending("automationsBlueprintsNoTagsMatch")}
           error={targetError}
           itemPlural="tags"
           itemSingular="tag"
-          label="Trigger tag"
+          label={tSending("automationsBlueprintsTriggerTagLabel")}
           onSelect={onTagChange}
           options={tagOptions}
-          placeholder="Choose a tag"
-          searchPlaceholder="Filter tags…"
+          placeholder={tSending("automationsBlueprintsChooseTag")}
+          searchPlaceholder={tSending(
+            "automationsBlueprintsFilterTagsPlaceholder"
+          )}
           triggerRef={targetPickerRef}
           value={tagId}
         />
         <BlueprintPickerField
           busy={busy}
           empty={tagsEmpty}
-          emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
-          emptyMessage="No tags match."
+          emptyLabel={
+            tagsFailed
+              ? tSending("automationsBlueprintsTagsFailedLabel")
+              : tSending("automationsBlueprintsNoTagsYet")
+          }
+          emptyMessage={tSending("automationsBlueprintsNoTagsMatch")}
           error={targetTagError}
           itemPlural="tags"
           itemSingular="tag"
-          label="Tag to apply"
+          label={tSending("automationsBlueprintsTagToApplyLabel")}
           onSelect={onTargetTagChange}
           options={tagOptions}
-          placeholder="Choose a tag"
-          searchPlaceholder="Filter tags…"
+          placeholder={tSending("automationsBlueprintsChooseTag")}
+          searchPlaceholder={tSending(
+            "automationsBlueprintsFilterTagsPlaceholder"
+          )}
           triggerRef={targetTagPickerRef}
           value={targetTagId}
         />
@@ -747,7 +772,7 @@ const BlueprintTriggerFields = ({
             htmlFor={linkUrlId}
             id={linkUrlLabelId}
           >
-            Link URL
+            {tSending("automationsBlueprintsLinkUrlLabel")}
           </label>
           <Input
             aria-describedby={
@@ -781,16 +806,22 @@ const BlueprintTriggerFields = ({
         <BlueprintPickerField
           busy={busy}
           empty={tagsEmpty}
-          emptyLabel={tagsFailed ? "Tags didn’t load" : "No tags yet"}
-          emptyMessage="No tags match."
+          emptyLabel={
+            tagsFailed
+              ? tSending("automationsBlueprintsTagsFailedLabel")
+              : tSending("automationsBlueprintsNoTagsYet")
+          }
+          emptyMessage={tSending("automationsBlueprintsNoTagsMatch")}
           error={targetTagError}
           itemPlural="tags"
           itemSingular="tag"
-          label="Tag to apply"
+          label={tSending("automationsBlueprintsTagToApplyLabel")}
           onSelect={onTargetTagChange}
           options={tagOptions}
-          placeholder="Choose a tag"
-          searchPlaceholder="Filter tags…"
+          placeholder={tSending("automationsBlueprintsChooseTag")}
+          searchPlaceholder={tSending(
+            "automationsBlueprintsFilterTagsPlaceholder"
+          )}
           triggerRef={targetTagPickerRef}
           value={targetTagId}
         />
@@ -805,7 +836,7 @@ const BlueprintTriggerFields = ({
         htmlFor={eventId}
         id={eventLabelId}
       >
-        Event name
+        {tSending("automationsBlueprintsEventNameLabel")}
       </label>
       <Input
         aria-describedby={eventError === undefined ? undefined : eventErrorId}
@@ -909,6 +940,7 @@ const BlueprintSetupFields = ({
     | "list_joined"
     | "tag_added";
 }) => {
+  const tSending = useT("sending");
   const nameId = useId();
   const nameLabelId = useId();
   const nameErrorId = useId();
@@ -943,7 +975,7 @@ const BlueprintSetupFields = ({
             htmlFor={nameId}
             id={nameLabelId}
           >
-            Automation name
+            {tSending("automationsFieldName")}
           </label>
           <Input
             aria-describedby={nameError === undefined ? undefined : nameErrorId}
@@ -1079,6 +1111,7 @@ export const AutomationBlueprintsDialog = ({
   tags,
   tagsFailed = false,
 }: AutomationBlueprintsDialogProps) => {
+  const tSending = useT("sending");
   const create = useCreateAutomation(organization.id);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
@@ -1359,7 +1392,11 @@ export const AutomationBlueprintsDialog = ({
   );
 
   const stepCountLabel =
-    selected.stepCount === 1 ? "1 step" : `${selected.stepCount} steps`;
+    selected.stepCount === 1
+      ? tSending("automationsBlueprintsStepCountOne")
+      : tSending("automationsBlueprintsStepCountMany", {
+          count: selected.stepCount,
+        });
 
   const renderSetupFields = (showProviderSummary: boolean) => (
     <BlueprintSetupFields
@@ -1440,7 +1477,7 @@ export const AutomationBlueprintsDialog = ({
   return (
     <SplitBrowserDialog
       busy={busy}
-      closeLabel="Close automation blueprints"
+      closeLabel={tSending("automationsBlueprintsCloseLabel")}
       compactPicker={
         <BlueprintPickerSelect
           disabled={busy}
@@ -1449,7 +1486,7 @@ export const AutomationBlueprintsDialog = ({
           selectedId={selected.id}
         />
       }
-      description="Pick a starter flow to create an editable draft in your organization."
+      description={tSending("automationsBlueprintsDescription")}
       desktopBody={
         <>
           <DesktopBlueprintPreview
@@ -1463,14 +1500,14 @@ export const AutomationBlueprintsDialog = ({
       desktopFooterAction={
         <BusyButton
           busy={busy}
-          busyLabel="Creating draft…"
+          busyLabel={tSending("automationsBlueprintsCreatingDraft")}
           className="pointer-coarse:h-11"
           disabled={blockedByMissingResource && !busy}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Create draft
+          {tSending("automationsBlueprintsCreateDraft")}
         </BusyButton>
       }
       desktopFooterLeft={
@@ -1511,14 +1548,14 @@ export const AutomationBlueprintsDialog = ({
       phoneFooterAction={
         <BusyButton
           busy={busy}
-          busyLabel="Creating draft…"
+          busyLabel={tSending("automationsBlueprintsCreatingDraft")}
           className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base pointer-coarse:h-11"
           disabled={blockedByMissingResource && !busy}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Create draft
+          {tSending("automationsBlueprintsCreateDraft")}
         </BusyButton>
       }
       railContent={
@@ -1529,7 +1566,7 @@ export const AutomationBlueprintsDialog = ({
           selectedId={selected.id}
         />
       }
-      title="Automation blueprints"
+      title={tSending("automationsBlueprintsTitle")}
     />
   );
 };

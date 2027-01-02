@@ -35,6 +35,7 @@ import {
 } from "../audience/audience-api.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   ArchiveIcon,
   CopySimpleIcon,
@@ -84,29 +85,15 @@ const decodeAutomationName = Schema.decodeUnknownResult(
   AutomationDraftSchema.fields.name
 );
 
-const DESCRIPTION =
-  "Multi-step flows that respond to triggers and send email through your own provider.";
-
 type StatusFilter = "all" | AutomationStatus;
 
-const STATUS_TABS: readonly {
-  readonly label: string;
-  readonly value: StatusFilter;
-}[] = [
-  { label: "All", value: "all" },
-  { label: "Active", value: "active" },
-  { label: "Paused", value: "paused" },
-  { label: "Draft", value: "draft" },
-  { label: "Archived", value: "archived" },
+const STATUS_FILTER_VALUES: readonly StatusFilter[] = [
+  "all",
+  "active",
+  "paused",
+  "draft",
+  "archived",
 ];
-
-const STATUS_SELECT_ITEMS: Record<StatusFilter, string> = {
-  active: "Active",
-  all: "All statuses",
-  archived: "Archived",
-  draft: "Draft",
-  paused: "Paused",
-};
 
 const TRIGGER_KINDS: readonly TriggerKind[] = [
   "list_joined",
@@ -384,6 +371,7 @@ const StarterTriggerTargetField = ({
   readonly targetErrorId: string;
   readonly triggerKind: TriggerKind;
 }) => {
+  const tSending = useT("sending");
   const eventInputId = useId();
   const eventLabelId = useId();
   const urlInputId = useId();
@@ -412,14 +400,16 @@ const StarterTriggerTargetField = ({
             ? "Lists didn’t load. Retry from the Automations page or choose another trigger type."
             : "No lists yet. Create a list first or choose another trigger type."
         }
-        emptySearchMessage="No lists match."
+        emptySearchMessage={tSending("automationsBlueprintsNoListsMatch")}
         itemPlural="lists"
         itemSingular="list"
-        label="List"
+        label={tSending("automationsFieldList")}
         onSelect={onListIdChange}
         options={listOptions}
-        placeholder="Choose a list"
-        searchPlaceholder="Filter lists…"
+        placeholder={tSending("automationsBlueprintsChooseList")}
+        searchPlaceholder={tSending(
+          "automationsBlueprintsFilterListsPlaceholder"
+        )}
         targetError={targetError}
         targetErrorId={targetErrorId}
         value={listId}
@@ -435,14 +425,16 @@ const StarterTriggerTargetField = ({
             ? "Tags didn’t load. Retry from the Automations page or choose another trigger type."
             : "No tags yet. Create a tag first or choose another trigger type."
         }
-        emptySearchMessage="No tags match."
+        emptySearchMessage={tSending("automationsBlueprintsNoTagsMatch")}
         itemPlural="tags"
         itemSingular="tag"
-        label="Tag"
+        label={tSending("automationsFieldTag")}
         onSelect={onTagIdChange}
         options={tagOptions}
-        placeholder="Choose a tag"
-        searchPlaceholder="Filter tags…"
+        placeholder={tSending("automationsBlueprintsChooseTag")}
+        searchPlaceholder={tSending(
+          "automationsBlueprintsFilterTagsPlaceholder"
+        )}
         targetError={targetError}
         targetErrorId={targetErrorId}
         value={tagId}
@@ -465,7 +457,7 @@ const StarterTriggerTargetField = ({
       <LabeledSelect
         className="w-full"
         items={fieldItems}
-        label="Contact field"
+        label={tSending("automationsFieldContactField")}
         onValueChange={(value) => {
           if (Predicate.isString(value)) {
             onFieldKeyChange(value);
@@ -490,7 +482,7 @@ const StarterTriggerTargetField = ({
           htmlFor={eventInputId}
           id={eventLabelId}
         >
-          Event name
+          {tSending("automationsFieldEventName")}
         </label>
         <Input
           aria-describedby={
@@ -517,7 +509,7 @@ const StarterTriggerTargetField = ({
           htmlFor={urlInputId}
           id={urlLabelId}
         >
-          Link URL (optional)
+          {tSending("automationsFieldLinkUrlOptional")}
         </label>
         <Input
           aria-describedby={
@@ -581,34 +573,38 @@ const NewAutomationNameField = ({
   readonly nameLabelId: string;
   readonly nameRef: React.RefObject<HTMLInputElement | null>;
   readonly onChange: (value: string) => void;
-}) => (
-  <div className="flex flex-col gap-1.5">
-    <label
-      className="text-base font-medium text-kumo-strong"
-      htmlFor={nameId}
-      id={nameLabelId}
-    >
-      Automation name
-    </label>
-    <Input
-      aria-describedby={nameError === undefined ? undefined : nameErrorId}
-      aria-invalid={nameError !== undefined || undefined}
-      aria-labelledby={nameLabelId}
-      autoComplete="off"
-      className={`${INPUT_CLASS} ${nameError === undefined ? "" : "!ring-kumo-danger"}`}
-      id={nameId}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder="New contact welcome"
-      ref={nameRef}
-      value={name}
-    />
-    {nameError === undefined ? null : (
-      <p className="text-sm text-kumo-danger" id={nameErrorId} role="alert">
-        {nameError}
-      </p>
-    )}
-  </div>
-);
+}) => {
+  const tSending = useT("sending");
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        className="text-base font-medium text-kumo-strong"
+        htmlFor={nameId}
+        id={nameLabelId}
+      >
+        {tSending("automationsFieldName")}
+      </label>
+      <Input
+        aria-describedby={nameError === undefined ? undefined : nameErrorId}
+        aria-invalid={nameError !== undefined || undefined}
+        aria-labelledby={nameLabelId}
+        autoComplete="off"
+        className={`${INPUT_CLASS} ${nameError === undefined ? "" : "!ring-kumo-danger"}`}
+        id={nameId}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="New contact welcome"
+        ref={nameRef}
+        value={name}
+      />
+      {nameError === undefined ? null : (
+        <p className="text-sm text-kumo-danger" id={nameErrorId} role="alert">
+          {nameError}
+        </p>
+      )}
+    </div>
+  );
+};
 
 const resolveTriggerSelection = ({
   fieldKey,
@@ -667,6 +663,7 @@ const NewAutomationDialog = ({
   readonly tags: readonly Tag[];
   readonly tagsFailed?: boolean;
 }) => {
+  const tSending = useT("sending");
   const create = useCreateAutomation(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -780,16 +777,16 @@ const NewAutomationDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Create automation"
+      actionLabel={tSending("automationsActionCreateAutomation")}
       busy={create.isPending}
-      description="Name your automation and pick the starter trigger. You can change the trigger and add steps in the builder."
+      description={tSending("automationsNewDialogDescription")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={nameRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="New automation"
+      title={tSending("automationsNewDialogTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -816,7 +813,7 @@ const NewAutomationDialog = ({
         <LabeledSelect
           className="w-full"
           items={TRIGGER_KIND_LABELS}
-          label="Starter trigger"
+          label={tSending("automationsFieldStarterTrigger")}
           onValueChange={(value) => {
             if (Predicate.isString(value) && isTriggerKind(value)) {
               setTriggerKind(value);
@@ -912,13 +909,14 @@ const ArchiveIndexDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
+  const tSending = useT("sending");
   const archive = useArchiveAutomation(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
 
   return (
     <ActionDialog
-      actionLabel="Archive automation"
+      actionLabel={tSending("automationsActionArchiveAutomation")}
       busy={archive.isPending}
       description={
         automation === null
@@ -926,13 +924,13 @@ const ArchiveIndexDialog = ({
           : `Archiving stops new contacts from entering “${automation.name}” and exits any waiting runs. Completed run history stays available, and the flow becomes read-only.`
       }
       destructive
-      dismissLabel="Keep automation"
+      dismissLabel={tSending("automationsActionKeepAutomation")}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Archive automation"
+      title={tSending("automationsArchiveDialogTitle")}
     >
       <form
         className="flex flex-col gap-3"
@@ -983,13 +981,14 @@ const DeleteIndexDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
+  const tSending = useT("sending");
   const remove = useDeleteAutomation(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
 
   return (
     <ActionDialog
-      actionLabel="Delete draft"
+      actionLabel={tSending("automationsActionDeleteDraft")}
       busy={remove.isPending}
       description={
         automation === null
@@ -997,13 +996,13 @@ const DeleteIndexDialog = ({
           : `Delete draft “${automation.name}” permanently? This cannot be undone.`
       }
       destructive
-      dismissLabel="Keep automation"
+      dismissLabel={tSending("automationsActionKeepAutomation")}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Delete draft automation"
+      title={tSending("automationsDeleteDialogTitle")}
     >
       <form
         className="flex flex-col gap-3"
@@ -1065,6 +1064,8 @@ const AutomationRow = ({
   readonly onPause: (item: AutomationSummary) => void;
   readonly onResume: (item: AutomationSummary) => void;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const isArchived = automation.status === "archived";
   const isDraft = automation.status === "draft";
@@ -1131,7 +1132,7 @@ const AutomationRow = ({
             href={`/automations/${automation.id}`}
             variant="secondary"
           >
-            View
+            {tSending("automationsActionView")}
           </LinkButton>
         ) : (
           <DropdownMenu>
@@ -1141,7 +1142,9 @@ const AutomationRow = ({
               ref={menuButtonRef}
               render={
                 <button
-                  aria-label={`More actions for ${automation.name}`}
+                  aria-label={tSending("automationsActionMoreFor", {
+                    name: automation.name,
+                  })}
                   type="button"
                 />
               }
@@ -1157,7 +1160,7 @@ const AutomationRow = ({
                 href={`/automations/${automation.id}`}
                 icon={PencilSimpleIcon}
               >
-                Edit
+                {tCommon("edit")}
               </DropdownMenu.Item>
 
               {automation.status === "active" ? (
@@ -1166,7 +1169,7 @@ const AutomationRow = ({
                   icon={PauseIcon}
                   onClick={() => onPause(automation)}
                 >
-                  Pause
+                  {tSending("automationsActionPause")}
                 </DropdownMenu.Item>
               ) : null}
 
@@ -1176,7 +1179,7 @@ const AutomationRow = ({
                   icon={PlayIcon}
                   onClick={() => onResume(automation)}
                 >
-                  Resume
+                  {tSending("automationsActionResume")}
                 </DropdownMenu.Item>
               ) : null}
 
@@ -1186,7 +1189,7 @@ const AutomationRow = ({
                   icon={CopySimpleIcon}
                   onClick={() => onClone(automation, menuButtonRef.current)}
                 >
-                  Clone to another organization
+                  {tSending("automationsActionCloneToOrg")}
                 </DropdownMenu.Item>
               )}
 
@@ -1199,7 +1202,7 @@ const AutomationRow = ({
                   onClick={() => onDelete(automation, menuButtonRef.current)}
                   variant="danger"
                 >
-                  Delete draft
+                  {tSending("automationsActionDeleteDraft")}
                 </DropdownMenu.Item>
               ) : (
                 <DropdownMenu.Item
@@ -1208,7 +1211,7 @@ const AutomationRow = ({
                   onClick={() => onArchive(automation, menuButtonRef.current)}
                   variant="danger"
                 >
-                  Archive
+                  {tSending("automationsActionArchive")}
                 </DropdownMenu.Item>
               )}
             </DropdownMenu.Content>
@@ -1259,7 +1262,35 @@ export const AutomationsPage = ({
   readonly openNew?: boolean;
   readonly organization: Organization;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const navigate = useNavigate();
+
+  const statusTabs = useMemo(
+    () => [
+      { label: tSending("automationsFilterTabAll"), value: "all" as const },
+      { label: tSending("automationsStatusActive"), value: "active" as const },
+      { label: tSending("automationsStatusPaused"), value: "paused" as const },
+      { label: tSending("automationsStatusDraft"), value: "draft" as const },
+      {
+        label: tSending("automationsStatusArchived"),
+        value: "archived" as const,
+      },
+    ],
+    [tSending]
+  );
+
+  const statusSelectItems = useMemo<Record<StatusFilter, string>>(
+    () => ({
+      active: tSending("automationsStatusActive"),
+      all: tSending("automationsFilterAllStatuses"),
+      archived: tSending("automationsStatusArchived"),
+      draft: tSending("automationsStatusDraft"),
+      paused: tSending("automationsStatusPaused"),
+    }),
+    [tSending]
+  );
+
   const toasts = useConfirmationToast();
 
   const actionProblem = useProblemToast(
@@ -1392,7 +1423,7 @@ export const AutomationsPage = ({
   }, [createDialog, failed, loading, openNew]);
 
   if (loading) {
-    return <PageAreaLoading label="Loading automations" />;
+    return <PageAreaLoading label={tSending("automationsLoadingLabel")} />;
   }
 
   const total = failed ? 0 : (automationsData?.length ?? 0);
@@ -1469,7 +1500,7 @@ export const AutomationsPage = ({
       type="button"
       variant="secondary"
     >
-      Browse blueprints
+      {tSending("automationsActionBrowseBlueprints")}
     </Button>
   );
 
@@ -1481,7 +1512,7 @@ export const AutomationsPage = ({
       type="button"
       variant="primary"
     >
-      New automation
+      {tSending("automationsActionNew")}
     </Button>
   );
 
@@ -1499,7 +1530,7 @@ export const AutomationsPage = ({
             </p>
             <BusyButton
               busy={failedSupporting.some(({ query }) => query.isFetching)}
-              busyLabel="Retrying…"
+              busyLabel={tSending("analyticsRetrying")}
               onClick={() => {
                 for (const { query } of failedSupporting) {
                   void query.refetch();
@@ -1509,7 +1540,7 @@ export const AutomationsPage = ({
               type="button"
               variant="secondary"
             >
-              Try again
+              {tCommon("tryAgain")}
             </BusyButton>
           </div>
         </Banner>
@@ -1519,7 +1550,7 @@ export const AutomationsPage = ({
   const body = () => {
     if (failed) {
       return (
-        <TableRegion bordered label="Automations">
+        <TableRegion bordered label={tSending("automationsPageTitle")}>
           <LoadFailed
             onRetry={() => {
               void automations.refetch();
@@ -1532,7 +1563,7 @@ export const AutomationsPage = ({
               automations.isFetching ||
               failedSupporting.some(({ query }) => query.isFetching)
             }
-            title="Your automations didn’t load"
+            title={tSending("automationsLoadFailedTitle")}
           />
         </TableRegion>
       );
@@ -1542,7 +1573,7 @@ export const AutomationsPage = ({
       return (
         <>
           {supportingFailureBanner}
-          <TableRegion bordered label="Automations">
+          <TableRegion bordered label={tSending("automationsPageTitle")}>
             <EmptyState
               actions={
                 <>
@@ -1550,8 +1581,8 @@ export const AutomationsPage = ({
                   {browseBlueprintsButton}
                 </>
               }
-              description="Start from a tested blueprint or build a flow from scratch with triggers, emails, waits, and branches."
-              title="No automations yet"
+              description={tSending("automationsEmptyDescription")}
+              title={tSending("automationsEmptyTitle")}
             />
           </TableRegion>
         </>
@@ -1570,17 +1601,17 @@ export const AutomationsPage = ({
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
               />
               <Input
-                aria-label="Search automations"
+                aria-label={tSending("automationsSearchPlaceholder")}
                 className="h-9 w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
                 onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Search automations"
+                placeholder={tSending("automationsSearchPlaceholder")}
                 ref={searchInputRef}
                 type="search"
                 value={searchText}
               />
               {searchText === "" ? null : (
                 <button
-                  aria-label="Clear automation search"
+                  aria-label={tSending("automationsClearSearchAria")}
                   className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
                   onClick={() => {
                     setSearchText("");
@@ -1596,11 +1627,11 @@ export const AutomationsPage = ({
 
           <div className="hidden sm:block">
             <div
-              aria-label="Status filter"
+              aria-label={tSending("automationsStatusFilterAria")}
               className="mq-auto-tabs h-9"
               role="tablist"
             >
-              {STATUS_TABS.map((tab, index) => (
+              {statusTabs.map((tab, index) => (
                 <button
                   aria-selected={statusFilter === tab.value}
                   className="mq-auto-tab h-full!"
@@ -1610,20 +1641,21 @@ export const AutomationsPage = ({
                     let nextIndex = -1;
 
                     if (event.key === "ArrowRight") {
-                      nextIndex = (index + 1) % STATUS_TABS.length;
+                      nextIndex = (index + 1) % STATUS_FILTER_VALUES.length;
                     } else if (event.key === "ArrowLeft") {
                       nextIndex =
-                        (index - 1 + STATUS_TABS.length) % STATUS_TABS.length;
+                        (index - 1 + STATUS_FILTER_VALUES.length) %
+                        STATUS_FILTER_VALUES.length;
                     } else if (event.key === "Home") {
                       nextIndex = 0;
                     } else if (event.key === "End") {
-                      nextIndex = STATUS_TABS.length - 1;
+                      nextIndex = STATUS_FILTER_VALUES.length - 1;
                     } else {
                       return;
                     }
 
                     event.preventDefault();
-                    const nextTab = STATUS_TABS[nextIndex];
+                    const nextTab = statusTabs[nextIndex];
 
                     const tablist =
                       event.currentTarget.closest('[role="tablist"]');
@@ -1651,9 +1683,9 @@ export const AutomationsPage = ({
 
           <div className="w-full sm:hidden">
             <LabeledSelect
-              aria-label="Filter by status"
+              aria-label={tSending("automationsFilterByStatusAria")}
               className="w-full"
-              items={STATUS_SELECT_ITEMS}
+              items={statusSelectItems}
               onValueChange={(value) => {
                 if (Predicate.isString(value) && isStatusFilter(value)) {
                   setStatusFilter(value);
@@ -1661,9 +1693,9 @@ export const AutomationsPage = ({
               }}
               value={statusFilter}
             >
-              {STATUS_TABS.map((tab) => (
+              {statusTabs.map((tab) => (
                 <LabeledSelect.Option key={tab.value} value={tab.value}>
-                  {STATUS_SELECT_ITEMS[tab.value]}
+                  {statusSelectItems[tab.value]}
                 </LabeledSelect.Option>
               ))}
             </LabeledSelect>
@@ -1674,11 +1706,18 @@ export const AutomationsPage = ({
           bordered
           footer={
             <span className="text-sm text-kumo-subtle tabular-nums">
-              Showing {formatCount(filtered.length)} of {formatCount(total)}{" "}
-              {total === 1 ? "automation" : "automations"}
+              {total === 1
+                ? tSending("automationsFooterCountOne", {
+                    shown: formatCount(filtered.length),
+                    total: formatCount(total),
+                  })
+                : tSending("automationsFooterCountMany", {
+                    shown: formatCount(filtered.length),
+                    total: formatCount(total),
+                  })}
             </span>
           }
-          label="Automations"
+          label={tSending("automationsPageTitle")}
         >
           {filtered.length === 0 ? (
             <EmptyState
@@ -1692,14 +1731,14 @@ export const AutomationsPage = ({
                   type="button"
                   variant="secondary"
                 >
-                  Clear filters
+                  {tSending("automationsActionClearFilters")}
                 </Button>
               }
-              description="Try clearing your search or switching the status filter."
-              title="No matching automations"
+              description={tSending("automationsNoMatchesDescription")}
+              title={tSending("automationsNoMatchesTitle")}
             />
           ) : (
-            <div aria-label="Automations" role="table">
+            <div aria-label={tSending("automationsPageTitle")} role="table">
               <div
                 className="hidden border-b border-kumo-hairline bg-kumo-elevated sm:block"
                 role="rowgroup"
@@ -1708,14 +1747,22 @@ export const AutomationsPage = ({
                   className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_4.25rem] items-center gap-4 px-4 py-2.5 text-sm font-medium text-kumo-subtle"
                   role="row"
                 >
-                  <div role="columnheader">Automation</div>
-                  <div role="columnheader">Status</div>
-                  <div role="columnheader">Trigger</div>
-                  <div className="text-right" role="columnheader">
-                    Updated
+                  <div role="columnheader">
+                    {tSending("automationsColAutomation")}
+                  </div>
+                  <div role="columnheader">
+                    {tSending("automationsColStatus")}
+                  </div>
+                  <div role="columnheader">
+                    {tSending("automationsColTrigger")}
                   </div>
                   <div className="text-right" role="columnheader">
-                    <span className="sr-only">Actions</span>
+                    {tSending("automationsColUpdated")}
+                  </div>
+                  <div className="text-right" role="columnheader">
+                    <span className="sr-only">
+                      {tSending("automationsColActions")}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1738,7 +1785,7 @@ export const AutomationsPage = ({
                               id: target.id,
                               kind: "automation",
                               name: target.name,
-                              subtitle: `${TRIGGER_KIND_LABELS[target.triggerKind]} · ${STATUS_SELECT_ITEMS[target.status]}`,
+                              subtitle: `${TRIGGER_KIND_LABELS[target.triggerKind]} · ${statusSelectItems[target.status]}`,
                             });
                             cloneDialog.setOpen(true);
                           }
@@ -1772,8 +1819,8 @@ export const AutomationsPage = ({
             </>
           )
         }
-        description={DESCRIPTION}
-        title="Automations"
+        description={tSending("automationsPageDescription")}
+        title={tSending("automationsPageTitle")}
         titleDetail={total === 0 ? undefined : formatCount(total)}
       >
         {body()}

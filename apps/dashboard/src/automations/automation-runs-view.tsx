@@ -40,6 +40,7 @@ import {
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatDateTime, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   ArrowsClockwise,
   ArrowSquareOutIcon,
@@ -112,13 +113,6 @@ const RUN_STATUS_ITEMS: Record<RunStatusSelectKey, string> = {
   failed: "Failed",
   paused: "Paused",
   running: "Running",
-  waiting: "Waiting",
-};
-
-const RUN_STEP_STATUS_LABELS: Record<AutomationRunStepStatus, string> = {
-  completed: "Completed",
-  failed: "Failed",
-  skipped: "Skipped",
   waiting: "Waiting",
 };
 
@@ -202,11 +196,22 @@ const RunStepHistoryList = ({
   readonly restoreFocusTo: React.RefObject<HTMLElement | null>;
   readonly state: "error" | "loading" | "ready";
 }) => {
+  const tSending = useT("sending");
+
+  const runStepStatusLabels: Record<AutomationRunStepStatus, string> = {
+    completed: tSending("automationsRunStatusCompleted"),
+    failed: tSending("automationsRunStatusFailed"),
+    skipped: tSending("automationsRunStatusSkipped"),
+    waiting: tSending("automationsRunStatusWaiting"),
+  };
+
   if (state === "loading") {
     return (
       <div className="flex flex-col items-center justify-center py-10">
         <PatchLoader />
-        <span className="sr-only">Loading step history</span>
+        <span className="sr-only">
+          {tSending("automationsRunsLoadingHistorySr")}
+        </span>
       </div>
     );
   }
@@ -217,7 +222,7 @@ const RunStepHistoryList = ({
         onRetry={onRetry}
         restoreFocusTo={restoreFocusTo}
         retrying={isFetching}
-        title="Step history didn’t load"
+        title={tSending("automationsRunsLoadFailedTitle")}
       />
     );
   }
@@ -225,7 +230,7 @@ const RunStepHistoryList = ({
   if (history.length === 0) {
     return (
       <p className="py-6 text-sm text-kumo-subtle">
-        No steps have been recorded for this run yet.
+        {tSending("automationsRunsNoStepsYet")}
       </p>
     );
   }
@@ -265,7 +270,7 @@ const RunStepHistoryList = ({
                       isFailed ? "text-kumo-danger" : "text-kumo-subtle"
                     }`}
                   >
-                    {RUN_STEP_STATUS_LABELS[entry.status]}
+                    {runStepStatusLabels[entry.status]}
                   </span>
                 </div>
                 <RunStepDetail detail={entry.detail} isFailed={isFailed} />
@@ -315,6 +320,7 @@ const RunInspectorHeader = ({
   readonly run: AutomationRun | null;
   readonly runId: AutomationRunId | null;
 }) => {
+  const tSending = useT("sending");
   const showRowStepper = previousRunId !== undefined || nextRunId !== undefined;
 
   return (
@@ -322,7 +328,7 @@ const RunInspectorHeader = ({
       {run === null ? (
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-            Run details
+            {tSending("automationsRunsDetailsHeading")}
           </h2>
           {runId === null ? null : (
             <p className="mq-inline-mono mt-1 text-xs break-all text-kumo-subtle">
@@ -340,7 +346,7 @@ const RunInspectorHeader = ({
             params={{ contactId: run.contactId }}
             to="/contacts/$contactId"
           >
-            <span>View contact profile</span>
+            <span>{tSending("automationsRunsViewContact")}</span>
             <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
           </Link>
           <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
@@ -377,7 +383,7 @@ const RunInspectorHeader = ({
         {showRowStepper ? (
           <>
             <button
-              aria-label="Previous run"
+              aria-label={tSending("automationsRunsPrevAria")}
               className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-kumo-subtle max-sm:size-10 pointer-coarse:size-10"
               disabled={previousRunId === undefined}
               onClick={() => {
@@ -386,13 +392,13 @@ const RunInspectorHeader = ({
                 }
               }}
               ref={previousButtonRef}
-              title="Previous run"
+              title={tSending("automationsRunsPrevAria")}
               type="button"
             >
               <CaretUpIcon aria-hidden="true" className="size-4" />
             </button>
             <button
-              aria-label="Next run"
+              aria-label={tSending("automationsRunsNextAria")}
               className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-kumo-subtle max-sm:size-10 pointer-coarse:size-10"
               disabled={nextRunId === undefined}
               onClick={() => {
@@ -401,7 +407,7 @@ const RunInspectorHeader = ({
                 }
               }}
               ref={nextButtonRef}
-              title="Next run"
+              title={tSending("automationsRunsNextAria")}
               type="button"
             >
               <CaretDownIcon aria-hidden="true" className="size-4" />

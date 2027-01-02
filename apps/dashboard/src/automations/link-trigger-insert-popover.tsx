@@ -4,6 +4,7 @@ import type { AutomationSummary, OrganizationId } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { CheckIcon, CopyIcon, LinkIcon } from "../icons/icons.tsx";
 import { useAutomations } from "./automations-api.ts";
 
@@ -73,6 +74,8 @@ export const LinkTriggerInsertPopover = ({
   readonly trackClicks?: boolean;
   readonly triggerClassName?: string;
 }) => {
+  const tCommon = useT("common");
+  const tSending = useT("sending");
   const [open, setOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -138,14 +141,14 @@ export const LinkTriggerInsertPopover = ({
   if (automationsQuery.isLoading) {
     listContent = (
       <p className="px-3 py-2 text-xs text-kumo-subtle">
-        Loading link triggers…
+        {tSending("automationsLinkTriggerLoading")}
       </p>
     );
   } else if (automationsQuery.isError) {
     listContent = (
       <div className="flex flex-col gap-2 px-3 py-2" role="alert">
         <p className="text-xs text-kumo-danger">
-          Couldn’t load link triggers right now.
+          {tSending("automationsLinkTriggerError")}
         </p>
         <div>
           <Button
@@ -156,7 +159,7 @@ export const LinkTriggerInsertPopover = ({
             type="button"
             variant="secondary"
           >
-            Try again
+            {tCommon("tryAgain")}
           </Button>
         </div>
       </div>
@@ -164,7 +167,7 @@ export const LinkTriggerInsertPopover = ({
   } else if (activeTriggers.length === 0) {
     listContent = (
       <p className="px-3 py-2 text-xs text-kumo-subtle">
-        No active link-triggered automations yet. Create one under Automations.
+        {tSending("automationsLinkTriggerEmpty")}
       </p>
     );
   } else {
@@ -186,7 +189,9 @@ export const LinkTriggerInsertPopover = ({
           </span>
         </button>
         <Button
-          aria-label={`Copy URL for ${trigger.name}`}
+          aria-label={tSending("automationsLinkTriggerCopyUrlAria", {
+            name: trigger.name,
+          })}
           className="size-8 shrink-0 justify-center p-0"
           onClick={() => handleCopyOnly(trigger)}
           size="xs"
@@ -219,7 +224,7 @@ export const LinkTriggerInsertPopover = ({
         }
       >
         <LinkIcon aria-hidden="true" size={14} />
-        Insert link trigger
+        {tSending("automationsLinkTriggerInsertButton")}
       </Popover.Trigger>
 
       <Popover.Content
@@ -229,21 +234,20 @@ export const LinkTriggerInsertPopover = ({
         <div className="flex flex-col divide-y divide-kumo-hairline">
           <div className="flex items-center justify-between gap-2 px-3 py-2.5">
             <span className="text-sm font-semibold text-kumo-strong">
-              Link triggers
+              {tSending("automationsLinkTriggerHeading")}
             </span>
             <Link
               className="text-xs font-medium text-kumo-subtle hover:text-kumo-strong hover:underline"
               onClick={() => setOpen(false)}
               to="/automations"
             >
-              Manage
+              {tSending("automationsLinkTriggerManage")}
             </Link>
           </div>
 
           {trackClicks ? null : (
             <div className="bg-kumo-elevated px-3 py-2 text-xs text-kumo-subtle">
-              Click tracking is off for this email. Turn on click tracking so
-              link triggers can run when contacts click.
+              {tSending("automationsLinkTriggerClickTrackingOff")}
             </div>
           )}
 

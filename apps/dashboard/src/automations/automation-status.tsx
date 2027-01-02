@@ -6,24 +6,25 @@ import type {
 } from "@repo/domain";
 
 import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 
 export type AutomationStatus = AutomationSummary["status"];
 
-const AUTOMATION_STATUS_LABELS: Record<AutomationStatus, string> = {
-  active: "Active",
-  archived: "Archived",
-  draft: "Draft",
-  paused: "Paused",
-};
+const AUTOMATION_STATUS_KEYS = {
+  active: "automationsStatusActive",
+  archived: "automationsStatusArchived",
+  draft: "automationsStatusDraft",
+  paused: "automationsStatusPaused",
+} as const satisfies Record<AutomationStatus, string>;
 
-const RUN_STATUS_LABELS: Record<AutomationRunStatus, string> = {
-  completed: "Completed",
-  exited: "Exited",
-  failed: "Failed",
-  paused: "Paused",
-  running: "Running",
-  waiting: "Waiting",
-};
+const RUN_STATUS_KEYS = {
+  completed: "automationsRunStatusCompleted",
+  exited: "automationsRunStatusExited",
+  failed: "automationsRunStatusFailed",
+  paused: "automationsRunStatusPaused",
+  running: "automationsRunStatusRunning",
+  waiting: "automationsRunStatusWaiting",
+} as const satisfies Record<AutomationRunStatus, string>;
 
 const DashedSlot = ({ children }: { readonly children?: React.ReactNode }) => (
   <svg
@@ -136,8 +137,9 @@ export const AutomationStatusLabel = ({
   readonly status: AutomationStatus;
   readonly versionNumber?: number | null;
 }) => {
+  const tSending = useT("sending");
   const isSubtle = status === "draft" || status === "archived";
-  const label = AUTOMATION_STATUS_LABELS[status];
+  const label = tSending(AUTOMATION_STATUS_KEYS[status]);
 
   const suffix =
     versionNumber !== undefined && versionNumber !== null && status !== "draft"
@@ -199,8 +201,12 @@ export const RunStatusLabel = ({
   readonly exitReason?: AutomationRunExitReason | null | undefined;
   readonly status: AutomationRunStatus;
 }) => {
+  const tSending = useT("sending");
   const isGoalMet = status === "exited" && exitReason === "goal_met";
-  const label = isGoalMet ? "Goal met" : RUN_STATUS_LABELS[status];
+
+  const label = isGoalMet
+    ? tSending("automationsRunStatusGoalMet")
+    : tSending(RUN_STATUS_KEYS[status]);
 
   return (
     <span
