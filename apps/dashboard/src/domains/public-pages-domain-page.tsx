@@ -1166,25 +1166,43 @@ export const PublicPagesDomainPage = ({
   const cnameTarget =
     lastCheck?.cnameTarget ?? statusQuery.data?.trackingCnameTarget ?? null;
 
+  const {
+    error: verifyError,
+    isPending: verifying,
+    mutate: verifyMutate,
+  } = verifyDomain;
+
+  const verifyToastContextRef = useRef({ hosted, t, toasts });
+
+  useEffect(() => {
+    verifyToastContextRef.current = { hosted, t, toasts };
+  }, [hosted, t, toasts]);
+
   const runVerify = useCallback(
     (manual: boolean) => {
-      verifyDomain.mutate(undefined, {
+      verifyMutate(undefined, {
         onSuccess: (updated) => {
+          const {
+            hosted: isHosted,
+            t: translate,
+            toasts: toastManager,
+          } = verifyToastContextRef.current;
+
           if (updated.publicPagesDomainVerifiedAt !== null) {
-            toasts.add({
-              description: verifiedHttpsCopy(hosted),
-              title: t("publicPagesDomainVerifiedToast"),
+            toastManager.add({
+              description: verifiedHttpsCopy(isHosted),
+              title: translate("publicPagesDomainVerifiedToast"),
             });
           } else if (manual) {
-            toasts.add({
-              description: t("publicPagesDomainNotVerifiedDesc"),
-              title: t("publicPagesDomainNotVerifiedToast"),
+            toastManager.add({
+              description: translate("publicPagesDomainNotVerifiedDesc"),
+              title: translate("publicPagesDomainNotVerifiedToast"),
             });
           }
         },
       });
     },
-    [hosted, t, toasts, verifyDomain]
+    [verifyMutate]
   );
 
   const pollCheck = useCallback(() => {
@@ -1193,10 +1211,10 @@ export const PublicPagesDomainPage = ({
 
   usePublicPagesDomainPolling({
     canManage,
-    checking: verifyDomain.isPending,
+    checking: verifying,
     checkNow: pollCheck,
     editing,
-    error: verifyDomain.error,
+    error: verifyError,
     publicPagesDomain,
     unchecked,
     verified,

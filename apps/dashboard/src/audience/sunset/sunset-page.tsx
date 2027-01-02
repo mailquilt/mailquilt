@@ -49,6 +49,7 @@ import {
 } from "../../icons/icons.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../../layout/empty-state.tsx";
+import { requestLeaveWithUnsavedChanges } from "../../layout/leave-guard-registry.ts";
 import {
   BANNER_SINGLE_ACTION_CLASS,
   NoticeBanner,
@@ -61,6 +62,10 @@ import { SettingsSection } from "../../layout/settings-section.tsx";
 import { TableRegion } from "../../layout/table-region.tsx";
 import { Table } from "../../layout/table.tsx";
 import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../../layout/unsaved-changes-guard.tsx";
 import { useLists, useTags } from "../audience-api.ts";
 import { formatCount } from "../format.ts";
 import { LabeledSelect } from "../labeled-select.tsx";
@@ -926,6 +931,16 @@ const SunsetRulesForm = ({
   );
 };
 
+const isSunsetDraftDirty = (
+  canManage: boolean,
+  draft: SunsetDraft | null,
+  serverDraft: SunsetDraft | null
+) =>
+  canManage &&
+  serverDraft !== null &&
+  draft !== null &&
+  !draftsMatch(draft, serverDraft);
+
 /** Organization-level Automated Sunset Policy configuration and run audit page (`/contacts/sunset`). */
 export const SunsetPolicyPage = ({
   organization,
@@ -996,6 +1011,10 @@ export const SunsetPolicyPage = ({
     canManage && previewInput !== null
   );
 
+  const isDirty = isSunsetDraftDirty(canManage, draft, serverDraft);
+
+  const guard = useUnsavedChangesGuard(isDirty);
+
   if (!canManage) {
     return (
       <PageFrame>
@@ -1043,7 +1062,6 @@ export const SunsetPolicyPage = ({
 
   const { policy, recentRuns } = policyQuery.data;
   const preview = previewQuery.data;
-  const isDirty = serverDraft !== null && !draftsMatch(draft, serverDraft);
   const minEmailsInvalid = parsedMinEmails === null;
 
   const tagRequiredMissing =
@@ -1116,27 +1134,29 @@ export const SunsetPolicyPage = ({
     );
   };
 
-  const handleCreateWinBack = () => {
-    if (createWinBack.isPending) {
-      return;
-    }
-
+  const runCreateWinBack = () => {
     createWinBack.mutate(undefined, {
       onError: (error) => {
-        problemToast.show({
-          title:
-            error instanceof Error
-              ? winBackFailureMessage(error)
-              : "Mailquilt couldn’t create the win-back automation.",
-        });
+        problemToast.show({ title: winBackFailureMessage(error) });
       },
       onSuccess: (created) => {
+        guard.allowNextNavigation();
         toasts.add({ title: `Created draft automation “${created.name}”` });
         void navigate({
           params: { automationId: created.automationId },
           to: "/automations/$automationId",
         });
       },
+    });
+  };
+
+  const handleCreateWinBack = () => {
+    if (createWinBack.isPending) {
+      return;
+    }
+
+    requestLeaveWithUnsavedChanges(runCreateWinBack, {
+      allowNavigation: false,
     });
   };
 
@@ -1214,6 +1234,7 @@ export const SunsetPolicyPage = ({
         >
           <RecentRunsTable runs={recentRuns} />
         </SettingsSection>
+        <UnsavedChangesDialog guard={guard} />
       </div>
     </PageFrame>
   );

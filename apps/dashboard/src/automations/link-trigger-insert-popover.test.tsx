@@ -101,6 +101,8 @@ describe(LinkTriggerInsertPopover, () => {
       draftHidden: screen.queryByText("Draft Link Trigger") === null,
       inserted,
       manageHref: manageLink.getAttribute("href"),
+      manageRel: manageLink.getAttribute("rel"),
+      manageTarget: manageLink.getAttribute("target"),
       urlVisible:
         screen.queryByText("https://example.com/pricing?plan=pro") !== null,
       welcomeHidden: screen.queryByText("Welcome Series") === null,
@@ -111,6 +113,8 @@ describe(LinkTriggerInsertPopover, () => {
         '<a href="https://example.com/pricing?plan=pro">Pricing CTA &amp; Promo</a>',
       ],
       manageHref: "/automations",
+      manageRel: "noopener noreferrer",
+      manageTarget: "_blank",
       urlVisible: true,
       welcomeHidden: true,
     });

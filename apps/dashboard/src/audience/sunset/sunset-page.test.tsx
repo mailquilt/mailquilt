@@ -1,5 +1,5 @@
 import { Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -244,6 +244,167 @@ describe(SunsetPolicyPage, () => {
 
     await waitFor(() => {
       expect(winBackCreated).toBeTruthy();
+    });
+  });
+
+  it("guards route navigation and win-back creation when sunset policy edits are unsaved, and allows leaving when clean or saved", async () => {
+    let winBackCreated = false;
+
+    let currentPolicy = {
+      action: "unsubscribe_all_lists" as const,
+      createdAt: "2027-01-01T00:00:00.000Z",
+      enabled: false,
+      engagementBasis: "verified_human_clicks" as const,
+      excludedListIds: [],
+      id: "sun_01h455vb4pex5vsknk084sn02q",
+      inactivityDays: 180,
+      lastRunAt: null,
+      minEmailsDelivered: 5,
+      organizationId: ORG.id,
+      tagId: null,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+      warningDaysBefore: 14,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "admin" }])
+      ),
+      http.get(`*/api/organizations/${ORG.id}/sunset-policy`, () =>
+        HttpResponse.json({
+          policy: currentPolicy,
+          recentRuns: [],
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/lists`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${ORG.id}/tags`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(`*/api/organizations/${ORG.id}/sunset-policy/preview`, () =>
+        HttpResponse.json({
+          inWinBackWindow: 0,
+          matchingCount: 10,
+          percentage: 10,
+          requiresBlastRadiusConfirmation: false,
+          sampleContacts: [],
+          skippedSnoozed: 0,
+          subscribedTotal: 100,
+        })
+      ),
+      http.put(
+        `*/api/organizations/${ORG.id}/sunset-policy`,
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({
+              enabled: Schema.Boolean,
+              minEmailsDelivered: Schema.Number,
+            })
+          )(await request.json());
+
+          currentPolicy = {
+            ...currentPolicy,
+            enabled: body.enabled,
+            minEmailsDelivered: body.minEmailsDelivered,
+          };
+
+          return HttpResponse.json(currentPolicy);
+        }
+      ),
+      http.post(
+        `*/api/organizations/${ORG.id}/sunset-policy/win-back-automation`,
+        () => {
+          winBackCreated = true;
+
+          return HttpResponse.json(
+            {
+              automationId: "aut_01h455vb4pex5vsknk084sn02q",
+              name: "Sunset win-back",
+            },
+            { status: 201 }
+          );
+        }
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <SunsetPolicyPage organization={ORG} />,
+      { initialEntries: ["/contacts/sunset"] }
+    );
+
+    const minEmailsInput = await screen.findByLabelText<HTMLInputElement>(
+      "Minimum emails delivered"
+    );
+
+    fireEvent.change(minEmailsInput, { target: { value: "10" } });
+
+    void router.navigate({ to: "/contacts" });
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    expect(router.state.location.pathname).toBe("/contacts/sunset");
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    expect(minEmailsInput.value).toBe("10");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create win-back automation" })
+    );
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    expect(winBackCreated).toBeFalsy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    expect(winBackCreated).toBeFalsy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await screen.findByText("Sunset policy saved");
+
+    void router.navigate({ to: "/contacts" });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/contacts");
+    });
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).toBeNull();
+
+    cleanup();
+
+    const winBackRouter = renderWithOrganizations(
+      <SunsetPolicyPage organization={ORG} />,
+      { initialEntries: ["/contacts/sunset"] }
+    );
+
+    const secondInput = await screen.findByLabelText<HTMLInputElement>(
+      "Minimum emails delivered"
+    );
+
+    fireEvent.change(secondInput, { target: { value: "12" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create win-back automation" })
+    );
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+
+    await waitFor(() => {
+      expect(winBackCreated).toBeTruthy();
+      expect(winBackRouter.state.location.pathname).toBe(
+        "/automations/aut_01h455vb4pex5vsknk084sn02q"
+      );
     });
   });
 });

@@ -1,13 +1,14 @@
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   instanceStatusHandler,
@@ -64,8 +65,18 @@ const VERIFIED_CHECK = {
   status: "verified",
 } as const;
 
+const setDocumentVisibility = (value: DocumentVisibilityState) => {
+  // oxlint-disable-next-line landmines-testing/no-test-doubles -- happy-dom has no API to toggle document.visibilityState.
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value,
+  });
+};
+
 describe(PublicPagesDomainPage, () => {
   afterEach(() => {
+    vi.useRealTimers();
+    setDocumentVisibility("visible");
     cleanup();
   });
 
@@ -338,5 +349,87 @@ describe(PublicPagesDomainPage, () => {
     expect(
       parentRouteForOrganizationSwitch("/settings/public-pages-domain")
     ).toBeNull();
+  });
+
+  it("polls DNS verification every 60s across 30s clock ticks, pauses when hidden, and cleans up on unmount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let verifyCalls = 0;
+
+    const releaseFirstVerify = Deferred.makeUnsafe<undefined>();
+
+    const savedOrg = {
+      ...BOLT,
+      publicPagesDomain: "pages.fernhillcoffee.com",
+      publicPagesDomainLastCheck: null,
+      publicPagesDomainVerifiedAt: null,
+    };
+
+    const checkedOrg = {
+      ...savedOrg,
+      publicPagesDomainLastCheck: UNVERIFIED_CHECK,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(PUBLIC_PAGES_DOMAIN, () => HttpResponse.json(savedOrg)),
+      http.post(VERIFY_PUBLIC_PAGES_DOMAIN, async () => {
+        verifyCalls += 1;
+
+        if (verifyCalls === 1) {
+          await Effect.runPromise(Deferred.await(releaseFirstVerify));
+        }
+
+        return HttpResponse.json(checkedOrg);
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const input = await screen.findByRole("textbox", {
+      name: "Public pages domain",
+    });
+
+    fireEvent.change(input, {
+      target: { value: "pages.fernhillcoffee.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save domain" }));
+
+    await screen.findByText("Public pages domain saved");
+    await expect.poll(() => verifyCalls).toBe(1);
+
+    Deferred.doneUnsafe(releaseFirstVerify, Effect.succeed(undefined));
+    await screen.findByRole("button", { name: "Add CNAME to Cloudflare" });
+    const afterFirstSettled = verifyCalls;
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    const after30s = verifyCalls;
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await expect.poll(() => verifyCalls).toBe(2);
+
+    setDocumentVisibility("hidden");
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    const whileHidden = verifyCalls;
+
+    setDocumentVisibility("visible");
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    await expect.poll(() => verifyCalls).toBe(3);
+
+    cleanup();
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    const afterUnmount = verifyCalls;
+
+    expect({
+      after30s,
+      afterFirstSettled,
+      afterUnmount,
+      whileHidden,
+    }).toStrictEqual({
+      after30s: 1,
+      afterFirstSettled: 1,
+      afterUnmount: 3,
+      whileHidden: 2,
+    });
   });
 });
