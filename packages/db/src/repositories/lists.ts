@@ -797,6 +797,23 @@ export const ListsLive = Layer.effect(
                 .pipe(Effect.orDie);
 
               yield* db
+                .execute(sql`
+                update sunset_policies
+                set excluded_list_ids = coalesce(
+                  (
+                    select jsonb_agg(elem)
+                    from jsonb_array_elements(excluded_list_ids) as elem
+                    where elem <> to_jsonb(${id}::text)
+                  ),
+                  '[]'::jsonb
+                ),
+                updated_at = now()
+                where organization_id = ${organization}
+                  and excluded_list_ids @> jsonb_build_array(${id}::text)
+              `)
+                .pipe(Effect.orDie);
+
+              yield* db
                 .delete(lists)
                 .where(
                   and(eq(lists.organizationId, organization), eq(lists.id, id))

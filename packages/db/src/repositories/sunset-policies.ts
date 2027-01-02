@@ -52,6 +52,7 @@ import { Database } from "../database.ts";
 import { withRepeatableReadReadOnly } from "../helpers/newest-first-page.ts";
 import { requireLists } from "../helpers/require-lists.ts";
 import {
+  billingAccounts,
   contactConsentEvents,
   contactEvents,
   organizations,
@@ -258,13 +259,21 @@ const buildBaseInactiveCondition = (
   }
 
   if (config.action === "tag_only" && config.tagId !== null) {
-    clauses.push(sql`not exists (
+    clauses.push(
+      sql`not exists (
       select 1
       from contact_tags ct_sun
       where ct_sun.organization_id = ${organization}
         and ct_sun.contact_id = c.id
         and ct_sun.tag_id = ${config.tagId}
-    )`);
+    )`,
+      sql`(
+      select count(*)::int
+      from contact_tags ct_cap
+      where ct_cap.organization_id = ${organization}
+        and ct_cap.contact_id = c.id
+    ) < ${MAX_TAGS_PER_CONTACT}`
+    );
   }
 
   return sql.join(clauses, sql` and `);
@@ -343,12 +352,16 @@ const computeDryRunPreview = (
             (
               select count(*)::int
               from contact_sunset_warnings w
-              inner join contacts c_w
-                on c_w.organization_id = w.organization_id
-                and c_w.id = w.contact_id
+              inner join contacts c
+                on c.organization_id = w.organization_id
+                and c.id = w.contact_id
+              inner join contact_engagement ce
+                on ce.organization_id = c.organization_id
+                and ce.contact_id = c.id
               where w.organization_id = ${organization}
-                and c_w.opted_out_at is null
                 and w.sunset_eligible_at > now()
+                and ${baseCondition}
+                and (c.snoozed_until is null or c.snoozed_until <= now())
             ) as in_win_back_window
         `)
         .pipe(Effect.orDie),
@@ -632,13 +645,17 @@ const applySunsetActionToBatch = (
       }
     }
 
-    yield* db
-      .execute(sql`
-        delete from contact_sunset_warnings
-        where organization_id = ${organizationId}
-          and contact_id = any(${sql.param(sunsetIds)}::text[])
-      `)
-      .pipe(Effect.orDie);
+    const affectedIds = [...affectedContactIds];
+
+    if (affectedIds.length > 0) {
+      yield* db
+        .execute(sql`
+          delete from contact_sunset_warnings
+          where organization_id = ${organizationId}
+            and contact_id = any(${sql.param(affectedIds)}::text[])
+        `)
+        .pipe(Effect.orDie);
+    }
 
     const notifications: ContactSunsettedNotification[] = [];
 
@@ -682,15 +699,24 @@ export const SunsetPoliciesLive = Layer.effect(
         Effect.gen(function* runSunsetForOrg() {
           const [orgRow] = yield* db
             .select({
+              billingStatus: billingAccounts.status,
               id: organizations.id,
               suspendedAt: organizations.suspendedAt,
             })
             .from(organizations)
+            .leftJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
             .where(eq(organizations.id, organizationId))
             .limit(1)
             .pipe(Effect.orDie);
 
-          if (orgRow === undefined || orgRow.suspendedAt !== null) {
+          if (
+            orgRow === undefined ||
+            orgRow.suspendedAt !== null ||
+            orgRow.billingStatus === "read_only"
+          ) {
             return null;
           }
 
@@ -1080,10 +1106,15 @@ export const SunsetPoliciesLive = Layer.effect(
               organizations,
               eq(organizations.id, sunsetPolicies.organizationId)
             )
+            .leftJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
             .where(
               and(
                 eq(sunsetPolicies.enabled, true),
-                sql`${organizations.suspendedAt} is null`
+                sql`${organizations.suspendedAt} is null`,
+                sql`${billingAccounts.status} is distinct from 'read_only'`
               )
             )
             .orderBy(sunsetPolicies.organizationId)

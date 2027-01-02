@@ -26,10 +26,14 @@ import {
 import { Context, DateTime, Effect, Option, Schema } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import { Automations } from "../automations/automations-port.ts";
 import { createAutomation } from "../automations/automations.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
-import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
+import {
+  enqueueOutboundWebhookEvent,
+  OutboundWebhooks,
+} from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 
 /** One newly warned Contact ready for post-commit Automation trigger dispatch. */
@@ -243,57 +247,108 @@ export const createSunsetWinBackAutomation = Effect.gen(
   }
 );
 
+interface OrgPostCommitDispatchTargets {
+  readonly shouldEmitAutomationTriggers: boolean;
+  readonly shouldEmitSunsetWebhooks: boolean;
+}
+
+const resolveOrgPostCommitDispatchTargets = (organizationId: OrganizationId) =>
+  Effect.gen(function* preflightOrgEffects() {
+    const automations = yield* Effect.serviceOption(Automations);
+    const webhooks = yield* Effect.serviceOption(OutboundWebhooks);
+
+    let shouldEmitAutomationTriggers = false;
+
+    if (Option.isSome(automations)) {
+      const summaries = yield* automations.value.list();
+
+      shouldEmitAutomationTriggers = summaries.some(
+        (item) => item.status === "active" || item.status === "paused"
+      );
+    }
+
+    let shouldEmitSunsetWebhooks = false;
+
+    if (Option.isSome(webhooks)) {
+      if (webhooks.value.activeSubscribedEvents === undefined) {
+        shouldEmitSunsetWebhooks = true;
+      } else {
+        const subscribed = yield* webhooks.value.activeSubscribedEvents([
+          "contact.sunsetted",
+        ]);
+
+        shouldEmitSunsetWebhooks = subscribed.has("contact.sunsetted");
+      }
+    }
+
+    return {
+      shouldEmitAutomationTriggers,
+      shouldEmitSunsetWebhooks,
+    } satisfies OrgPostCommitDispatchTargets;
+  }).pipe(
+    Effect.provideService(CurrentOrganization, {
+      billingReadOnly: false,
+      id: organizationId,
+      suspended: false,
+    })
+  );
+
 const dispatchBatchPostCommitEffects = (
   organizationId: OrganizationId,
+  targets: OrgPostCommitDispatchTargets,
   batch: {
     readonly sunsetted: readonly ContactSunsettedNotification[];
     readonly warned: readonly SunsetWarningEmitted[];
   }
 ) =>
   Effect.gen(function* runPostCommitEffects() {
-    for (const warning of batch.warned) {
-      yield* emitAutomationTrigger({
-        contactId: warning.contactId,
-        eventId: warning.eventId,
-        eventName: SUNSET_WARNING_EVENT_NAME,
-        eventProperties: warning.eventProperties,
-        kind: "event_recorded",
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning(
-            "Sunset warning automation trigger dispatch failed"
-          ).pipe(
-            Effect.annotateLogs({
-              contactId: warning.contactId,
-              detail: scrubLogText(String(cause)),
-              organizationId,
-            })
+    if (targets.shouldEmitAutomationTriggers) {
+      for (const warning of batch.warned) {
+        yield* emitAutomationTrigger({
+          contactId: warning.contactId,
+          eventId: warning.eventId,
+          eventName: SUNSET_WARNING_EVENT_NAME,
+          eventProperties: warning.eventProperties,
+          kind: "event_recorded",
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "Sunset warning automation trigger dispatch failed"
+            ).pipe(
+              Effect.annotateLogs({
+                contactId: warning.contactId,
+                detail: scrubLogText(String(cause)),
+                organizationId,
+              })
+            )
           )
-        )
-      );
+        );
+      }
     }
 
-    for (const item of batch.sunsetted) {
-      yield* enqueueOutboundWebhookEvent("contact.sunsetted", {
-        action: item.action,
-        contactId: item.contactId,
-        email: item.email,
-        inactivityDays: item.inactivityDays,
-        policyId: item.policyId,
-        runId: item.runId,
-        sunsettedAt: DateTime.formatIso(item.sunsettedAt),
-        tagId: item.tagId,
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Sunset outbound webhook enqueue failed").pipe(
-            Effect.annotateLogs({
-              contactId: item.contactId,
-              detail: scrubLogText(String(cause)),
-              organizationId,
-            })
+    if (targets.shouldEmitSunsetWebhooks) {
+      for (const item of batch.sunsetted) {
+        yield* enqueueOutboundWebhookEvent("contact.sunsetted", {
+          action: item.action,
+          contactId: item.contactId,
+          email: item.email,
+          inactivityDays: item.inactivityDays,
+          policyId: item.policyId,
+          runId: item.runId,
+          sunsettedAt: DateTime.formatIso(item.sunsettedAt),
+          tagId: item.tagId,
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Sunset outbound webhook enqueue failed").pipe(
+              Effect.annotateLogs({
+                contactId: item.contactId,
+                detail: scrubLogText(String(cause)),
+                organizationId,
+              })
+            )
           )
-        )
-      );
+        );
+      }
     }
   }).pipe(
     Effect.provideService(CurrentOrganization, {
@@ -319,10 +374,21 @@ export const runDueSunsetPolicies = Effect.gen(
     let failedOrganizations = 0;
 
     for (const organizationId of organizationIds) {
+      const targets = yield* resolveOrgPostCommitDispatchTargets(
+        organizationId
+      ).pipe(
+        Effect.catchCause(() =>
+          Effect.succeed({
+            shouldEmitAutomationTriggers: true,
+            shouldEmitSunsetWebhooks: true,
+          } satisfies OrgPostCommitDispatchTargets)
+        )
+      );
+
       const outcome = yield* policies
         .executeForOrganization(organizationId, {
           onBatchCommitted: (batch) =>
-            dispatchBatchPostCommitEffects(organizationId, batch),
+            dispatchBatchPostCommitEffects(organizationId, targets, batch),
         })
         .pipe(
           Effect.map((run) => ({ failed: false as const, run })),

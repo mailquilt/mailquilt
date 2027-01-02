@@ -3,8 +3,10 @@ import {
   createSunsetWinBackAutomation,
   getSunsetPolicyState,
   previewSunsetPolicy,
+  requireBillingAccountWritable,
   updateSunsetPolicy,
 } from "@repo/core";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import {
@@ -13,6 +15,17 @@ import {
   requireListScopes,
   requireTagScopes,
 } from "./auth/authorize.ts";
+
+const hasSameListIds = (left: readonly string[], right: readonly string[]) => {
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  const leftSorted = [...left].toSorted();
+  const rightSorted = [...right].toSorted();
+
+  return leftSorted.every((id, index) => id === rightSorted[index]);
+};
 
 /**
  * Per-Organization Automated Sunset Policy (`sun_…`), live dry-run preview,
@@ -33,22 +46,52 @@ export const SunsetPoliciesHandlers = HttpApiBuilder.group(
           })
         )
       )
-      .handle("update", ({ params, payload }) =>
-        updateSunsetPolicy(payload).pipe(
-          authorizeOrganizationWrite(params.organizationId, {
-            extraScopes: [
-              ...requireListScopes("read", {
-                listIds: payload.excludedListIds,
-              }),
-              ...requireTagScopes("read", {
-                tagId: payload.tagId ?? undefined,
-              }),
-            ],
+      .handle("update", ({ params, payload }) => {
+        const extraScopes = [
+          ...requireListScopes("read", {
+            listIds: payload.excludedListIds,
+          }),
+          ...requireTagScopes("read", {
+            tagId: payload.tagId ?? undefined,
+          }),
+        ];
+
+        if (payload.enabled) {
+          return updateSunsetPolicy(payload).pipe(
+            authorizeOrganizationWrite(params.organizationId, {
+              extraScopes,
+              role: "admin",
+              scope: "contacts:write",
+            })
+          );
+        }
+
+        return Effect.gen(function* disableOrUpdateSunsetPolicy() {
+          const existing = yield* getSunsetPolicyState;
+          const { policy } = existing;
+
+          const mutatesRules =
+            payload.inactivityDays !== policy.inactivityDays ||
+            payload.minEmailsDelivered !== policy.minEmailsDelivered ||
+            payload.engagementBasis !== policy.engagementBasis ||
+            payload.warningDaysBefore !== policy.warningDaysBefore ||
+            payload.action !== policy.action ||
+            payload.tagId !== policy.tagId ||
+            !hasSameListIds(payload.excludedListIds, policy.excludedListIds);
+
+          if (mutatesRules) {
+            yield* requireBillingAccountWritable;
+          }
+
+          return yield* updateSunsetPolicy(payload);
+        }).pipe(
+          authorizeOrganization(params.organizationId, {
+            extraScopes,
             role: "admin",
             scope: "contacts:write",
           })
-        )
-      )
+        );
+      })
       .handle("preview", ({ params, payload }) =>
         previewSunsetPolicy(payload).pipe(
           authorizeOrganization(params.organizationId, {
