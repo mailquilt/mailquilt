@@ -110,7 +110,43 @@ ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "snooze_presets_days" integ
 ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "preference_center_show_frequency" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "organizations" ADD COLUMN IF NOT EXISTS "preference_center_show_brand_logo" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "ui_locale" text;--> statement-breakpoint
-UPDATE "contact_engagement" SET "last_human_clicked_at" = COALESCE("last_human_clicked_at", "last_clicked_at"), "last_human_opened_at" = COALESCE("last_human_opened_at", "last_opened_at") WHERE ("last_clicked_at" IS NOT NULL AND "last_human_clicked_at" IS NULL) OR ("last_opened_at" IS NOT NULL AND "last_human_opened_at" IS NULL);--> statement-breakpoint
+DO $$
+DECLARE
+  v_cursor text := '';
+  v_last text;
+BEGIN
+  LOOP
+    WITH batch AS (
+      SELECT "contact_id"
+      FROM "contact_engagement"
+      WHERE "contact_id" > v_cursor
+      ORDER BY "contact_id" ASC
+      LIMIT 5000
+    ),
+    target AS (
+      SELECT ce."contact_id"
+      FROM "contact_engagement" AS ce
+      INNER JOIN batch AS b ON b."contact_id" = ce."contact_id"
+      WHERE (ce."last_clicked_at" IS NOT NULL AND ce."last_human_clicked_at" IS NULL)
+         OR (ce."last_opened_at" IS NOT NULL AND ce."last_human_opened_at" IS NULL)
+      ORDER BY ce."contact_id" ASC
+      FOR NO KEY UPDATE OF ce
+    ),
+    updated AS (
+      UPDATE "contact_engagement" AS ce
+      SET
+        "last_human_clicked_at" = COALESCE(ce."last_human_clicked_at", ce."last_clicked_at"),
+        "last_human_opened_at" = COALESCE(ce."last_human_opened_at", ce."last_opened_at")
+      FROM target AS t
+      WHERE ce."contact_id" = t."contact_id"
+    )
+    SELECT max("contact_id") INTO v_last FROM batch;
+
+    EXIT WHEN v_last IS NULL;
+    v_cursor := v_last;
+    COMMIT;
+  END LOOP;
+END $$;--> statement-breakpoint
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "contact_engagement_org_last_human_opened_at_idx" ON "contact_engagement" ("organization_id","last_human_opened_at","contact_id") WHERE "last_human_opened_at" is not null;--> statement-breakpoint
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "contact_engagement_org_last_human_clicked_at_idx" ON "contact_engagement" ("organization_id","last_human_clicked_at","contact_id") WHERE "last_human_clicked_at" is not null;--> statement-breakpoint
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "contacts_org_snoozed_until_idx" ON "contacts" ("organization_id","snoozed_until","id") WHERE "snoozed_until" is not null;--> statement-breakpoint
@@ -129,7 +165,7 @@ ALTER TABLE "lists" DROP CONSTRAINT IF EXISTS "lists_lead_magnet_none_check", AD
 ALTER TABLE "lists" VALIDATE CONSTRAINT "lists_lead_magnet_none_check";--> statement-breakpoint
 ALTER TABLE "lists" DROP CONSTRAINT IF EXISTS "lists_lead_magnet_url_check", ADD CONSTRAINT "lists_lead_magnet_url_check" CHECK ("lead_magnet_kind" <> 'url' or ("lead_magnet_url" is not null and "lead_magnet_url" ~* '^https://[^/]' and char_length("lead_magnet_url") <= 2048 and "lead_magnet_storage_key" is null and "lead_magnet_filename" is null and "lead_magnet_content_type" is null and "lead_magnet_size_bytes" is null)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "lists" VALIDATE CONSTRAINT "lists_lead_magnet_url_check";--> statement-breakpoint
-ALTER TABLE "lists" DROP CONSTRAINT IF EXISTS "lists_lead_magnet_file_check", ADD CONSTRAINT "lists_lead_magnet_file_check" CHECK ("lead_magnet_kind" <> 'file' or ("lead_magnet_url" is null and "lead_magnet_storage_key" is not null and "lead_magnet_filename" is not null and "lead_magnet_content_type" is not null and "lead_magnet_size_bytes" between 1 and 10485760)) NOT VALID;--> statement-breakpoint
+ALTER TABLE "lists" DROP CONSTRAINT IF EXISTS "lists_lead_magnet_file_check", ADD CONSTRAINT "lists_lead_magnet_file_check" CHECK ("lead_magnet_kind" <> 'file' or ("lead_magnet_url" is null and "lead_magnet_storage_key" is not null and char_length(btrim("lead_magnet_storage_key", E' \t\r\n')) > 0 and "lead_magnet_filename" is not null and char_length(btrim("lead_magnet_filename", E' \t\r\n')) > 0 and "lead_magnet_content_type" is not null and char_length(btrim("lead_magnet_content_type", E' \t\r\n')) > 0 and "lead_magnet_size_bytes" between 1 and 10485760)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "lists" VALIDATE CONSTRAINT "lists_lead_magnet_file_check";--> statement-breakpoint
 ALTER TABLE "lists" DROP CONSTRAINT IF EXISTS "lists_lead_magnet_email_subject_check", ADD CONSTRAINT "lists_lead_magnet_email_subject_check" CHECK ("lead_magnet_email_subject" is null or (char_length(btrim("lead_magnet_email_subject", E' \t\r\n')) > 0 and char_length("lead_magnet_email_subject") <= 200)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "lists" VALIDATE CONSTRAINT "lists_lead_magnet_email_subject_check";--> statement-breakpoint

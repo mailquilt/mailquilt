@@ -750,13 +750,22 @@ const buildContactEngagementCte = (
   }
 
   return sql`${upsertCte},
-    cleared_sunset_warnings as (
-      delete from contact_sunset_warnings
+    doomed_sunset_warnings as (
+      select contact_id
+      from contact_sunset_warnings
       where organization_id = ${organization}
         and contact_id in (
           select value
           from jsonb_array_elements_text(${JSON.stringify(humanClickedContactIds)}::jsonb) as t(value)
         )
+      order by contact_id asc
+      for update
+    ),
+    cleared_sunset_warnings as (
+      delete from contact_sunset_warnings as csw
+      using doomed_sunset_warnings as d
+      where csw.organization_id = ${organization}
+        and csw.contact_id = d.contact_id
     )
   `;
 };

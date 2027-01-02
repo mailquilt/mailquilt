@@ -1192,7 +1192,7 @@ export const lists = pgTable(
     ),
     check(
       "lists_lead_magnet_file_check",
-      sql`${table.leadMagnetKind} <> 'file' or (${table.leadMagnetUrl} is null and ${table.leadMagnetStorageKey} is not null and ${table.leadMagnetFilename} is not null and ${table.leadMagnetContentType} is not null and ${table.leadMagnetSizeBytes} between 1 and 10485760)`
+      sql`${table.leadMagnetKind} <> 'file' or (${table.leadMagnetUrl} is null and ${table.leadMagnetStorageKey} is not null and char_length(btrim(${table.leadMagnetStorageKey}, E' \\t\\r\\n')) > 0 and ${table.leadMagnetFilename} is not null and char_length(btrim(${table.leadMagnetFilename}, E' \\t\\r\\n')) > 0 and ${table.leadMagnetContentType} is not null and char_length(btrim(${table.leadMagnetContentType}, E' \\t\\r\\n')) > 0 and ${table.leadMagnetSizeBytes} between 1 and 10485760)`
     ),
     check(
       "lists_lead_magnet_email_subject_check",

@@ -2983,7 +2983,7 @@
         "schema": "public",
         "table": "lists",
         "name": "lists_lead_magnet_file_check",
-        "value": "\"lead_magnet_kind\" <> 'file' or (\"lead_magnet_url\" is null and \"lead_magnet_storage_key\" is not null and \"lead_magnet_filename\" is not null and \"lead_magnet_content_type\" is not null and \"lead_magnet_size_bytes\" between 1 and 10485760)",
+        "value": "\"lead_magnet_kind\" <> 'file' or (\"lead_magnet_url\" is null and \"lead_magnet_storage_key\" is not null and char_length(btrim(\"lead_magnet_storage_key\", E' \\t\\r\\n')) > 0 and \"lead_magnet_filename\" is not null and char_length(btrim(\"lead_magnet_filename\", E' \\t\\r\\n')) > 0 and \"lead_magnet_content_type\" is not null and char_length(btrim(\"lead_magnet_content_type\", E' \\t\\r\\n')) > 0 and \"lead_magnet_size_bytes\" between 1 and 10485760)",
         "entityType": "checks"
       }
     },
