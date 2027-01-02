@@ -96,6 +96,9 @@ const PENDING_CONTACT_IMPORT_TTL_HOURS = 24;
 export const CONTACT_IMPORT_FAILED_MESSAGE =
   "Import failed after repeated processing errors. Please upload the CSV and try again.";
 
+const BILLING_READ_ONLY_IMPORT_MESSAGE =
+  "Import stopped because billing is read-only for this organization. Update billing and re-upload the CSV to import.";
+
 /** Cursor pagination filter for listing Contact CSV imports (ADR 0008). */
 export interface ContactImportFilter {
   readonly after?: ContactImportId;
@@ -462,7 +465,7 @@ export const processContactImport = (
     if (yield* isOrganizationBillingReadOnly) {
       yield* contactImports.markFailed(
         message.importId,
-        "Import stopped because billing is read-only for this organization. Update billing and re-upload the CSV to import."
+        BILLING_READ_ONLY_IMPORT_MESSAGE
       );
 
       return;
@@ -686,6 +689,15 @@ export const processContactImport = (
 
     const runBatches = Effect.gen(function* processBatches() {
       for (let batch = 0; batch < MAX_IMPORT_BATCHES_PER_DELIVERY; batch += 1) {
+        if (batch > 0 && (yield* isOrganizationBillingReadOnly)) {
+          yield* contactImports.markFailed(
+            message.importId,
+            BILLING_READ_ONLY_IMPORT_MESSAGE
+          );
+
+          return;
+        }
+
         const isLastBatchInDelivery =
           batch === MAX_IMPORT_BATCHES_PER_DELIVERY - 1;
 

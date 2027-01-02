@@ -53,6 +53,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { organizationNotBillingReadOnlyAliasSql } from "../helpers/billing-read-only.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
 import {
   decodeStoredLettermintCredentials as decodeLettermintCredentials,
@@ -1876,7 +1877,7 @@ export const ProviderConnectionsLive = Layer.effect(
                 on ba.id = o.billing_account_id
               where pc.provider = 'ses'
                 and o.suspended_at is null
-                and (ba.status is null or ba.status <> 'read_only')
+                and ${organizationNotBillingReadOnlyAliasSql("o", "ba")}
                 and (
                   pc.ses_health_checked_at is null
                   or pc.ses_health_checked_at <= ${cutoffIso}::timestamptz

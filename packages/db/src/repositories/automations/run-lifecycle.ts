@@ -6,6 +6,7 @@ import type {
   AutomationTriggerOptions,
   AutomationTriggerSignal,
   EnrolledAutomationRun,
+  EventRecordedAutomationTriggerSignal,
   LoadedAutomationRun,
   MutationStepOutcome,
 } from "@repo/core";
@@ -454,6 +455,310 @@ export const makeRunLifecycleMethods = (deps: {
                   entryStepId: StepIdSchema.make(row.entry_step_id),
                   runId,
                 });
+              }
+
+              if (enrolled.length > 0) {
+                yield* onEnrolled(enrolled);
+              }
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+      }),
+
+    enrollMatchingEventBatch: (
+      signals: readonly EventRecordedAutomationTriggerSignal[],
+      options: AutomationTriggerOptions,
+      onEnrolled: (
+        runs: readonly EnrolledAutomationRun[]
+      ) => Effect.Effect<void>
+    ) =>
+      Effect.gen(function* enrollContactsBatch() {
+        const hopDepth = options.hopDepth ?? 0;
+
+        if (signals.length === 0 || hopDepth > MAX_AUTOMATION_HOP_DEPTH) {
+          return;
+        }
+
+        const organization = yield* currentOrganizationId;
+
+        const { rows: candidateRows } = yield* db
+          .execute<ActiveAutomationRow>(sql`
+              select
+                a.id as automation_id,
+                av.id as version_id,
+                av.entry_step_id,
+                av.trigger
+              from automations a
+              join automation_versions av
+                on av.organization_id = a.organization_id
+                and av.id = a.published_version_id
+              where a.organization_id = ${organization}
+                and a.status = 'active'
+                and av.trigger->>'kind' = 'event_recorded'
+            `)
+          .pipe(Effect.orDie);
+
+        if (candidateRows.length === 0) {
+          return;
+        }
+
+        const matchedContactIdsSet = new Set<string>();
+
+        for (const row of candidateRows) {
+          if (
+            options.sourceAutomationId !== undefined &&
+            row.automation_id === options.sourceAutomationId
+          ) {
+            continue;
+          }
+
+          const trigger = yield* decodeAutomationTrigger(row.trigger).pipe(
+            Effect.orDie
+          );
+
+          for (const signal of signals) {
+            if (matchesTrigger(trigger, signal)) {
+              matchedContactIdsSet.add(signal.contactId);
+            }
+          }
+        }
+
+        if (matchedContactIdsSet.size === 0) {
+          return;
+        }
+
+        const candidateContactIds = [...matchedContactIdsSet].toSorted();
+
+        yield* db
+          .transaction(() =>
+            Effect.gen(function* enrollBatchTx() {
+              const [org] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organization))
+                .pipe(Effect.orDie);
+
+              if (org === undefined || org.suspendedAt !== null) {
+                return;
+              }
+
+              const { rows: lockedContactRows } = yield* db
+                .execute<{ readonly id: string }>(sql`
+                  select id
+                  from contacts
+                  where organization_id = ${organization}
+                    and id = any(${sql.param(candidateContactIds)}::text[])
+                  order by id asc
+                  for key share
+                `)
+                .pipe(Effect.orDie);
+
+              if (lockedContactRows.length === 0) {
+                return;
+              }
+
+              const existingContacts = new Set(
+                lockedContactRows.map((row) => row.id)
+              );
+
+              const { rows: activeRows } = yield* db
+                .execute<ActiveAutomationRow>(sql`
+                    select
+                      a.id as automation_id,
+                      av.id as version_id,
+                      av.entry_step_id,
+                      av.trigger
+                    from automations a
+                    join automation_versions av
+                      on av.organization_id = a.organization_id
+                      and av.id = a.published_version_id
+                    where a.organization_id = ${organization}
+                      and a.status = 'active'
+                      and av.trigger->>'kind' = 'event_recorded'
+                    order by a.id asc
+                    for share of a
+                  `)
+                .pipe(Effect.orDie);
+
+              const enrolled: EnrolledAutomationRun[] = [];
+
+              const runsToInsert: {
+                readonly automationId: string;
+                readonly completedAt: null;
+                readonly contactId: string;
+                readonly currentStepId: string;
+                readonly hopDepth: number;
+                readonly id: AutomationRunId;
+                readonly organizationId: string;
+                readonly status: "running";
+                readonly triggerContext: ReturnType<typeof triggerContextOf>;
+                readonly versionId: string;
+                readonly wakeAt: null;
+              }[] = [];
+
+              for (const row of activeRows) {
+                if (
+                  options.sourceAutomationId !== undefined &&
+                  row.automation_id === options.sourceAutomationId
+                ) {
+                  continue;
+                }
+
+                const trigger = yield* decodeAutomationTrigger(
+                  row.trigger
+                ).pipe(Effect.orDie);
+
+                const matchingSignals = signals.filter(
+                  (signal) =>
+                    existingContacts.has(signal.contactId) &&
+                    matchesTrigger(trigger, signal)
+                );
+
+                if (matchingSignals.length === 0) {
+                  continue;
+                }
+
+                const uniqueContactIds = [
+                  ...new Set(matchingSignals.map((signal) => signal.contactId)),
+                ].toSorted();
+
+                const lockKeys = uniqueContactIds.map(
+                  (contactId) =>
+                    `${organization}:${row.automation_id}:${contactId}`
+                );
+
+                // WARNING: acquire per-(Organization, Automation, Contact) advisory locks in deterministic sorted order in one round trip so re-entry rules match single-contact enrollment without AB-BA deadlocks.
+                yield* db
+                  .execute(sql`
+                    select pg_advisory_xact_lock(hashtext(k))
+                    from unnest(${sql.param(lockKeys)}::text[]) as k
+                  `)
+                  .pipe(Effect.orDie);
+
+                const loadBatchReEntryState = () =>
+                  Effect.gen(function* queryReEntryState() {
+                    const blockedContacts = new Set<string>();
+                    const activeCountByContact = new Map<string, number>();
+
+                    if (trigger.reEntry === "once") {
+                      const { rows: existingRows } = yield* db
+                        .execute<{ readonly contact_id: string }>(sql`
+                          select distinct contact_id
+                          from automation_runs
+                          where organization_id = ${organization}
+                            and automation_id = ${row.automation_id}
+                            and contact_id = any(${sql.param(uniqueContactIds)}::text[])
+                        `)
+                        .pipe(Effect.orDie);
+
+                      for (const existing of existingRows) {
+                        blockedContacts.add(existing.contact_id);
+                      }
+                    } else if (trigger.reEntry === "when_not_active") {
+                      const { rows: existingActiveRows } = yield* db
+                        .execute<{ readonly contact_id: string }>(sql`
+                          select distinct contact_id
+                          from automation_runs
+                          where organization_id = ${organization}
+                            and automation_id = ${row.automation_id}
+                            and contact_id = any(${sql.param(uniqueContactIds)}::text[])
+                            and status in ('running', 'waiting', 'paused')
+                        `)
+                        .pipe(Effect.orDie);
+
+                      for (const existing of existingActiveRows) {
+                        blockedContacts.add(existing.contact_id);
+                      }
+                    } else {
+                      const { rows: countRows } = yield* db
+                        .execute<{
+                          readonly active_count: number;
+                          readonly contact_id: string;
+                        }>(sql`
+                          select contact_id, count(*)::int as active_count
+                          from automation_runs
+                          where organization_id = ${organization}
+                            and automation_id = ${row.automation_id}
+                            and contact_id = any(${sql.param(uniqueContactIds)}::text[])
+                            and status in ('running', 'waiting', 'paused')
+                          group by contact_id
+                        `)
+                        .pipe(Effect.orDie);
+
+                      for (const entry of countRows) {
+                        activeCountByContact.set(
+                          entry.contact_id,
+                          entry.active_count
+                        );
+                      }
+                    }
+
+                    return { activeCountByContact, blockedContacts };
+                  });
+
+                const { activeCountByContact, blockedContacts } =
+                  yield* loadBatchReEntryState();
+
+                for (const signal of matchingSignals) {
+                  if (
+                    trigger.reEntry === "once" ||
+                    trigger.reEntry === "when_not_active"
+                  ) {
+                    if (blockedContacts.has(signal.contactId)) {
+                      continue;
+                    }
+
+                    blockedContacts.add(signal.contactId);
+                  } else {
+                    const currentCount =
+                      activeCountByContact.get(signal.contactId) ?? 0;
+
+                    if (currentCount >= MAX_CONCURRENT_RUNS_PER_CONTACT) {
+                      continue;
+                    }
+
+                    activeCountByContact.set(
+                      signal.contactId,
+                      currentCount + 1
+                    );
+                  }
+
+                  const runId = yield* withRandom(newAutomationRunId);
+
+                  runsToInsert.push({
+                    automationId: row.automation_id,
+                    completedAt: null,
+                    contactId: signal.contactId,
+                    currentStepId: row.entry_step_id,
+                    hopDepth,
+                    id: runId,
+                    organizationId: organization,
+                    status: "running",
+                    triggerContext: triggerContextOf(signal),
+                    versionId: row.version_id,
+                    wakeAt: null,
+                  });
+
+                  enrolled.push({
+                    entryStepId: StepIdSchema.make(row.entry_step_id),
+                    runId,
+                  });
+                }
+              }
+
+              const RUN_INSERT_CHUNK_SIZE = 500;
+
+              for (
+                let offset = 0;
+                offset < runsToInsert.length;
+                offset += RUN_INSERT_CHUNK_SIZE
+              ) {
+                yield* db
+                  .insert(automationRuns)
+                  .values(
+                    runsToInsert.slice(offset, offset + RUN_INSERT_CHUNK_SIZE)
+                  )
+                  .pipe(Effect.orDie);
               }
 
               if (enrolled.length > 0) {
@@ -1516,6 +1821,7 @@ export const makeRunLifecycleMethods = (deps: {
     Automations["Service"],
     | "activeTriggerKinds"
     | "enrollMatching"
+    | "enrollMatchingEventBatch"
     | "loadRun"
     | "completeWaitStep"
     | "enterWaitStep"

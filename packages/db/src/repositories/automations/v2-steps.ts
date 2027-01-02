@@ -6,6 +6,7 @@ import type {
   Automations,
   CredentialCipher,
   EnterWaitForEventResult,
+  EventRecordedAutomationTriggerSignal,
   ListStepOutcome,
   WokenAutomationRun,
 } from "@repo/core";
@@ -174,6 +175,233 @@ export const makeV2StepMethods = (deps: {
   } = deps;
 
   return {
+    exitRunsMatchingGoalBatch: (
+      signals: readonly EventRecordedAutomationTriggerSignal[]
+    ) =>
+      Effect.gen(function* exitGoalRunsBatch() {
+        if (signals.length === 0) {
+          return 0;
+        }
+
+        const organization = yield* currentOrganizationId;
+
+        const contactIds = [
+          ...new Set(signals.map((signal) => signal.contactId)),
+        ].toSorted();
+
+        const signalsByContact = new Map<
+          string,
+          EventRecordedAutomationTriggerSignal[]
+        >();
+
+        for (const signal of signals) {
+          const list = signalsByContact.get(signal.contactId);
+
+          if (list === undefined) {
+            signalsByContact.set(signal.contactId, [signal]);
+          } else {
+            list.push(signal);
+          }
+        }
+
+        const { rows: candidateRows } = yield* db
+          .execute<{
+            readonly automation_id: string;
+            readonly contact_id: string;
+            readonly goal: unknown;
+            readonly run_id: string;
+            readonly version_id: string;
+          }>(sql`
+            select
+              ar.id as run_id,
+              ar.contact_id,
+              ar.automation_id,
+              ar.version_id,
+              av.goal
+            from automation_runs ar
+            join automations a
+              on a.organization_id = ar.organization_id
+              and a.id = ar.automation_id
+            join automation_versions av
+              on av.organization_id = ar.organization_id
+              and av.id = ar.version_id
+            where ar.organization_id = ${organization}
+              and ar.contact_id = any(${sql.param(contactIds)}::text[])
+              and ar.status in ('running', 'waiting')
+              and a.status = 'active'
+              and av.goal is not null
+            order by ar.id asc
+          `)
+          .pipe(Effect.orDie);
+
+        if (candidateRows.length === 0) {
+          return 0;
+        }
+
+        const matchedRunIds: {
+          readonly automationId: string;
+          readonly detail: string;
+          readonly runId: string;
+          readonly versionId: string;
+        }[] = [];
+
+        for (const row of candidateRows) {
+          const contactSignals = signalsByContact.get(row.contact_id);
+
+          if (contactSignals === undefined) {
+            continue;
+          }
+
+          const decodedGoal = yield* decodeAutomationGoal(row.goal).pipe(
+            Effect.orElseSucceed(() => null)
+          );
+
+          if (decodedGoal === null) {
+            continue;
+          }
+
+          for (const signal of contactSignals) {
+            const matched = matchingGoalCondition(
+              decodedGoal,
+              signal.eventName,
+              signal.eventProperties
+            );
+
+            if (matched !== null) {
+              matchedRunIds.push({
+                automationId: row.automation_id,
+                detail: `Goal met: event "${matched.eventName}"`,
+                runId: row.run_id,
+                versionId: row.version_id,
+              });
+              break;
+            }
+          }
+        }
+
+        if (matchedRunIds.length === 0) {
+          return 0;
+        }
+
+        return yield* withCommittedStepCounts((committedDeltas) =>
+          db
+            .transaction(() =>
+              Effect.gen(function* exitGoalRunsBatchTx() {
+                let exitedCount = 0;
+
+                for (const candidate of matchedRunIds) {
+                  const { rows: lockedRows } = yield* db
+                    .execute<{
+                      readonly automation_status: string;
+                      readonly current_step_id: string | null;
+                      readonly had_finished_step: boolean;
+                      readonly status: string;
+                      readonly wake_at: Date | null;
+                    }>(sql`
+                      select
+                        ar.status,
+                        ar.current_step_id,
+                        ar.wake_at,
+                        a.status as automation_status,
+                        exists (
+                          select 1
+                          from automation_run_steps ars
+                          where ars.organization_id = ar.organization_id
+                            and ars.run_id = ar.id
+                            and ars.step_id = ar.current_step_id
+                            and ars.status in ('completed', 'skipped', 'failed')
+                        ) as had_finished_step
+                      from automation_runs ar
+                      join automations a
+                        on a.organization_id = ar.organization_id
+                        and a.id = ar.automation_id
+                      where ar.organization_id = ${organization}
+                        and ar.id = ${candidate.runId}
+                      for update of ar
+                    `)
+                    .pipe(Effect.orDie);
+
+                  const [locked] = lockedRows;
+
+                  if (
+                    locked === undefined ||
+                    locked.automation_status !== "active" ||
+                    (locked.status !== "running" && locked.status !== "waiting")
+                  ) {
+                    continue;
+                  }
+
+                  yield* db
+                    .delete(automationRunWaits)
+                    .where(
+                      and(
+                        eq(automationRunWaits.organizationId, organization),
+                        eq(automationRunWaits.runId, candidate.runId)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  const hadWake =
+                    locked.status === "waiting" || locked.wake_at !== null;
+
+                  if (hadWake && locked.current_step_id !== null) {
+                    yield* db
+                      .execute(sql`
+                        update automation_run_steps
+                        set status = 'skipped',
+                          detail = ${candidate.detail},
+                          executed_at = now()
+                        where organization_id = ${organization}
+                          and run_id = ${candidate.runId}
+                          and step_id = ${locked.current_step_id}
+                          and status = 'waiting'
+                      `)
+                      .pipe(Effect.orDie);
+                  }
+
+                  yield* db
+                    .execute(sql`
+                      update automation_runs
+                      set status = 'exited',
+                        exit_reason = 'goal_met',
+                        exit_detail = ${candidate.detail},
+                        current_step_id = null,
+                        wake_at = null,
+                        completed_at = now(),
+                        updated_at = now()
+                      where organization_id = ${organization}
+                        and id = ${candidate.runId}
+                    `)
+                    .pipe(Effect.orDie);
+
+                  if (locked.current_step_id !== null) {
+                    yield* applyStepCountDelta(
+                      {
+                        automationId: AutomationIdSchema.make(
+                          candidate.automationId
+                        ),
+                        enteredDelta:
+                          !hadWake && !locked.had_finished_step ? 1 : 0,
+                        exitedDelta: 1,
+                        organizationId: organization,
+                        stepId: StepIdSchema.make(locked.current_step_id),
+                        versionId: candidate.versionId,
+                        waitingDelta: hadWake ? -1 : 0,
+                      },
+                      committedDeltas
+                    );
+                  }
+
+                  exitedCount += 1;
+                }
+
+                return exitedCount;
+              })
+            )
+            .pipe(Effect.orDie)
+        );
+      }),
+
     exitRunsMatchingGoal: (signal) =>
       Effect.gen(function* exitGoalRuns() {
         const organization = yield* currentOrganizationId;
@@ -778,6 +1006,251 @@ export const makeV2StepMethods = (deps: {
           )
           .pipe(Effect.orDie)
       ),
+
+    wakeWaitingRunsForEventBatch: (
+      signals: readonly EventRecordedAutomationTriggerSignal[],
+      onWoken: (runs: readonly WokenAutomationRun[]) => Effect.Effect<void>
+    ) =>
+      Effect.gen(function* wakeEventWaitsBatch() {
+        if (signals.length === 0) {
+          return 0;
+        }
+
+        const organization = yield* currentOrganizationId;
+
+        const contactIds = [
+          ...new Set(signals.map((signal) => signal.contactId)),
+        ].toSorted();
+
+        const eventNames = [
+          ...new Set(signals.map((signal) => signal.eventName)),
+        ].toSorted();
+
+        const signalsByKey = new Map<
+          string,
+          EventRecordedAutomationTriggerSignal[]
+        >();
+
+        for (const signal of signals) {
+          const key = `${signal.contactId}:${signal.eventName}`;
+          const list = signalsByKey.get(key);
+
+          if (list === undefined) {
+            signalsByKey.set(key, [signal]);
+          } else {
+            list.push(signal);
+          }
+        }
+
+        const { rows: candidateRows } = yield* db
+          .execute<{
+            readonly automation_id: string;
+            readonly contact_id: string;
+            readonly event_name: string;
+            readonly matched_step_id: string | null;
+            readonly property_filter: unknown;
+            readonly run_id: string;
+            readonly step_id: string;
+            readonly version_id: string;
+          }>(sql`
+            select
+              arw.run_id,
+              arw.contact_id,
+              arw.event_name,
+              arw.automation_id,
+              arw.version_id,
+              arw.step_id,
+              arw.matched_step_id,
+              arw.property_filter
+            from automation_run_waits arw
+            join automation_runs ar
+              on ar.organization_id = arw.organization_id
+              and ar.id = arw.run_id
+            join automations a
+              on a.organization_id = arw.organization_id
+              and a.id = arw.automation_id
+            where arw.organization_id = ${organization}
+              and arw.contact_id = any(${sql.param(contactIds)}::text[])
+              and arw.condition_kind = 'event_recorded'
+              and arw.event_name = any(${sql.param(eventNames)}::text[])
+              and ar.status = 'waiting'
+              and a.status = 'active'
+            order by arw.run_id asc
+          `)
+          .pipe(Effect.orDie);
+
+        if (candidateRows.length === 0) {
+          return 0;
+        }
+
+        const matchedCandidates: {
+          readonly automationId: string;
+          readonly eventName: string;
+          readonly matchedStepId: StepId | null;
+          readonly runId: string;
+          readonly stepId: StepId;
+          readonly versionId: string;
+        }[] = [];
+
+        for (const row of candidateRows) {
+          const matchingSignals = signalsByKey.get(
+            `${row.contact_id}:${row.event_name}`
+          );
+
+          if (matchingSignals === undefined) {
+            continue;
+          }
+
+          let decodedFilter: Effect.Success<
+            ReturnType<typeof decodeEventPropertyFilter>
+          > | null = null;
+
+          if (
+            row.property_filter !== null &&
+            row.property_filter !== undefined
+          ) {
+            const parsedFilter = yield* decodeEventPropertyFilter(
+              row.property_filter
+            ).pipe(Effect.option);
+
+            if (Option.isNone(parsedFilter)) {
+              continue;
+            }
+
+            decodedFilter = parsedFilter.value;
+          }
+
+          for (const signal of matchingSignals) {
+            if (
+              matchesEventPropertyFilter(decodedFilter, signal.eventProperties)
+            ) {
+              matchedCandidates.push({
+                automationId: row.automation_id,
+                eventName: signal.eventName,
+                matchedStepId:
+                  row.matched_step_id === null
+                    ? null
+                    : StepIdSchema.make(row.matched_step_id),
+                runId: row.run_id,
+                stepId: StepIdSchema.make(row.step_id),
+                versionId: row.version_id,
+              });
+              break;
+            }
+          }
+        }
+
+        if (matchedCandidates.length === 0) {
+          return 0;
+        }
+
+        return yield* withCommittedStepCounts((committedDeltas) =>
+          db
+            .transaction(() =>
+              Effect.gen(function* wakeEventWaitsBatchTx() {
+                const woken: WokenAutomationRun[] = [];
+                let wokenCount = 0;
+
+                for (const candidate of matchedCandidates) {
+                  const { rows: lockedRows } = yield* db
+                    .execute<{
+                      readonly automation_status: string;
+                      readonly current_step_id: string | null;
+                      readonly status: string;
+                    }>(sql`
+                      select
+                        ar.status,
+                        ar.current_step_id,
+                        a.status as automation_status
+                      from automation_runs ar
+                      join automations a
+                        on a.organization_id = ar.organization_id
+                        and a.id = ar.automation_id
+                      where ar.organization_id = ${organization}
+                        and ar.id = ${candidate.runId}
+                      for update of ar
+                    `)
+                    .pipe(Effect.orDie);
+
+                  const [locked] = lockedRows;
+
+                  if (
+                    locked === undefined ||
+                    locked.automation_status !== "active" ||
+                    locked.status !== "waiting" ||
+                    locked.current_step_id !== candidate.stepId
+                  ) {
+                    continue;
+                  }
+
+                  const deleted = yield* db
+                    .delete(automationRunWaits)
+                    .where(
+                      and(
+                        eq(automationRunWaits.organizationId, organization),
+                        eq(automationRunWaits.runId, candidate.runId),
+                        eq(automationRunWaits.stepId, candidate.stepId)
+                      )
+                    )
+                    .returning({ stepId: automationRunWaits.stepId })
+                    .pipe(Effect.orDie);
+
+                  if (deleted.length === 0) {
+                    continue;
+                  }
+
+                  yield* db
+                    .execute(sql`
+                      update automation_run_steps
+                      set status = 'completed',
+                        detail = ${`Matched: event "${candidate.eventName}"`},
+                        executed_at = now()
+                      where organization_id = ${organization}
+                        and run_id = ${candidate.runId}
+                        and step_id = ${candidate.stepId}
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* applyStepCountDelta(
+                    {
+                      automationId: AutomationIdSchema.make(
+                        candidate.automationId
+                      ),
+                      organizationId: organization,
+                      stepId: candidate.stepId,
+                      versionId: candidate.versionId,
+                      waitingDelta: -1,
+                    },
+                    committedDeltas
+                  );
+
+                  yield* advanceRunCursor(
+                    db,
+                    organization,
+                    candidate.runId,
+                    candidate.matchedStepId
+                  );
+
+                  if (candidate.matchedStepId !== null) {
+                    woken.push({
+                      nextStepId: candidate.matchedStepId,
+                      runId: AutomationRunIdSchema.make(candidate.runId),
+                    });
+                  }
+
+                  wokenCount += 1;
+                }
+
+                if (woken.length > 0) {
+                  yield* onWoken(woken);
+                }
+
+                return wokenCount;
+              })
+            )
+            .pipe(Effect.orDie)
+        );
+      }),
 
     wakeWaitingRunsForEvent: (signal, onWoken) =>
       Effect.gen(function* wakeEventWaits() {
@@ -1673,9 +2146,11 @@ export const makeV2StepMethods = (deps: {
   } satisfies Pick<
     Automations["Service"],
     | "exitRunsMatchingGoal"
+    | "exitRunsMatchingGoalBatch"
     | "enterWaitForEventStep"
     | "completeWaitForEventTimeout"
     | "wakeWaitingRunsForEvent"
+    | "wakeWaitingRunsForEventBatch"
     | "wakeWaitingRunForDeliveryInteraction"
     | "executeListStep"
     | "executeAbSplitStep"

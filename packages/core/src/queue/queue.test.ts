@@ -29,6 +29,7 @@ import {
 } from "../lists/list-jobs.ts";
 import { PollSmtpBounceMailbox } from "../providers/smtp/poll-smtp-bounce-mailbox.ts";
 import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
+import { RunSunsetPolicyForOrganization } from "../sunset/run-sunset-policy-job.ts";
 import { SendTransactionalMessage } from "../transactional/send-transactional-message.ts";
 import { QueueMessageSchema } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
@@ -88,6 +89,9 @@ const ALL_VARIANTS: readonly QueueMessage[] = [
   }),
   new ProcessContactImport({
     importId: IMPORT_ID,
+    organizationId: ORG_ID,
+  }),
+  new RunSunsetPolicyForOrganization({
     organizationId: ORG_ID,
   }),
   new SendCampaignBatch({

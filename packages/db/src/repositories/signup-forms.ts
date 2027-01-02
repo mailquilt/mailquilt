@@ -363,20 +363,28 @@ const validateSignupFormChanges = (
         });
       }
 
+      const requiredIds = [listId, ...changes.additionalListIds];
+
       const existingLists = yield* db
         .select({ id: lists.id })
         .from(lists)
         .where(
           and(
             eq(lists.organizationId, organization),
-            inArray(lists.id, [...changes.additionalListIds])
+            inArray(lists.id, requiredIds)
           )
         )
         .orderBy(asc(lists.id))
         .for("key share")
         .pipe(Effect.orDie);
 
-      if (existingLists.length !== changes.additionalListIds.length) {
+      const additionalIds = new Set<string>(changes.additionalListIds);
+
+      const matchedAdditional = existingLists.filter((row) =>
+        additionalIds.has(row.id)
+      );
+
+      if (matchedAdditional.length !== additionalIds.size) {
         return yield* new SignupFormInvalidAdditionalList({
           detail:
             "One or more additional lists do not exist in this organization.",
@@ -1499,18 +1507,27 @@ export const SignupFormsLive = Layer.effect(
             Effect.gen(function* updateListSignupForm() {
               const organization = yield* currentOrganizationId;
 
-              const [existing] = yield* db
+              const lockIds =
+                changes.additionalListIds !== undefined &&
+                changes.additionalListIds.length > 0
+                  ? [...new Set([listId, ...changes.additionalListIds])]
+                  : [listId];
+
+              // WARNING: lock the target List and any referenced additionalListIds together in ascending id order FOR KEY SHARE before mutating lists so concurrent ListsLive.remove cannot AB-BA deadlock.
+              const lockedLists = yield* db
                 .select({ id: lists.id })
                 .from(lists)
                 .where(
                   and(
                     eq(lists.organizationId, organization),
-                    eq(lists.id, listId)
+                    inArray(lists.id, lockIds)
                   )
                 )
+                .orderBy(asc(lists.id))
+                .for("key share")
                 .pipe(Effect.orDie);
 
-              if (existing === undefined) {
+              if (!lockedLists.some((row) => row.id === listId)) {
                 return yield* new ListNotFound();
               }
 

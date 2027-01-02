@@ -166,6 +166,10 @@ import {
   RUN_SUNSET_POLICIES_QUEUE,
   RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY,
   RUN_SUNSET_POLICIES_QUEUE_OPTIONS,
+  RUN_SUNSET_POLICY_ORG_QUEUE,
+  RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY,
+  RUN_SUNSET_POLICY_ORG_QUEUE_GROUP_CONCURRENCY,
+  RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS,
   QUEUE_INSERT_CHUNK_SIZE,
   QueueWorkersLive,
   readQueueConfig,
@@ -919,6 +923,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [PROVIDER_SUPPRESSION_SYNC_QUEUE]: true,
           [PRUNE_SNS_MESSAGES_QUEUE]: true,
           [RUN_SUNSET_POLICIES_QUEUE]: true,
+          [RUN_SUNSET_POLICY_ORG_QUEUE]: true,
           [SES_HEALTH_SCHEDULER_QUEUE]: true,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: true,
           [TRANSACTIONAL_QUEUE]: true,
@@ -941,6 +946,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [PROVIDER_SUPPRESSION_SYNC_QUEUE]: false,
           [PRUNE_SNS_MESSAGES_QUEUE]: false,
           [RUN_SUNSET_POLICIES_QUEUE]: false,
+          [RUN_SUNSET_POLICY_ORG_QUEUE]: false,
           [SES_HEALTH_SCHEDULER_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
           [TRANSACTIONAL_QUEUE]: false,
@@ -2085,6 +2091,7 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${PROVIDER_SUPPRESSION_SYNC_QUEUE}`,
           `work:${POLL_SES_HEALTH_QUEUE}`,
           `work:${POLL_SMTP_BOUNCES_QUEUE}`,
+          `work:${RUN_SUNSET_POLICY_ORG_QUEUE}`,
           `work:${LEGACY_MESSAGES_QUEUE}`,
           `work:${SES_HEALTH_SCHEDULER_QUEUE}`,
           `work:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
@@ -2102,6 +2109,7 @@ describe("QueueWorkersLive and maintenance", () => {
           `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:true`,
           `offWork:${SES_HEALTH_SCHEDULER_QUEUE}:worker-${SES_HEALTH_SCHEDULER_QUEUE}:true`,
           `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:true`,
+          `offWork:${RUN_SUNSET_POLICY_ORG_QUEUE}:worker-${RUN_SUNSET_POLICY_ORG_QUEUE}:true`,
           `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:true`,
           `offWork:${POLL_SES_HEALTH_QUEUE}:worker-${POLL_SES_HEALTH_QUEUE}:true`,
           `offWork:${PROVIDER_SUPPRESSION_SYNC_QUEUE}:worker-${PROVIDER_SUPPRESSION_SYNC_QUEUE}:true`,
@@ -2168,6 +2176,13 @@ describe("QueueWorkersLive and maintenance", () => {
           [RUN_SUNSET_POLICIES_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
+          },
+          [RUN_SUNSET_POLICY_ORG_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY,
+            localGroupConcurrency:
+              RUN_SUNSET_POLICY_ORG_QUEUE_GROUP_CONCURRENCY,
             pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
           [SES_HEALTH_SCHEDULER_QUEUE]: {
@@ -2537,61 +2552,27 @@ describe("QueueWorkersLive and maintenance", () => {
           graceful: true,
           timeout: BOSS_STOP_TIMEOUT_MS,
         });
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === TRANSACTIONAL_QUEUE)?.options,
-          { ...TRANSACTIONAL_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === AUTOMATION_QUEUE)?.options,
-          { ...AUTOMATION_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === CAMPAIGN_SCALE_QUEUE)?.options,
-          { ...CAMPAIGN_SCALE_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === CAMPAIGN_QUEUE)?.options,
-          { ...CAMPAIGN_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === POLL_SES_HEALTH_QUEUE)
-            ?.options,
-          { ...POLL_SES_HEALTH_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === SES_HEALTH_SCHEDULER_QUEUE)
-            ?.options,
-          { ...SES_HEALTH_SCHEDULER_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === POLL_SMTP_BOUNCES_QUEUE)
-            ?.options,
-          { ...POLL_SMTP_BOUNCES_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === SMTP_BOUNCE_SCHEDULER_QUEUE)
-            ?.options,
-          { ...SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === PRUNE_SNS_MESSAGES_QUEUE)
-            ?.options,
-          { ...PRUNE_SNS_MESSAGES_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === LEGACY_MESSAGES_QUEUE)
-            ?.options,
-          { ...CAMPAIGN_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
-          { ...MAINTENANCE_QUEUE_OPTIONS, notify: true }
-        );
-        assert.deepStrictEqual(
-          created.find((entry) => entry.name === RUN_SUNSET_POLICIES_QUEUE)
-            ?.options,
-          { ...RUN_SUNSET_POLICIES_QUEUE_OPTIONS, notify: true }
-        );
+
+        for (const [name, expectedOptions] of [
+          [TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS],
+          [AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS],
+          [CAMPAIGN_SCALE_QUEUE, CAMPAIGN_SCALE_QUEUE_OPTIONS],
+          [CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
+          [POLL_SES_HEALTH_QUEUE, POLL_SES_HEALTH_QUEUE_OPTIONS],
+          [SES_HEALTH_SCHEDULER_QUEUE, SES_HEALTH_SCHEDULER_QUEUE_OPTIONS],
+          [POLL_SMTP_BOUNCES_QUEUE, POLL_SMTP_BOUNCES_QUEUE_OPTIONS],
+          [SMTP_BOUNCE_SCHEDULER_QUEUE, SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS],
+          [PRUNE_SNS_MESSAGES_QUEUE, PRUNE_SNS_MESSAGES_QUEUE_OPTIONS],
+          [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
+          [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
+          [RUN_SUNSET_POLICIES_QUEUE, RUN_SUNSET_POLICIES_QUEUE_OPTIONS],
+          [RUN_SUNSET_POLICY_ORG_QUEUE, RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS],
+        ] as const) {
+          assert.deepStrictEqual(
+            created.find((entry) => entry.name === name)?.options,
+            { ...expectedOptions, notify: true }
+          );
+        }
 
         const enqueueOnlyCreated: {
           readonly name: string;
@@ -2627,7 +2608,7 @@ describe("QueueWorkersLive and maintenance", () => {
           { enqueueOnly: true, listenNotify: false }
         ).pipe(Effect.scoped);
 
-        assert.strictEqual(enqueueOnlyCreated.length, 15);
+        assert.strictEqual(enqueueOnlyCreated.length, 16);
         assert.deepStrictEqual(
           enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
             ?.options,

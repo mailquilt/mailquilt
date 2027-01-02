@@ -7,22 +7,33 @@ import {
   EventIdSchema,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
+  SesConnection,
   SUNSET_WARNING_EVENT_NAME,
   SunsetPolicyIdSchema,
   SunsetPolicyRun,
   SunsetPolicyRunIdSchema,
 } from "@repo/domain";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect, Exit, Layer } from "effect";
 
 import { Automations } from "../automations/automations-port.ts";
-import type { AutomationTriggerSignal, QueueMessage } from "../index.ts";
+import { BillingAccounts } from "../billing/billing.ts";
+import type {
+  AutomationTriggerSignal,
+  EventRecordedAutomationTriggerSignal,
+  QueueMessage,
+} from "../index.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { OutboundWebhooks } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
+import { SyncProviderSuppression } from "../providers/suppression-sync-job.ts";
 import { Queue } from "../queue/queue.ts";
+import { RunSunsetPolicyForOrganization } from "./run-sunset-policy-job.ts";
 import {
   createSunsetWinBackAutomation,
+  dispatchDueSunsetPolicies,
   runDueSunsetPolicies,
+  runSunsetPolicyForOrganization,
   SunsetPolicies,
   updateSunsetPolicy,
 } from "./sunset-policies.ts";
@@ -294,6 +305,264 @@ describe("SunsetPolicies core use cases", () => {
             webhookEventType: "contact.sunsetted",
           }
         );
+      })
+  );
+
+  it.effect(
+    "uses set-based batch fan-out and syncs opt_out sunset actions to downstream providers even when webhooks are inactive",
+    () =>
+      Effect.gen(function* testBatchFanoutAndSuppressionSync() {
+        const contactB = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02r");
+        const eventB = EventIdSchema.make("evt_01h455vb4pex5vsknk084sn02r");
+
+        const batchEnrollCalls: (readonly EventRecordedAutomationTriggerSignal[])[] =
+          [];
+
+        const batchWebhookCalls: number[] = [];
+        const queuedMessages: QueueMessage[] = [];
+
+        const sesConnection = new SesConnection({
+          createdAt: NOW,
+          defaultForCampaigns: true,
+          defaultForTransactional: true,
+          emailsPerMinute: null,
+          from: {
+            email: ContactEmail.make("hello@example.com"),
+            name: "Mailquilt News",
+          },
+          id: CONN_A,
+          name: "Primary SES",
+          provider: "ses",
+          ses: {
+            authMode: "access-key",
+            bouncePreflight: null,
+            configurationSetName: null,
+            enforcementStatus: null,
+            healthCheckedAt: null,
+            productionAccessEnabled: true,
+            region: "us-east-1",
+            roleArn: null,
+            sendingEnabled: true,
+            snsConfirmedAt: null,
+            tenantName: null,
+            tenantStatus: null,
+            tenantStatusCause: null,
+            tenantStatusOrigin: null,
+            tenantStatusUpdatedAt: null,
+          },
+          suppressionSync: {
+            enabled: true,
+            includeUnsubscribes: true,
+            lastError: null,
+            lastErrorAt: null,
+            retryingCount: 0,
+          },
+        });
+
+        yield* runSunsetPolicyForOrganization(ORG_A).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(SunsetPolicies, {
+                executeForOrganization: (_organizationId, callbacks) =>
+                  Effect.gen(function* emitOptOutBatch() {
+                    if (callbacks?.onBatchCommitted !== undefined) {
+                      yield* callbacks.onBatchCommitted({
+                        sunsetted: [
+                          {
+                            action: "opt_out",
+                            contactId: CONTACT_A,
+                            email: "first@example.com",
+                            inactivityDays: 180,
+                            policyId: POLICY_A,
+                            runId: RUN_A,
+                            sunsettedAt: NOW,
+                            tagId: null,
+                          },
+                          {
+                            action: "opt_out",
+                            contactId: contactB,
+                            email: "second@example.com",
+                            inactivityDays: 180,
+                            policyId: POLICY_A,
+                            runId: RUN_A,
+                            sunsettedAt: NOW,
+                            tagId: null,
+                          },
+                        ],
+                        warned: [
+                          {
+                            contactId: CONTACT_A,
+                            eventId: EVENT_A,
+                            eventProperties: {
+                              action: "opt_out",
+                              inactivity_days: 180,
+                              warning_days_before: 14,
+                            },
+                          },
+                          {
+                            contactId: contactB,
+                            eventId: eventB,
+                            eventProperties: {
+                              action: "opt_out",
+                              inactivity_days: 180,
+                              warning_days_before: 14,
+                            },
+                          },
+                        ],
+                      });
+                    }
+
+                    return new SunsetPolicyRun({
+                      errorDetail: null,
+                      evaluatedCount: 4,
+                      finishedAt: NOW,
+                      id: RUN_A,
+                      skippedSnoozedCount: 0,
+                      startedAt: NOW,
+                      status: "completed",
+                      sunsettedCount: 2,
+                      warnedCount: 2,
+                    });
+                  }),
+              }),
+              Layer.mock(Automations, {
+                enrollMatchingEventBatch: (signals) => {
+                  batchEnrollCalls.push(signals);
+
+                  return Effect.void;
+                },
+                exitRunsMatchingGoalBatch: () => Effect.succeed(0),
+                // SAFETY: minimal mock fixture supplying only the `status` field inspected by `resolveOrgPostCommitDispatchTargets`.
+                list: () => Effect.succeed([{ status: "active" } as never]),
+                wakeWaitingRunsForEventBatch: () => Effect.succeed(0),
+              }),
+              Layer.mock(OutboundWebhooks, {
+                activeSubscribedEvents: () => Effect.succeed(new Set()),
+                createDeliveriesForEvents: (_eventType, payloads) => {
+                  batchWebhookCalls.push(payloads.length);
+
+                  return Effect.succeed(payloads.length);
+                },
+              }),
+              Layer.mock(ProviderConnections, {
+                all: Effect.succeed([sesConnection]),
+              }),
+              Layer.mock(Queue, {
+                enqueue: (messages) => {
+                  queuedMessages.push(...messages);
+
+                  return Effect.void;
+                },
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(batchEnrollCalls.length, 1);
+        assert.strictEqual(batchEnrollCalls[0]?.length, 2);
+        assert.deepStrictEqual(batchWebhookCalls, []);
+        assert.deepStrictEqual(queuedMessages, [
+          new SyncProviderSuppression({
+            email: "first@example.com",
+            organizationId: ORG_A,
+            providerConnectionId: CONN_A,
+            reason: "unsubscribe",
+          }),
+          new SyncProviderSuppression({
+            email: "second@example.com",
+            organizationId: ORG_A,
+            providerConnectionId: CONN_A,
+            reason: "unsubscribe",
+          }),
+        ]);
+      })
+  );
+
+  it.effect(
+    "fans out per-org sunset jobs, skips hosted read-only orgs, and propagates worker/scheduler failures",
+    () =>
+      Effect.gen(function* testFanoutReadOnlyAndFailurePropagation() {
+        const dispatched: QueueMessage[] = [];
+
+        const fanoutSummary = yield* dispatchDueSunsetPolicies.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(SunsetPolicies, {
+                listEnabledOrganizationIds: () =>
+                  Effect.succeed([ORG_A, ORG_B]),
+              }),
+              Layer.mock(Queue, {
+                enqueue: (messages) => {
+                  dispatched.push(...messages);
+
+                  return Effect.void;
+                },
+              })
+            )
+          )
+        );
+
+        assert.deepStrictEqual(fanoutSummary, { organizationsDispatched: 2 });
+        assert.deepStrictEqual(dispatched, [
+          new RunSunsetPolicyForOrganization({ organizationId: ORG_A }),
+          new RunSunsetPolicyForOrganization({ organizationId: ORG_B }),
+        ]);
+
+        const fanoutFailure = yield* dispatchDueSunsetPolicies.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(SunsetPolicies, {
+                listEnabledOrganizationIds: () => Effect.succeed([ORG_A]),
+              }),
+              Layer.mock(Queue, {
+                enqueue: () => Effect.die(new Error("enqueue boom")),
+              })
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(fanoutFailure));
+
+        let executedCount = 0;
+
+        const readOnlyResult = yield* runSunsetPolicyForOrganization(
+          ORG_A
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(DeploymentMode, { hosted: true }),
+              Layer.mock(BillingAccounts, {
+                isOrganizationReadOnly: () => Effect.succeed(true),
+              }),
+              Layer.mock(SunsetPolicies, {
+                executeForOrganization: () => {
+                  executedCount += 1;
+
+                  return Effect.succeed(null);
+                },
+              })
+            )
+          )
+        );
+
+        assert.isNull(readOnlyResult);
+        assert.strictEqual(executedCount, 0);
+
+        const workerFailure = yield* runSunsetPolicyForOrganization(ORG_A).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(DeploymentMode, { hosted: false }),
+              Layer.mock(SunsetPolicies, {
+                executeForOrganization: () =>
+                  Effect.die(new Error("worker db failure")),
+              })
+            )
+          ),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(workerFailure));
       })
   );
 });

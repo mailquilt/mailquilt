@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { signUpAndSignIn, uniqueEmail } from "./accounts.ts";
-import { TestApp } from "./harness.ts";
+import { makeTestApp, TestApp } from "./harness.ts";
 
 const decodeGdprExport = Schema.decodeUnknownEffect(
   Schema.toCodecJson(ContactGdprExport)
@@ -211,6 +211,106 @@ layer(TestApp, { timeout: 60_000 })(
 
           assert.isNotNull(decoded.contact.engagement.lastHumanClickedAt);
           assert.isNotNull(decoded.contact.engagement.lastHumanOpenedAt);
+        })
+    );
+  }
+);
+
+layer(makeTestApp({ hosted: true }), { timeout: 60_000 })(
+  "Automated Sunset Policy hosted read-only guardrails (F3-8)",
+  (it) => {
+    it.effect(
+      "allows pausing an enabled non-tag_only policy with leftover tag_id under read_only while refusing DB writes when already disabled",
+      () =>
+        Effect.gen(function* testHostedReadOnlyPauseSymmetry() {
+          const pg = yield* SqlClient.SqlClient;
+          const { client: owner } = yield* signUpAndSignIn(uniqueEmail());
+
+          const orgA = yield* owner.organizations.create({
+            payload: { name: "Sunset Read-Only A" },
+          });
+
+          const orgB = yield* owner.organizations.create({
+            payload: { name: "Sunset Read-Only B" },
+          });
+
+          const tagA = yield* owner.tags.create({
+            params: { organizationId: orgA.id },
+            payload: { name: "Leftover Tag" },
+          });
+
+          yield* owner.sunsetPolicies.update({
+            params: { organizationId: orgA.id },
+            payload: {
+              action: "unsubscribe_all_lists",
+              confirmBlastRadius: true,
+              enabled: true,
+              engagementBasis: "verified_human_clicks",
+              excludedListIds: [],
+              inactivityDays: 180,
+              minEmailsDelivered: 5,
+              tagId: null,
+              warningDaysBefore: 14,
+            },
+          });
+
+          yield* pg`
+            update sunset_policies
+            set tag_id = ${tagA.id}
+            where organization_id = ${orgA.id}
+          `;
+
+          yield* pg`
+            update billing_accounts
+            set status = 'read_only',
+              read_only_since = now(),
+              delete_after = now() + interval '30 days'
+          `;
+
+          const paused = yield* owner.sunsetPolicies.update({
+            params: { organizationId: orgA.id },
+            payload: {
+              action: "unsubscribe_all_lists",
+              enabled: false,
+              engagementBasis: "verified_human_clicks",
+              excludedListIds: [],
+              inactivityDays: 180,
+              minEmailsDelivered: 5,
+              tagId: null,
+              warningDaysBefore: 14,
+            },
+          });
+
+          assert.deepStrictEqual(
+            { enabled: paused.enabled, tagId: paused.tagId },
+            { enabled: false, tagId: null }
+          );
+
+          const disabledInsertErr = yield* owner.sunsetPolicies
+            .update({
+              params: { organizationId: orgB.id },
+              payload: {
+                action: "unsubscribe_all_lists",
+                enabled: false,
+                engagementBasis: "verified_human_clicks",
+                excludedListIds: [],
+                inactivityDays: 180,
+                minEmailsDelivered: 5,
+                tagId: null,
+                warningDaysBefore: 14,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(disabledInsertErr._tag, "BillingAccountReadOnly");
+
+          const [orgBRowCount] = yield* pg<{ readonly count: number }>`
+            select count(*)::int as count
+            from sunset_policies
+            where organization_id = ${orgB.id}
+          `;
+
+          assert.strictEqual(orgBRowCount?.count, 0);
         })
     );
   }

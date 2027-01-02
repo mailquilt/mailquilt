@@ -39,8 +39,8 @@ import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Option } from "effect";
 
+import { isOrganizationBillingReadOnlyInTx } from "../../helpers/billing-read-only.ts";
 import {
-  billingAccounts,
   campaignRecipients,
   campaignSegments,
   campaigns,
@@ -1957,25 +1957,6 @@ const requireLockedStartConnection = (
     return connection;
   });
 
-const isBillingAccountReadOnly = (
-  db: EffectPgDatabase,
-  billingAccountId: string | null
-) =>
-  Effect.gen(function* checkBillingReadOnly() {
-    if (billingAccountId === null) {
-      return false;
-    }
-
-    const [account] = yield* db
-      .select({ status: billingAccounts.status })
-      .from(billingAccounts)
-      .where(eq(billingAccounts.id, billingAccountId))
-      .limit(1)
-      .pipe(Effect.orDie);
-
-    return account?.status === "read_only";
-  });
-
 export const makeCampaignSnapshotMethods = (deps: {
   readonly db: EffectPgDatabase;
   readonly lookups: CampaignLookups;
@@ -2270,9 +2251,9 @@ export const makeCampaignSnapshotMethods = (deps: {
                 return Option.none<Campaign>();
               }
 
-              const billingReadOnly = yield* isBillingAccountReadOnly(
+              const billingReadOnly = yield* isOrganizationBillingReadOnlyInTx(
                 db,
-                org.billingAccountId
+                organization
               );
 
               if (org.suspendedAt !== null || billingReadOnly) {

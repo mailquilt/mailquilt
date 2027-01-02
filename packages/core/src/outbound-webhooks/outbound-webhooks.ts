@@ -215,6 +215,16 @@ export class OutboundWebhooks extends Context.Service<
         }[]
       ) => Effect.Effect<void>
     ) => Effect.Effect<number, never, CurrentOrganization>;
+    readonly createDeliveriesForEvents?: (
+      eventType: OutboundWebhookEvent,
+      payloads: readonly OutboundWebhookPayload[],
+      onCreated: (
+        entries: readonly {
+          readonly deliveryId: OutboundWebhookDeliveryId;
+          readonly webhookId: OutboundWebhookId;
+        }[]
+      ) => Effect.Effect<void>
+    ) => Effect.Effect<number, never, CurrentOrganization>;
     readonly getDeliveryForDispatch: (
       deliveryId: OutboundWebhookDeliveryId
     ) => Effect.Effect<
@@ -681,6 +691,98 @@ export const enqueueOutboundWebhookEvent = (
         "Best-effort outbound webhook enqueue failed; primary operation unaffected"
       ).pipe(
         Effect.annotateLogs({
+          eventType,
+          reason: scrubLogText(String(cause)),
+        }),
+        Effect.as(0)
+      )
+    )
+  );
+
+/**
+ * Set-based batch counterpart to `enqueueOutboundWebhookEvent`: creates all
+ * `outbound_webhook_deliveries` rows for a batch of same-type domain events in
+ * one repository transaction and enqueues their `DeliverOutboundWebhook` jobs
+ * in one queue call.
+ */
+export const enqueueOutboundWebhookEvents = (
+  eventType: OutboundWebhookEvent,
+  dataItems: readonly OutboundWebhookPayload[]
+) =>
+  Effect.gen(function* emitEventsBatch() {
+    if (dataItems.length === 0) {
+      return 0;
+    }
+
+    const webhooksOpt = yield* Effect.serviceOption(OutboundWebhooks);
+    const queueOpt = yield* Effect.serviceOption(Queue);
+
+    if (Option.isNone(webhooksOpt) || Option.isNone(queueOpt)) {
+      return 0;
+    }
+
+    const organizationId = yield* currentOrganizationId;
+    const now = yield* DateTime.now;
+    const occurredAt = DateTime.formatIso(now);
+
+    const payloads = dataItems.map(
+      (data) =>
+        ({
+          data,
+          event: eventType,
+          occurredAt,
+          organizationId,
+        }) satisfies OutboundWebhookPayload
+    );
+
+    const enqueueEntries = (
+      entries: readonly {
+        readonly deliveryId: OutboundWebhookDeliveryId;
+        readonly webhookId: OutboundWebhookId;
+      }[]
+    ) =>
+      entries.length === 0
+        ? Effect.void
+        : queueOpt.value.enqueue(
+            entries.map(
+              ({ deliveryId, webhookId }) =>
+                new DeliverOutboundWebhook({
+                  deliveryId,
+                  organizationId,
+                  webhookId,
+                })
+            )
+          );
+
+    if (
+      Object.hasOwn(webhooksOpt.value, "createDeliveriesForEvents") &&
+      webhooksOpt.value.createDeliveriesForEvents !== undefined
+    ) {
+      return yield* webhooksOpt.value.createDeliveriesForEvents(
+        eventType,
+        payloads,
+        enqueueEntries
+      );
+    }
+
+    let total = 0;
+
+    for (const payload of payloads) {
+      total += yield* webhooksOpt.value.createDeliveriesForEvent(
+        eventType,
+        payload,
+        enqueueEntries
+      );
+    }
+
+    return total;
+  }).pipe(
+    catchNonInterruptCause((cause) =>
+      Effect.logWarning(
+        "Best-effort batch outbound webhook enqueue failed; primary operation unaffected"
+      ).pipe(
+        Effect.annotateLogs({
+          count: dataItems.length,
           eventType,
           reason: scrubLogText(String(cause)),
         }),

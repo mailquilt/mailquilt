@@ -49,6 +49,10 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import {
+  isOrganizationBillingReadOnlyInTx,
+  organizationNotBillingReadOnlyWhere,
+} from "../helpers/billing-read-only.ts";
 import { withRepeatableReadReadOnly } from "../helpers/newest-first-page.ts";
 import { requireLists } from "../helpers/require-lists.ts";
 import {
@@ -115,6 +119,18 @@ interface DryRunSampleRow {
   readonly sent_count: number;
   readonly sunset_eligible_at: Date | null;
   readonly warned_at: Date | null;
+}
+
+interface LockedContactRow {
+  readonly email: string;
+  readonly id: string;
+}
+
+interface LockedWarningRow {
+  readonly contact_id: string;
+  readonly is_sunset_eligible: boolean;
+  readonly is_superseded: boolean;
+  readonly warned_at: Date;
 }
 
 interface LockedCandidateRow {
@@ -362,6 +378,7 @@ const computeDryRunPreview = (
                 and w.sunset_eligible_at > now()
                 and ${baseCondition}
                 and (c.snoozed_until is null or c.snoozed_until <= now())
+                and (${engagedExpr} is null or ${engagedExpr} <= w.warned_at)
             ) as in_win_back_window
         `)
         .pipe(Effect.orDie),
@@ -522,7 +539,52 @@ const applySunsetActionToBatch = (
     const emailById = new Map(toSunset.map((row) => [row.id, row.email]));
     const affectedContactIds = new Set<string>();
 
+    const activeSubscriptionAgeGuard = (contactIdExpr: SQL) =>
+      sql`(
+        select max(greatest(s_age.created_at, coalesce(s_age.consented_at, s_age.created_at)))
+        from subscriptions s_age
+        where s_age.organization_id = ${organizationId}
+          and s_age.contact_id = ${contactIdExpr}
+          and ${activeSubscriptionFilter("s_age")}
+      ) <= now() - make_interval(days => ${policy.inactivityDays})`;
+
+    const excludedListMembershipGuard = (contactIdExpr: SQL) =>
+      policy.excludedListIds.length === 0
+        ? sql``
+        : sql`and not exists (
+            select 1
+            from subscriptions s_excl
+            where s_excl.organization_id = ${organizationId}
+              and s_excl.contact_id = ${contactIdExpr}
+              and s_excl.list_id = any(${sql.param([...policy.excludedListIds])}::text[])
+              and ${activeSubscriptionFilter("s_excl")}
+          )`;
+
     if (policy.action === "unsubscribe_all_lists") {
+      // WARNING: lock referenced Lists FOR KEY SHARE in ascending id order after Contacts before updating subscriptions or inserting list-scoped consent events to prevent AB-BA deadlocks with ListsLive.remove (L-31).
+      yield* db
+        .execute(sql`
+          select l.id
+          from lists l
+          where l.organization_id = ${organizationId}
+            and exists (
+              select 1
+              from subscriptions s
+              where s.organization_id = l.organization_id
+                and s.list_id = l.id
+                and s.contact_id = any(${sql.param(sunsetIds)}::text[])
+                and ${activeSubscriptionFilter("s")}
+            )
+          order by l.id asc
+          for key share of l
+        `)
+        .pipe(Effect.orDie);
+
+      const excludedDirectListClause =
+        policy.excludedListIds.length === 0
+          ? sql``
+          : sql`and subscriptions.list_id <> all(${sql.param([...policy.excludedListIds])}::text[])`;
+
       const { rows: unsubRows } = yield* db
         .execute<UnsubscribedSubscriptionRow>(sql`
           update subscriptions
@@ -531,6 +593,9 @@ const applySunsetActionToBatch = (
           where organization_id = ${organizationId}
             and contact_id = any(${sql.param(sunsetIds)}::text[])
             and ${activeSubscriptionFilter("subscriptions")}
+            ${excludedDirectListClause}
+            ${excludedListMembershipGuard(sql`subscriptions.contact_id`)}
+            and ${activeSubscriptionAgeGuard(sql`subscriptions.contact_id`)}
           returning contact_id, list_id
         `)
         .pipe(Effect.orDie);
@@ -564,6 +629,16 @@ const applySunsetActionToBatch = (
           where organization_id = ${organizationId}
             and id = any(${sql.param(sunsetIds)}::text[])
             and opted_out_at is null
+            and (snoozed_until is null or snoozed_until <= now())
+            and exists (
+              select 1
+              from subscriptions s_act
+              where s_act.organization_id = ${organizationId}
+                and s_act.contact_id = contacts.id
+                and ${activeSubscriptionFilter("s_act")}
+            )
+            ${excludedListMembershipGuard(sql`contacts.id`)}
+            and ${activeSubscriptionAgeGuard(sql`contacts.id`)}
           returning id
         `)
         .pipe(Effect.orDie);
@@ -617,6 +692,15 @@ const applySunsetActionToBatch = (
               where ct_cnt.organization_id = ${organizationId}
                 and ct_cnt.contact_id = cid
             ) < ${MAX_TAGS_PER_CONTACT}
+              and exists (
+                select 1
+                from subscriptions s_act
+                where s_act.organization_id = ${organizationId}
+                  and s_act.contact_id = cid
+                  and ${activeSubscriptionFilter("s_act")}
+              )
+              ${excludedListMembershipGuard(sql`cid`)}
+              and ${activeSubscriptionAgeGuard(sql`cid`)}
             on conflict (contact_id, tag_id) do nothing
             returning contact_id
           `)
@@ -645,7 +729,7 @@ const applySunsetActionToBatch = (
       }
     }
 
-    const affectedIds = [...affectedContactIds];
+    const affectedIds = [...affectedContactIds].toSorted();
 
     if (affectedIds.length > 0) {
       yield* db
@@ -699,38 +783,38 @@ export const SunsetPoliciesLive = Layer.effect(
         Effect.gen(function* runSunsetForOrg() {
           const [orgRow] = yield* db
             .select({
-              billingStatus: billingAccounts.status,
               id: organizations.id,
               suspendedAt: organizations.suspendedAt,
             })
             .from(organizations)
-            .leftJoin(
-              billingAccounts,
-              eq(billingAccounts.id, organizations.billingAccountId)
-            )
             .where(eq(organizations.id, organizationId))
             .limit(1)
             .pipe(Effect.orDie);
 
-          if (
-            orgRow === undefined ||
-            orgRow.suspendedAt !== null ||
-            orgRow.billingStatus === "read_only"
-          ) {
+          if (orgRow === undefined || orgRow.suspendedAt !== null) {
             return null;
           }
 
-          const [policyRow] = yield* db
-            .select()
+          if (yield* isOrganizationBillingReadOnlyInTx(db, organizationId)) {
+            return null;
+          }
+
+          const [policyRecord] = yield* db
+            .select({
+              row: sunsetPolicies,
+              updatedAtText: sql<string>`${sunsetPolicies.updatedAt}::text`,
+            })
             .from(sunsetPolicies)
             .where(eq(sunsetPolicies.organizationId, organizationId))
             .limit(1)
             .pipe(Effect.orDie);
 
-          if (policyRow === undefined || !policyRow.enabled) {
+          if (policyRecord === undefined || !policyRecord.row.enabled) {
             return null;
           }
 
+          const policyRow = policyRecord.row;
+          const initialPolicyUpdatedAtText = policyRecord.updatedAtText;
           const policy = yield* decodeStoredPolicy(policyRow);
 
           if (policy.id === null) {
@@ -813,21 +897,35 @@ export const SunsetPoliciesLive = Layer.effect(
             tagId: policy.tagId,
           });
 
+          const engagedExpr = lastEngagedAtExpression(policy.engagementBasis);
+
           const executeBatches = Effect.gen(function* processAllBatches() {
-            // WARNING: defensively prune stale warnings before batching so Contacts who re-engaged under non-click engagement bases never get sunsetted.
+            // WARNING: defensively prune stale warnings before batching (locking in ascending contact_id order to match TrackingEventsLive and processOneBatch) so Contacts who re-engaged under the active engagement basis (including qualifying opens) or entered a snooze window receive a fresh win-back warning.
             yield* db
               .execute(sql`
+                with doomed as (
+                  select w.contact_id
+                  from contact_sunset_warnings w
+                  where w.organization_id = ${organizationId}
+                    and not exists (
+                      select 1
+                      from contacts c
+                      inner join contact_engagement ce
+                        on ce.organization_id = c.organization_id
+                        and ce.contact_id = c.id
+                      where c.organization_id = w.organization_id
+                        and c.id = w.contact_id
+                        and ${baseCondition}
+                        and (c.snoozed_until is null or c.snoozed_until <= now())
+                        and (${engagedExpr} is null or ${engagedExpr} <= w.warned_at)
+                    )
+                  order by w.contact_id asc
+                  for update of w
+                )
                 delete from contact_sunset_warnings w
+                using doomed d
                 where w.organization_id = ${organizationId}
-                  and not exists (
-                    select 1
-                    from contacts c
-                    inner join contact_engagement ce
-                      on ce.organization_id = c.organization_id
-                      and ce.contact_id = c.id
-                    where c.id = w.contact_id
-                      and ${baseCondition}
-                  )
+                  and w.contact_id = d.contact_id
               `)
               .pipe(Effect.orDie);
 
@@ -849,6 +947,7 @@ export const SunsetPoliciesLive = Layer.effect(
             let evaluatedCount = 0;
             let warnedCount = 0;
             let sunsettedCount = 0;
+            let halted = false;
             let cursorContactId = "";
 
             for (;;) {
@@ -883,29 +982,124 @@ export const SunsetPoliciesLive = Layer.effect(
               const batchResult = yield* db
                 .transaction(() =>
                   Effect.gen(function* processOneBatch() {
-                    // WARNING: lock matched Contacts in ascending id order first (matching ContactsLive.remove and TagsLive.attachBulk) so concurrent deletes, tag edits, and tracking clicks cannot AB-BA deadlock.
+                    // WARNING: serialize sunset policy config changes (upsert) against in-flight batches without upgrading sunset_policies from FOR KEY SHARE (which would invert ListsLive.remove's lists -> sunset_policies lock order).
+                    yield* db
+                      .execute(
+                        sql`select pg_advisory_xact_lock(hashtextextended(${`sunset-policy-config:${organizationId}`}, 0))`
+                      )
+                      .pipe(Effect.orDie);
+
+                    const [currentPolicy] = yield* db
+                      .select({
+                        enabled: sunsetPolicies.enabled,
+                        updatedAtText: sql<string>`${sunsetPolicies.updatedAt}::text`,
+                      })
+                      .from(sunsetPolicies)
+                      .where(eq(sunsetPolicies.organizationId, organizationId))
+                      .for("key share")
+                      .pipe(Effect.orDie);
+
+                    const [currentOrg] = yield* db
+                      .select({ suspendedAt: organizations.suspendedAt })
+                      .from(organizations)
+                      .where(eq(organizations.id, organizationId))
+                      .limit(1)
+                      .pipe(Effect.orDie);
+
+                    const billingReadOnly =
+                      yield* isOrganizationBillingReadOnlyInTx(
+                        db,
+                        organizationId
+                      );
+
+                    if (
+                      currentPolicy === undefined ||
+                      !currentPolicy.enabled ||
+                      currentPolicy.updatedAtText !==
+                        initialPolicyUpdatedAtText ||
+                      currentOrg === undefined ||
+                      currentOrg.suspendedAt !== null ||
+                      billingReadOnly
+                    ) {
+                      return {
+                        evaluated: 0,
+                        halted: true,
+                        sunsetted: [] satisfies ContactSunsettedNotification[],
+                        warned: [] satisfies SunsetWarningEmitted[],
+                      };
+                    }
+
+                    // WARNING: lock matched Contacts and contact_engagement in ascending id order first (matching ContactsLive.remove, TagsLive.attachBulk, and TrackingEventsLive) before locking contact_sunset_warnings and Lists so concurrent deletes, tag edits, and tracking clicks cannot AB-BA deadlock.
                     const { rows: lockedContacts } = yield* db
-                      .execute<LockedCandidateRow>(sql`
+                      .execute<LockedContactRow>(sql`
                         select
                           c.id,
-                          c.email,
-                          w.warned_at,
-                          (w.sunset_eligible_at is not null and w.sunset_eligible_at <= now()) as is_sunset_eligible
+                          c.email
                         from contacts c
                         inner join contact_engagement ce
                           on ce.organization_id = c.organization_id
                           and ce.contact_id = c.id
-                        left join contact_sunset_warnings w
-                          on w.organization_id = c.organization_id
-                          and w.contact_id = c.id
                         where c.organization_id = ${organizationId}
                           and c.id = any(${sql.param(candidateIds)}::text[])
                           and ${baseCondition}
                           and (c.snoozed_until is null or c.snoozed_until <= now())
                         order by c.id asc
-                        for no key update of c
+                        for no key update of c, ce
                       `)
                       .pipe(Effect.orDie);
+
+                    const lockedIds = lockedContacts.map((row) => row.id);
+
+                    const warningByContactId = new Map<
+                      string,
+                      {
+                        readonly isSunsetEligible: boolean;
+                        readonly warnedAt: Date;
+                      }
+                    >();
+
+                    if (lockedIds.length > 0) {
+                      const { rows: lockedWarnings } = yield* db
+                        .execute<LockedWarningRow>(sql`
+                          select
+                            w.contact_id,
+                            w.warned_at,
+                            (w.sunset_eligible_at <= now()) as is_sunset_eligible,
+                            (${engagedExpr} is not null and ${engagedExpr} > w.warned_at) as is_superseded
+                          from contact_sunset_warnings w
+                          inner join contact_engagement ce
+                            on ce.organization_id = w.organization_id
+                            and ce.contact_id = w.contact_id
+                          where w.organization_id = ${organizationId}
+                            and w.contact_id = any(${sql.param(lockedIds)}::text[])
+                          order by w.contact_id asc
+                          for update of w
+                        `)
+                        .pipe(Effect.orDie);
+
+                      const supersededIds: string[] = [];
+
+                      for (const warning of lockedWarnings) {
+                        if (warning.is_superseded) {
+                          supersededIds.push(warning.contact_id);
+                        } else {
+                          warningByContactId.set(warning.contact_id, {
+                            isSunsetEligible: warning.is_sunset_eligible,
+                            warnedAt: warning.warned_at,
+                          });
+                        }
+                      }
+
+                      if (supersededIds.length > 0) {
+                        yield* db
+                          .execute(sql`
+                            delete from contact_sunset_warnings
+                            where organization_id = ${organizationId}
+                              and contact_id = any(${sql.param(supersededIds.toSorted())}::text[])
+                          `)
+                          .pipe(Effect.orDie);
+                      }
+                    }
 
                     const now = yield* DateTime.now;
 
@@ -913,12 +1107,21 @@ export const SunsetPoliciesLive = Layer.effect(
                     const toSunset: LockedCandidateRow[] = [];
 
                     for (const row of lockedContacts) {
+                      const warning = warningByContactId.get(row.id);
+
+                      const candidate: LockedCandidateRow = {
+                        email: row.email,
+                        id: row.id,
+                        is_sunset_eligible: warning?.isSunsetEligible ?? false,
+                        warned_at: warning?.warnedAt ?? null,
+                      };
+
                       if (policy.warningDaysBefore === null) {
-                        toSunset.push(row);
-                      } else if (row.warned_at === null) {
-                        toWarn.push(row);
-                      } else if (row.is_sunset_eligible) {
-                        toSunset.push(row);
+                        toSunset.push(candidate);
+                      } else if (warning === undefined) {
+                        toWarn.push(candidate);
+                      } else if (warning.isSunsetEligible) {
+                        toSunset.push(candidate);
                       }
                     }
 
@@ -943,12 +1146,18 @@ export const SunsetPoliciesLive = Layer.effect(
 
                     return {
                       evaluated: lockedContacts.length,
+                      halted: false,
                       sunsetted: sunsettedNotifications,
                       warned: warnedNotifications,
                     };
                   })
                 )
                 .pipe(Effect.catchTag("SqlError", Effect.die));
+
+              if (batchResult.halted) {
+                halted = true;
+                break;
+              }
 
               evaluatedCount += batchResult.evaluated;
               warnedCount += batchResult.warned.length;
@@ -992,14 +1201,21 @@ export const SunsetPoliciesLive = Layer.effect(
                     .returning()
                     .pipe(Effect.orDie);
 
-                  yield* db
-                    .update(sunsetPolicies)
-                    .set({
-                      lastRunAt: sql`now()`,
-                      updatedAt: sql`now()`,
-                    })
-                    .where(eq(sunsetPolicies.organizationId, organizationId))
-                    .pipe(Effect.orDie);
+                  if (!halted) {
+                    yield* db
+                      .update(sunsetPolicies)
+                      .set({
+                        lastRunAt: sql`now()`,
+                      })
+                      .where(
+                        and(
+                          eq(sunsetPolicies.organizationId, organizationId),
+                          eq(sunsetPolicies.enabled, true),
+                          sql`${sunsetPolicies.updatedAt} = ${initialPolicyUpdatedAtText}::timestamptz`
+                        )
+                      )
+                      .pipe(Effect.orDie);
+                  }
 
                   yield* db
                     .execute(sql`
@@ -1110,7 +1326,7 @@ export const SunsetPoliciesLive = Layer.effect(
               and(
                 eq(sunsetPolicies.enabled, true),
                 sql`${organizations.suspendedAt} is null`,
-                sql`${billingAccounts.status} is distinct from 'read_only'`
+                organizationNotBillingReadOnlyWhere()
               )
             )
             .orderBy(sunsetPolicies.organizationId)
@@ -1145,17 +1361,39 @@ export const SunsetPoliciesLive = Layer.effect(
             return yield* new SunsetTagRequired();
           }
 
+          const effectiveTagId =
+            input.action === "tag_only" ? input.tagId : null;
+
           const newId = yield* withRandom(newSunsetPolicyId);
 
           const saved = yield* db
             .transaction(() =>
               Effect.gen(function* saveInTx() {
-                yield* requireTagOwnership(db, organization, input.tagId, {
+                yield* db
+                  .execute(
+                    sql`select pg_advisory_xact_lock(hashtextextended(${`sunset-policy-config:${organization}`}, 0))`
+                  )
+                  .pipe(Effect.orDie);
+
+                yield* requireTagOwnership(db, organization, effectiveTagId, {
                   lock: true,
                 });
                 yield* requireLists(db, organization, input.excludedListIds, {
                   lock: true,
                 });
+
+                const [existing] = yield* db
+                  .select({
+                    action: sunsetPolicies.action,
+                    enabled: sunsetPolicies.enabled,
+                    engagementBasis: sunsetPolicies.engagementBasis,
+                    inactivityDays: sunsetPolicies.inactivityDays,
+                    warningDaysBefore: sunsetPolicies.warningDaysBefore,
+                  })
+                  .from(sunsetPolicies)
+                  .where(eq(sunsetPolicies.organizationId, organization))
+                  .for("no key update")
+                  .pipe(Effect.orDie);
 
                 if (input.enabled && input.confirmBlastRadius !== true) {
                   const preview = yield* computeDryRunPreview(
@@ -1167,7 +1405,7 @@ export const SunsetPoliciesLive = Layer.effect(
                       excludedListIds: input.excludedListIds,
                       inactivityDays: input.inactivityDays,
                       minEmailsDelivered: input.minEmailsDelivered,
-                      tagId: input.tagId,
+                      tagId: effectiveTagId,
                       warningDaysBefore: input.warningDaysBefore,
                     }
                   );
@@ -1192,7 +1430,7 @@ export const SunsetPoliciesLive = Layer.effect(
                     inactivityDays: input.inactivityDays,
                     minEmailsDelivered: input.minEmailsDelivered,
                     organizationId: organization,
-                    tagId: input.tagId,
+                    tagId: effectiveTagId,
                     warningDaysBefore: input.warningDaysBefore,
                   })
                   .onConflictDoUpdate({
@@ -1203,7 +1441,7 @@ export const SunsetPoliciesLive = Layer.effect(
                       excludedListIds: [...input.excludedListIds],
                       inactivityDays: input.inactivityDays,
                       minEmailsDelivered: input.minEmailsDelivered,
-                      tagId: input.tagId,
+                      tagId: effectiveTagId,
                       updatedAt: sql`now()`,
                       warningDaysBefore: input.warningDaysBefore,
                     },
@@ -1216,6 +1454,33 @@ export const SunsetPoliciesLive = Layer.effect(
                   return yield* Effect.die(
                     new Error("Expected upserted sunset_policies row")
                   );
+                }
+
+                const shouldClearWarnings =
+                  !input.enabled ||
+                  (existing !== undefined &&
+                    (!existing.enabled ||
+                      existing.warningDaysBefore !== input.warningDaysBefore ||
+                      existing.action !== input.action ||
+                      existing.engagementBasis !== input.engagementBasis ||
+                      existing.inactivityDays !== input.inactivityDays));
+
+                if (shouldClearWarnings) {
+                  yield* db
+                    .execute(sql`
+                      with doomed as (
+                        select w.contact_id
+                        from contact_sunset_warnings w
+                        where w.organization_id = ${organization}
+                        order by w.contact_id asc
+                        for update of w
+                      )
+                      delete from contact_sunset_warnings w
+                      using doomed d
+                      where w.organization_id = ${organization}
+                        and w.contact_id = d.contact_id
+                    `)
+                    .pipe(Effect.orDie);
                 }
 
                 return row;

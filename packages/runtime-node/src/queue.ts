@@ -49,6 +49,7 @@ import {
   createDeliveryEventPartitions,
   dispatchDueSesHealthPolls,
   dispatchDueSmtpBouncePolls,
+  dispatchDueSunsetPolicies,
   handleQueueMessage,
   ImageCache,
   maintainBillingLifecycle,
@@ -79,7 +80,6 @@ import {
   scrubLogText,
   QueueMessageSchema,
   queueRetryDelaySeconds,
-  runDueSunsetPolicies,
   Scheduler,
   SEND_BATCH_SIZE,
   SendingDomainReadyCache,
@@ -167,6 +167,8 @@ const MAINTENANCE_QUEUE = "maintenance";
 
 export const RUN_SUNSET_POLICIES_QUEUE = "run-sunset-policies";
 
+export const RUN_SUNSET_POLICY_ORG_QUEUE = "run-sunset-policy-org";
+
 export const TRANSACTIONAL_QUEUE_CONCURRENCY = 8;
 
 export const AUTOMATION_QUEUE_CONCURRENCY = 8;
@@ -226,6 +228,10 @@ export const LEGACY_MESSAGES_QUEUE_CONCURRENCY = 1;
 export const MAINTENANCE_QUEUE_CONCURRENCY = 1;
 
 export const RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY = 1;
+
+export const RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY = 4;
+
+export const RUN_SUNSET_POLICY_ORG_QUEUE_GROUP_CONCURRENCY = 1;
 
 const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/u;
 
@@ -320,9 +326,19 @@ export const MAINTENANCE_QUEUE_OPTIONS = {
 
 export const RUN_SUNSET_POLICIES_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
-  expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   policy: "singleton" as const,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  policy: "stately" as const,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
   retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
@@ -1010,18 +1026,33 @@ const toUpdateQueueOptions = (
     | (typeof PRUNE_SNS_MESSAGES_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof MAINTENANCE_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof RUN_SUNSET_POLICIES_QUEUE_OPTIONS & { readonly notify: boolean })
-) =>
-  "policy" in options
-    ? {
-        deleteAfterSeconds: options.deleteAfterSeconds,
-        heartbeatSeconds: options.heartbeatSeconds,
-        notify: options.notify,
-        retryBackoff: options.retryBackoff,
-        retryDelay: options.retryDelay,
-        retryDelayMax: options.retryDelayMax,
-        retryLimit: options.retryLimit,
-      }
-    : options;
+    | (typeof RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS & {
+        readonly notify: boolean;
+      })
+) => {
+  if (!("policy" in options)) {
+    return options;
+  }
+
+  const base = {
+    deleteAfterSeconds: options.deleteAfterSeconds,
+    heartbeatSeconds: options.heartbeatSeconds,
+    notify: options.notify,
+    retryBackoff: options.retryBackoff,
+    retryDelay: options.retryDelay,
+    retryDelayMax: options.retryDelayMax,
+    retryLimit: options.retryLimit,
+  };
+
+  if ("expireInSeconds" in options) {
+    return {
+      ...base,
+      expireInSeconds: options.expireInSeconds,
+    };
+  }
+
+  return base;
+};
 
 export const acquireBoss = <T extends BossLifecycle>(
   create: () => T,
@@ -1126,6 +1157,10 @@ export const acquireBoss = <T extends BossLifecycle>(
         [
           RUN_SUNSET_POLICIES_QUEUE,
           { ...RUN_SUNSET_POLICIES_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          RUN_SUNSET_POLICY_ORG_QUEUE,
+          { ...RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS, notify: listenNotify },
         ],
       ] as const,
       ([name, queueOptions]) => {
@@ -1413,6 +1448,10 @@ const queueFor = (
     return Effect.succeed(POLL_SMTP_BOUNCES_QUEUE);
   }
 
+  if (message._tag === "RunSunsetPolicyForOrganization") {
+    return Effect.succeed(RUN_SUNSET_POLICY_ORG_QUEUE);
+  }
+
   if (
     message._tag === "SendCampaignBatch" ||
     message._tag === "PrepareCampaignSnapshot"
@@ -1504,6 +1543,10 @@ export const PgBossQueueLive = Layer.effectContext(
                 payload.singletonKey = message.providerConnectionId;
               }
 
+              if (message._tag === "RunSunsetPolicyForOrganization") {
+                payload.singletonKey = message.organizationId;
+              }
+
               if (message._tag === "EvaluateCampaignAbTest") {
                 payload.singletonKey = `ab-eval:${message.campaignId}:${DateTime.formatIso(message.evaluateAt)}`;
               }
@@ -1554,6 +1597,7 @@ export const PgBossQueueLive = Layer.effectContext(
           PROVIDER_SUPPRESSION_SYNC_QUEUE,
           POLL_SES_HEALTH_QUEUE,
           POLL_SMTP_BOUNCES_QUEUE,
+          RUN_SUNSET_POLICY_ORG_QUEUE,
         ] as const;
 
         for (const queueName of queuesToInsert) {
@@ -2607,6 +2651,15 @@ export const makeQueueWorkersLive = (options?: {
         ),
         pollingIntervalSeconds: backgroundPollingIntervalSeconds,
       });
+      yield* registerMessageWorker(RUN_SUNSET_POLICY_ORG_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          RUN_SUNSET_POLICY_ORG_QUEUE_GROUP_CONCURRENCY,
+          RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY
+        ),
+        pollingIntervalSeconds: backgroundPollingIntervalSeconds,
+      });
       yield* registerMessageWorker(LEGACY_MESSAGES_QUEUE, {
         localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
         pollingIntervalSeconds: backgroundPollingIntervalSeconds,
@@ -2781,7 +2834,7 @@ export const makeQueueWorkersLive = (options?: {
                 run(
                   withQueueJobMetrics(
                     RUN_SUNSET_POLICIES_QUEUE,
-                    Effect.gen(function* runSunsetJob() {
+                    Effect.gen(function* dispatchSunsetJobs() {
                       const policiesOpt =
                         yield* Effect.serviceOption(SunsetPolicies);
 
@@ -2789,27 +2842,24 @@ export const makeQueueWorkersLive = (options?: {
                         return;
                       }
 
-                      const summary = yield* runDueSunsetPolicies.pipe(
+                      const summary = yield* dispatchDueSunsetPolicies.pipe(
                         Effect.provideService(SunsetPolicies, policiesOpt.value)
                       );
 
                       yield* Effect.logInfo(
-                        "Daily sunset policy evaluation completed"
+                        "Daily sunset policy fan-out completed"
                       ).pipe(
                         Effect.annotateLogs({
-                          failedOrganizations: summary.failedOrganizations,
                           jobId: job.id,
-                          organizationsChecked: summary.organizationsChecked,
+                          organizationsDispatched:
+                            summary.organizationsDispatched,
                           queue: RUN_SUNSET_POLICIES_QUEUE,
-                          runsExecuted: summary.runsExecuted,
-                          totalSunsetted: summary.totalSunsetted,
-                          totalWarned: summary.totalWarned,
                         })
                       );
                     }).pipe(
                       Effect.tapCause((cause) =>
                         Effect.logError(
-                          "Failed to run daily sunset policies"
+                          "Failed to dispatch daily sunset policies"
                         ).pipe(
                           Effect.annotateLogs({
                             jobId: job.id,
