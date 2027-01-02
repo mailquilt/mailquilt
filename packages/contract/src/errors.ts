@@ -138,6 +138,8 @@ import {
   SubscriptionNotFound,
   SubscriptionNotPending,
   SubscriptionNotSubscribed,
+  SunsetBlastRadiusConfirmationRequired,
+  SunsetTagRequired,
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
@@ -890,4 +892,13 @@ export const ProofingCommentNotFoundError = ProofingCommentNotFound.pipe(
 /** Proofing or live report sharing is unavailable in the target's current state. */
 export const ProofingNotAvailableError = ProofingNotAvailable.pipe(
   HttpApiSchema.status(409)
+);
+
+/** Enabling this Sunset Policy matches strictly more than 50% of subscribed Contacts and requires `confirmBlastRadius: true`. */
+export const SunsetBlastRadiusConfirmationRequiredError =
+  SunsetBlastRadiusConfirmationRequired.pipe(HttpApiSchema.status(409));
+
+/** Enabling a `tag_only` Sunset Policy requires a valid `tagId`. */
+export const SunsetTagRequiredError = SunsetTagRequired.pipe(
+  HttpApiSchema.status(422)
 );

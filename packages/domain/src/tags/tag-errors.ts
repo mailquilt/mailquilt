@@ -8,9 +8,10 @@ export class TagAlreadyExists extends Schema.TaggedError<TagAlreadyExists>()(
   {}
 ) {}
 
-/** The Tag cannot be deleted because one or more Incoming Webhook mappings reference it. */
+/** The Tag cannot be deleted because one or more Incoming Webhook mappings or an active Sunset Policy reference it. */
 export class TagInUse extends Schema.TaggedError<TagInUse>()("TagInUse", {
   incomingWebhooks: Schema.Array(ListInUseIncomingWebhookSchema),
+  sunsetPolicy: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** The Organization already has the maximum number of Tags (500). */

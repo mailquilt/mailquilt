@@ -1083,6 +1083,7 @@ export class MailquiltClient implements MailquiltResources<RequestOptions> {
   readonly lists!: MailquiltResources<RequestOptions>["lists"];
   readonly outboundWebhooks!: MailquiltResources<RequestOptions>["outboundWebhooks"];
   readonly segments!: MailquiltResources<RequestOptions>["segments"];
+  readonly sunsetPolicies!: MailquiltResources<RequestOptions>["sunsetPolicies"];
   readonly suppressions!: MailquiltResources<RequestOptions>["suppressions"];
   readonly tags!: MailquiltResources<RequestOptions>["tags"];
   readonly templates!: MailquiltResources<RequestOptions>["templates"];

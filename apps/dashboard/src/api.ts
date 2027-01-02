@@ -201,6 +201,8 @@ export const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "SubscriptionNotFound",
   "SubscriptionNotPending",
   "SubscriptionNotSubscribed",
+  "SunsetBlastRadiusConfirmationRequired",
+  "SunsetTagRequired",
   "SuppressionNotFound",
   "SuppressionNotRemovable",
   "SystemMailerFromEnvironment",

@@ -1933,6 +1933,131 @@ export const ENDPOINT_MATRIX = {
       }),
     scopes: ["suppressions:write"],
   },
+  "GET /api/organizations/:organizationId/sunset-policy": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.sunsetPolicies.get({
+        params: { organizationId },
+      }),
+    scopes: ["contacts:read"],
+  },
+  "PUT /api/organizations/:organizationId/sunset-policy": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.sunsetPolicies.update({
+        params: { organizationId },
+        payload: {
+          action: "unsubscribe_all_lists",
+          enabled: false,
+          engagementBasis: "verified_human_clicks",
+          excludedListIds: [],
+          inactivityDays: 180,
+          minEmailsDelivered: 5,
+          tagId: null,
+          warningDaysBefore: 14,
+        },
+      }),
+    conditionalCases: [
+      {
+        call: (client, { listId, organizationId }) =>
+          client.sunsetPolicies.update({
+            params: { organizationId },
+            payload: {
+              action: "unsubscribe_all_lists",
+              enabled: false,
+              engagementBasis: "verified_human_clicks",
+              excludedListIds: [listId],
+              inactivityDays: 180,
+              minEmailsDelivered: 5,
+              tagId: null,
+              warningDaysBefore: null,
+            },
+          }),
+        required: "lists:read",
+      },
+      {
+        call: (client, { organizationId, tagId }) =>
+          client.sunsetPolicies.update({
+            params: { organizationId },
+            payload: {
+              action: "tag_only",
+              enabled: false,
+              engagementBasis: "verified_human_clicks",
+              excludedListIds: [],
+              inactivityDays: 180,
+              minEmailsDelivered: 5,
+              tagId,
+              warningDaysBefore: null,
+            },
+          }),
+        required: "tags:read",
+      },
+    ],
+    scopes: ["contacts:write"],
+  },
+  "POST /api/organizations/:organizationId/sunset-policy/preview": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.sunsetPolicies.preview({
+        params: { organizationId },
+        payload: {
+          action: "unsubscribe_all_lists",
+          engagementBasis: "verified_human_clicks",
+          excludedListIds: [],
+          inactivityDays: 180,
+          minEmailsDelivered: 5,
+          tagId: null,
+          warningDaysBefore: 14,
+        },
+      }),
+    conditionalCases: [
+      {
+        call: (client, { listId, organizationId }) =>
+          client.sunsetPolicies.preview({
+            params: { organizationId },
+            payload: {
+              action: "unsubscribe_all_lists",
+              engagementBasis: "verified_human_clicks",
+              excludedListIds: [listId],
+              inactivityDays: 180,
+              minEmailsDelivered: 5,
+              tagId: null,
+              warningDaysBefore: null,
+            },
+          }),
+        required: "lists:read",
+      },
+      {
+        call: (client, { organizationId, tagId }) =>
+          client.sunsetPolicies.preview({
+            params: { organizationId },
+            payload: {
+              action: "tag_only",
+              engagementBasis: "verified_human_clicks",
+              excludedListIds: [],
+              inactivityDays: 180,
+              minEmailsDelivered: 5,
+              tagId,
+              warningDaysBefore: null,
+            },
+          }),
+        required: "tags:read",
+      },
+    ],
+    scopes: ["contacts:read"],
+  },
+  "POST /api/organizations/:organizationId/sunset-policy/win-back-automation": {
+    access: "api-key",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.sunsetPolicies.createWinBackAutomation({
+        params: { organizationId },
+      }),
+    scopes: ["automations:write"],
+  },
   "POST /api/organizations/:organizationId/events": {
     access: "api-key",
     role: "member",

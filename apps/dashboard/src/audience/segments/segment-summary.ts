@@ -70,6 +70,8 @@ export type AttributeId =
   | "engagement:last_sent_at"
   | "engagement:last_opened_at"
   | "engagement:last_clicked_at"
+  | "engagement:last_human_opened_at"
+  | "engagement:last_human_clicked_at"
   | `field:${string}`;
 
 export type EventPropertyValueType =
@@ -282,6 +284,8 @@ const BUILTIN_ATTRIBUTE_LABELS = new Map<string, string>([
   ["email", "Email"],
   ["engagement:clicked_count", "Links clicked"],
   ["engagement:last_clicked_at", "Last clicked"],
+  ["engagement:last_human_clicked_at", "Last verified human click"],
+  ["engagement:last_human_opened_at", "Last non-machine open"],
   ["engagement:last_opened_at", "Last opened"],
   ["engagement:last_sent_at", "Last sent"],
   ["engagement:opened_count", "Emails opened"],
@@ -328,6 +332,8 @@ const ENGAGEMENT_TIME_ATTRIBUTES = new Set<string>([
   "engagement:last_sent_at",
   "engagement:last_opened_at",
   "engagement:last_clicked_at",
+  "engagement:last_human_opened_at",
+  "engagement:last_human_clicked_at",
 ]);
 
 const fieldKeyFromAttribute = (attribute: AttributeId) =>
@@ -392,6 +398,18 @@ export const buildAttributeOptions = (
       group: "Engagement",
       id: "engagement:last_clicked_at",
       label: "Last clicked",
+    },
+    {
+      group: "Engagement",
+      id: "engagement:last_human_clicked_at",
+      label: "Last verified human click",
+      searchText: "verified human click bot sunset nhi",
+    },
+    {
+      group: "Engagement",
+      id: "engagement:last_human_opened_at",
+      label: "Last non-machine open",
+      searchText: "human open non-machine apple mpp sunset",
     },
     { group: "Engagement", id: "engagement:last_sent_at", label: "Last sent" },
     {

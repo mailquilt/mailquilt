@@ -179,6 +179,8 @@ const EngagementTimestampMetricSchema = Schema.Literals([
   "last_sent_at",
   "last_opened_at",
   "last_clicked_at",
+  "last_human_opened_at",
+  "last_human_clicked_at",
 ]);
 
 const NumericComparisonOperatorSchema = Schema.Literals([

@@ -28,6 +28,7 @@ import {
   contactTags,
   incomingWebhooks,
   organizations,
+  sunsetPolicies,
   tags,
 } from "../schema.ts";
 import { loadContactById } from "./contacts.ts";
@@ -571,6 +572,27 @@ export const TagsLive = Layer.effect(
                     decodeBlockingIncomingWebhooks(rows).pipe(Effect.orDie)
                   )
                 );
+
+              const [blockingSunsetPolicy] = yield* db
+                .select({ id: sunsetPolicies.id })
+                .from(sunsetPolicies)
+                .where(
+                  and(
+                    eq(sunsetPolicies.organizationId, organization),
+                    eq(sunsetPolicies.tagId, id),
+                    eq(sunsetPolicies.action, "tag_only"),
+                    eq(sunsetPolicies.enabled, true)
+                  )
+                )
+                .for("share")
+                .pipe(Effect.orDie);
+
+              if (blockingSunsetPolicy !== undefined) {
+                return yield* new TagInUse({
+                  incomingWebhooks: blockingWebhooks,
+                  sunsetPolicy: true,
+                });
+              }
 
               if (blockingWebhooks.length > 0) {
                 return yield* new TagInUse({

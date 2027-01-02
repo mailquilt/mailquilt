@@ -163,6 +163,9 @@ import {
   PRUNE_SNS_MESSAGES_QUEUE,
   PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
   PRUNE_SNS_MESSAGES_QUEUE_OPTIONS,
+  RUN_SUNSET_POLICIES_QUEUE,
+  RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY,
+  RUN_SUNSET_POLICIES_QUEUE_OPTIONS,
   QUEUE_INSERT_CHUNK_SIZE,
   QueueWorkersLive,
   readQueueConfig,
@@ -915,6 +918,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [POLL_SMTP_BOUNCES_QUEUE]: true,
           [PROVIDER_SUPPRESSION_SYNC_QUEUE]: true,
           [PRUNE_SNS_MESSAGES_QUEUE]: true,
+          [RUN_SUNSET_POLICIES_QUEUE]: true,
           [SES_HEALTH_SCHEDULER_QUEUE]: true,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: true,
           [TRANSACTIONAL_QUEUE]: true,
@@ -936,6 +940,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [POLL_SMTP_BOUNCES_QUEUE]: false,
           [PROVIDER_SUPPRESSION_SYNC_QUEUE]: false,
           [PRUNE_SNS_MESSAGES_QUEUE]: false,
+          [RUN_SUNSET_POLICIES_QUEUE]: false,
           [SES_HEALTH_SCHEDULER_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
           [TRANSACTIONAL_QUEUE]: false,
@@ -2085,10 +2090,13 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `work:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
+          `work:${RUN_SUNSET_POLICIES_QUEUE}`,
           `schedule:${SES_HEALTH_SCHEDULER_QUEUE}`,
           `schedule:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `schedule:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
+          `schedule:${RUN_SUNSET_POLICIES_QUEUE}`,
+          `offWork:${RUN_SUNSET_POLICIES_QUEUE}:worker-${RUN_SUNSET_POLICIES_QUEUE}:true`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:true`,
           `offWork:${PRUNE_SNS_MESSAGES_QUEUE}:worker-${PRUNE_SNS_MESSAGES_QUEUE}:true`,
           `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:true`,
@@ -2157,6 +2165,11 @@ describe("QueueWorkersLive and maintenance", () => {
             localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
             pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
           },
+          [RUN_SUNSET_POLICIES_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: BACKGROUND_QUEUE_POLLING_INTERVAL_SECONDS,
+          },
           [SES_HEALTH_SCHEDULER_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: SES_HEALTH_SCHEDULER_QUEUE_CONCURRENCY,
@@ -2197,6 +2210,11 @@ describe("QueueWorkersLive and maintenance", () => {
           {
             cron: "0 3 * * *",
             name: MAINTENANCE_QUEUE,
+            options: { missed: "once" },
+          },
+          {
+            cron: "0 4 * * *",
+            name: RUN_SUNSET_POLICIES_QUEUE,
             options: { missed: "once" },
           },
         ]);
@@ -2569,6 +2587,11 @@ describe("QueueWorkersLive and maintenance", () => {
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
           { ...MAINTENANCE_QUEUE_OPTIONS, notify: true }
         );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === RUN_SUNSET_POLICIES_QUEUE)
+            ?.options,
+          { ...RUN_SUNSET_POLICIES_QUEUE_OPTIONS, notify: true }
+        );
 
         const enqueueOnlyCreated: {
           readonly name: string;
@@ -2604,7 +2627,7 @@ describe("QueueWorkersLive and maintenance", () => {
           { enqueueOnly: true, listenNotify: false }
         ).pipe(Effect.scoped);
 
-        assert.strictEqual(enqueueOnlyCreated.length, 14);
+        assert.strictEqual(enqueueOnlyCreated.length, 15);
         assert.deepStrictEqual(
           enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
             ?.options,

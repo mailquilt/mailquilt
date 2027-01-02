@@ -145,6 +145,14 @@ const consentTitleFor = (action: string, listName: string | null) => {
     return "Linked to Consent Manager";
   }
 
+  if (action === "sunset_warned") {
+    return "Entered sunset win-back window";
+  }
+
+  if (action === "sunset_tagged") {
+    return "Tagged as inactive by sunset policy";
+  }
+
   return "Opted out of all marketing email";
 };
 
@@ -160,6 +168,7 @@ const CONSENT_SOURCE_TEXT = {
   preferences: "Via preference center",
   "reconfirm-link": "Via re-confirmation link",
   "signup-form": "Via signup form",
+  sunset: "Via automated sunset policy",
   system: "Automatic expiry sweep",
   "unsubscribe-link": "Via unsubscribe link",
 } as const satisfies Record<ConsentEventSource, string>;

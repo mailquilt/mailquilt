@@ -204,6 +204,22 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["segments.preview", requireAllScopes("segments:read", "contacts:read")],
   ["segments.remove", requireScope("segments:write")],
   ["segments.update", requireScope("segments:write")],
+  ["sunsetPolicies.createWinBackAutomation", requireScope("automations:write")],
+  ["sunsetPolicies.get", requireScope("contacts:read")],
+  [
+    "sunsetPolicies.preview",
+    requireScope("contacts:read", [
+      { scope: "lists:read", when: "`excludedListIds` is non-empty" },
+      { scope: "tags:read", when: "`tagId` is provided" },
+    ]),
+  ],
+  [
+    "sunsetPolicies.update",
+    requireScope("contacts:write", [
+      { scope: "lists:read", when: "`excludedListIds` is non-empty" },
+      { scope: "tags:read", when: "`tagId` is provided" },
+    ]),
+  ],
   ["suppressions.add", requireScope("suppressions:write")],
   ["suppressions.export", requireScope("suppressions:read")],
   ["suppressions.list", requireScope("suppressions:read")],
@@ -1853,6 +1869,38 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "sunsetPolicies.get",
+    {
+      description:
+        "Returns the Organization's Automated Sunset Policy configuration (or safe disabled defaults when not yet configured) along with the 20 most recent daily evaluation runs.",
+      summary: "Get Sunset Policy and recent runs",
+    },
+  ],
+  [
+    "sunsetPolicies.update",
+    {
+      description:
+        "Creates or updates the Organization's Automated Sunset Policy after validating same-Organization Tag and excluded List ownership. Enabling a policy whose live dry-run matches strictly more than 50% of subscribed Contacts returns `409 SunsetBlastRadiusConfirmationRequired` unless `confirmBlastRadius: true` is supplied.",
+      summary: "Update Sunset Policy",
+    },
+  ],
+  [
+    "sunsetPolicies.preview",
+    {
+      description:
+        "Computes a live read-only dry-run preview against `contact_engagement`, `contacts`, `subscriptions`, and `contact_sunset_warnings` (without scanning `delivery_events`) showing matching inactive Contacts, share of subscribed Contacts, win-back window count, snoozed skips, and sample Contacts.",
+      summary: "Preview Sunset Policy impact",
+    },
+  ],
+  [
+    "sunsetPolicies.createWinBackAutomation",
+    {
+      description:
+        "Creates a draft Automation triggered by `mailquilt.sunset_warning` with a starter win-back email step and returns its ID so the operator can customize and publish it.",
+      summary: "Create starter sunset win-back Automation",
+    },
+  ],
+  [
     "tags.list",
     {
       description:
@@ -1886,7 +1934,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "tags.remove",
     {
       description:
-        "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions. Refuses with `409 TagInUse` when referenced by any Incoming Webhook mapping.",
+        "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions. Refuses with `409 TagInUse` when referenced by any Incoming Webhook mapping or an enabled `tag_only` Sunset Policy.",
       summary: "Delete a Tag",
     },
   ],
@@ -2858,6 +2906,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "suppressions",
     "Organization-wide sending blocks from hard bounces, repeated soft bounces, complaints, or manual additions.",
+  ],
+  [
+    "sunsetPolicies",
+    "Automated per-Organization list-hygiene Sunset Policies that warn and unsubscribe, opt out, or tag long-inactive Contacts using verified-human engagement signals.",
   ],
   [
     "lists",

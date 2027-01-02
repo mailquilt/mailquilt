@@ -117,6 +117,7 @@ const sourceLabelFor = (
     preferences: "Preferences page",
     "reconfirm-link": "Re-confirmation link",
     "signup-form": "Signup form",
+    sunset: "Automated sunset",
     system: "Automatic expiry",
     "unsubscribe-link": "Unsubscribe link",
   };
@@ -129,7 +130,9 @@ const listLabelFor = (event: ConsentEvent) => {
     event.action === "opted_out" ||
     event.action === "opt_out_lifted" ||
     event.action === "tracking_consent_updated" ||
-    event.action === "consent_manager_linked"
+    event.action === "consent_manager_linked" ||
+    event.action === "sunset_warned" ||
+    event.action === "sunset_tagged"
   ) {
     let text = "All marketing";
 
@@ -137,6 +140,11 @@ const listLabelFor = (event: ConsentEvent) => {
       text = "Tracking privacy";
     } else if (event.action === "consent_manager_linked") {
       text = "Consent Manager";
+    } else if (
+      event.action === "sunset_warned" ||
+      event.action === "sunset_tagged"
+    ) {
+      text = "Automated sunset";
     }
 
     return {
@@ -199,6 +207,20 @@ const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
     return {
       indicator: "subscribed" as const,
       label: "Consent Manager linked",
+    };
+  }
+
+  if (event.action === "sunset_warned") {
+    return {
+      indicator: "warning" as const,
+      label: "Sunset warning sent",
+    };
+  }
+
+  if (event.action === "sunset_tagged") {
+    return {
+      indicator: "warning" as const,
+      label: "Tagged as inactive",
     };
   }
 

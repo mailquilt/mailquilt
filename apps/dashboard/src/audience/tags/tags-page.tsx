@@ -113,18 +113,26 @@ const decodeBlockingIncomingWebhooks = Schema.decodeUnknownOption(
   BlockingIncomingWebhooksSchema
 );
 
+interface TagBlockers {
+  readonly incomingWebhooks: readonly ListInUseIncomingWebhook[];
+  readonly sunsetPolicy: boolean;
+}
+
 const extractTagBlockers = (error: Error) => {
   if (!isApiErrorTag(error, "TagInUse")) {
     return;
   }
 
-  if (!Predicate.hasProperty(error, "incomingWebhooks")) {
-    return [];
-  }
+  const incomingWebhooks = Predicate.hasProperty(error, "incomingWebhooks")
+    ? (Option.getOrUndefined(
+        decodeBlockingIncomingWebhooks(error.incomingWebhooks)
+      ) ?? [])
+    : [];
 
-  return Option.getOrUndefined(
-    decodeBlockingIncomingWebhooks(error.incomingWebhooks)
-  );
+  const sunsetPolicy =
+    Predicate.hasProperty(error, "sunsetPolicy") && error.sunsetPolicy === true;
+
+  return { incomingWebhooks, sunsetPolicy } satisfies TagBlockers;
 };
 
 const deleteTagFailureMessage = (error: Error) =>
@@ -136,7 +144,7 @@ const deleteTagFailureMessage = (error: Error) =>
         "You don’t have permission to manage tags in this organization.",
       OrganizationNotFound: "This organization is no longer available.",
       TagInUse:
-        "Incoming webhooks still attach this tag. Update or remove those webhooks first, then try deleting this tag again.",
+        "Incoming webhooks or an active automated sunset policy still use this tag. Update or pause them first, then try deleting this tag again.",
     },
   });
 
@@ -406,9 +414,7 @@ const DeleteTagDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
 
-  const [blockingWebhooks, setBlockingWebhooks] = useState<
-    readonly ListInUseIncomingWebhook[] | undefined
-  >();
+  const [tagBlockers, setTagBlockers] = useState<TagBlockers | undefined>();
 
   const tagId = tag?.id;
   const [trackedTagId, setTrackedTagId] = useState(tagId);
@@ -419,7 +425,7 @@ const DeleteTagDialog = ({
   if (trackedTagId !== tagId || (open && !wasOpen)) {
     setTrackedTagId(tagId);
     setWasOpen(open);
-    setBlockingWebhooks(undefined);
+    setTagBlockers(undefined);
   } else if (wasOpen !== open) {
     setWasOpen(open);
   }
@@ -438,11 +444,25 @@ const DeleteTagDialog = ({
     }
   }, [open, removePending, resetRemove, tagId]);
 
-  const isBlocked = blockingWebhooks !== undefined;
+  const isBlocked = tagBlockers !== undefined;
 
-  const description = isBlocked
-    ? "Incoming webhooks still attach this tag in their mapping. Update or remove those webhooks first, then try deleting this tag again."
-    : deleteTagDescription(tag);
+  const blockedDescription = (() => {
+    if (tagBlockers === undefined) {
+      return deleteTagDescription(tag);
+    }
+
+    if (tagBlockers.sunsetPolicy && tagBlockers.incomingWebhooks.length > 0) {
+      return "Incoming webhooks and your active automated sunset policy still use this tag. Update them first, then try deleting this tag again.";
+    }
+
+    if (tagBlockers.sunsetPolicy) {
+      return "Your active automated sunset policy uses this tag. Pause the policy or choose another tag first, then try deleting this tag again.";
+    }
+
+    return "Incoming webhooks still attach this tag in their mapping. Update or remove those webhooks first, then try deleting this tag again.";
+  })();
+
+  const description = blockedDescription;
 
   const unexpectedError =
     remove.isError && extractTagBlockers(remove.error) === undefined;
@@ -457,15 +477,37 @@ const DeleteTagDialog = ({
       : `Delete “${tag.name}”?`;
   })();
 
-  const renderBlockedWebhooks = (
-    webhooks: readonly ListInUseIncomingWebhook[]
-  ) =>
-    webhooks.length === 0 ? null : (
+  const renderTagBlockers = (blockers: TagBlockers) =>
+    blockers.incomingWebhooks.length === 0 && !blockers.sunsetPolicy ? null : (
       <ul
-        aria-label="Blocking incoming webhooks"
+        aria-label={
+          blockers.sunsetPolicy
+            ? "Blocking references"
+            : "Blocking incoming webhooks"
+        }
         className="divide-y divide-kumo-hairline overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
       >
-        {webhooks.map((webhook) => (
+        {blockers.sunsetPolicy ? (
+          <li className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2">
+            <div className="min-w-0">
+              <p className="font-medium wrap-anywhere text-kumo-strong">
+                Automated sunset policy
+              </p>
+              <p className="mt-0.5 text-xs text-kumo-subtle">
+                Active tag-only sunset policy
+              </p>
+            </div>
+            <Link
+              aria-label="Open Automated sunset"
+              className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              onClick={() => onOpenChange(false)}
+              to="/contacts/sunset"
+            >
+              Open
+            </Link>
+          </li>
+        ) : null}
+        {blockers.incomingWebhooks.map((webhook) => (
           <li
             className="flex items-center justify-between gap-4 px-3.5 py-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
             key={webhook.id}
@@ -503,7 +545,7 @@ const DeleteTagDialog = ({
       formId={isBlocked ? undefined : formId}
       keepRootMounted
       onExited={() => {
-        setBlockingWebhooks(undefined);
+        setTagBlockers(undefined);
         onExited?.();
       }}
       onOpenChange={onOpenChange}
@@ -511,7 +553,7 @@ const DeleteTagDialog = ({
       title={title}
     >
       {isBlocked ? (
-        renderBlockedWebhooks(blockingWebhooks)
+        renderTagBlockers(tagBlockers)
       ) : (
         <form
           className="flex flex-col gap-3"
@@ -529,7 +571,7 @@ const DeleteTagDialog = ({
                   const found = extractTagBlockers(error);
 
                   if (found !== undefined) {
-                    setBlockingWebhooks(found);
+                    setTagBlockers(found);
                   }
                 }
               },

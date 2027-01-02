@@ -161,6 +161,8 @@ export const ConsentEventActionSchema = Schema.Literals([
   "opt_out_lifted",
   "tracking_consent_updated",
   "consent_manager_linked",
+  "sunset_warned",
+  "sunset_tagged",
 ]);
 
 export type ConsentEventAction = typeof ConsentEventActionSchema.Type;
@@ -180,6 +182,7 @@ export const ConsentEventSourceSchema = Schema.Literals([
   "automation",
   "consent-manager",
   "system",
+  "sunset",
 ]);
 
 export type ConsentEventSource = typeof ConsentEventSourceSchema.Type;

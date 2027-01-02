@@ -1385,3 +1385,17 @@ export {
 } from "./proofing/proofing.ts";
 
 export type { PublicLiveReportResult } from "./proofing/proofing.ts";
+
+export {
+  createSunsetWinBackAutomation,
+  getSunsetPolicyState,
+  previewSunsetPolicy,
+  runDueSunsetPolicies,
+  SunsetPolicies,
+  updateSunsetPolicy,
+} from "./sunset/sunset-policies.ts";
+
+export type {
+  ContactSunsettedNotification,
+  SunsetWarningEmitted,
+} from "./sunset/sunset-policies.ts";

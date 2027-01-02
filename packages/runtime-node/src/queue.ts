@@ -79,11 +79,13 @@ import {
   scrubLogText,
   QueueMessageSchema,
   queueRetryDelaySeconds,
+  runDueSunsetPolicies,
   Scheduler,
   SEND_BATCH_SIZE,
   SendingDomainReadyCache,
   sendTelemetryHeartbeat,
   SignupPageCache,
+  SunsetPolicies,
   Telemetry,
   TelemetryRuntimeInfo,
   TelemetrySnapshot,
@@ -163,6 +165,8 @@ export const LEGACY_MESSAGES_QUEUE = "mailquilt";
 
 const MAINTENANCE_QUEUE = "maintenance";
 
+export const RUN_SUNSET_POLICIES_QUEUE = "run-sunset-policies";
+
 export const TRANSACTIONAL_QUEUE_CONCURRENCY = 8;
 
 export const AUTOMATION_QUEUE_CONCURRENCY = 8;
@@ -221,6 +225,8 @@ export const LEGACY_MESSAGES_QUEUE_CONCURRENCY = 1;
 
 export const MAINTENANCE_QUEUE_CONCURRENCY = 1;
 
+export const RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY = 1;
+
 const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/u;
 
 export const DEFAULT_QUEUE_POOL_MAX = 5;
@@ -251,6 +257,8 @@ const TRANSACTIONAL_EXPIRES_IN_SECONDS =
 const HEARTBEAT_SECONDS = 30;
 
 const EVERY_DAY_AT_3_UTC = "0 3 * * *";
+
+const EVERY_DAY_AT_4_UTC = "0 4 * * *";
 
 const EVERY_HOUR = "0 * * * *";
 
@@ -304,6 +312,17 @@ export const MAINTENANCE_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const RUN_SUNSET_POLICIES_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  policy: "singleton" as const,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
   retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
@@ -990,6 +1009,7 @@ const toUpdateQueueOptions = (
       })
     | (typeof PRUNE_SNS_MESSAGES_QUEUE_OPTIONS & { readonly notify: boolean })
     | (typeof MAINTENANCE_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof RUN_SUNSET_POLICIES_QUEUE_OPTIONS & { readonly notify: boolean })
 ) =>
   "policy" in options
     ? {
@@ -1102,6 +1122,10 @@ export const acquireBoss = <T extends BossLifecycle>(
         [
           MAINTENANCE_QUEUE,
           { ...MAINTENANCE_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          RUN_SUNSET_POLICIES_QUEUE,
+          { ...RUN_SUNSET_POLICIES_QUEUE_OPTIONS, notify: listenNotify },
         ],
       ] as const,
       ([name, queueOptions]) => {
@@ -2325,6 +2349,12 @@ export const makeQueueWorkersLive = (options?: {
         ports = Context.add(ports, RateLimiter, rateLimiter.value);
       }
 
+      const sunsetPolicies = yield* Effect.serviceOption(SunsetPolicies);
+
+      if (Option.isSome(sunsetPolicies)) {
+        ports = Context.add(ports, SunsetPolicies, sunsetPolicies.value);
+      }
+
       const imageCache = yield* Effect.serviceOption(ImageCache);
 
       if (Option.isSome(imageCache)) {
@@ -2737,6 +2767,73 @@ export const makeQueueWorkersLive = (options?: {
         queueName: MAINTENANCE_QUEUE,
       });
 
+      const sunsetPoliciesId = yield* Effect.promise(() =>
+        boss.work(
+          RUN_SUNSET_POLICIES_QUEUE,
+          workOptionsFor({
+            burstWhenBatchFull: true,
+            localConcurrency: RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY,
+            pollingIntervalSeconds: backgroundPollingIntervalSeconds,
+          }),
+          async (jobs) => {
+            await Promise.all(
+              jobs.map((job) =>
+                run(
+                  withQueueJobMetrics(
+                    RUN_SUNSET_POLICIES_QUEUE,
+                    Effect.gen(function* runSunsetJob() {
+                      const policiesOpt =
+                        yield* Effect.serviceOption(SunsetPolicies);
+
+                      if (Option.isNone(policiesOpt)) {
+                        return;
+                      }
+
+                      const summary = yield* runDueSunsetPolicies.pipe(
+                        Effect.provideService(SunsetPolicies, policiesOpt.value)
+                      );
+
+                      yield* Effect.logInfo(
+                        "Daily sunset policy evaluation completed"
+                      ).pipe(
+                        Effect.annotateLogs({
+                          failedOrganizations: summary.failedOrganizations,
+                          jobId: job.id,
+                          organizationsChecked: summary.organizationsChecked,
+                          queue: RUN_SUNSET_POLICIES_QUEUE,
+                          runsExecuted: summary.runsExecuted,
+                          totalSunsetted: summary.totalSunsetted,
+                          totalWarned: summary.totalWarned,
+                        })
+                      );
+                    }).pipe(
+                      Effect.tapCause((cause) =>
+                        Effect.logError(
+                          "Failed to run daily sunset policies"
+                        ).pipe(
+                          Effect.annotateLogs({
+                            jobId: job.id,
+                            queue: RUN_SUNSET_POLICIES_QUEUE,
+                            reason: failureReason(cause),
+                          })
+                        )
+                      ),
+                      Effect.asVoid
+                    )
+                  ),
+                  { signal: combineJobSignal(job.signal) }
+                )
+              )
+            );
+          }
+        )
+      );
+
+      registeredWorkers.push({
+        id: sunsetPoliciesId,
+        queueName: RUN_SUNSET_POLICIES_QUEUE,
+      });
+
       yield* Effect.promise(() =>
         boss.schedule(SES_HEALTH_SCHEDULER_QUEUE, EVERY_HOUR, null, {
           missed: "once",
@@ -2757,6 +2854,12 @@ export const makeQueueWorkersLive = (options?: {
 
       yield* Effect.promise(() =>
         boss.schedule(MAINTENANCE_QUEUE, EVERY_DAY_AT_3_UTC, null, {
+          missed: "once",
+        })
+      );
+
+      yield* Effect.promise(() =>
+        boss.schedule(RUN_SUNSET_POLICIES_QUEUE, EVERY_DAY_AT_4_UTC, null, {
           missed: "once",
         })
       );

@@ -93,7 +93,9 @@ const isAllContactsPath = (pathname: string) =>
   pathname === "/contacts" ||
   (pathname.startsWith("/contacts/") &&
     pathname !== "/contacts/fields" &&
-    !pathname.startsWith("/contacts/fields/"));
+    !pathname.startsWith("/contacts/fields/") &&
+    pathname !== "/contacts/sunset" &&
+    !pathname.startsWith("/contacts/sunset/"));
 
 const isNewCampaignPath = (pathname: string) =>
   pathname === "/campaigns/new" || pathname.startsWith("/campaigns/new/");
@@ -137,6 +139,13 @@ const NAV: readonly {
             match: (pathname) =>
               pathname === "/contacts/fields" ||
               pathname.startsWith("/contacts/fields/"),
+          },
+          {
+            href: "/contacts/sunset",
+            label: "Automated sunset",
+            match: (pathname) =>
+              pathname === "/contacts/sunset" ||
+              pathname.startsWith("/contacts/sunset/"),
           },
         ],
         counted: "contacts",

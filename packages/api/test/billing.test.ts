@@ -2064,6 +2064,7 @@ layer(
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",
       "POST /api/organizations/{organizationId}/consent-manager/secret/rotate",
       "POST /api/organizations/{organizationId}/segments/preview",
+      "POST /api/organizations/{organizationId}/sunset-policy/preview",
       "POST /api/organizations/{organizationId}/transactional/{messageId}/cancel",
     ]);
 

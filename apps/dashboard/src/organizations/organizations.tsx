@@ -279,7 +279,8 @@ const TENANT_DETAIL_ROUTES: readonly {
     target: { to: "/campaigns" },
   },
   {
-    pattern: /^\/contacts\/(?!(?:fields|import)(?:\/|$))[^/]+(?:\/.*)?$/u,
+    pattern:
+      /^\/contacts\/(?!(?:fields|import|sunset)(?:\/|$))[^/]+(?:\/.*)?$/u,
     target: { to: "/contacts" },
   },
   {

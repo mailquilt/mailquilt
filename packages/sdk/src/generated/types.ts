@@ -1261,7 +1261,7 @@ export type ConsentArtifactEncoded = {
  * @public
  */
 export type ConsentEventEncoded = {
-  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked";
+  readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked" | "sunset_warned" | "sunset_tagged";
   readonly consentArtifactId: string | null;
   readonly consentManagerId: string | null;
   readonly externalRef: string | null;
@@ -1279,7 +1279,7 @@ export type ConsentEventEncoded = {
     readonly withdrawalId?: string | undefined;
   } | null;
   readonly occurredAt: string;
-  readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system";
+  readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system" | "sunset";
   readonly userAgent: string | null;
   readonly utm: {
     readonly campaign?: string | undefined;
@@ -1784,14 +1784,14 @@ export type ContactTimelinePageEncoded = {
     readonly summary: string | null;
     readonly title: string;
   } | {
-    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked";
+    readonly action: "subscribed" | "confirmed" | "reconfirmed" | "consent_expired" | "unsubscribed" | "opted_out" | "opt_out_lifted" | "tracking_consent_updated" | "consent_manager_linked" | "sunset_warned" | "sunset_tagged";
     readonly consentArtifactId: string | null;
     readonly id: string;
     readonly kind: "consent_event";
     readonly listId: string | null;
     readonly listName: string | null;
     readonly occurredAt: string;
-    readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system";
+    readonly source: "signup-form" | "double-opt-in" | "reconfirm-link" | "import" | "member" | "preferences" | "unsubscribe-link" | "one-click" | "api" | "incoming-webhook" | "automation" | "consent-manager" | "system" | "sunset";
     readonly summary: string | null;
     readonly title: string;
   } | {
@@ -1891,6 +1891,15 @@ export type CreatedOutboundWebhookEncoded = {
 };
 
 /**
+ * Created Sunset Win Back Automation schema.
+ * @public
+ */
+export type CreatedSunsetWinBackAutomationEncoded = {
+  readonly automationId: string;
+  readonly name: string;
+};
+
+/**
  * Dns Lookup Failed schema.
  * @public
  */
@@ -1971,9 +1980,15 @@ export type EmailSegmentPredicate = {
 export type EngagementAbsoluteDateSegmentPredicate = {
   readonly date: string;
   readonly kind: "engagement";
-  readonly metric: "last_sent_at" | "last_opened_at" | "last_clicked_at";
+  readonly metric: "last_sent_at" | "last_opened_at" | "last_clicked_at" | "last_human_opened_at" | "last_human_clicked_at";
   readonly operator: "before" | "after" | "on";
 };
+
+/**
+ * Engagement Basis schema.
+ * @public
+ */
+export type EngagementBasis = "verified_human_clicks" | "human_clicks_or_non_machine_opens" | "clicks_or_opens_with_mpp_caveat";
 
 /**
  * Engagement Count Segment Predicate schema.
@@ -2005,7 +2020,7 @@ export type EngagementDailyBucketEncoded = {
  */
 export type EngagementPresenceSegmentPredicate = {
   readonly kind: "engagement";
-  readonly metric: "last_sent_at" | "last_opened_at" | "last_clicked_at";
+  readonly metric: "last_sent_at" | "last_opened_at" | "last_clicked_at" | "last_human_opened_at" | "last_human_clicked_at";
   readonly operator: "is_set" | "is_empty";
 };
 
@@ -2016,7 +2031,7 @@ export type EngagementPresenceSegmentPredicate = {
 export type EngagementRelativeDateSegmentPredicate = {
   readonly days: number;
   readonly kind: "engagement";
-  readonly metric: "last_sent_at" | "last_opened_at" | "last_clicked_at";
+  readonly metric: "last_sent_at" | "last_opened_at" | "last_clicked_at" | "last_human_opened_at" | "last_human_clicked_at";
   readonly operator: "within_last_days" | "more_than_days_ago";
 };
 
@@ -3181,6 +3196,123 @@ export type SubscriptionNotSubscribedEncoded = {
 };
 
 /**
+ * Sunset Action schema.
+ * @public
+ */
+export type SunsetAction = "unsubscribe_all_lists" | "opt_out" | "tag_only";
+
+/**
+ * Sunset Blast Radius Confirmation Required schema.
+ * @public
+ */
+export type SunsetBlastRadiusConfirmationRequiredEncoded = {
+  readonly _tag: "SunsetBlastRadiusConfirmationRequired";
+  readonly matchingCount: number;
+  readonly percentage: number;
+  readonly subscribedTotal: number;
+};
+
+/**
+ * Sunset Dry Run Preview schema.
+ * @public
+ */
+export type SunsetDryRunPreviewEncoded = {
+  readonly inWinBackWindow: number;
+  readonly matchingCount: number;
+  readonly percentage: number;
+  readonly requiresBlastRadiusConfirmation: boolean;
+  readonly sampleContacts: readonly (SunsetDryRunSampleContact)[];
+  readonly skippedSnoozed: number;
+  readonly subscribedTotal: number;
+};
+
+/**
+ * Sunset Dry Run Sample Contact schema.
+ * @public
+ */
+export type SunsetDryRunSampleContact = {
+  readonly email: string;
+  readonly id: string;
+  readonly lastEngagedAt: string | null;
+  readonly sentCount: number;
+  readonly sunsetEligibleAt: string | null;
+  readonly warnedAt: string | null;
+};
+
+/**
+ * Sunset Policy Config Input schema.
+ * @public
+ */
+export type SunsetPolicyConfigInput = {
+  readonly action: SunsetAction;
+  readonly engagementBasis: EngagementBasis;
+  readonly excludedListIds: readonly (string)[];
+  readonly inactivityDays: number;
+  readonly minEmailsDelivered: number;
+  readonly tagId: string | null;
+  readonly warningDaysBefore: number | null;
+};
+
+/**
+ * Sunset Policy schema.
+ * @public
+ */
+export type SunsetPolicyEncoded = {
+  readonly action: SunsetAction;
+  readonly createdAt: string | null;
+  readonly enabled: boolean;
+  readonly engagementBasis: EngagementBasis;
+  readonly excludedListIds: readonly (string)[];
+  readonly id: string | null;
+  readonly inactivityDays: number;
+  readonly lastRunAt: string | null;
+  readonly minEmailsDelivered: number;
+  readonly organizationId: string;
+  readonly tagId: string | null;
+  readonly updatedAt: string | null;
+  readonly warningDaysBefore: number | null;
+};
+
+/**
+ * Sunset Policy Run schema.
+ * @public
+ */
+export type SunsetPolicyRunEncoded = {
+  readonly errorDetail: string | null;
+  readonly evaluatedCount: number;
+  readonly finishedAt: string | null;
+  readonly id: string;
+  readonly skippedSnoozedCount: number;
+  readonly startedAt: string;
+  readonly status: SunsetPolicyRunStatus;
+  readonly sunsettedCount: number;
+  readonly warnedCount: number;
+};
+
+/**
+ * Sunset Policy Run Status schema.
+ * @public
+ */
+export type SunsetPolicyRunStatus = "running" | "completed" | "failed";
+
+/**
+ * Sunset Policy State schema.
+ * @public
+ */
+export type SunsetPolicyStateEncoded = {
+  readonly policy: SunsetPolicyEncoded;
+  readonly recentRuns: readonly (SunsetPolicyRunEncoded)[];
+};
+
+/**
+ * Sunset Tag Required schema.
+ * @public
+ */
+export type SunsetTagRequiredEncoded = {
+  readonly _tag: "SunsetTagRequired";
+};
+
+/**
  * Organization-wide Suppression record with reason, creation timestamp, and either plaintext `email` or GDPR-erased keyed-hash metadata (`email: null`, `erased: true`, truncated `keyedHashPrefix`).
  * @public
  */
@@ -3308,6 +3440,7 @@ export type TagEncoded = {
 export type TagInUseEncoded = {
   readonly _tag: "TagInUse";
   readonly incomingWebhooks: readonly (ListInUseIncomingWebhook)[];
+  readonly sunsetPolicy?: boolean | undefined;
 };
 
 /**
@@ -3775,6 +3908,22 @@ export type UntilWaitSchedule = {
 };
 
 /**
+ * Update Sunset Policy Input schema.
+ * @public
+ */
+export type UpdateSunsetPolicyInput = {
+  readonly action: SunsetAction;
+  readonly confirmBlastRadius?: boolean | undefined;
+  readonly enabled: boolean;
+  readonly engagementBasis: EngagementBasis;
+  readonly excludedListIds: readonly (string)[];
+  readonly inactivityDays: number;
+  readonly minEmailsDelivered: number;
+  readonly tagId: string | null;
+  readonly warningDaysBefore: number | null;
+};
+
+/**
  * Wait Duration Unit schema.
  * @public
  */
@@ -3943,6 +4092,8 @@ export type MailquiltErrorTag =
   | "SubscriptionNotFound"
   | "SubscriptionNotPending"
   | "SubscriptionNotSubscribed"
+  | "SunsetBlastRadiusConfirmationRequired"
+  | "SunsetTagRequired"
   | "SuppressionNotFound"
   | "SuppressionNotRemovable"
   | "TagAlreadyExists"
@@ -5475,6 +5626,44 @@ export interface MailquiltOperations {
   };
     readonly path: "/api/organizations/{organizationId}/segments/{segmentId}";
     readonly response: SegmentEncoded;
+  };
+  readonly "sunsetPolicies.createWinBackAutomation": {
+    readonly hasRequiredParams: false;
+    readonly method: "POST";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/sunset-policy/win-back-automation";
+    readonly response: CreatedSunsetWinBackAutomationEncoded;
+  };
+  readonly "sunsetPolicies.get": {
+    readonly hasRequiredParams: false;
+    readonly method: "GET";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+  };
+    readonly path: "/api/organizations/{organizationId}/sunset-policy";
+    readonly response: SunsetPolicyStateEncoded;
+  };
+  readonly "sunsetPolicies.preview": {
+    readonly hasRequiredParams: true;
+    readonly method: "POST";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly body: SunsetPolicyConfigInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/sunset-policy/preview";
+    readonly response: SunsetDryRunPreviewEncoded;
+  };
+  readonly "sunsetPolicies.update": {
+    readonly hasRequiredParams: true;
+    readonly method: "PUT";
+    readonly params: {
+    readonly organizationId?: string | undefined;
+    readonly body: UpdateSunsetPolicyInput;
+  };
+    readonly path: "/api/organizations/{organizationId}/sunset-policy";
+    readonly response: SunsetPolicyEncoded;
   };
   readonly "suppressions.add": {
     readonly hasRequiredParams: true;

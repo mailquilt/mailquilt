@@ -37,6 +37,7 @@ import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/ind
 import { Route as AppContactsContactIdRouteImport } from './routes/_app/contacts/$contactId'
 import { Route as AppContactsFieldsRouteImport } from './routes/_app/contacts/fields'
 import { Route as AppContactsImportRouteImport } from './routes/_app/contacts/import'
+import { Route as AppContactsSunsetRouteImport } from './routes/_app/contacts/sunset'
 import { Route as AppDomainsIndexRouteImport } from './routes/_app/domains/index'
 import { Route as AppDomainsSendingDomainIdRouteImport } from './routes/_app/domains/$sendingDomainId'
 import { Route as AppDomainsNewRouteImport } from './routes/_app/domains/new'
@@ -200,6 +201,11 @@ const AppContactsImportRoute = AppContactsImportRouteImport.update({
   path: '/contacts/import',
   getParentRoute: () => AppRoute,
 } as any)
+const AppContactsSunsetRoute = AppContactsSunsetRouteImport.update({
+  id: '/contacts/sunset',
+  path: '/contacts/sunset',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDomainsIndexRoute = AppDomainsIndexRouteImport.update({
   id: '/domains/',
   path: '/domains/',
@@ -349,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
+  '/contacts/sunset': typeof AppContactsSunsetRoute
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/domains/new': typeof AppDomainsNewRoute
   '/providers/new': typeof AppProvidersNewRoute
@@ -400,6 +407,7 @@ export interface FileRoutesByTo {
   '/contacts/$contactId': typeof AppContactsContactIdRoute
   '/contacts/fields': typeof AppContactsFieldsRoute
   '/contacts/import': typeof AppContactsImportRoute
+  '/contacts/sunset': typeof AppContactsSunsetRoute
   '/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/domains/new': typeof AppDomainsNewRoute
   '/providers/new': typeof AppProvidersNewRoute
@@ -453,6 +461,7 @@ export interface FileRoutesById {
   '/_app/contacts/$contactId': typeof AppContactsContactIdRoute
   '/_app/contacts/fields': typeof AppContactsFieldsRoute
   '/_app/contacts/import': typeof AppContactsImportRoute
+  '/_app/contacts/sunset': typeof AppContactsSunsetRoute
   '/_app/domains/$sendingDomainId': typeof AppDomainsSendingDomainIdRoute
   '/_app/domains/new': typeof AppDomainsNewRoute
   '/_app/providers/new': typeof AppProvidersNewRoute
@@ -506,6 +515,7 @@ export interface FileRouteTypes {
     | '/contacts/$contactId'
     | '/contacts/fields'
     | '/contacts/import'
+    | '/contacts/sunset'
     | '/domains/$sendingDomainId'
     | '/domains/new'
     | '/providers/new'
@@ -557,6 +567,7 @@ export interface FileRouteTypes {
     | '/contacts/$contactId'
     | '/contacts/fields'
     | '/contacts/import'
+    | '/contacts/sunset'
     | '/domains/$sendingDomainId'
     | '/domains/new'
     | '/providers/new'
@@ -609,6 +620,7 @@ export interface FileRouteTypes {
     | '/_app/contacts/$contactId'
     | '/_app/contacts/fields'
     | '/_app/contacts/import'
+    | '/_app/contacts/sunset'
     | '/_app/domains/$sendingDomainId'
     | '/_app/domains/new'
     | '/_app/providers/new'
@@ -843,6 +855,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppContactsImportRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/contacts/sunset': {
+      id: '/_app/contacts/sunset'
+      path: '/contacts/sunset'
+      fullPath: '/contacts/sunset'
+      preLoaderRoute: typeof AppContactsSunsetRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/domains/': {
       id: '/_app/domains/'
       path: '/domains'
@@ -1034,6 +1053,7 @@ interface AppRouteChildren {
   AppContactsContactIdRoute: typeof AppContactsContactIdRoute
   AppContactsFieldsRoute: typeof AppContactsFieldsRoute
   AppContactsImportRoute: typeof AppContactsImportRoute
+  AppContactsSunsetRoute: typeof AppContactsSunsetRoute
   AppDomainsSendingDomainIdRoute: typeof AppDomainsSendingDomainIdRoute
   AppDomainsNewRoute: typeof AppDomainsNewRoute
   AppProvidersNewRoute: typeof AppProvidersNewRoute
@@ -1074,6 +1094,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppContactsContactIdRoute: AppContactsContactIdRoute,
   AppContactsFieldsRoute: AppContactsFieldsRoute,
   AppContactsImportRoute: AppContactsImportRoute,
+  AppContactsSunsetRoute: AppContactsSunsetRoute,
   AppDomainsSendingDomainIdRoute: AppDomainsSendingDomainIdRoute,
   AppDomainsNewRoute: AppDomainsNewRoute,
   AppProvidersNewRoute: AppProvidersNewRoute,

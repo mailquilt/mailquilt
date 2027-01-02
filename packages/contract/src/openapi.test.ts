@@ -166,6 +166,10 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["outboundWebhooks.rotateSecret", ["webhooks:write"]],
   ["outboundWebhooks.test", ["webhooks:write"]],
   ["outboundWebhooks.update", ["webhooks:write"]],
+  ["sunsetPolicies.createWinBackAutomation", ["automations:write"]],
+  ["sunsetPolicies.get", ["contacts:read"]],
+  ["sunsetPolicies.preview", ["contacts:read", "lists:read", "tags:read"]],
+  ["sunsetPolicies.update", ["contacts:write", "lists:read", "tags:read"]],
 ]);
 
 const EXPECTED_SESSION_ONLY_OPERATIONS = [

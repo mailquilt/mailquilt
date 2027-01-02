@@ -19884,7 +19884,7 @@
           }
         },
         "summary": "Delete a Tag",
-        "description": "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions. Refuses with `409 TagInUse` when referenced by any Incoming Webhook mapping.\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
+        "description": "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions. Refuses with `409 TagInUse` when referenced by any Incoming Webhook mapping or an enabled `tag_only` Sunset Policy.\n\nRequires a signed-in session or an Organization API key with the `tags:write` scope."
       }
     },
     "/api/organizations/{organizationId}/provider-connections": {
@@ -34042,6 +34042,542 @@
         },
         "summary": "Complete Domain Connect setup for Sending Domain",
         "description": "Verifies the HMAC-signed Domain Connect return `state` token against the signed-in user, Organization, and Sending Domain, then runs a live DNS check without blindly marking DNS verified. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/sunset-policy": {
+      "get": {
+        "tags": ["sunsetPolicies"],
+        "operationId": "sunsetPolicies.get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SunsetPolicyState",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunsetPolicyStateEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Sunset Policy and recent runs",
+        "description": "Returns the Organization's Automated Sunset Policy configuration (or safe disabled defaults when not yet configured) along with the 20 most recent daily evaluation runs.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+      },
+      "put": {
+        "tags": ["sunsetPolicies"],
+        "operationId": "sunsetPolicies.update",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SunsetPolicy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunsetPolicyEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TagNotFound | ListNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SunsetBlastRadiusConfirmationRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunsetBlastRadiusConfirmationRequiredEncoded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "SunsetTagRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunsetTagRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSunsetPolicyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update Sunset Policy",
+        "description": "Creates or updates the Organization's Automated Sunset Policy after validating same-Organization Tag and excluded List ownership. Enabling a policy whose live dry-run matches strictly more than 50% of subscribed Contacts returns `409 SunsetBlastRadiusConfirmationRequired` unless `confirmBlastRadius: true` is supplied.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope. Also requires the `lists:read` scope when `excludedListIds` is non-empty. Also requires the `tags:read` scope when `tagId` is provided."
+      }
+    },
+    "/api/organizations/{organizationId}/sunset-policy/preview": {
+      "post": {
+        "tags": ["sunsetPolicies"],
+        "operationId": "sunsetPolicies.preview",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SunsetDryRunPreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunsetDryRunPreviewEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | TagNotFound | ListNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TagNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SunsetPolicyConfigInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Preview Sunset Policy impact",
+        "description": "Computes a live read-only dry-run preview against `contact_engagement`, `contacts`, `subscriptions`, and `contact_sunset_warnings` (without scanning `delivery_events`) showing matching inactive Contacts, share of subscribed Contacts, win-back window count, snoozed skips, and sample Contacts.\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope. Also requires the `lists:read` scope when `excludedListIds` is non-empty. Also requires the `tags:read` scope when `tagId` is provided."
+      }
+    },
+    "/api/organizations/{organizationId}/sunset-policy/win-back-automation": {
+      "post": {
+        "tags": ["sunsetPolicies"],
+        "operationId": "sunsetPolicies.createWinBackAutomation",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "CreatedSunsetWinBackAutomation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedSunsetWinBackAutomationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create starter sunset win-back Automation",
+        "description": "Creates a draft Automation triggered by `mailquilt.sunset_warning` with a starter win-back email step and returns its ID so the operator can customize and publish it.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
       }
     },
     "/api/organizations/{organizationId}/campaigns": {
@@ -61181,6 +61717,517 @@
         "additionalProperties": false,
         "description": "Campaign Locale Variant Summary schema."
       },
+      "CreatedSunsetWinBackAutomationEncoded": {
+        "type": "object",
+        "properties": {
+          "automationId": {
+            "type": "string",
+            "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["automationId", "name"],
+        "additionalProperties": false,
+        "description": "Created Sunset Win Back Automation schema."
+      },
+      "SunsetDryRunPreviewEncoded": {
+        "type": "object",
+        "properties": {
+          "inWinBackWindow": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "matchingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "percentage": {
+            "type": "number"
+          },
+          "requiresBlastRadiusConfirmation": {
+            "type": "boolean"
+          },
+          "sampleContacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SunsetDryRunSampleContact"
+            }
+          },
+          "skippedSnoozed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "subscribedTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "inWinBackWindow",
+          "matchingCount",
+          "percentage",
+          "requiresBlastRadiusConfirmation",
+          "sampleContacts",
+          "skippedSnoozed",
+          "subscribedTotal"
+        ],
+        "additionalProperties": false,
+        "description": "Sunset Dry Run Preview schema."
+      },
+      "SunsetDryRunSampleContact": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "lastEngagedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sunsetEligibleAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "id",
+          "lastEngagedAt",
+          "sentCount",
+          "sunsetEligibleAt",
+          "warnedAt"
+        ],
+        "additionalProperties": false,
+        "description": "Sunset Dry Run Sample Contact schema."
+      },
+      "SunsetPolicyConfigInput": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SunsetAction"
+          },
+          "engagementBasis": {
+            "$ref": "#/components/schemas/EngagementBasis"
+          },
+          "excludedListIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 50
+          },
+          "inactivityDays": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 730
+          },
+          "minEmailsDelivered": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warningDaysBefore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "engagementBasis",
+          "excludedListIds",
+          "inactivityDays",
+          "minEmailsDelivered",
+          "tagId",
+          "warningDaysBefore"
+        ],
+        "additionalProperties": false,
+        "description": "Sunset Policy Config Input schema."
+      },
+      "EngagementBasis": {
+        "type": "string",
+        "enum": [
+          "verified_human_clicks",
+          "human_clicks_or_non_machine_opens",
+          "clicks_or_opens_with_mpp_caveat"
+        ],
+        "description": "Engagement Basis schema."
+      },
+      "SunsetAction": {
+        "type": "string",
+        "enum": ["unsubscribe_all_lists", "opt_out", "tag_only"],
+        "description": "Sunset Action schema."
+      },
+      "SunsetBlastRadiusConfirmationRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SunsetBlastRadiusConfirmationRequired"]
+          },
+          "matchingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "percentage": {
+            "type": "number"
+          },
+          "subscribedTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["_tag", "matchingCount", "percentage", "subscribedTotal"],
+        "additionalProperties": false,
+        "description": "Sunset Blast Radius Confirmation Required schema."
+      },
+      "SunsetTagRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SunsetTagRequired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false,
+        "description": "Sunset Tag Required schema."
+      },
+      "SunsetPolicyEncoded": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SunsetAction"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "engagementBasis": {
+            "$ref": "#/components/schemas/EngagementBasis"
+          },
+          "excludedListIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 50
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sun_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inactivityDays": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 730
+          },
+          "lastRunAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minEmailsDelivered": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warningDaysBefore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "createdAt",
+          "enabled",
+          "engagementBasis",
+          "excludedListIds",
+          "id",
+          "inactivityDays",
+          "lastRunAt",
+          "minEmailsDelivered",
+          "organizationId",
+          "tagId",
+          "updatedAt",
+          "warningDaysBefore"
+        ],
+        "additionalProperties": false,
+        "description": "Sunset Policy schema."
+      },
+      "UpdateSunsetPolicyInput": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SunsetAction"
+          },
+          "confirmBlastRadius": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "engagementBasis": {
+            "$ref": "#/components/schemas/EngagementBasis"
+          },
+          "excludedListIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "maxItems": 50
+          },
+          "inactivityDays": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 730
+          },
+          "minEmailsDelivered": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^tag_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warningDaysBefore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "enabled",
+          "engagementBasis",
+          "excludedListIds",
+          "inactivityDays",
+          "minEmailsDelivered",
+          "tagId",
+          "warningDaysBefore"
+        ],
+        "additionalProperties": false,
+        "description": "Update Sunset Policy Input schema."
+      },
+      "SunsetPolicyStateEncoded": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/SunsetPolicyEncoded"
+          },
+          "recentRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SunsetPolicyRunEncoded"
+            }
+          }
+        },
+        "required": ["policy", "recentRuns"],
+        "additionalProperties": false,
+        "description": "Sunset Policy State schema."
+      },
+      "SunsetPolicyRunEncoded": {
+        "type": "object",
+        "properties": {
+          "errorDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluatedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^snr_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "skippedSnoozedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SunsetPolicyRunStatus"
+          },
+          "sunsettedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "warnedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "errorDetail",
+          "evaluatedCount",
+          "finishedAt",
+          "id",
+          "skippedSnoozedCount",
+          "startedAt",
+          "status",
+          "sunsettedCount",
+          "warnedCount"
+        ],
+        "additionalProperties": false,
+        "description": "Sunset Policy Run schema."
+      },
+      "SunsetPolicyRunStatus": {
+        "type": "string",
+        "enum": ["running", "completed", "failed"],
+        "description": "Sunset Policy Run Status schema."
+      },
       "SendingDomainNotFoundEncoded": {
         "type": "object",
         "properties": {
@@ -64292,6 +65339,9 @@
             "items": {
               "$ref": "#/components/schemas/ListInUseIncomingWebhook"
             }
+          },
+          "sunsetPolicy": {
+            "type": "boolean"
           }
         },
         "required": ["_tag", "incomingWebhooks"],
@@ -64541,7 +65591,13 @@
           },
           "metric": {
             "type": "string",
-            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+            "enum": [
+              "last_sent_at",
+              "last_opened_at",
+              "last_clicked_at",
+              "last_human_opened_at",
+              "last_human_clicked_at"
+            ]
           },
           "operator": {
             "type": "string",
@@ -64564,7 +65620,13 @@
           },
           "metric": {
             "type": "string",
-            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+            "enum": [
+              "last_sent_at",
+              "last_opened_at",
+              "last_clicked_at",
+              "last_human_opened_at",
+              "last_human_clicked_at"
+            ]
           },
           "operator": {
             "type": "string",
@@ -64589,7 +65651,13 @@
           },
           "metric": {
             "type": "string",
-            "enum": ["last_sent_at", "last_opened_at", "last_clicked_at"]
+            "enum": [
+              "last_sent_at",
+              "last_opened_at",
+              "last_clicked_at",
+              "last_human_opened_at",
+              "last_human_clicked_at"
+            ]
           },
           "operator": {
             "type": "string",
@@ -67623,7 +68691,9 @@
               "opted_out",
               "opt_out_lifted",
               "tracking_consent_updated",
-              "consent_manager_linked"
+              "consent_manager_linked",
+              "sunset_warned",
+              "sunset_tagged"
             ]
           },
           "consentArtifactId": {
@@ -67784,7 +68854,8 @@
               "incoming-webhook",
               "automation",
               "consent-manager",
-              "system"
+              "system",
+              "sunset"
             ]
           },
           "userAgent": {
@@ -69052,7 +70123,9 @@
                         "opted_out",
                         "opt_out_lifted",
                         "tracking_consent_updated",
-                        "consent_manager_linked"
+                        "consent_manager_linked",
+                        "sunset_warned",
+                        "sunset_tagged"
                       ]
                     },
                     "consentArtifactId": {
@@ -69106,7 +70179,8 @@
                         "incoming-webhook",
                         "automation",
                         "consent-manager",
-                        "system"
+                        "system",
+                        "sunset"
                       ]
                     }
                   },
@@ -73143,6 +74217,10 @@
     {
       "name": "sendingDomains",
       "description": "Domains authenticated via live DKIM, DMARC, SPF, and return-path DNS checks, with optional ephemeral Cloudflare DNS publishing."
+    },
+    {
+      "name": "sunsetPolicies",
+      "description": "Automated per-Organization list-hygiene Sunset Policies that warn and unsubscribe, opt out, or tag long-inactive Contacts using verified-human engagement signals."
     },
     {
       "name": "campaigns",

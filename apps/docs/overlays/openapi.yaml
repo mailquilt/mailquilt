@@ -50,6 +50,9 @@ actions:
   - target: $.tags[?@.name=='suppressions']
     update:
       x-displayName: Suppressions
+  - target: $.tags[?@.name=='sunsetPolicies']
+    update:
+      x-displayName: Automated Sunset
   - target: $.tags[?@.name=='lists']
     update:
       x-displayName: Lists
