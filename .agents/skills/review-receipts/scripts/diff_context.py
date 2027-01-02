@@ -1121,9 +1121,10 @@ def main():
         for p in all_files:
             if p not in changed_set and not TEST_FILE.search(p) and not DOC_OR_CONFIG.search(p):
                 by_dir[posixpath.dirname(p)].append(p)
+        changed_dirs = {posixpath.dirname(p) for p in changed if not TEST_FILE.search(p) and not DOC_OR_CONFIG.search(p)}
         print("\nSibling files in changed folders (for pattern comparison):")
         any_sib = False
-        for folder in sorted({posixpath.dirname(p) for p in changed if not TEST_FILE.search(p) and not DOC_OR_CONFIG.search(p)}):
+        for folder in sorted(changed_dirs):
             sibs = sorted(by_dir.get(folder, ()))
             if sibs:
                 any_sib = True
@@ -1131,6 +1132,31 @@ def main():
                 print(f"  {folder or '.'}/: {shown}")
         if not any_sib:
             print("  (none)")
+
+        changed_src_set = {p for p in changed if not TEST_FILE.search(p) and not DOC_OR_CONFIG.search(p)}
+        imported_targets = {
+            target
+            for target, srcs in importers.items()
+            if not TEST_FILE.search(target) and not DOC_OR_CONFIG.search(target) and (srcs & changed_src_set)
+        } | {
+            target
+            for p in changed_src_set
+            for target in edges.get(p, ())
+            if not TEST_FILE.search(target) and not DOC_OR_CONFIG.search(target)
+        }
+        imported_dirs = sorted({posixpath.dirname(t) for t in imported_targets} - changed_dirs)
+        imported_sib_lines = []
+        for folder in imported_dirs:
+            sibs = sorted(p for p in by_dir.get(folder, ()) if p not in imported_targets)
+            if sibs:
+                shown = ", ".join(sibs[:5]) + (f" (+{len(sibs) - 5} more)" if len(sibs) > 5 else "")
+                imported_sib_lines.append(f"  {folder or '.'}/: {shown}")
+                if len(imported_sib_lines) >= 5:
+                    break
+        if imported_sib_lines:
+            print("\nSibling files in imported domain folders (check for existing helpers/rules):")
+            for row in imported_sib_lines:
+                print(row)
 
         # Matching test files & test coverage hint
         changed_tests = [p for p in changed if TEST_FILE.search(p)]

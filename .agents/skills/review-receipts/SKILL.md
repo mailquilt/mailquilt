@@ -4,7 +4,7 @@ description: "ALWAYS invoke this skill before answering any code review, diff or
 license: MIT
 compatibility: "Optional Python 3.9+ for deterministic diff-context, prescan, and receipt scripts; degrades gracefully to inline checks."
 metadata:
-  version: "2.1.0"
+  version: "2.1.1"
 ---
 
 # Review receipts
@@ -127,7 +127,7 @@ EOF
 Order findings strictly by severity and blast radius (never alphabetically by file). Group repeated sites of one root cause under a single `[R#]` card. For typical PRs (<500 LOC), keep inline findings to a soft budget of **≤5** (never cap `Must fix`; cap `Should fix` at ≤2 when blockers exist and count overflow in the footer). State facts neutrally without speculative hedging (`might`, `consider`).
 
 - **Must fix (`T4`):** reachable security hole, data loss/corruption, wrong money/calculation, crash in normal use, broken public contract/doc promise, failed deploy/migration, test tampering, or violated `<base>` bar rule.
-- **Should fix (`T3`):** real functional bug with narrower trigger, broken sibling invariant, hollow test on risky code, or concrete perf/maintenance cost.
+- **Should fix (`T3`):** real functional bug with narrower trigger, broken sibling invariant, hollow test on risky code, duplicated existing domain rule (drift risk), speculative single-implementation abstraction/registry replacing simple direct code (excluding DI/test-double seams or established repo patterns), or concrete perf/maintenance cost.
 - **Omitted (`T1–T2` `LowImpact`):** count only in the footer; never list or parenthetically summarize omitted items.
 - **Preexisting:** never affects verdict; list under *Already there* only if `T4` severity.
 

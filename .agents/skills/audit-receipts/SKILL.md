@@ -3,7 +3,7 @@ name: audit-receipts
 description: MUST run for any codebase audit, repo health check, security review, or release-readiness assessment — never audit a repo ad hoc without this receipted workflow. Audits a repository, package, or service against a concrete release bar with pre-git hostile-repo scanning, risk-weighted slicing, architecture metrics, trust-boundary flows, adversarial code-cited verification, root-cause clustering, and a binary Release Gate plus quantitative Area Health rubric. Use when asked to audit, assess, rate, or health-check a codebase or subsystem, check ship readiness, or recheck an earlier audit. Not for single-PR diff reviews, writing features, or editing code without permission.
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # Audit receipts
