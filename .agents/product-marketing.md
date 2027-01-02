@@ -1,6 +1,6 @@
 # Mailquilt Product Marketing Context
 
-Shared source of truth for marketing copy, landing pages, blog posts, comparison pages, and SEO/AI-discovery work. Keep facts aligned with `docs/product.md`, `ROADMAP.md`, and `apps/docs/src/facts.ts`.
+Shared source of truth for marketing copy, landing pages, blog posts, comparison pages, and SEO/AI-discovery work. Loaded alongside `writing-receipts` and `seo-receipts`. Keep facts aligned with `docs/product.md`, `ROADMAP.md`, and `apps/docs/src/facts.ts`.
 
 ## Positioning Blueprint (Canonical 13-Field Canvas)
 

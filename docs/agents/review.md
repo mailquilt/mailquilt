@@ -6,8 +6,8 @@ A review with an open brief always finds more, because each one looks harder tha
 
 A review answers one question. If the request doesn't say which, ask.
 
-- **What's wrong with this change?** Review the diff and the code it touches, nothing else. This is the review that runs on every pull request.
-- **Is it ready to ship?** Report only findings at the release bar. Start with "ready" or "not ready".
+- **What's wrong with this change?** Review the diff and the code it touches, nothing else, using `review-receipts`. This is the review that runs on every pull request.
+- **Is it ready to ship?** Run `audit-receipts` against the release bar. Report only findings at the release bar. Start with "ready" or "not ready".
 - **How well is it written?** One reviewer reads the whole of a package or app as a design. Score each area out of 10, give the reason for every point lost, then the three to five changes that would raise the score most.
 
 A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md`, or when the maintainer asks for one.
@@ -102,7 +102,7 @@ Anything else goes in one backlog issue, unless the maintainer asks for it.
 
 ## Before the pull request
 
-- Run `/code-review` once, when the work is finished. For a change to the dashboard, run the fresh design review (`docs/agents/design.md`, step 7) at the same time. Run either again only when the fixes changed more than the findings asked.
+- Run `review-receipts` once, when the work is finished. For a change to the dashboard or public UI, run the fresh design review (`docs/agents/design.md`, step 8) at the same time. Run either again only when the fixes changed more than the findings asked.
 - Run the full test suite once before opening the pull request. It takes about a minute here, and a failure caught on your machine costs less than a failed CI run and another push.
 
 ## On a pull request

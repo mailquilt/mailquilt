@@ -33,7 +33,7 @@ Before writing or changing tests, read `docs/agents/testing.md`.
 
 ### Reviews
 
-Before reviewing code, or acting on a review, read `docs/agents/review.md`. It says which kind of review to run, the bar a finding must meet, and when to stop. Decisions already taken are in `docs/agents/decisions.md`. Don't raise them again unless something has changed since.
+Before reviewing code, or acting on a review, read `docs/agents/review.md`. Use `review-receipts` for PR, diff, branch, and file reviews, and `audit-receipts` for whole-repo or subsystem release-gate audits. `docs/agents/review.md` sets the bar a finding must meet and when to stop; decisions already taken are in `docs/agents/decisions.md` — don't raise them again unless something has changed since.
 
 On a pull request, CodeRabbit reviews once, and its findings are fixed in one push. `docs/agents/review.md` has the steps. These project rules come before an installed skill's own steps, such as `implement`'s, as a skill can be updated from upstream.
 
@@ -43,6 +43,7 @@ Before designing or changing any screen, read `docs/agents/design.md`, `docs/age
 
 1. **Mailquilt docs** (`docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md`) — always win. Never revert a settled visual or UX decision recorded in `docs/agents/design-decisions.md` without checking why it exists and getting maintainer approval.
 2. **`kumo-design` skill** — component system rules, minus Mailquilt's documented exceptions (16px touch inputs, lightweight `<pre>` over Shiki, `QuiltStatusBlock`/`SquareChip` instead of Kumo `Badge`).
+3. **`frontend-receipts` skill** — brownfield token/primitive discovery (`frontend.py inspect`), static UI/a11y/motion linting (`frontend.py lint --brownfield`), UX/data-viz/motion craft, and live browser verification (`frontend.py verify`) for public pages and general UI; never overrides Mailquilt's two-tone Space Grotesk titles, quilt grammar, Post Office marketing system, or settled layouts. Keep `dashboard-screens` primary for contract-validated dashboard captures and Review Studios.
 
 Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
@@ -52,7 +53,7 @@ Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
 ### Editorial, copy, docs, and SEO
 
-Before writing or changing **any** public writing (`apps/docs/pages/`, `/blog/*`, `/compare/*`, `/tools/*`, `/changelog`, `/docs/*`, `README.md`, or SEO/AI-discovery files `schema.ts`, `blume.config.ts`, `public/*.md`) or user-facing dashboard microcopy (empty states, error messages, destructive dialogs, onboarding/lifecycle emails), read `docs/agents/editorial.md` (plus `.agents/product-marketing.md`, `.agents/voc-ledger.md`, and `GLOSSARY.md` for public copy). Follow the surface playbook and editing passes in `docs/agents/editorial.md`, require a 5-line Single-Page Job Map (and a first-party Raw Evidence Packet before any blog post), verify every new or edited competitor claim against live external vendor docs, keep hero `<p class="lede">` (`<= 35` words) and narrow receipt/card lines tight (spread the 100-word Entity Summary across kicker + H1 + lede + opening section, never crammed into one paragraph), keep facts synchronized across `facts.ts`, `schema.ts`, `llms.txt`, `public/*.md`, and comparison/docs pages, and verify with `bun run --filter docs test && bun run --filter docs check-types && bun run --filter docs build && bun run --filter docs doctor`.
+Before writing or changing **any** public writing (`apps/docs/pages/`, `/blog/*`, `/compare/*`, `/tools/*`, `/changelog`, `/docs/*`, `README.md`, or SEO/AI-discovery files `schema.ts`, `blume.config.ts`, `public/*.md`) or user-facing dashboard microcopy (empty states, error messages, destructive dialogs, onboarding/lifecycle emails), read `docs/agents/editorial.md` (plus `.agents/product-marketing.md`, `.agents/voc-ledger.md`, and `GLOSSARY.md` for public copy). Pair `docs/agents/editorial.md` with `writing-receipts` (drafting, editing, anti-slop `writing.py scan`, edit `fidelity`, and doc `drift` checks) and `seo-receipts` (technical SEO, `seo.py repo`/`crawl`, schema, and AI-search extractability), always keeping Mailquilt docs first in precedence. Require a 5-line Single-Page Job Map (and a first-party Raw Evidence Packet before any blog post), verify every new or edited competitor claim against live external vendor docs, keep hero `<p class="lede">` (`<= 35` words) and narrow receipt/card lines tight (spread the 100-word Entity Summary across kicker + H1 + lede + opening section, never crammed into one paragraph), keep facts synchronized across `facts.ts`, `schema.ts`, `llms.txt`, `public/*.md`, and comparison/docs pages, and verify with `bun run --filter docs test && bun run --filter docs check-types && bun run --filter docs build && bun run --filter docs doctor`.
 
 ### Running commands
 

@@ -14,6 +14,13 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "frontend-receipts": {
+      "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
+      "computedHash": "7c71a61c51ab2689e9d39d662c7838c5f25f62c44eefd701dbd97c1d1fb04818",
+      "skillPath": "skills/frontend-receipts/SKILL.md",
+      "source": "yourcodebuddy-in/skills",
+      "sourceType": "github"
+    },
     "grill-with-docs": {
       "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
       "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
@@ -60,6 +67,13 @@
       "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
       "computedHash": "0487a131e8d1f941ab8184b9b3ef2b774ed3dd46875fb4ec88b604ce0b838c53",
       "skillPath": "skills/review-receipts/SKILL.md",
+      "source": "yourcodebuddy-in/skills",
+      "sourceType": "github"
+    },
+    "seo-receipts": {
+      "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
+      "computedHash": "12dfbda17f13219d84adb55e608628af6d409f73495df15533b6e19195235afc",
+      "skillPath": "skills/seo-receipts/SKILL.md",
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
     },
@@ -117,6 +131,13 @@
       "computedHash": "bd95e41d66d76da9008893c9bc48c30f0a68f352cd2b00017767f5e4c129501d",
       "skillPath": "skills/vitest/SKILL.md",
       "source": "antfu/skills",
+      "sourceType": "github"
+    },
+    "writing-receipts": {
+      "commit": "560ffe66cb9faaf03d376c4cda940fcc9e0b0ee7",
+      "computedHash": "7dc61e2c375862af8fcf9bb4e3725dc11a65a56cb307a9ab75fd42614738b6a6",
+      "skillPath": "skills/writing-receipts/SKILL.md",
+      "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
     }
   },
