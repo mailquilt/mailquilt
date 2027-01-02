@@ -2,7 +2,7 @@
 
 How Mailquilt is built to run on Docker (Bun 1.5 — JIT default, opt-in AOT) with Postgres and local disk or S3-compatible image storage ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md), [ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
 
-This is Mailquilt's current `v0.12.0` architecture across single-node self-hosted installs and horizontally scaled Cloud stacks. Where a part isn't built yet, it says **planned**.
+This is Mailquilt's current `v0.13.0` architecture across single-node self-hosted installs and horizontally scaled Cloud stacks. Where a part isn't built yet, it says **planned**.
 
 ## Deployment
 
@@ -13,7 +13,7 @@ This is Mailquilt's current `v0.12.0` architecture across single-node self-hoste
 | Storage | S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) via `S3_*`, or automatic local disk volume (`/var/lib/mailquilt/storage` / `STORAGE_LOCAL_DIR`) on single-node self-hosted installs ([ADR 0031](adr/0031-local-disk-image-storage-for-single-node-self-hosting.md)) |
 | Queue | `pg-boss` on Postgres ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) |
 | Scheduler | `pg-boss` jobs with `startAfter` ([ADR 0017](adr/0017-a-scheduled-campaign-starts-from-a-delayed-queue-message.md)) |
-| Rate limiting & caching | Postgres counters by default; optional Valkey/Redis backend via `REDIS_URL` (in `compose.cloud.yaml`) for multi-replica atomic rate limiting (`RATE_LIMITER_BACKEND`), Lua `send_slots` pacing (with Postgres fallback), and Pub/Sub cache invalidation for public images and Tracking Domains |
+| Rate limiting & caching | Postgres counters by default; optional Valkey/Redis backend via `REDIS_URL` (in `compose.cloud.yaml`) for multi-replica atomic rate limiting (`RATE_LIMITER_BACKEND`), Lua `send_slots` pacing (with Postgres fallback), and Pub/Sub cache invalidation for public images, Tracking Domains, and per-Organization suppression hash keys |
 | DNS for Sending Domain checks | Node's resolver using the system's name servers, or `DNS_SERVERS` ([ADR 0020](adr/0020-sending-domains-are-checked-through-effects-dns-just-before-a-send.md)) |
 | Inbound bounces | SES through SNS webhooks (#19, [ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md)); Mailgun, Postmark, and SendGrid webhooks; SMTP via sync `5xx` classification, IMAP DSN/ARF polling (`poll-smtp-bounces` / `schedule-smtp-bounce-polls`), and signed `POST /api/webhooks/smtp` ([ADR 0030](adr/0030-smtp-delivery-feedback-and-metrics.md)) |
 | Migrations | Run on boot behind a Postgres advisory lock |
@@ -72,7 +72,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 ## Public pages
 
-- Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), hosted onboarding email unsubscribe (`/onboarding-unsubscribe`, `packages/api/src/onboarding-unsubscribe/`, returns `404` when self-hosted), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), opt-in public web archive and RSS 2.0 (`/archive/:orgSlug`, `/archive/:orgSlug/:issueSlug`, `/archive/:orgSlug/:issueSlug/body`, `/archive/:orgSlug/rss.xml`, `packages/api/src/archive/`, [ADR 0043](adr/0043-growth-analytics-and-public-web-archive.md)) (#816), zero-seat client proofing and signed live campaign reports (`/proof/:token`, `/report/:token`, `packages/api/src/proofing/`, [ADR 0048](adr/0048-revocable-public-share-tokens-and-client-proofing.md)) (#1024), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
+- Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), hosted onboarding email unsubscribe (`/onboarding-unsubscribe`, `packages/api/src/onboarding-unsubscribe/`, returns `404` when self-hosted), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), CASL consent re-confirmation (`/reconfirm`, `packages/api/src/reconfirm/`) (#859), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), opt-in public web archive and RSS 2.0 (`/archive/:orgSlug`, `/archive/:orgSlug/:issueSlug`, `/archive/:orgSlug/:issueSlug/body`, `/archive/:orgSlug/rss.xml`, `packages/api/src/archive/`, [ADR 0043](adr/0043-growth-analytics-and-public-web-archive.md)) (#816), zero-seat client proofing and signed live campaign reports (`/proof/:token`, `/report/:token`, `packages/api/src/proofing/`, [ADR 0048](adr/0048-revocable-public-share-tokens-and-client-proofing.md)) (#1024), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
 - Rendered on the server by `apps/server` with React and Kumo (`renderToStaticMarkup`), with no client JavaScript needed; only a theme script, allowed by its hash, picks light or dark. They're written in `.ts` with `createElement` and link the dashboard's own stylesheet, which its build also publishes as `/public-pages.css` (`apps/dashboard/vite.config.ts`), so Kumo and the Mailquilt theme look the same as in the dashboard.
 - On hosted, they are served from a separate domain (`PUBLIC_PAGES_URL`) that never receives cookies. On a single-domain self-host, archived email bodies (`/archive/:orgSlug/:issueSlug/body`) are served with `Content-Security-Policy: sandbox`.
 
@@ -98,7 +98,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 ## Versions
 
 - Every dependency version is pinned exactly in one `workspaces.catalog` in `package.json`. Upgrades are separate, deliberate changes.
-- Baseline (`v0.12.0`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
+- Baseline (`v0.13.0`): Effect `4.2.x` (pinned `4.2.1`, with `HttpApi` and SQL modules marked unstable), Drizzle `1.0.0-rc.6`, Better Auth `1.7.x`, TypeScript `7`, Vitest `5`, Bun `1.5.0`.
 - `minimumReleaseAge` is 7 days (`bunfig.toml`). Exceptions are listed in `minimumReleaseAgeExcludes`, reviewed one by one. The first is `drizzle-orm` (and `drizzle-kit`), because the Effect integration exists only in its newest release candidates.
 
 ## Lessons from the earlier prototypes

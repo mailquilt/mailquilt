@@ -19,6 +19,30 @@ A **Contact** belongs to an **Organization** (unique per Organization, case-inse
 - **Scanner-safe confirmation links:** Confirmation links expire after 7 days. Opening `GET /confirm?token=…` changes nothing so link-checking security scanners never confirm anyone; clicking the confirmation button (`POST`) promotes `pending` to `subscribed` with `consentSource: "double-opt-in"`.
 - **Existing Subscriptions are never overwritten:** Adding Contacts to a List via the dashboard, CSV import, or API never re-subscribes someone who `unsubscribed` and never skips a `pending` confirmation.
 
+## Regional privacy & statutory consent controls
+
+### Per-Contact default-off tracking (Quebec Law 25 & French CNIL)
+
+Under **Settings → Security → Tracking privacy & consent withdrawal**, an Organization admin or owner can set `tracking_privacy_profile` (`PUT /api/organizations/:organizationId/tracking-privacy`) to:
+
+- **`standard` (default):** Follows each Campaign's open- and click-tracking toggles unless overridden on a Contact.
+- **`strict_default_off`:** Disables open pixels and click profiling by default for Contacts without explicit opt-in (`contacts.open_pixel_allowed` and `contacts.click_profiling_allowed`).
+
+Lists can enable an optional tracking opt-in checkbox on public signup forms (`signup_form_show_tracking_opt_in`), Contacts can change their tracking preference in `/preferences`, every update appends a `tracking_consent_updated` consent event, and Campaign reports split `tracked_delivered` from `untracked_delivered`.
+
+### CASL implied-consent expiry & re-confirmation
+
+Every Subscription stores a `legal_basis` (`express`, `implied_purchase`, `implied_inquiry`, or `legitimate_interest`) and optional `consent_expires_at` (allowed only on `implied_purchase` and `implied_inquiry`, defaulting to +24 months and +6 months on CSV imports).
+
+- **Automatic exclusion:** Expired implied Subscriptions are excluded automatically from Campaign recipient counts, snapshots, batch claims, Automations, and Growth Analytics while Transactional Messages remain unaffected. A daily retention sweep records idempotent `consent_expired` audit entries.
+- **Cookieless re-confirmation (`/reconfirm`):** Update consent (`PUT .../contacts/:contactId/subscriptions/:listId/consent`) or trigger a signed re-confirmation email (`POST .../contacts/:contactId/lists/:listId/reconfirm`) leading to cookieless `GET`/`POST /reconfirm` pages (`en`, `fr`, `fr-CA`). Confirming upgrades the Subscription to `express` with no expiry.
+
+### India DPDPA Rules 2025 readiness
+
+- **1-year default log retention:** `SECURITY_LOG_RETENTION_DAYS` defaults to **365 days** (configurable `90`–`3650` days) across security events, double opt-in confirmation logs, and Consent Manager withdrawal receipts.
+- **Notice & Grievance Officer disclosures:** Configure an `https://` `privacy_notice_url` and `grievance_officer_contact` in Organization settings to surface them automatically in `consent_artifacts`, signup forms, confirmation emails, `/preferences`, and per-Contact GDPR/DPDPA JSON exports.
+- **Consent Manager withdrawal webhook:** External Consent Managers can submit withdrawals to `POST /api/organizations/:organizationId/consent/withdrawals` authenticated with HMAC-SHA256 (`x-mailquilt-signature` and `x-mailquilt-timestamp`, managed via `GET`/`POST .../consent-manager/secret[/rotate]`) or a scoped `contacts:write` API key. Withdrawals deduplicate atomically, respect newer `opt_out_lifted` events, apply an Organization-wide Opt-out, and enqueue downstream provider suppression syncs.
+
 ## Public signup forms
 
 Every List can publish a hosted signup page at `/subscribe/<slug>` (and an embeddable form snippet): open **Audience → Lists → `<list>`** and click **Set up** (or **Edit**) in the **Signup form** section:
@@ -69,6 +93,8 @@ A **Suppression** blocks an email address across the entire Organization (case-i
 - **Monotonic upgrade hierarchy:** Suppressions only ever upgrade—never downgrade—along the strict rank order **`complaint` > `hard-bounce` > `soft-bounce` > `unsubscribed` > `manual`**. For example, a `hard-bounce` or `complaint` upgrades an existing `manual`, `unsubscribed`, or `soft-bounce` entry so it can no longer be removed by hand, while a later `manual` or `unsubscribed` event never overwrites a bounce or complaint.
 - **Browser-side CSV import:** On **Audience → Suppressions**, CSV files up to **10 MB** are parsed locally in your browser and submitted in batches of **250 addresses per request**. Rows whose email column is not a valid address are skipped without stopping the import and can be downloaded as `suppressions-skipped-rows.csv`.
 - **Provider feedback coverage:** Amazon SES reports bounces and complaints via SNS; Mailgun, Postmark, and SendGrid report via signed provider webhooks; SMTP classifies immediate `5xx` bounces synchronously and supports optional IMAP bounce-mailbox polling (RFC 3464 DSN + RFC 5965 ARF + opt-in VERP) plus signed feedback webhooks (`POST /api/webhooks/smtp`).
+- **GDPR-erased keyed-hash Suppressions ([ADR 0049](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0049-keyed-hash-suppressions.md)):** Deleting an opted-out, unsubscribed, or suppressed Contact clears plaintext `email` (`email = NULL`) and retains a non-removable 64-character hex HMAC-SHA256 digest (`email_hash`) keyed by a per-Organization random 32-byte key sealed under AES-256-GCM. Erased rows appear only as a redacted prefix (`hmac:<6 hex>…<4 hex>`), keep blocking future imports, forms, and sends, and remain matchable across `ENCRYPTION_KEYS` rotations via automatic startup re-sealing (`resealEncryptionKeysOnBoot`).
+- **Downstream BYO-provider Suppression sync:** On **Amazon SES**, **Mailgun**, **Postmark**, and **SendGrid** Provider Connections, enable opt-in `suppressionSync` (and optional `includeUnsubscribes`) to push Mailquilt bounces, complaints, manual suppressions, and optional opt-outs to your sending provider's suppression list via durable background jobs. SMTP and Lettermint are excluded because neither exposes a suppression write API.
 - **Just-in-time send check:** Even after a Campaign starts sending, Mailquilt re-verifies each Contact's Subscription, Opt-out, and Suppression status immediately before handing that email to the Provider, so an unsubscribe or bounce recorded mid-Campaign stops the send.
 - **Campaign targeting and exclusion caps:** A Campaign can target up to **20 included Lists**, **20 excluded Lists**, **10 included Segments**, and **10 excluded Segments**. Anyone matching an excluded List (even with an `unsubscribed` Subscription) or an excluded Segment is left out of the Campaign.
 

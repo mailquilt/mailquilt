@@ -13,9 +13,9 @@ Resend bills transactional sends by volume and Marketing Broadcasts separately b
   blocked after cutover.
 </Callout>
 
-## What maps from Resend to Mailquilt (`v0.12.0`)
+## What maps from Resend to Mailquilt (`v0.13.0`)
 
-| Resend concept | Mailquilt equivalent (`v0.12.0`) | Notes |
+| Resend concept | Mailquilt equivalent (`v0.13.0`) | Notes |
 | --- | --- | --- |
 | Transactional API (`resend.emails.send`) | **Transactional Messages API** (`POST /api/organizations/:organizationId/transactional/send`) or **`@mailquilt/sdk`** | Synchronous validation, 24-hour `Idempotency-Key` deduplication, `sandbox: true` dry runs, and `bodyRetentionDays: 0` immediate redact-on-delivery. |
 | SMTP relay (`smtp.resend.com`) | **Drop-in SMTP relay** (`STARTTLS`, TLS 1.2+) | Authenticated with an `mq_…` API key carrying `transactional:send`; feeds the exact same Suppression, DNS, and logging pipeline as the REST API. |

@@ -23,7 +23,7 @@ export const FOUNDER_PROFILE = {
   ],
 } as const;
 
-export const LATEST_RELEASE_VERSION = "0.12.0";
+export const LATEST_RELEASE_VERSION = "0.13.0";
 
 /**
  * Parse a build-time external URL and allow only `https:` URLs.
@@ -577,40 +577,38 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
       {
-        heading: "Studio, A/B Testing & Agency Multi-Org",
+        heading: "Studio, Agency & Global Privacy",
         items: [
-          "Writing-first visual Campaign Studio, living Brand Kit & BYO-key AI writing",
-          "Command Palette (Cmd/Ctrl+K), native Stripe sync & Verified-Human-Click A/B tests",
-          "AWS SES Tenant Isolation, Multi-Org Health Dashboard & per-Org send quotas",
-          "Zero-seat Client Proofing, signed live reports, cross-org cloning, multilingual variants & self-serve Org transfer",
+          "Writing-first Campaign Studio, living Brand Kit, Command Palette & BYO-key AI",
+          "Native Stripe sync, Verified-Human-Click A/B tests & SES Tenant Isolation",
+          "Multi-Org Health, zero-seat Client Proofing, cloning, 50-locale variants & transfers",
+          "Quebec/CNIL default-off tracking, CASL expiry, India DPDPA, keyed-hash suppressions, Org 2FA & hCaptcha",
         ],
       },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.12.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.13.0",
     id: "p2",
     number: "2",
     state: "done",
     statusLabel:
-      "Phase 2, Waves 1–2, Studio & Agency · Shipped (v0.2.0 – v0.12.0)",
+      "Phase 2, Waves 1–2, Studio, Agency & Privacy · Shipped (v0.2.0 – v0.13.0)",
     summary:
-      "Everything a switcher or agency relies on is live in v0.12.0: AWS SES Tenant Isolation, unified Multi-Org Health Dashboard and quotas, zero-seat client proofing and signed live report links, cross-org cloning with locked brand regions, multilingual Template and Campaign variants, self-serve Org ownership transfer, writing-first Campaign Studio with autosave, Command Palette, living Brand Kit checks, BYO-key AI writing, Campaign A/B testing with Verified-Human-Click auto-winner, native 1-click Stripe billing sync, migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with self-hosted ALTCHA and consent_artifacts, Template versioning and safe Liquid loops, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.12",
+      "Everything a switcher, agency, or privacy-conscious team relies on is live in v0.13.0: Quebec Law 25/CNIL default-off tracking, CASL implied-consent expiry and re-confirmation, India DPDPA Rules 2025 readiness (365-day default logs and Consent Manager webhook), GDPR keyed-hash suppressions with downstream SES/Mailgun/Postmark/SendGrid suppression sync, Org-required 2FA, hCaptcha alongside self-hosted ALTCHA and Turnstile, AWS SES Tenant Isolation, unified Multi-Org Health Dashboard and quotas, zero-seat client proofing and signed live report links, cross-org cloning with locked brand regions, multilingual Template and Campaign variants, self-serve Org ownership transfer, writing-first Campaign Studio with autosave, Command Palette, living Brand Kit checks, BYO-key AI writing, Campaign A/B testing with Verified-Human-Click auto-winner, native 1-click Stripe billing sync, migration importers, six supported Providers (including EU-sovereign Lettermint), progressive warm-up ramps, Domain Connect 1-click DNS, 2.0%/0.08% guardrails, Verified Human CTR, 50 recipient locales (with RTL), Signup Form v2 with immutable consent_artifacts, Template versioning and safe Liquid loops, Segments v2, Automations v2, Transactional parity with 0-day body redaction and SMTP relay, remote OAuth MCP, mailquilt CLI, @mailquilt/sdk, signed Outbound Webhooks, Growth Analytics, Public Web Archive with RSS, 1-click PaaS templates, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.13",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
     columns: [
       {
-        heading: "Global Privacy · v0.13",
-        items: [
-          "v0.13 Privacy: Quebec/CNIL default-off tracking, CASL expiry & DPDPA Rule 6",
-          "v0.13 Privacy: keyed-hash opt-outs, provider suppression sync & Org 2FA",
-        ],
-      },
-      {
-        heading: "Retention & Cloud GA · v0.14 – v1.0",
+        heading: "Retention & i18n · v0.14",
         items: [
           "v0.14 Retention: Preference Center Snooze, 1-click tag/list Link Triggers & Lead Magnets",
           "v0.14 Retention: automated sunset cleanup, custom public domains & dashboard i18n",
+        ],
+      },
+      {
+        heading: "Cloud GA · v1.0",
+        items: [
           "v1.0 Cloud GA: EU object storage cutover & trial anti-abuse",
           "v1.0 Cloud GA: template gallery & final Cloud GA launch prep",
           "1–2 week v1.0.0-rc.1 EU infrastructure soak before broad Cloud GA",
@@ -621,11 +619,11 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     id: "p2b",
     number: "2b",
     state: "next",
-    statusLabel: "Phase 2b · Building next (v0.13 – v1.0)",
+    statusLabel: "Phase 2b · Building next (v0.14 – v1.0)",
     summary:
-      "Waves 1, 2, Studio UX, and the Agency Multi-Org Suite shipped through v0.12.0; remaining milestones lead into Cloud GA: v0.13 (Global Privacy), v0.14 (Retention & i18n), and v1.0.0 (Cloud GA).",
+      "Waves 1–2, Studio UX, the Agency Multi-Org Suite, and Wave 3 Global Privacy shipped through v0.13.0; remaining milestones lead into Cloud GA: v0.14 (Retention & i18n) and v1.0.0 (Cloud GA).",
     tabLabel: "Phase 2b · Next",
-    title: "Global privacy, retention & Cloud GA",
+    title: "Retention, custom domains & Cloud GA",
   },
   {
     columns: [
@@ -820,28 +818,64 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
     title: "v0.12",
   },
   {
-    issued: false,
+    issued: true,
     stamps: [
       {
-        badge: "V0.13",
-        issued: false,
-        name: "Quebec, France and Canada consent rules",
+        badge: "ISSUED",
+        color: "red",
+        issued: true,
+        name: "Quebec & CNIL tracking opt-in",
       },
-      { badge: "V0.13", issued: false, name: "Required two-factor" },
+      {
+        badge: "ISSUED",
+        color: "ink",
+        issued: true,
+        name: "CASL expiry & re-confirm",
+      },
+      {
+        badge: "ISSUED",
+        color: "ochre",
+        issued: true,
+        name: "India DPDPA readiness",
+      },
+      {
+        badge: "ISSUED",
+        color: "blue",
+        issued: true,
+        name: "Keyed-hash suppressions",
+      },
+      {
+        badge: "ISSUED",
+        color: "paper",
+        issued: true,
+        name: "Org 2FA & hCaptcha",
+      },
+    ],
+    statusLabel: "ISSUED",
+    subtitle: "Global privacy",
+    summary:
+      "Per-contact default-off tracking, CASL implied-consent expiry, India DPDPA readiness, GDPR keyed-hash suppressions, downstream provider sync, required Org 2FA, and hCaptcha.",
+    title: "v0.13",
+  },
+  {
+    issued: false,
+    stamps: [
       { badge: "V0.14", issued: false, name: "Snooze and topics" },
+      { badge: "V0.14", issued: false, name: "Link triggers & lead magnets" },
       {
         badge: "V0.14",
         issued: false,
         name: "Custom domains for public pages",
       },
+      { badge: "V0.14", issued: false, name: "Dashboard i18n & sunset" },
       { badge: "V1.0", issued: false, name: "Trial anti-abuse and GA soak" },
       { badge: "V1.0", issued: false, name: "Fully EU-hosted stack" },
     ],
     statusLabel: "PLANNED",
-    subtitle: "Privacy laws, retention and the Cloud launch",
+    subtitle: "Retention, custom domains and the Cloud launch",
     summary:
-      "Regional consent defaults, required two-factor, preference snooze, custom public domains, trial anti-abuse, and the full EU Cloud launch.",
-    title: "v0.13 to v1.0",
+      "Preference snooze, link triggers, automated sunset, custom public domains, dashboard i18n, trial anti-abuse, and the full EU Cloud launch.",
+    title: "v0.14 to v1.0",
   },
   {
     issued: false,

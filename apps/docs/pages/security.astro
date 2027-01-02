@@ -5,7 +5,7 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
 ---
 
 <MarketingLayout
-  dateModified="2026-12-31"
+  dateModified="2027-01-02"
   description="Mailquilt security architecture: AES-256-GCM row-bound secrets, tenant isolation, cookieless public pages, SSRF IP pinning and 0-day redaction."
   headerVariant="light"
   idPrefix="sec"
@@ -89,7 +89,7 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
         <div>
           <p>
             Forward this single-page declaration to finance, legal or security
-            during procurement. Every control and price matches shipped v0.12.0
+            during procurement. Every control and price matches shipped v0.13.0
             and our public DPA.
           </p>
           <div class="packet-actions">
@@ -112,7 +112,7 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
       <div class="customs customs-plain">
         <div class="customs-h">
           <b>PROCUREMENT &amp; SECURITY DECLARATION</b>
-          <span>FORM MQ-SEC, V0.12.0</span>
+          <span>FORM MQ-SEC, V0.13.0</span>
         </div>
         <div class="customs-grid customs-two">
           <div class="customs-col">
@@ -269,7 +269,7 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
       <div class="cap-tbl-wrap">
         <div class="cap-tbl-h">
           <b>SECURITY SUMMARY</b>
-          <span>SHIPPED IN V0.12.0</span>
+          <span>SHIPPED IN V0.13.0</span>
         </div>
         <table class="cap-tbl">
           <thead>
@@ -283,10 +283,11 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
               <td>Authentication</td>
               <td data-label="Implementation">
                 Allowlisted Better Auth routes, httpOnly Secure SameSite=Lax
-                cookies, HIBP k-anonymity password checks, optional TOTP 2FA
-                (secrets and backup codes encrypted at rest under{" "}
-                <code>AUTH_SECRET</code>) across password, magic link and OAuth,
-                and 10-minute re-confirmation for sensitive changes.
+                cookies, HIBP k-anonymity password checks, optional or
+                Organization-required TOTP 2FA (secrets and backup codes
+                encrypted at rest under <code>AUTH_SECRET</code>) across
+                password, magic link and OAuth, and 10-minute re-confirmation
+                for sensitive changes.
               </td>
             </tr>
             <tr>
@@ -317,10 +318,13 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
             <tr>
               <td>Consent and spam protection</td>
               <td data-label="Implementation">
-                Self-hosted zero-cookie ALTCHA proof-of-work on public signup
-                forms, immutable SHA-256 <code>consent_artifacts</code>
-                snapshots and {PRICING.rawEventRetentionMonths}-month raw event
-                retention on Cloud.
+                Self-hosted zero-cookie ALTCHA, hCaptcha, or Turnstile on public
+                signup forms, per-contact default-off tracking (Quebec/CNIL),
+                CASL implied-consent expiry, immutable SHA-256{" "}
+                <code>consent_artifacts</code>, GDPR keyed-hash suppressions
+                (ADR 0049), 365-day default security/consent logs (DPDPA), and{" "}
+                {PRICING.rawEventRetentionMonths}-month raw event retention on
+                Cloud.
               </td>
             </tr>
             <tr>

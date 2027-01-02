@@ -1,0 +1,104 @@
+---
+title: "Global Privacy, CASL, DPDPA & Org 2FA (v0.13)"
+description: "Default-off tracking for Quebec/CNIL, CASL consent expiry, India DPDPA readiness, keyed-hash suppressions, provider sync, Org 2FA, and hCaptcha."
+date: "2027-01-02"
+category: "Product updates"
+author: "Vishal Lohar"
+authorRole: "Founder of Mailquilt"
+authorInitials: "VL"
+readMinutes: 6
+stampCode: "V0.13"
+stampColor: "ink"
+airmail: true
+envelopeTo: "Privacy-conscious & global teams"
+envelopeHeading: "v0.13: Privacy, CASL, DPDPA & Org 2FA"
+ogImage: "/images/blog/og-v0-13-global-privacy-and-compliance.png"
+---
+
+Global email compliance fails in the database long before it fails in a privacy policy. Default-on open pixels violate Quebec Law 25 and French CNIL guidance, stale CASL implied-consent records keep getting emailed after two years, and deleting an opted-out Contact under GDPR Article 17 forces an uncomfortable choice between keeping plaintext PII in a suppression table or forgetting that the person opted out. In v0.13, Mailquilt ships Wave 3 Global Privacy and Statutory Compliance across 18 pull requests, 10 database migrations, and [ADR 0049](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0049-keyed-hash-suppressions.md).
+
+## Default-off tracking for Quebec Law 25 and French CNIL
+
+Most email platforms treat open pixels and click profiling as campaign-wide toggles, which breaks when only part of an audience has granted tracking consent or when an Organization operates under Quebec Law 25 § 8.1 or French CNIL rules. In v0.13 (`20270101094304_contact_tracking_privacy`), Organizations can switch `tracking_privacy_profile` between `standard` and `strict_default_off` (`PUT /api/organizations/:organizationId/tracking-privacy`), while each Contact carries explicit `open_pixel_allowed` and `click_profiling_allowed` flags.
+
+At send time, Mailquilt resolves each recipient's effective `open_tracking_enabled` and `click_tracking_enabled` state before rewriting links or injecting pixels. Public signup forms can include an explicit tracking opt-in checkbox (`lists.signup_form_show_tracking_opt_in`), Contacts can update tracking consent in the Preference Center, every change appends a `tracking_consent_updated` event, and Campaign reports split `tracked_delivered` from `untracked_delivered` (`20270101133312_v013_schema_foundations`) so engagement denominators stay accurate.
+
+## CASL implied-consent expiry, re-confirmation, and automatic exclusion
+
+Under Canada's CASL rules, implied consent from a purchase expires after 24 months and implied consent from an inquiry expires after 6 months unless the recipient grants express consent. Manual spreadsheet reminders miss expirations and risk sending to expired addresses.
+
+Migration `20270101113714_casl_consent_expiry` adds `legal_basis` (`express`, `implied_purchase`, `implied_inquiry`, `legitimate_interest`) and `consent_expires_at` directly on `subscriptions`:
+
+```sql
+-- Database-enforced CASL consent-basis and expiry invariants
+CHECK (legal_basis IN ('express', 'implied_purchase', 'implied_inquiry', 'legitimate_interest'))
+CHECK (consent_expires_at IS NULL OR legal_basis IN ('implied_purchase', 'implied_inquiry'))
+```
+
+- **Monotonic imports & automatic exclusion:** CSV imports default `implied_purchase` to +24 months and `implied_inquiry` to +6 months without downgrading an existing `express` subscription. Expired implied subscriptions drop out of Campaign recipient counts, snapshots, batch claims, Automations, and Growth Analytics automatically while Transactional Messages stay unaffected.
+- **Cookieless re-confirmation flow:** Operators and API integrations (`PUT .../contacts/:contactId/subscriptions/:listId/consent` and `POST .../contacts/:contactId/lists/:listId/reconfirm`) can send signed re-confirmation emails leading to cookieless `GET`/`POST /reconfirm` pages (`en`, `fr`, `fr-CA`), backed by a 22nd HKDF-isolated signed-token purpose. Confirming upgrades the Subscription to `express`, and a bounded idempotent retention job logs `consent_expired` audit records.
+
+## India DPDPA Rules 2025 readiness
+
+Ahead of India's DPDPA Rules 2025 enforcement window (May 13, 2027), v0.13 ships Rule 3, Rule 4, and Rule 6 foundations (`20270101105439_dpdpa_readiness`, `20270101151829_consent_manager_linked_action`):
+
+- **1-year default log retention:** `SECURITY_LOG_RETENTION_DAYS` now defaults to **365 days** (configurable `90` to `3650` days) across security events, double opt-in confirmation logs, and Consent Manager withdrawal receipts.
+- **Notice & Grievance Officer disclosures:** Organizations can configure an `https://` `privacy_notice_url` and `grievance_officer_contact`, surfaced automatically in immutable `consent_artifacts`, signup forms, confirmation emails, the Preference Center, and per-Contact GDPR/DPDPA JSON exports.
+- **Consent Manager withdrawal webhook:** `POST /api/organizations/:organizationId/consent/withdrawals` accepts either HMAC-SHA256 (`x-mailquilt-signature` and `x-mailquilt-timestamp`, managed via `GET`/`POST .../consent-manager/secret[/rotate]`) or a scoped `contacts:write` API key. Withdrawals deduplicate atomically in `consent_manager_withdrawals`, protect Contacts who re-opted in after the withdrawal timestamp, record `source: "consent-manager"` audit entries, and trigger Organization-wide Opt-outs plus downstream provider suppression syncs.
+
+## GDPR keyed-hash suppressions (ADR 0049) and downstream provider sync
+
+Deleting an opted-out Contact under GDPR Article 17 used to keep their plaintext email address in `suppressions` so future imports couldn't re-email them. [ADR 0049](https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0049-keyed-hash-suppressions.md) removes plaintext PII from erased rows without weakening suppression enforcement (`20270101103735_keyed_hash_suppressions`):
+
+| Surface | Behavior after GDPR Contact deletion |
+| --- | --- |
+| **`suppressions` table** | Clears `email = NULL` and stores a 64-char hex HMAC-SHA256 digest (`email_hash`) keyed by a per-Organization random 32-byte key sealed under AES-256-GCM (`organizations.suppression_hash_key_ciphertext`) |
+| **Dispatch, imports & forms** | Matches `contacts.email_hash` in SQL joins and computes the per-Org HMAC digest in application code for CSV imports, Transactional sends, signup forms, and webhooks |
+| **API, exports & UI** | Non-removable (`409 SuppressionNotRemovable`); displays only a truncated prefix (`hmac:<6 hex>…<4 hex>`), never the full digest or key |
+| **`ENCRYPTION_KEYS` rotation** | Automatic batched startup re-sealing (`resealEncryptionKeysOnBoot`) re-wraps the sealed per-Org key across all 11 encrypted columns without changing the underlying HMAC key |
+
+Alongside keyed-hash retention, v0.13 adds opt-in durable downstream Suppression sync (`20270101112329_provider_suppression_sync`) for **Amazon SES**, **Mailgun**, **Postmark**, and **SendGrid** (`suppressionSync.enabled` and optional `includeUnsubscribes`). Bounces, complaints, manual suppressions, and optional opt-outs queue durable `SyncProviderSuppression` jobs so Mailquilt and your sending provider's suppression list stay aligned. SMTP and Lettermint are excluded today because neither exposes a suppression write API.
+
+## Organization-required 2FA and hCaptcha spam protection
+
+Two account and signup security controls round out v0.13:
+
+- **Organization-required 2FA (`20270101081302_organization_require_two_factor`):** Organization admins and owners can require TOTP two-factor authentication for every Member (`GET`/`PUT .../security-policy`, protected by 10-minute recent sign-in step-up) with caller 2FA and owner-survival guards, cross-Organization session gating, Member self-leave (`DELETE .../members/me`), MCP OAuth revocation on mismatch, and dedicated billing/dashboard prompts (see [Accounts, Roles & Instance Admin](/docs/guides/accounts-roles-and-instance-admin)).
+- **hCaptcha adapter (`20270101092223_hcaptcha_spam_protection`):** Public signup forms and auth routes now support **hCaptcha** (`AUTH_CAPTCHA_PROVIDER`, `HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET_KEY`) alongside **self-hosted ALTCHA** and **Cloudflare Turnstile**, routed through `OutboundGuard` with a `5s` fail-closed timeout, dark/light theme sync, and active-provider-only CSP directives (see [Consent, Opt-outs & Suppressions](/docs/deliverability/consent-and-suppressions)).
+
+The [OpenAPI 3.1 contract](/docs/api-reference) grows to **299 operations across 232 paths** (`+8` added, `0` removed; `145` `bearerAuth`, `149` `cookieAuth`, `5` public), with `@mailquilt/sdk` `0.13.0` covering all `145` API-key operations across 16 namespaces (`314` exported types and schemas).
+
+## Upgrade note: stop v0.12.0 replicas before migrating
+
+Unlike standard additive releases, **do not run a mixed-version `v0.12.0`/`v0.13.0` rolling deploy**. Migration `20270101103735_keyed_hash_suppressions` drops `NOT NULL` on `suppressions.email` and writes `email = NULL` for GDPR-erased keyed-hash suppressions, which draining `v0.12.0` replicas reject. Back up PostgreSQL, stop all `v0.12.0` `app`, `api`, and `worker` containers, then start `v0.13.0` so all 10 migrations run cleanly behind the boot advisory lock (see [Operations & Troubleshooting](/docs/self-hosting/operations-and-troubleshooting)).
+
+<div class="ps">
+  <b>Try v0.13 today</b>
+  <ol>
+    <li>
+      <strong>Self-hosted:</strong> Back up PostgreSQL, stop{" "}
+      <code>v0.12.0</code> containers, then follow the{" "}
+      <a href="/self-host">self-hosting guide</a> to run{" "}
+      <code>ghcr.io/mailquilt/mailquilt:0.13.0</code> (or{" "}
+      <code>0.13.0-aot</code>).
+    </li>
+    <li>
+      <strong>Mailquilt Cloud:</strong> Start a 14-day cardless trial on{" "}
+      <a href="/pricing">Mailquilt Cloud</a> or inspect our{" "}
+      <a href="/security">security and CFO/DPO summary</a> to review default-off
+      tracking, CASL expiry, DPDPA log retention, and Org 2FA.
+    </li>
+    <li>
+      <strong>SDK and CLI users:</strong> Upgrade to{" "}
+      <a href="/docs/guides/sdk">
+        <code>@mailquilt/sdk@0.13.0</code>
+      </a>{" "}
+      and{" "}
+      <a href="/docs/guides/cli">
+        <code>mailquilt@0.13.0</code>
+      </a>{" "}
+      for all 145 bearer-authenticated operations, including CASL consent
+      updates and re-confirmation sends.
+    </li>
+  </ol>
+</div>
