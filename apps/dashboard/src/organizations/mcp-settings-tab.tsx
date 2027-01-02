@@ -13,6 +13,7 @@ import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CheckIcon, WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -151,6 +152,7 @@ export const McpSettingsTab = ({
   readonly highlightedApprovalId?: McpApprovalRequestId | undefined;
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
   const canManage = hasRole(organization.role, "admin");
   const approvals = useMcpApprovals(organization.id, canManage);
   const grants = useMcpGrants(organization.id, canManage);
@@ -469,7 +471,7 @@ export const McpSettingsTab = ({
       <SettingsSection
         about="Agents with mcp:write can prepare drafts and run diagnostics, but bulk campaign sends and live automation activations always wait for an owner or admin to review and approve here."
         headingRef={approvalsHeadingRef}
-        title="Pending human approvals"
+        title={t("mcpApprovalsTitle")}
       >
         {pendingApprovalsContent}
 
@@ -513,11 +515,11 @@ export const McpSettingsTab = ({
       <SettingsSection
         about="Connect Claude, Cursor, VS Code, or any OAuth 2.1 CIMD MCP client to this organization’s stateless endpoint. Clients default to read-only mcp:read access."
         headingRef={grantsHeadingRef}
-        title="Connected MCP clients"
+        title={t("mcpClientsTitle")}
       >
         <div className="mb-5">
           <p className="mb-1.5 text-sm font-medium text-kumo-strong">
-            Remote MCP endpoint
+            {t("mcpEndpointLabel")}
           </p>
           <ClipboardText text={mcpEndpointUrl} />
         </div>

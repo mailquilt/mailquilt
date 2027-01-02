@@ -16,6 +16,7 @@ import { flushSync } from "react-dom";
 import { matchApiError } from "../api-errors.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState } from "../layout/empty-state.tsx";
@@ -129,6 +130,7 @@ export const AddDomainPage = ({
   organization: Organization;
   returnToCampaign?: CampaignId;
 }) => {
+  const t = useT("settings");
   const add = useAddSendingDomain(organization.id);
   const navigate = useNavigate();
   const selectorList = useRef<HTMLFieldSetElement>(null);
@@ -195,19 +197,19 @@ export const AddDomainPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            crumbs={[{ href: "/domains", label: "Domains" }]}
+            crumbs={[{ href: "/domains", label: t("domainsPageTitle") }]}
             description="Only an organization owner or admin can add a sending domain."
-            title="Add a domain"
+            title={t("domainsAddPageTitle")}
           />
-          <TableRegion label="Add a domain">
+          <TableRegion label={t("domainsAddPageTitle")}>
             <EmptyState
               actions={
                 <LinkButton href="/domains" variant="primary">
-                  Go to Domains
+                  {t("domainsGoToDomains")}
                 </LinkButton>
               }
               description="Ask an organization admin or owner to add a sending domain for this organization."
-              title="Admin access required"
+              title={t("domainsAdminRequiredTitle")}
             />
           </TableRegion>
         </div>
@@ -225,17 +227,17 @@ export const AddDomainPage = ({
                 href={`/campaigns/${returnToCampaign}`}
                 variant="secondary"
               >
-                Back to campaign
+                {t("orgBackToCampaign")}
               </LinkButton>
             )
           }
-          crumbs={[{ href: "/domains", label: "Domains" }]}
+          crumbs={[{ href: "/domains", label: t("domainsPageTitle") }]}
           description={
             domain === undefined
-              ? "Mailquilt shows the DNS records it needs, and checks them as soon as it’s added."
+              ? t("domainsAddPageDescription")
               : `Your draft is from an address at ${domain}. Add it, and Mailquilt shows the DNS records it needs and checks them.`
           }
-          title="Add a domain"
+          title={t("domainsAddPageTitle")}
         />
       </div>
       <form
@@ -245,7 +247,7 @@ export const AddDomainPage = ({
       >
         <SettingsSection
           about="The part after @ in the address your Campaigns are sent from."
-          title="Domain"
+          title={t("domainsAddSectionDomainTitle")}
         >
           <form.Field
             name="domain"
@@ -266,7 +268,7 @@ export const AddDomainPage = ({
                 description="Such as example.com, or news.example.com for a subdomain."
                 field={field}
                 inputMode="url"
-                label="Domain"
+                label={t("domainsAddSectionDomainTitle")}
                 placeholder="example.com"
                 size="base"
                 spellCheck={false}
@@ -276,7 +278,7 @@ export const AddDomainPage = ({
         </SettingsSection>
         <SettingsSection
           about="Your provider signs your email with keys it publishes in your DNS, each under a selector. Amazon SES shows three on the domain’s identity, under DomainKeys Identified Mail; most others show one."
-          title="DKIM selectors"
+          title={t("domainsAddSectionDkimTitle")}
         >
           <form.Field mode="array" name="selectors">
             {(selectors) => (

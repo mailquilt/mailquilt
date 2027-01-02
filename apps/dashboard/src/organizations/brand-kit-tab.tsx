@@ -19,6 +19,7 @@ import { matchApiError } from "../api-errors.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
@@ -423,29 +424,34 @@ const BrandKitFormFooter = ({
   readonly formId: string;
   readonly hasBrandKit: boolean;
   readonly onReset: () => void;
-}) => (
-  <>
-    {hasBrandKit ? (
-      <Button
-        disabled={busy}
-        onClick={onReset}
-        type="button"
-        variant="secondary"
+}) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
+
+  return (
+    <>
+      {hasBrandKit ? (
+        <Button
+          disabled={busy}
+          onClick={onReset}
+          type="button"
+          variant="secondary"
+        >
+          {t("brandKitResetDefaults")}
+        </Button>
+      ) : null}
+      <BusyButton
+        busy={busy}
+        busyLabel={t("orgSaving")}
+        form={formId}
+        type="submit"
+        variant="primary"
       >
-        Reset defaults
-      </Button>
-    ) : null}
-    <BusyButton
-      busy={busy}
-      busyLabel="Saving…"
-      form={formId}
-      type="submit"
-      variant="primary"
-    >
-      Save changes
-    </BusyButton>
-  </>
-);
+        {tCommon("saveChanges")}
+      </BusyButton>
+    </>
+  );
+};
 
 const ReadOnlySwatchToken = ({
   color,
@@ -882,6 +888,7 @@ export const BrandKitTab = ({
 }: {
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdateBrandKit(organization.id);
   const toasts = useConfirmationToast();
@@ -1036,8 +1043,8 @@ export const BrandKitTab = ({
       onSubmit={handleSave}
     >
       <SettingsSection
-        about="Applied automatically as defaults in Markdown emails and visual starters. Every color must be a 6-digit hex value and links must use https://."
-        title="Brand identity"
+        about={t("brandKitIdentityAbout")}
+        title={t("brandKitIdentityTitle")}
       >
         {canManage ? (
           <div className="flex flex-col gap-5">
@@ -1046,7 +1053,7 @@ export const BrandKitTab = ({
                 className="text-sm font-medium text-kumo-strong"
                 htmlFor={logoId}
               >
-                Logo URL (optional)
+                {t("brandKitLogoUrlLabel")}
               </label>
               <Input
                 aria-describedby={
@@ -1057,7 +1064,7 @@ export const BrandKitTab = ({
                 aria-invalid={
                   validationError?.field === "logoUrl" ? true : undefined
                 }
-                aria-label="Logo URL (optional)"
+                aria-label={t("brandKitLogoUrlLabel")}
                 className={FIELD_CLASS}
                 id={logoId}
                 onValueChange={(logoUrl) =>
@@ -1080,7 +1087,7 @@ export const BrandKitTab = ({
                 id={primaryId}
                 inputRef={primaryInputRef}
                 invalid={validationError?.field === "primaryColor"}
-                label="Primary color"
+                label={t("brandKitPrimaryColorLabel")}
                 onChange={(primaryColor) =>
                   updateDraft((prev) => ({ ...prev, primaryColor }))
                 }
@@ -1092,7 +1099,7 @@ export const BrandKitTab = ({
                 id={accentId}
                 inputRef={accentInputRef}
                 invalid={validationError?.field === "accentColor"}
-                label="Accent color"
+                label={t("brandKitAccentColorLabel")}
                 onChange={(accentColor) =>
                   updateDraft((prev) => ({ ...prev, accentColor }))
                 }
@@ -1104,7 +1111,7 @@ export const BrandKitTab = ({
                 id={bgId}
                 inputRef={bgInputRef}
                 invalid={validationError?.field === "backgroundColor"}
-                label="Background color"
+                label={t("brandKitBackgroundColorLabel")}
                 onChange={(backgroundColor) =>
                   updateDraft((prev) => ({ ...prev, backgroundColor }))
                 }
@@ -1116,7 +1123,7 @@ export const BrandKitTab = ({
                 id={textId}
                 inputRef={textInputRef}
                 invalid={validationError?.field === "textColor"}
-                label="Body text color"
+                label={t("brandKitTextColorLabel")}
                 onChange={(textColor) =>
                   updateDraft((prev) => ({ ...prev, textColor }))
                 }
@@ -1127,7 +1134,7 @@ export const BrandKitTab = ({
             <LabeledSelect
               className="w-full"
               items={BRAND_KIT_FONT_LABELS}
-              label="Email font stack"
+              label={t("brandKitFontStackLabel")}
               onValueChange={(value) => {
                 const matched = BRAND_KIT_FONT_FAMILIES.find(
                   (family) => family === value
@@ -1155,7 +1162,7 @@ export const BrandKitTab = ({
                 className="text-sm font-medium text-kumo-strong"
                 htmlFor={addressId}
               >
-                Brand footer line (optional)
+                {t("brandKitFooterLineLabel")}
               </label>
               <Input
                 aria-describedby={
@@ -1166,7 +1173,7 @@ export const BrandKitTab = ({
                 aria-invalid={
                   validationError?.field === "footerAddress" ? true : undefined
                 }
-                aria-label="Brand footer line (optional)"
+                aria-label={t("brandKitFooterLineLabel")}
                 className={FIELD_CLASS}
                 id={addressId}
                 onValueChange={(footerAddress) =>
@@ -1181,8 +1188,10 @@ export const BrandKitTab = ({
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium text-kumo-strong">
-                  Social links ({draft.socialLinks.length}/
-                  {MAX_BRAND_KIT_SOCIAL_LINKS})
+                  {t("brandKitSocialLinksLabel", {
+                    count: draft.socialLinks.length,
+                    max: MAX_BRAND_KIT_SOCIAL_LINKS,
+                  })}
                 </span>
                 {draft.socialLinks.length < MAX_BRAND_KIT_SOCIAL_LINKS ? (
                   <Button
@@ -1207,7 +1216,7 @@ export const BrandKitTab = ({
                       aria-hidden="true"
                       className="size-3.5 shrink-0"
                     />
-                    Add link
+                    {t("brandKitAddLink")}
                   </Button>
                 ) : null}
               </div>
@@ -1290,7 +1299,7 @@ export const BrandKitTab = ({
                             className="size-4 shrink-0 text-kumo-danger"
                           />
                           <span className="text-kumo-danger sm:hidden">
-                            Remove link
+                            {t("brandKitRemoveLink")}
                           </span>
                         </Button>
                       </div>
@@ -1306,7 +1315,7 @@ export const BrandKitTab = ({
       </SettingsSection>
 
       <SettingsSection
-        about="Checks visual emails against your saved colors and font stack before sending, with one-click undoable fixes."
+        about={t("brandKitGuardrailsAbout")}
         footer={
           canManage ? (
             <BrandKitFormFooter
@@ -1317,7 +1326,7 @@ export const BrandKitTab = ({
             />
           ) : undefined
         }
-        title="Brand guardrails"
+        title={t("brandKitGuardrailsTitle")}
       >
         {canManage ? (
           <BrandGuardrailsEditable
@@ -1346,7 +1355,7 @@ export const BrandKitTab = ({
 
       <SettingsSection
         about={`Live email header, button, and link preview rendered with ${BRAND_KIT_FONT_LABELS[previewStyles.fontFamily]}.`}
-        title="Live preview"
+        title={t("brandKitPreviewTitle")}
       >
         <div className="overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-recessed">
           <iframe

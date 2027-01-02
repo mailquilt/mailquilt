@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Slot } from "../campaigns/campaign-status.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CheckIcon, CopySimpleIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -64,6 +65,7 @@ export const DomainStatusLabel = ({
   status: DomainStatus;
   warnings: number;
 }) => {
+  const t = useT("settings");
   let tone = "text-kumo-strong";
 
   if (checking || status === "unchecked") {
@@ -72,10 +74,29 @@ export const DomainStatusLabel = ({
     tone = "font-medium text-kumo-danger";
   }
 
+  let label: string;
+
+  if (checking) {
+    label = t("domainsStatusChecking");
+  } else if (status === "warning") {
+    label =
+      warnings === 1
+        ? t("domainsStatusWarningOne")
+        : t("domainsStatusWarningMany", { count: warnings });
+  } else {
+    const keyByStatus = {
+      blocked: "domainsStatusBlocked",
+      ready: "domainsStatusReady",
+      unchecked: "domainsStatusUnchecked",
+    } as const;
+
+    label = t(keyByStatus[status]);
+  }
+
   return (
     <span className={`inline-flex items-center gap-2 text-sm ${tone}`}>
       <DomainBlock checking={checking} status={status} />
-      {checking ? "Checking its DNS records…" : statusWords(status, warnings)}
+      {label}
     </span>
   );
 };

@@ -43,6 +43,7 @@ import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   ArrowsClockwise,
   CheckIcon,
@@ -2314,8 +2315,10 @@ const OutboundEndpointsPanel = ({
   readonly organization: Organization;
   readonly webhooksQuery: ReturnType<typeof useOutboundWebhooks>;
 }) => {
+  const t = useT("settings");
+
   if (loadingFirstTime(webhooksQuery)) {
-    return <TabLoading label="Loading outbound webhooks" />;
+    return <TabLoading label={t("outboundWebhooksLoading")} />;
   }
 
   if (
@@ -2323,13 +2326,13 @@ const OutboundEndpointsPanel = ({
     webhooksQuery.data === undefined
   ) {
     return (
-      <TableRegion label="Outbound webhooks">
+      <TableRegion label={t("orgTabOutboundWebhooks")}>
         <LoadFailed
           onRetry={() => {
             void webhooksQuery.refetch();
           }}
           retrying={webhooksQuery.isFetching}
-          title="Outbound webhooks didn’t load"
+          title={t("outboundWebhooksLoadFailed")}
         />
       </TableRegion>
     );
@@ -2337,7 +2340,7 @@ const OutboundEndpointsPanel = ({
 
   if (endpoints.length === 0) {
     return (
-      <TableRegion label="Outbound webhooks">
+      <TableRegion label={t("orgTabOutboundWebhooks")}>
         <EmptyState
           actions={
             <Button
@@ -2346,11 +2349,11 @@ const OutboundEndpointsPanel = ({
               type="button"
               variant="primary"
             >
-              Add endpoint
+              {t("outboundWebhooksAddAction")}
             </Button>
           }
-          description="Send HMAC-SHA256 signed HTTPS events to your server, Zapier, Make, n8n, or Activepieces when contacts, campaigns, or transactional emails change."
-          title="No outbound webhooks yet"
+          description={t("outboundWebhooksEmptyDescription")}
+          title={t("outboundWebhooksEmptyTitle")}
         />
       </TableRegion>
     );
@@ -2396,6 +2399,7 @@ export const OutboundWebhooksTab = ({
   readonly view?: OutboundWebhooksSubView;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
 
   const [uncontrolledView, setUncontrolledView] =
     useState<OutboundWebhooksSubView>(initialView);
@@ -2483,7 +2487,7 @@ export const OutboundWebhooksTab = ({
               {
                 className:
                   "max-sm:flex-1 max-sm:justify-center max-sm:px-1.5 max-sm:text-sm",
-                label: "Endpoints",
+                label: t("outboundTabEndpoints"),
                 value: "endpoints",
               },
               {
@@ -2491,9 +2495,11 @@ export const OutboundWebhooksTab = ({
                   "max-sm:flex-1 max-sm:justify-center max-sm:px-1.5 max-sm:text-sm",
                 label: (
                   <>
-                    <span className="sm:hidden">Deliveries</span>
+                    <span className="sm:hidden">
+                      {t("outboundTabDeliveriesShort")}
+                    </span>
                     <span className="hidden sm:inline">
-                      Outbound deliveries
+                      {t("outboundTabDeliveries")}
                     </span>
                   </>
                 ),
@@ -2504,8 +2510,12 @@ export const OutboundWebhooksTab = ({
                   "max-sm:flex-1 max-sm:justify-center max-sm:px-1.5 max-sm:text-sm",
                 label: (
                   <>
-                    <span className="sm:hidden">Providers</span>
-                    <span className="hidden sm:inline">Provider webhooks</span>
+                    <span className="sm:hidden">
+                      {t("outboundTabProvidersShort")}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {t("outboundTabProviders")}
+                    </span>
                   </>
                 ),
                 value: "provider-webhooks",
@@ -2516,12 +2526,16 @@ export const OutboundWebhooksTab = ({
                 label: (
                   <>
                     <span className="sm:hidden">
-                      {failedCount > 0 ? `Failed (${failedCount})` : "Failed"}
+                      {failedCount > 0
+                        ? t("outboundTabFailedShortCount", {
+                            count: failedCount,
+                          })
+                        : t("outboundTabFailedShort")}
                     </span>
                     <span className="hidden sm:inline">
                       {failedCount > 0
-                        ? `Failed jobs (${failedCount})`
-                        : "Failed jobs"}
+                        ? t("outboundTabFailedCount", { count: failedCount })
+                        : t("outboundTabFailed")}
                     </span>
                   </>
                 ),
@@ -2544,7 +2558,7 @@ export const OutboundWebhooksTab = ({
             type="button"
             variant="primary"
           >
-            Add endpoint
+            {t("outboundWebhooksAddAction")}
           </Button>
         ) : null}
       </div>

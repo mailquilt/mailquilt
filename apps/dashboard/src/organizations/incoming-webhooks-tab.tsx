@@ -20,6 +20,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { StatusBlock } from "../audience/subscription-status.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   DotsThreeIcon,
   EyeIcon,
@@ -892,6 +893,7 @@ export const IncomingWebhooksTab = ({
 }) => {
   const canManage = hasRole(organization.role, "admin");
   const navigate = useNavigate();
+  const t = useT("settings");
   const webhooksQuery = useIncomingWebhooks(organization.id, canManage);
   const listsQuery = useLists(organization.id, { enabled: canManage });
 
@@ -928,18 +930,18 @@ export const IncomingWebhooksTab = ({
 
   if (notAllowed) {
     content = (
-      <TableRegion label="Incoming webhooks">
+      <TableRegion label={t("orgTabIncomingWebhooks")}>
         <EmptyState
-          description="Only organization owners and admins can view or manage incoming webhooks."
+          description={t("incomingWebhooksRestrictedDescription")}
           icon="slot"
-          title="Incoming webhooks are restricted"
+          title={t("incomingWebhooksRestrictedTitle")}
         />
       </TableRegion>
     );
   } else if (loadingFirstTime(webhooksQuery) || loadingFirstTime(listsQuery)) {
     content = (
       <div className="mt-8 flex justify-center py-12">
-        <output aria-label="Loading incoming webhooks">
+        <output aria-label={t("incomingWebhooksLoading")}>
           <PatchLoader />
         </output>
       </div>
@@ -949,19 +951,19 @@ export const IncomingWebhooksTab = ({
     webhooksQuery.data === undefined
   ) {
     content = (
-      <TableRegion label="Incoming webhooks">
+      <TableRegion label={t("orgTabIncomingWebhooks")}>
         <LoadFailed
           onRetry={() => {
             void webhooksQuery.refetch();
           }}
           retrying={webhooksQuery.isFetching}
-          title="Incoming webhooks didn’t load"
+          title={t("incomingWebhooksLoadFailed")}
         />
       </TableRegion>
     );
   } else if (webhooks.length === 0) {
     content = (
-      <TableRegion label="Incoming webhooks">
+      <TableRegion label={t("orgTabIncomingWebhooks")}>
         <EmptyState
           actions={
             <Button
@@ -970,11 +972,11 @@ export const IncomingWebhooksTab = ({
               type="button"
               variant="primary"
             >
-              Add incoming webhook
+              {t("incomingWebhooksAddAction")}
             </Button>
           }
-          description="Connect Typeform, Tally, Cal.com, Calendly, or any app that sends signed JSON to add contacts, subscribe them to lists, and record events."
-          title="No incoming webhooks yet"
+          description={t("incomingWebhooksEmptyDescription")}
+          title={t("incomingWebhooksEmptyTitle")}
         />
       </TableRegion>
     );
@@ -983,8 +985,7 @@ export const IncomingWebhooksTab = ({
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-[54ch] text-sm text-kumo-subtle">
-            Receive signed JSON webhooks to add contacts, subscribe them to
-            lists, apply tags, or record events.
+            {t("incomingWebhooksAbout")}
           </p>
           <Button
             onClick={() => createDialog.setOpen(true)}
@@ -992,7 +993,7 @@ export const IncomingWebhooksTab = ({
             type="button"
             variant="primary"
           >
-            Add incoming webhook
+            {t("incomingWebhooksAddAction")}
           </Button>
         </div>
 

@@ -1,6 +1,7 @@
 import type { BillingAccount, OrganizationBillingUsage } from "@repo/domain";
 
 import { formatCount } from "../audience/format.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import {
   computeUsageMetrics,
@@ -331,6 +332,8 @@ export const MonthlySendsSection = ({
   readonly organizationName: string;
   readonly usage: OrganizationBillingUsage | null;
 }) => {
+  const t = useT("settings");
+
   if (usage === null) {
     return null;
   }
@@ -388,8 +391,8 @@ export const MonthlySendsSection = ({
 
   return (
     <SettingsSection
-      about="Accepted sends across campaigns, automations, transactional emails, and confirmations. Test sends don’t count."
-      title="Monthly sends"
+      about={t("billingMonthlySendsAbout")}
+      title={t("billingMonthlySendsTitle")}
     >
       <div className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-kumo-subtle">

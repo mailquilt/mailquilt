@@ -16,6 +16,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { RecentSignInErrorBanner } from "../auth/recent-sign-in-notice.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
@@ -69,45 +70,56 @@ const TwoFactorMemberView = ({
 }: {
   readonly organization: Organization;
   readonly ownTwoFactorEnabled: boolean;
-}) => (
-  <SettingsSection
-    about="Require authenticator app two-factor authentication for browser sessions and MCP OAuth grants in this organization."
-    title="Two-factor authentication"
-  >
-    <div className="flex flex-col gap-4">
-      <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-          <dt className="text-kumo-subtle">Organization policy</dt>
-          <dd>
-            <SquareChip>
-              {organization.requireTwoFactor ? "Enforced" : "Optional"}
-            </SquareChip>
-          </dd>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
-          <dt className="text-kumo-subtle">Your account 2FA</dt>
-          <dd className="flex items-center gap-2">
-            <SquareChip>
-              {ownTwoFactorEnabled ? "Enabled" : "Not enrolled"}
-            </SquareChip>
-            {ownTwoFactorEnabled ? null : (
-              <LinkButton
-                href={accountTwoFactorHref()}
-                size="sm"
-                variant="secondary"
-              >
-                Set up 2FA
-              </LinkButton>
-            )}
-          </dd>
-        </div>
-      </dl>
-      <p className="text-sm text-kumo-subtle">
-        Only organization owners and admins can change this policy.
-      </p>
-    </div>
-  </SettingsSection>
-);
+}) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
+
+  return (
+    <SettingsSection
+      about={t("securityTwoFactorAbout")}
+      title={t("securityTwoFactorTitle")}
+    >
+      <div className="flex flex-col gap-4">
+        <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <dt className="text-kumo-subtle">{t("securityOrgPolicyLabel")}</dt>
+            <dd>
+              <SquareChip>
+                {organization.requireTwoFactor
+                  ? t("securityEnforced")
+                  : t("securityOptional")}
+              </SquareChip>
+            </dd>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <dt className="text-kumo-subtle">
+              {t("securityYourTwoFactorLabel")}
+            </dt>
+            <dd className="flex items-center gap-2">
+              <SquareChip>
+                {ownTwoFactorEnabled
+                  ? tCommon("enabled")
+                  : t("securityNotEnrolled")}
+              </SquareChip>
+              {ownTwoFactorEnabled ? null : (
+                <LinkButton
+                  href={accountTwoFactorHref()}
+                  size="sm"
+                  variant="secondary"
+                >
+                  {t("securitySetUp2fa")}
+                </LinkButton>
+              )}
+            </dd>
+          </div>
+        </dl>
+        <p className="text-sm text-kumo-subtle">
+          Only organization owners and admins can change this policy.
+        </p>
+      </div>
+    </SettingsSection>
+  );
+};
 
 const OrganizationTwoFactorSection = ({
   organization,
@@ -119,6 +131,7 @@ const OrganizationTwoFactorSection = ({
   const ownTwoFactorEnabled = account.twoFactorEnabled === true;
   const switchId = useId();
   const toasts = useConfirmationToast();
+  const t = useT("settings");
 
   const policyQuery = useOrganizationTwoFactorPolicy(
     organization.id,
@@ -203,8 +216,8 @@ const OrganizationTwoFactorSection = ({
 
   return (
     <SettingsSection
-      about="Require authenticator app two-factor authentication for browser sessions and MCP OAuth grants in this organization."
-      title="Two-factor authentication"
+      about={t("securityTwoFactorAbout")}
+      title={t("securityTwoFactorTitle")}
     >
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -212,12 +225,14 @@ const OrganizationTwoFactorSection = ({
             className="text-sm font-medium text-kumo-strong"
             htmlFor={switchId}
           >
-            Require two-factor authentication for all members
+            {t("securityRequire2faLabel")}
           </label>
           <div className="flex items-center gap-2.5 sm:shrink-0">
-            <SquareChip>{required ? "Enforced" : "Optional"}</SquareChip>
+            <SquareChip>
+              {required ? t("securityEnforced") : t("securityOptional")}
+            </SquareChip>
             <Switch
-              aria-label="Require two-factor authentication for all members"
+              aria-label={t("securityRequire2faLabel")}
               checked={required}
               disabled={needsSelfEnrollment || update.isPending}
               id={switchId}
@@ -244,7 +259,7 @@ const OrganizationTwoFactorSection = ({
                   size="sm"
                   variant="secondary"
                 >
-                  Set up 2FA
+                  {t("securitySetUp2fa")}
                 </LinkButton>
               </div>
             }
@@ -287,6 +302,8 @@ const TrackingPrivacySection = ({
   const canManage = hasRole(organization.role, "admin");
   const toasts = useConfirmationToast();
   const update = useUpdateTrackingPrivacyProfile(organization.id);
+  const t = useT("settings");
+  const tCommon = useT("common");
 
   const synced = useSyncedDraft<TrackingPrivacyProfile>(
     organization.trackingPrivacyProfile,
@@ -296,8 +313,8 @@ const TrackingPrivacySection = ({
   if (!canManage) {
     return (
       <SettingsSection
-        about="Default open-pixel and click-link measurement policy and Consent Manager withdrawal webhook settings for this organization."
-        title="Tracking privacy & consent withdrawal"
+        about={t("securityTrackingPrivacyAboutShort")}
+        title={t("securityTrackingPrivacyTitle")}
       >
         <div className="flex flex-col gap-4">
           <dl className="divide-y divide-kumo-hairline border-y border-kumo-hairline text-sm">
@@ -305,8 +322,8 @@ const TrackingPrivacySection = ({
               <dt className="text-kumo-subtle">Tracking privacy profile</dt>
               <dd className="font-medium text-kumo-strong">
                 {organization.trackingPrivacyProfile === "strict_default_off"
-                  ? "Strict default-off"
-                  : "Standard"}
+                  ? t("securityTrackingPrivacyStrict")
+                  : t("securityTrackingPrivacyStandard")}
               </dd>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -348,13 +365,13 @@ const TrackingPrivacySection = ({
 
   return (
     <SettingsSection
-      about="Default open-pixel and click-link measurement policy when a contact has no explicit tracking preference, plus idempotent Consent Manager withdrawal webhooks."
-      title="Tracking privacy & consent withdrawal"
+      about={t("securityTrackingPrivacyAbout")}
+      title={t("securityTrackingPrivacyTitle")}
     >
       <div className="flex flex-col gap-6">
         <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
           <CardRadioGroup<TrackingPrivacyProfile>
-            legend="Default tracking privacy profile"
+            legend={t("securityTrackingPrivacyLegend")}
             onValueChange={(next) => {
               if (next === "standard" || next === "strict_default_off") {
                 synced.setDraft(next);
@@ -369,14 +386,14 @@ const TrackingPrivacySection = ({
           >
             <Radio.Item
               description="Open pixels and click links follow each campaign’s tracking settings unless a contact opts out."
-              label="Standard"
+              label={t("securityTrackingPrivacyStandard")}
               value="standard"
             />
             <Radio.Item
               description="Open pixels and personalized click redirects stay off by default unless a contact explicitly opts in. Unsubscribe and preference links always work."
               label={
                 <span className="flex flex-wrap items-center gap-2">
-                  <span>Strict default-off</span>
+                  <span>{t("securityTrackingPrivacyStrict")}</span>
                   <SquareChip>Quebec Law 25 / CNIL</SquareChip>
                 </span>
               }
@@ -398,7 +415,7 @@ const TrackingPrivacySection = ({
               type="submit"
               variant="primary"
             >
-              Save changes
+              {tCommon("saveChanges")}
             </BusyButton>
           </div>
         </form>
@@ -428,6 +445,7 @@ export const OrganizationSecurityTab = ({
   readonly onPage: (cursor: PageCursor<SecurityEventId>) => void;
 }) => {
   const isOwner = hasRole(organization.role, "owner");
+  const t = useT("settings");
 
   return (
     <div className="flex flex-col gap-8">
@@ -438,7 +456,7 @@ export const OrganizationSecurityTab = ({
       {isOwner ? (
         <div className="flex flex-col gap-4 border-t border-kumo-hairline pt-8">
           <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-            Security log
+            {t("securityLogTitle")}
           </h2>
           <SecurityLogTab
             filter={filter}

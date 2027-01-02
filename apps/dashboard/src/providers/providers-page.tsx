@@ -25,6 +25,8 @@ import { formatCount, formatDay } from "../audience/format.ts";
 import { StepUpReauthDialog } from "../auth/step-up-dialog.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { domainOf, separateSubdomainPhrase } from "../domains/dns-records.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../i18n/namespaces.ts";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -139,11 +141,31 @@ const introFor = (
   }
 };
 
-const ConnectButton = () => (
-  <LinkButton href="/providers/new" icon={PlusIcon} variant="primary">
-    Connect a provider
-  </LinkButton>
-);
+const ConnectButton = () => {
+  const t = useT("settings");
+
+  return (
+    <LinkButton href="/providers/new" icon={PlusIcon} variant="primary">
+      {t("providersConnectAction")}
+    </LinkButton>
+  );
+};
+
+const ColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"settings">;
+}) => {
+  const t = useT("settings");
+
+  return <>{t(messageKey)}</>;
+};
+
+const ActionsHeaderLabel = () => {
+  const t = useT("settings");
+
+  return <span className="sr-only">{t("providersColActions")}</span>;
+};
 
 const PROVIDER_NAME: Record<ProviderConnection["provider"], string> = {
   lettermint: "Lettermint EU",
@@ -242,6 +264,8 @@ const ConnectionActions = ({
   const makeDefault = useMakeCampaignDefault(organization.id);
   const makeTransactionalDefault = useMakeTransactionalDefault(organization.id);
   const confirmations = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const canManage = hasRole(organization.role, "admin");
 
   const problem = useProblemToast(
@@ -327,7 +351,7 @@ const ConnectionActions = ({
             size="base"
             variant="secondary"
           >
-            Send test
+            {t("providersSendTestAction")}
             <span className="sr-only"> for {connection.name}</span>
           </Button>
           <DropdownMenu>
@@ -354,7 +378,7 @@ const ConnectionActions = ({
                   icon={MegaphoneIcon}
                   onClick={makeItDefault}
                 >
-                  Make default for new Campaigns
+                  {t("providersMenuMakeCampaignDefault")}
                 </DropdownMenu.Item>
               ) : null}
               {canMakeTransactionalDefault ? (
@@ -363,20 +387,20 @@ const ConnectionActions = ({
                   icon={LightningIcon}
                   onClick={makeItTransactionalDefault}
                 >
-                  Make default for Transactional
+                  {t("providersMenuMakeTransactionalDefault")}
                 </DropdownMenu.Item>
               ) : null}
               <DropdownMenu.Item
                 href={`/providers/${connection.id}/bounces`}
                 icon={EnvelopeBlockIcon}
               >
-                Bounces and complaints
+                {t("providersMenuBounces")}
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 href={`/providers/${connection.id}/edit`}
                 icon={PencilSimpleIcon}
               >
-                Edit
+                {tCommon("edit")}
               </DropdownMenu.Item>
               <DropdownMenu.Separator />
               <DropdownMenu.Item
@@ -384,7 +408,7 @@ const ConnectionActions = ({
                 onClick={() => deleting.setOpen(true)}
                 variant="danger"
               >
-                Delete
+                {tCommon("delete")}
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu>
@@ -448,6 +472,7 @@ const ConnectionBadges = ({
 }: {
   connection: ProviderConnection;
 }) => {
+  const t = useT("settings");
   const transactionalOnly = isTransactionalOnlyCampaignConnection(connection);
 
   const sesTenantName =
@@ -465,18 +490,22 @@ const ConnectionBadges = ({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {connection.defaultForCampaigns && connection.defaultForTransactional ? (
-        <SquareChip tone="strong">Default</SquareChip>
+        <SquareChip tone="strong">{t("providersBadgeDefault")}</SquareChip>
       ) : (
         <>
           {connection.defaultForCampaigns ? (
-            <SquareChip tone="strong">Campaigns default</SquareChip>
+            <SquareChip tone="strong">
+              {t("providersBadgeCampaignsDefault")}
+            </SquareChip>
           ) : null}
           {connection.defaultForTransactional ? (
-            <SquareChip>Transactional default</SquareChip>
+            <SquareChip>{t("providersBadgeTransactionalDefault")}</SquareChip>
           ) : null}
         </>
       )}
-      {transactionalOnly ? <SquareChip>Transactional only</SquareChip> : null}
+      {transactionalOnly ? (
+        <SquareChip>{t("providersBadgeTransactionalOnly")}</SquareChip>
+      ) : null}
       {sesTenantName === null ? null : (
         <SquareChip>Tenant: {sesTenantName}</SquareChip>
       )}
@@ -681,7 +710,7 @@ const COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Name",
+    header: () => <ColumnHeaderLabel messageKey="providersColName" />,
     id: "name",
   }),
   helper.accessor((row) => row.connection.from, {
@@ -703,7 +732,7 @@ const COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Sends as",
+    header: () => <ColumnHeaderLabel messageKey="providersColSendsAs" />,
     id: "sendsAs",
   }),
   helper.accessor((row) => row.connection, {
@@ -751,7 +780,7 @@ const COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Server",
+    header: () => <ColumnHeaderLabel messageKey="providersColServer" />,
     id: "server",
   }),
   helper.accessor((row) => row.connection, {
@@ -780,12 +809,12 @@ const COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Security",
+    header: () => <ColumnHeaderLabel messageKey="providersColSecurity" />,
     id: "security",
   }),
   helper.display({
     cell: ({ row }) => <ConnectionActions {...row.original} />,
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <ActionsHeaderLabel />,
     id: "actions",
   }),
 ]);
@@ -1192,6 +1221,7 @@ export const ProvidersPage = ({
   /** Where a test email goes unless the person changes it: their own address. */
   testEmailTo: string;
 }) => {
+  const t = useT("settings");
   const connections = useProviderConnections(organization.id);
   const shown = connections.data !== undefined;
 
@@ -1222,7 +1252,7 @@ export const ProvidersPage = ({
     setLastDeleted((last) => ({ count: (last?.count ?? 0) + 1, name }));
 
   if (loadingFirstTime(connections)) {
-    return <PageAreaLoading label="Loading providers" />;
+    return <PageAreaLoading label={t("providersLoading")} />;
   }
 
   const connected = connections.data ?? [];
@@ -1258,7 +1288,7 @@ export const ProvidersPage = ({
         <LoadFailed
           onRetry={() => connections.refetch()}
           retrying={connections.isFetching}
-          title="Your providers didn’t load"
+          title={t("providersLoadFailed")}
         />
       );
     }
@@ -1269,10 +1299,10 @@ export const ProvidersPage = ({
           actions={canManage ? <ConnectButton /> : undefined}
           description={
             canManage
-              ? "Connect Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or the SMTP server you send with."
-              : "Ask an organization admin or owner to connect Amazon SES, Lettermint, Mailgun, Postmark, SendGrid, or an SMTP provider."
+              ? t("providersEmptyDescriptionAdmin")
+              : t("providersEmptyDescriptionMember")
           }
-          title="No provider connected yet"
+          title={t("providersEmptyTitle")}
         />
       );
     }
@@ -1297,10 +1327,14 @@ export const ProvidersPage = ({
       actions={
         canManage && connected.length > 0 ? <ConnectButton /> : undefined
       }
-      description={`${organization.name} sends through these, at your provider’s own price. Mailquilt never sends your email itself.`}
-      title="Providers"
+      description={t("providersPageDescription", {
+        organization: organization.name,
+      })}
+      title={t("providersPageTitle")}
       titleDetail={
-        connected.length === 0 ? undefined : `${connected.length} connected`
+        connected.length === 0
+          ? undefined
+          : t("providersConnectedCount", { count: connected.length })
       }
     >
       {deleted}
@@ -1314,7 +1348,7 @@ export const ProvidersPage = ({
           connection={transactionalOnlyCampaignDefault}
         />
       )}
-      <TableRegion bordered label="Providers">
+      <TableRegion bordered label={t("providersPageTitle")}>
         {body()}
       </TableRegion>
       {sharedDomainOverlap !== null &&

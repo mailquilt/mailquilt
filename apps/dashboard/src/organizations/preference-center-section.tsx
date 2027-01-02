@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -58,6 +59,8 @@ export const PreferenceCenterSection = ({
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdatePreferenceCenterSettings(organization.id);
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
   const presetsLabelId = useId();
   const [presetsError, setPresetsError] = useState<string | null>(null);
@@ -76,28 +79,36 @@ export const PreferenceCenterSection = ({
   if (!canManage) {
     return (
       <SettingsSection
-        about="Controls the snooze pause buttons, email frequency options, and branding shown on recipient public pages."
-        title="Preference center"
+        about={t("prefCenterAbout")}
+        title={t("prefCenterTitle")}
       >
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-kumo-subtle">Snooze presets</dt>
+            <dt className="text-kumo-subtle">{t("prefCenterSnoozePresets")}</dt>
             <dd className="mt-0.5 font-medium text-kumo-strong tabular-nums">
               {savedValue.snoozePresetsDays
-                .map((days) => `${days} days`)
+                .map((days) => t("prefCenterSnoozeDays", { days }))
                 .join(", ")}
             </dd>
           </div>
           <div>
-            <dt className="text-kumo-subtle">Email frequency selector</dt>
+            <dt className="text-kumo-subtle">
+              {t("prefCenterFrequencyLabel")}
+            </dt>
             <dd className="mt-0.5 font-medium text-kumo-strong">
-              {savedValue.preferenceCenterShowFrequency ? "Shown" : "Hidden"}
+              {savedValue.preferenceCenterShowFrequency
+                ? t("prefCenterShown")
+                : t("prefCenterHidden")}
             </dd>
           </div>
           <div>
-            <dt className="text-kumo-subtle">Brand Kit logo</dt>
+            <dt className="text-kumo-subtle">
+              {t("prefCenterBrandLogoLabel")}
+            </dt>
             <dd className="mt-0.5 font-medium text-kumo-strong">
-              {savedValue.preferenceCenterShowBrandLogo ? "Shown" : "Hidden"}
+              {savedValue.preferenceCenterShowBrandLogo
+                ? t("prefCenterShown")
+                : t("prefCenterHidden")}
             </dd>
           </div>
         </dl>
@@ -132,7 +143,7 @@ export const PreferenceCenterSection = ({
     const [first, ...rest] = sorted;
 
     if (first === undefined) {
-      setPresetsError("Choose at least one snooze preset duration.");
+      setPresetsError(t("prefCenterSnoozeRequiredError"));
 
       return;
     }
@@ -154,7 +165,7 @@ export const PreferenceCenterSection = ({
             preferenceCenterShowFrequency: saved.preferenceCenterShowFrequency,
             snoozePresetsDays: sortPresets(saved.snoozePresetsDays),
           });
-          toasts.add({ title: "Saved preference center settings" });
+          toasts.add({ title: t("prefCenterSavedToast") });
         },
       }
     );
@@ -162,19 +173,19 @@ export const PreferenceCenterSection = ({
 
   return (
     <SettingsSection
-      about="Controls the snooze pause buttons, email frequency options, and branding shown on recipient public pages."
+      about={t("prefCenterAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Preference center"
+      title={t("prefCenterTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -190,18 +201,17 @@ export const PreferenceCenterSection = ({
             className="text-base font-medium text-kumo-strong"
             id={presetsLabelId}
           >
-            Snooze presets
+            {t("prefCenterSnoozePresets")}
           </legend>
           <p className="text-sm text-kumo-subtle">
-            Choose which temporary pause durations appear on the preference
-            center.
+            {t("prefCenterSnoozePresetsHelp")}
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-2.5 pt-1">
             {ALLOWED_SNOOZE_PRESET_DAYS.map((days) => (
               <Checkbox
                 checked={synced.draft.snoozePresetsDays.includes(days)}
                 key={days}
-                label={`${days} days`}
+                label={t("prefCenterSnoozeDays", { days })}
                 onCheckedChange={(checked) => togglePreset(days, checked)}
               />
             ))}
@@ -216,7 +226,7 @@ export const PreferenceCenterSection = ({
         <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-4">
           <Switch
             checked={synced.draft.preferenceCenterShowFrequency}
-            label="Show email frequency selector (All updates, Weekly digest, Monthly highlights)"
+            label={t("prefCenterFrequencySwitch")}
             onCheckedChange={(checked) => {
               if (update.isError) {
                 update.reset();
@@ -230,7 +240,7 @@ export const PreferenceCenterSection = ({
           />
           <Switch
             checked={synced.draft.preferenceCenterShowBrandLogo}
-            label="Show Brand Kit logo on preference center, unsubscribe, and confirmation pages"
+            label={t("prefCenterBrandLogoSwitch")}
             onCheckedChange={(checked) => {
               if (update.isError) {
                 update.reset();

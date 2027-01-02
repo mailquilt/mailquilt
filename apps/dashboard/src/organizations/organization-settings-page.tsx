@@ -40,6 +40,8 @@ import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../i18n/namespaces.ts";
 import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -92,18 +94,26 @@ export type OrganizationSettingsTab =
 
 const BASE_SETTINGS_TABS: readonly {
   readonly id: OrganizationSettingsTab;
-  readonly label: string;
+  readonly labelKey: PlainMessageKey<"settings">;
   readonly minRole?: "admin" | "owner";
 }[] = [
-  { id: "general", label: "General" },
-  { id: "brand-kit", label: "Brand kit" },
-  { id: "members", label: "Members" },
-  { id: "api-keys", label: "API keys", minRole: "admin" },
-  { id: "mcp-approvals", label: "AI & agents" },
-  { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
-  { id: "outbound-webhooks", label: "Outbound webhooks", minRole: "admin" },
-  { id: "address-checks", label: "Address checks" },
-  { id: "security", label: "Security" },
+  { id: "general", labelKey: "orgTabGeneral" },
+  { id: "brand-kit", labelKey: "orgTabBrandKit" },
+  { id: "members", labelKey: "orgTabMembers" },
+  { id: "api-keys", labelKey: "orgTabApiKeys", minRole: "admin" },
+  { id: "mcp-approvals", labelKey: "orgTabAiAgents" },
+  {
+    id: "incoming-webhooks",
+    labelKey: "orgTabIncomingWebhooks",
+    minRole: "admin",
+  },
+  {
+    id: "outbound-webhooks",
+    labelKey: "orgTabOutboundWebhooks",
+    minRole: "admin",
+  },
+  { id: "address-checks", labelKey: "orgTabAddressChecks" },
+  { id: "security", labelKey: "orgTabSecurity" },
 ];
 
 const isOrganizationSettingsTab = (
@@ -131,6 +141,8 @@ const OrganizationNameSection = ({
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdateOrganizationName(organization.id);
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
 
   const synced = useSyncedDraft(organization.name, {
@@ -171,17 +183,12 @@ const OrganizationNameSection = ({
 
   if (!canManage) {
     return (
-      <SettingsSection
-        about="Shown in the sidebar switcher, email footers, and team invitations."
-        title="Organization name"
-      >
+      <SettingsSection about={t("orgNameAbout")} title={t("orgNameTitle")}>
         <div className="flex flex-col gap-2">
           <p className="text-sm font-medium break-words text-kumo-strong">
             {organization.name}
           </p>
-          <p className="text-sm text-kumo-subtle">
-            Only an organization owner or admin can rename this organization.
-          </p>
+          <p className="text-sm text-kumo-subtle">{t("orgNameReadOnlyNote")}</p>
         </div>
       </SettingsSection>
     );
@@ -189,19 +196,19 @@ const OrganizationNameSection = ({
 
   return (
     <SettingsSection
-      about="Shown in the sidebar switcher, email footers, and team invitations."
+      about={t("orgNameAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Organization name"
+      title={t("orgNameTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -220,7 +227,7 @@ const OrganizationNameSection = ({
           name="name"
         >
           {(field) => (
-            <FormField field={field} label="Organization name" required />
+            <FormField field={field} label={t("orgNameFieldLabel")} required />
           )}
         </form.Field>
         {update.isError ? (
@@ -245,6 +252,8 @@ const PostalAddressSection = ({
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdatePostalAddress(organization.id);
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
 
   const synced = useSyncedDraft(organization.postalAddress ?? "", {
@@ -286,22 +295,17 @@ const PostalAddressSection = ({
 
   if (!canManage) {
     return (
-      <SettingsSection
-        about="Anti-spam laws ask every marketing email to say where you can be reached by post, so each campaign ends with it."
-        title="Postal address"
-      >
+      <SettingsSection about={t("orgPostalAbout")} title={t("orgPostalTitle")}>
         <div className="flex flex-col gap-2">
           {organization.postalAddress === null ? (
-            <p className="text-sm text-kumo-subtle">
-              No postal address set yet.
-            </p>
+            <p className="text-sm text-kumo-subtle">{t("orgPostalEmpty")}</p>
           ) : (
             <p className="text-sm whitespace-pre-line text-kumo-strong">
               {organization.postalAddress}
             </p>
           )}
           <p className="text-sm text-kumo-subtle">
-            Only an organization owner or admin can change the postal address.
+            {t("orgPostalReadOnlyNote")}
           </p>
         </div>
       </SettingsSection>
@@ -310,19 +314,19 @@ const PostalAddressSection = ({
 
   return (
     <SettingsSection
-      about="Anti-spam laws ask every marketing email to say where you can be reached by post, so each campaign ends with it."
+      about={t("orgPostalAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Postal address"
+      title={t("orgPostalTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -342,9 +346,9 @@ const PostalAddressSection = ({
         >
           {(field) => (
             <FormField
-              description="A street address, PO box or registered mailbox. Line breaks become commas in the email."
+              description={t("orgPostalFieldDescription")}
               field={field}
-              label="Postal address"
+              label={t("orgPostalFieldLabel")}
               rows={4}
             />
           )}
@@ -402,6 +406,8 @@ const RecipientSettingsSection = ({
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdateRecipientSettings(organization.id);
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
   const localeLabelId = useId();
   const localeDescriptionId = useId();
@@ -505,13 +511,13 @@ const RecipientSettingsSection = ({
 
     return (
       <SettingsSection
-        about="Sets the language and writing direction for email footers, confirmation emails, and public unsubscribe, preference, confirmation, and signup pages. Add optional regional disclosures such as a German § 5 DDG Impressum."
-        title="Recipient language & legal footer"
+        about={t("orgRecipientAbout")}
+        title={t("orgRecipientTitle")}
       >
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
             <p className="text-xs font-medium text-kumo-subtle">
-              Recipient language
+              {t("orgRecipientLocaleLabel")}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-medium text-kumo-strong">
@@ -522,10 +528,12 @@ const RecipientSettingsSection = ({
           </div>
           <div className="flex flex-col gap-1">
             <p className="text-xs font-medium text-kumo-subtle">
-              Legal footer / Impressum
+              {t("orgRecipientLegalFooterLabel")}
             </p>
             {organization.legalFooter === null ? (
-              <p className="text-sm text-kumo-subtle">No legal footer set.</p>
+              <p className="text-sm text-kumo-subtle">
+                {t("orgRecipientNoLegalFooter")}
+              </p>
             ) : (
               <p
                 className="text-sm whitespace-pre-line text-kumo-strong"
@@ -538,18 +546,19 @@ const RecipientSettingsSection = ({
           <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-4">
             <div className="flex flex-col gap-1">
               <p className="text-xs font-medium text-kumo-subtle">
-                Privacy notice URL
+                {t("orgRecipientPrivacyUrlReadOnly")}
               </p>
               <p className="text-sm break-all text-kumo-strong">
-                {organization.privacyNoticeUrl ?? "Not set"}
+                {organization.privacyNoticeUrl ?? t("orgRecipientNotSet")}
               </p>
             </div>
             <div className="flex flex-col gap-1">
               <p className="text-xs font-medium text-kumo-subtle">
-                Grievance officer contact or URL
+                {t("orgRecipientGrievanceReadOnly")}
               </p>
               <p className="text-sm break-all text-kumo-strong">
-                {organization.grievanceOfficerContact ?? "Not set"}
+                {organization.grievanceOfficerContact ??
+                  t("orgRecipientNotSet")}
               </p>
             </div>
           </div>
@@ -561,8 +570,7 @@ const RecipientSettingsSection = ({
             postalAddress={organization.postalAddress ?? ""}
           />
           <p className="text-sm text-kumo-subtle">
-            Only an organization owner or admin can change recipient language
-            and legal footer settings.
+            {t("orgRecipientReadOnlyNote")}
           </p>
         </div>
       </SettingsSection>
@@ -571,19 +579,19 @@ const RecipientSettingsSection = ({
 
   return (
     <SettingsSection
-      about="Sets the language and writing direction for email footers, confirmation emails, and public unsubscribe, preference, confirmation, and signup pages. Add optional regional disclosures such as a German § 5 DDG Impressum."
+      about={t("orgRecipientAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Recipient language & legal footer"
+      title={t("orgRecipientTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -597,14 +605,14 @@ const RecipientSettingsSection = ({
               className="text-base font-medium text-kumo-default"
               id={localeLabelId}
             >
-              Recipient language
+              {t("orgRecipientLocaleLabel")}
             </span>
             {selectedInfo.dir === "rtl" ? <SquareChip>RTL</SquareChip> : null}
           </div>
           <p className="text-sm text-kumo-subtle" id={localeDescriptionId}>
             {selectedInfo.dir === "rtl"
-              ? "Right-to-left layout is enabled for email footers, confirmation emails, and public pages."
-              : "Applies to recipient-facing emails and public pages. Does not change the dashboard language."}
+              ? t("orgRecipientLocaleRtlHelper")
+              : t("orgRecipientLocaleHelper")}
           </p>
           <form.Field
             listeners={{
@@ -663,7 +671,7 @@ const RecipientSettingsSection = ({
                 dir={selectedInfo.dir}
                 disabled={update.isPending}
                 field={field}
-                label="Legal footer / Impressum"
+                label={t("orgRecipientLegalFooterLabel")}
                 rows={5}
               />
             )}
@@ -684,7 +692,7 @@ const RecipientSettingsSection = ({
               type="button"
               variant="secondary"
             >
-              Insert § 5 DDG Impressum template
+              {t("orgRecipientInsertImpressum")}
             </Button>
           </div>
         </div>
@@ -705,7 +713,7 @@ const RecipientSettingsSection = ({
                 description="Shown on signup forms, confirmation emails, the preference center, and GDPR/DPDPA exports."
                 disabled={update.isPending}
                 field={field}
-                label="Privacy notice URL (optional)"
+                label={t("orgRecipientPrivacyUrlLabel")}
                 placeholder="https://example.com/privacy"
                 type="url"
               />
@@ -726,7 +734,7 @@ const RecipientSettingsSection = ({
                 description="Optional https:// portal URL, mailto: address, or contact details for privacy complaints and DPDPA Rule 3 notices."
                 disabled={update.isPending}
                 field={field}
-                label="Grievance officer contact or URL (optional)"
+                label={t("orgRecipientGrievanceLabel")}
                 placeholder="grievance@example.com or https://example.com/grievance"
               />
             )}
@@ -788,6 +796,8 @@ const TransactionalSettingsSection = ({
   const canManage = hasRole(organization.role, "admin");
   const update = useUpdateTransactionalSettings(organization.id);
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
   const inputId = useId();
   const labelId = useId();
@@ -860,28 +870,29 @@ const TransactionalSettingsSection = ({
 
     return (
       <SettingsSection
-        about="Choose how long Mailquilt keeps rendered HTML, plain text, and attachments after delivery so failed messages can be replayed. Delivery metadata and bounce tracking are always kept."
-        title="Transactional messages"
+        about={t("orgTransactionalAbout")}
+        title={t("orgTransactionalTitle")}
       >
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <p className="text-xs font-medium text-kumo-subtle">
-              Body retention
+              {t("orgTransactionalRetentionShort")}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-medium text-kumo-strong tabular-nums">
-                {days} {days === 1 ? "day" : "days"}
+                {days === 1
+                  ? t("orgTransactionalDayOne", { count: days })
+                  : t("orgTransactionalDayMany", { count: days })}
               </p>
               {days === 0 ? (
                 <SquareChip tone="strong">
-                  Immediate redact-on-delivery
+                  {t("orgTransactionalImmediateRedact")}
                 </SquareChip>
               ) : null}
             </div>
           </div>
           <p className="text-sm text-kumo-subtle">
-            Only an organization owner or admin can change transactional body
-            retention.
+            {t("orgTransactionalReadOnlyNote")}
           </p>
         </div>
       </SettingsSection>
@@ -890,19 +901,19 @@ const TransactionalSettingsSection = ({
 
   return (
     <SettingsSection
-      about="Choose how long Mailquilt keeps rendered HTML, plain text, and attachments after delivery so failed messages can be replayed. Delivery metadata and bounce tracking are always kept."
+      about={t("orgTransactionalAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Transactional messages"
+      title={t("orgTransactionalTitle")}
     >
       <form
         className="flex flex-col gap-4"
@@ -939,11 +950,11 @@ const TransactionalSettingsSection = ({
                     htmlFor={inputId}
                     id={labelId}
                   >
-                    Body retention (0–365 days)
+                    {t("orgTransactionalRetentionLabel")}
                   </label>
                   {isZeroDays ? (
                     <SquareChip tone="strong">
-                      Immediate redact-on-delivery
+                      {t("orgTransactionalImmediateRedact")}
                     </SquareChip>
                   ) : null}
                 </div>
@@ -975,7 +986,9 @@ const TransactionalSettingsSection = ({
                     type="number"
                     value={field.state.value}
                   />
-                  <span className="text-sm text-kumo-subtle">days</span>
+                  <span className="text-sm text-kumo-subtle">
+                    {t("orgTransactionalDaysUnit")}
+                  </span>
                 </div>
                 {errorMessage === undefined ? null : (
                   <p
@@ -1012,6 +1025,7 @@ const TrackingDomainSection = ({
   readonly trackingCnameTarget?: string | null;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
   const { trackingDomain } = organization;
 
   const verified =
@@ -1021,14 +1035,14 @@ const TrackingDomainSection = ({
   const isWrongTarget = lastCheck?.problem === "wrong-target";
   const cnameTarget = lastCheck?.cnameTarget ?? trackingCnameTarget ?? null;
 
-  let actionLabel = "Manage";
+  let actionLabel = t("orgTrackingActionManage");
   let actionVariant: "primary" | "secondary" = "secondary";
 
   if (trackingDomain === null) {
-    actionLabel = "Set up tracking domain";
+    actionLabel = t("orgTrackingActionSetUp");
     actionVariant = "primary";
   } else if (!verified) {
-    actionLabel = "Verify DNS";
+    actionLabel = t("orgTrackingActionVerifyDns");
     actionVariant = "primary";
   }
 
@@ -1037,7 +1051,9 @@ const TrackingDomainSection = ({
   if (trackingDomain === null) {
     statusSummary = (
       <>
-        <p className="text-sm font-medium text-kumo-strong">Not configured</p>
+        <p className="text-sm font-medium text-kumo-strong">
+          {t("orgTrackingNotConfigured")}
+        </p>
         <p className="text-sm text-pretty text-kumo-subtle">
           {canManage
             ? "Add a subdomain such as track.yourdomain.com to use your own domain for tracked links."
@@ -1059,7 +1075,7 @@ const TrackingDomainSection = ({
             >
               <CheckIcon className="size-2.5" weight="bold" />
             </span>
-            <span>Verified</span>
+            <span>{t("orgTrackingVerified")}</span>
           </span>
         </div>
         <p className="text-sm text-pretty text-kumo-subtle">
@@ -1082,7 +1098,11 @@ const TrackingDomainSection = ({
             <QuiltStatusBlock
               tone={isWrongTarget ? "slot-danger" : "slot-warn"}
             />
-            <span>{isWrongTarget ? "DNS mismatch" : "Awaiting CNAME"}</span>
+            <span>
+              {isWrongTarget
+                ? t("orgTrackingDnsMismatch")
+                : t("orgTrackingAwaitingCname")}
+            </span>
           </span>
         </div>
         <p className="text-sm text-pretty text-kumo-subtle">
@@ -1123,15 +1143,15 @@ const TrackingDomainSection = ({
         size="sm"
         variant="secondary"
       >
-        View details
+        {t("orgTrackingActionViewDetails")}
       </LinkButton>
     );
   }
 
   return (
     <SettingsSection
-      about="Tracked links and open pixels use this domain instead of the app’s own address. Required on hosted installs to enable tracking."
-      title="Tracking domain"
+      about={t("orgTrackingAbout")}
+      title={t("orgTrackingTitle")}
     >
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline">
@@ -1294,6 +1314,7 @@ const DeleteOrganizationSection = ({
   readonly onDeleted?: () => void;
 }) => {
   const dialog = useDialog();
+  const t = useT("settings");
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -1301,13 +1322,10 @@ const DeleteOrganizationSection = ({
       {organization.role === "owner" ? (
         <SettingsSection
           about={`Permanently deletes ${organization.name}, its contacts, lists, campaigns, and provider connections. Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`}
-          title="Delete organization"
+          title={t("orgDeleteTitle")}
         >
           <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-kumo-subtle">
-              This cannot be undone. All owners are notified by email when an
-              organization is deleted.
-            </p>
+            <p className="text-sm text-kumo-subtle">{t("orgDeleteWarning")}</p>
             <Button
               className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
               onClick={() => dialog.setOpen(true)}
@@ -1315,7 +1333,7 @@ const DeleteOrganizationSection = ({
               type="button"
               variant="secondary-destructive"
             >
-              Delete organization
+              {t("orgDeleteAction")}
             </Button>
           </div>
         </SettingsSection>
@@ -1339,23 +1357,27 @@ const ReturnToCampaignBanner = ({
 }: {
   readonly postalReady: boolean;
   readonly returnToCampaign: CampaignId;
-}) => (
-  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
-    <p className="text-sm text-kumo-default">
-      {postalReady
-        ? "Postal address saved. You can return to your campaign."
-        : "Add your organization’s postal address below, then return to your campaign."}
-    </p>
-    <LinkButton
-      className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-      href={`/campaigns/${returnToCampaign}`}
-      size="sm"
-      variant={postalReady ? "primary" : "secondary"}
-    >
-      Back to campaign
-    </LinkButton>
-  </div>
-);
+}) => {
+  const t = useT("settings");
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+      <p className="text-sm text-kumo-default">
+        {postalReady
+          ? "Postal address saved. You can return to your campaign."
+          : "Add your organization’s postal address below, then return to your campaign."}
+      </p>
+      <LinkButton
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+        href={`/campaigns/${returnToCampaign}`}
+        size="sm"
+        variant={postalReady ? "primary" : "secondary"}
+      >
+        {t("orgBackToCampaign")}
+      </LinkButton>
+    </div>
+  );
+};
 
 const SettingsTabPanel = ({
   currentFilter,
@@ -1386,6 +1408,8 @@ const SettingsTabPanel = ({
   readonly publicPagesOrigin?: string | null | undefined;
   readonly trackingCnameTarget?: string | null;
 }) => {
+  const t = useT("settings");
+
   if (currentTab === "general") {
     return (
       <div>
@@ -1444,7 +1468,7 @@ const SettingsTabPanel = ({
         ) : (
           <SettingsSection
             about="MCP clients and human approval queues for bulk sends and live automations."
-            title="MCP & agents"
+            title={t("mcpAgentsTitle")}
           >
             <p className="text-sm text-kumo-subtle">
               Only organization owners and admins can view or manage MCP clients
@@ -1523,6 +1547,7 @@ export const OrganizationSettingsPage = ({
   readonly onDeleted?: () => void;
   readonly trackingCnameTarget?: string | null;
 }) => {
+  const t = useT("settings");
   const [localTab, setLocalTab] = useState<OrganizationSettingsTab>("general");
   const [localFilter, setLocalFilter] = useState<SecurityEventsFilter>({});
 
@@ -1667,8 +1692,10 @@ export const OrganizationSettingsPage = ({
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
-          description={`These apply to everyone in ${sentenceEnd(organization.name)}`}
-          title="Settings"
+          description={t("orgPageDescription", {
+            organization: sentenceEnd(organization.name),
+          })}
+          title={t("orgPageTitle")}
           titleDetail={organization.name}
         />
         {showReturnBanner ? (
@@ -1686,7 +1713,7 @@ export const OrganizationSettingsPage = ({
           }}
           scrollFade={scrollOverflow}
           tabs={availableTabs.map((tab) => ({
-            label: tab.label,
+            label: t(tab.labelKey),
             render: (props) => (
               <button
                 {...props}

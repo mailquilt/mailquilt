@@ -11,6 +11,7 @@ import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { CopyableUrlRow } from "../layout/copyable-url-row.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
@@ -180,41 +181,42 @@ const ArchiveMemberSummary = ({
   readonly onCopyFailed: () => void;
   readonly organization: Organization;
   readonly origin: string;
-}) => (
-  <SettingsSection
-    about="Publish selected sent campaigns to a server-rendered web archive with an RSS feed. Off by default."
-    title="Public web archive"
-  >
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-kumo-strong">
-        {organization.publicArchiveEnabled
-          ? `Enabled at /archive/${organization.publicArchiveSlug ?? ""}`
-          : "Public web archive is turned off."}
-      </p>
-      {organization.publicArchiveEnabled &&
-      organization.publicArchiveSlug !== null ? (
-        <div className="flex flex-col gap-3">
-          <CopyableUrlRow
-            label="Public archive URL"
-            onCopied={() => onCopied("Copied public archive URL")}
-            onCopyFailed={onCopyFailed}
-            openHref={`${origin}/archive/${organization.publicArchiveSlug}`}
-            url={`${origin}/archive/${organization.publicArchiveSlug}`}
-          />
-          <CopyableUrlRow
-            label="RSS 2.0 feed URL"
-            onCopied={() => onCopied("Copied RSS feed URL")}
-            onCopyFailed={onCopyFailed}
-            url={`${origin}/archive/${organization.publicArchiveSlug}/rss.xml`}
-          />
-        </div>
-      ) : null}
-      <p className="text-sm text-kumo-subtle">
-        Only an organization owner or admin can change public archive settings.
-      </p>
-    </div>
-  </SettingsSection>
-);
+}) => {
+  const t = useT("settings");
+
+  return (
+    <SettingsSection about={t("archiveAboutShort")} title={t("archiveTitle")}>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-kumo-strong">
+          {organization.publicArchiveEnabled
+            ? t("archiveEnabledAt", {
+                slug: organization.publicArchiveSlug ?? "",
+              })
+            : t("archiveTurnedOff")}
+        </p>
+        {organization.publicArchiveEnabled &&
+        organization.publicArchiveSlug !== null ? (
+          <div className="flex flex-col gap-3">
+            <CopyableUrlRow
+              label={t("archiveUrlLabel")}
+              onCopied={() => onCopied("Copied public archive URL")}
+              onCopyFailed={onCopyFailed}
+              openHref={`${origin}/archive/${organization.publicArchiveSlug}`}
+              url={`${origin}/archive/${organization.publicArchiveSlug}`}
+            />
+            <CopyableUrlRow
+              label={t("archiveRssUrlLabel")}
+              onCopied={() => onCopied("Copied RSS feed URL")}
+              onCopyFailed={onCopyFailed}
+              url={`${origin}/archive/${organization.publicArchiveSlug}/rss.xml`}
+            />
+          </div>
+        ) : null}
+        <p className="text-sm text-kumo-subtle">{t("archiveReadOnlyNote")}</p>
+      </div>
+    </SettingsSection>
+  );
+};
 
 const ArchiveSlugPreviewCard = ({
   archiveUrl,
@@ -229,6 +231,8 @@ const ArchiveSlugPreviewCard = ({
   readonly openHref: string | undefined;
   readonly rssUrl: string | null;
 }) => {
+  const t = useT("settings");
+
   if (archiveUrl === null || rssUrl === null) {
     return null;
   }
@@ -236,14 +240,14 @@ const ArchiveSlugPreviewCard = ({
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-elevated p-4">
       <CopyableUrlRow
-        label="Public archive URL"
+        label={t("archiveUrlLabel")}
         onCopied={() => onCopied("Copied public archive URL")}
         onCopyFailed={onCopyFailed}
         openHref={openHref}
         url={archiveUrl}
       />
       <CopyableUrlRow
-        label="RSS 2.0 feed URL"
+        label={t("archiveRssUrlLabel")}
         onCopied={() => onCopied("Copied RSS feed URL")}
         onCopyFailed={onCopyFailed}
         url={rssUrl}
@@ -313,6 +317,8 @@ export const PublicArchiveSection = ({
   const update = useUpdatePublicArchiveSettings(organization.id);
   const toasts = useConfirmationToast();
   const problemToast = useProblemToast("public-archive-copy");
+  const t = useT("settings");
+  const tCommon = useT("common");
   const formId = useId();
   const enableSwitchId = useId();
   const enableSwitchLabelId = useId();
@@ -439,19 +445,19 @@ export const PublicArchiveSection = ({
 
   return (
     <SettingsSection
-      about="Publish selected sent campaigns to a server-rendered web archive with an RSS feed. Off by default; archived email HTML is isolated with Content-Security-Policy: sandbox."
+      about={t("archiveAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           form={formId}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Public web archive"
+      title={t("archiveTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -466,11 +472,9 @@ export const PublicArchiveSection = ({
               htmlFor={enableSwitchId}
               id={enableSwitchLabelId}
             >
-              Enable public web archive and RSS feed
+              {t("archiveEnableLabel")}
             </label>
-            <p className="text-xs text-kumo-subtle">
-              Only sent campaigns you explicitly publish appear publicly.
-            </p>
+            <p className="text-xs text-kumo-subtle">{t("archiveEnableHelp")}</p>
           </div>
           <div className="pt-0.5">
             <Switch
@@ -494,7 +498,7 @@ export const PublicArchiveSection = ({
             htmlFor={slugInputId}
             id={slugLabelId}
           >
-            Archive slug
+            {t("archiveSlugLabel")}
           </label>
           <Input
             aria-describedby={slugError === null ? slugHelperId : slugErrorId}
@@ -546,7 +550,7 @@ export const PublicArchiveSection = ({
             htmlFor={titleInputId}
             id={titleLabelId}
           >
-            Archive title (optional)
+            {t("archiveTitleLabel")}
           </label>
           <Input
             aria-describedby={titleError === null ? undefined : titleErrorId}
@@ -576,7 +580,7 @@ export const PublicArchiveSection = ({
             className="text-sm font-medium text-kumo-strong"
             htmlFor={descriptionInputId}
           >
-            Archive description (optional)
+            {t("archiveDescriptionLabel")}
           </label>
           <textarea
             aria-describedby={

@@ -8,6 +8,8 @@ import { enHomeAuth } from "./locales/en/home-auth.ts";
 import type { HomeAuthMessages } from "./locales/en/home-auth.ts";
 import { enSending } from "./locales/en/sending.ts";
 import type { SendingMessages } from "./locales/en/sending.ts";
+import { enSettings } from "./locales/en/settings.ts";
+import type { SettingsMessages } from "./locales/en/settings.ts";
 import { enShell } from "./locales/en/shell.ts";
 import type { ShellMessages } from "./locales/en/shell.ts";
 
@@ -25,6 +27,7 @@ export const I18N_NAMESPACES = [
   "audience",
   "homeAuth",
   "sending",
+  "settings",
 ] as const;
 
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number];
@@ -36,6 +39,7 @@ export const EN_BASE_CATALOGS = {
   common: enCommon,
   homeAuth: enHomeAuth,
   sending: enSending,
+  settings: enSettings,
   shell: enShell,
 } as const;
 
@@ -45,6 +49,7 @@ export interface NamespaceMessagesMap {
   readonly common: CommonMessages;
   readonly homeAuth: HomeAuthMessages;
   readonly sending: SendingMessages;
+  readonly settings: SettingsMessages;
   readonly shell: ShellMessages;
 }
 

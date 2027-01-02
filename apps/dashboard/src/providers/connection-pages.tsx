@@ -11,6 +11,7 @@ import { useContext, useState } from "react";
 import { isApiErrorTag } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useAddSendingDomain } from "../domains/domains-api.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import {
   systemMailerPayloadFrom,
@@ -69,35 +70,39 @@ const FormPage = ({
   children: React.ReactNode;
   description: string;
   title: string;
-}) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <PageHeader
-        crumbs={[{ href: "/providers", label: "Providers" }]}
-        description={
-          <>
-            {description}{" "}
-            <a
-              className="inline-flex min-h-6 items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-              href="https://mailquilt.com/docs/providers"
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              Read the guide
-              <ArrowSquareOutIcon
-                aria-hidden="true"
-                className="size-3.5 shrink-0"
-              />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          </>
-        }
-        title={title}
-      />
-    </div>
-    {children}
-  </PageFrame>
-);
+}) => {
+  const t = useT("settings");
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          crumbs={[{ href: "/providers", label: t("providersPageTitle") }]}
+          description={
+            <>
+              {description}{" "}
+              <a
+                className="inline-flex min-h-6 items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                href="https://mailquilt.com/docs/providers"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                {t("domainsReadGuide")}
+                <ArrowSquareOutIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </>
+          }
+          title={title}
+        />
+      </div>
+      {children}
+    </PageFrame>
+  );
+};
 
 const senderDescription = (provider: keyof typeof SENDER_DESCRIPTION) =>
   SENDER_DESCRIPTION[provider];
@@ -244,6 +249,7 @@ export const ConnectPage = ({
   organization: Organization;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
   const account = useContext(AccountContext);
   const canCheckInstance = canManage && account?.instanceAdmin === true;
   const instanceStatus = useInstanceStatus({ enabled: canCheckInstance });
@@ -275,7 +281,7 @@ export const ConnectPage = ({
     return (
       <FormPage
         description="Only an organization owner or admin can connect a provider."
-        title="Connect a provider"
+        title={t("providersConnectPageTitle")}
       >
         <AdminOnlyConnectionState description="Ask an organization admin or owner to connect a sending provider for this organization." />
       </FormPage>
@@ -295,8 +301,8 @@ export const ConnectPage = ({
 
   return (
     <FormPage
-      description="Verify credentials, import domain settings automatically when available, and send a test email."
-      title="Connect a provider"
+      description={t("providersConnectPageDescription")}
+      title={t("providersConnectPageTitle")}
     >
       <ConnectionForm
         autoAddDomain={autoAddDomain}
@@ -305,7 +311,7 @@ export const ConnectPage = ({
           addDomain.isPending ||
           updateSystemMailer.isPending
         }
-        busyLabel="Connecting…"
+        busyLabel={t("providersConnectBusy")}
         cancelHref="/providers"
         chooseProvider
         discoveredDomain={discoveredDomain}
@@ -491,6 +497,8 @@ export const EditPage = ({
   providerConnectionId: ProviderConnectionId;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
+  const tCommon = useT("common");
 
   const connections = useProviderConnections(organization.id, {
     enabled: canManage,
@@ -504,7 +512,7 @@ export const EditPage = ({
     return (
       <FormPage
         description="Only an organization owner or admin can edit a provider connection."
-        title="Edit connection"
+        title={t("providersEditPageTitle")}
       >
         <AdminOnlyConnectionState description="Ask an organization admin or owner to change provider settings for this organization." />
       </FormPage>
@@ -552,7 +560,7 @@ export const EditPage = ({
             <EmptyState
               actions={
                 <LinkButton href="/providers" variant="primary">
-                  Go to Providers
+                  {t("providersGoToProviders")}
                 </LinkButton>
               }
               description={`${organization.name} has no such connection. Someone may have deleted it.`}
@@ -567,7 +575,7 @@ export const EditPage = ({
       <ConnectionForm
         busy={update.isPending}
         key={providerConnectionId}
-        busyLabel="Saving…"
+        busyLabel={t("orgSaving")}
         connection={connection}
         cancelHref="/providers"
         failure={update.error}
@@ -597,7 +605,7 @@ export const EditPage = ({
             },
           });
         }}
-        submitLabel="Save changes"
+        submitLabel={tCommon("saveChanges")}
       />
     );
   };
@@ -606,7 +614,9 @@ export const EditPage = ({
     <FormPage
       description={editDescription(connection)}
       title={
-        connection === undefined ? "Edit connection" : `Edit ${connection.name}`
+        connection === undefined
+          ? t("providersEditPageTitle")
+          : t("providersEditConnectionTitle", { name: connection.name })
       }
     >
       {body()}
