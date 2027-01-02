@@ -1,7 +1,7 @@
 import { PgClient } from "@effect/sql-pg";
 import { DatabaseLive, resealEncryptionKeys } from "@repo/db";
 import { migrateDatabase } from "@repo/db/migrate";
-import { Config, Effect, Layer, Option } from "effect";
+import { Config, Duration, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
@@ -12,6 +12,8 @@ import {
 import { migratePgBoss } from "./queue.ts";
 
 const RESEAL_ADVISORY_LOCK = 4_242_002;
+
+const MIGRATION_POOL_ACQUIRE_TIMEOUT = Duration.seconds(10);
 
 const makeDirectMigrationPgClientLive = (maxConnections?: number) =>
   Layer.unwrap(
@@ -27,10 +29,12 @@ const makeDirectMigrationPgClientLive = (maxConnections?: number) =>
 
       return maxConnections === undefined
         ? PgClient.layer({
+            acquireTimeout: MIGRATION_POOL_ACQUIRE_TIMEOUT,
             prepare: resolvedPrepare,
             url,
           })
         : PgClient.layer({
+            acquireTimeout: MIGRATION_POOL_ACQUIRE_TIMEOUT,
             maxConnections,
             prepare: resolvedPrepare,
             url,

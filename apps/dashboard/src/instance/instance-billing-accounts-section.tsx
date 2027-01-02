@@ -1,22 +1,26 @@
 import { Banner, Button, Input, LayerCard, Switch } from "@cloudflare/kumo";
-import { SetBillingAccountBetaInput } from "@repo/domain";
+import {
+  MAX_CONTACT_SEARCH_LENGTH,
+  SetBillingAccountBetaInput,
+} from "@repo/domain";
 import type {
   BillingAccountId,
   BillingStatus,
   InstanceBillingAccount,
+  InstanceBillingAccountPage,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
+import type { RefObject } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { formatCount } from "../audience/format.ts";
+import { formatCappedCount, formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { instanceBillingErrorMessage } from "../billing/billing-errors.ts";
 import {
   formatShortBillingDate,
   planDefinition,
-  statusLabel,
 } from "../billing/billing-plans.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
@@ -32,6 +36,7 @@ import {
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -44,9 +49,42 @@ import {
 
 type StatusFilter = "all" | "verification_requested" | BillingStatus;
 
-const PAGE_SIZE = 10;
+const SEARCH_DEBOUNCE_MS = 250;
 const DIGITS_AND_COMMAS = /^[\d,\s]+$/u;
 const COMMAS_AND_SPACES = /[,\s]+/gu;
+
+const normalizeBillingSearch = (raw: string) => {
+  const cleaned = raw.replaceAll("\0", "").trim();
+
+  if (cleaned === "") {
+    return;
+  }
+
+  return cleaned.slice(0, MAX_CONTACT_SEARCH_LENGTH);
+};
+
+const formatBillingAccountsPagerSummary = (input: {
+  readonly shown: number;
+  readonly start: number;
+  readonly total: number;
+  readonly totalCapped: boolean;
+}) => {
+  const formattedTotal = formatCappedCount(input.total, input.totalCapped);
+
+  if (input.totalCapped && input.start >= input.total) {
+    return `Showing ${formatCount(input.shown)} of ${formattedTotal} billing accounts`;
+  }
+
+  const rangeStart = input.shown === 0 ? 0 : input.start + 1;
+  const rangeEnd = input.start + input.shown;
+
+  const noun =
+    input.total === 1 && !input.totalCapped
+      ? "billing account"
+      : "billing accounts";
+
+  return `${formatCount(rangeStart)}–${formatCount(rangeEnd)} of ${formattedTotal} ${noun}`;
+};
 
 const STATUS_FILTER_ITEMS: Record<StatusFilter, string> = {
   active: "Active",
@@ -687,85 +725,121 @@ const BillingAccountRow = ({
   );
 };
 
-/**
- * Instance Settings → Billing accounts section (hosted installs only).
- * Lists every hosted Billing Account with search, status filtering, `>10M
- * verified` toggles, and flush inline hairline beta editors.
- */
-export const InstanceBillingAccountsSection = () => {
-  const t = useT("settings");
-  const accountsQuery = useInstanceBillingAccounts(true);
-
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [page, setPage] = useState(0);
-  const [expandedId, setExpandedId] = useState<BillingAccountId | null>(null);
-
-  const [endBetaTarget, setEndBetaTarget] =
-    useState<InstanceBillingAccount | null>(null);
-
-  const [revokeTarget, setRevokeTarget] =
-    useState<InstanceBillingAccount | null>(null);
-
-  const endBetaDialog = useDialog();
-  const revokeDialog = useDialog();
-  const endBetaTriggerRef = useRef<HTMLElement | null>(null);
-  const revokeTriggerRef = useRef<HTMLElement | null>(null);
-  const focusSearchWhenBelowRef = useRef<number | null>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const manageButtonRefs = useRef(new Map<string, HTMLButtonElement | null>());
-  const switchRefs = useRef(new Map<string, HTMLElement | null>());
-  const pagerRef = useRef<HTMLDivElement>(null);
-  const pagerPressedRef = useRef(false);
-
-  const accounts = accountsQuery.data ?? [];
-  const normalizedQuery = search.trim().toLowerCase();
-
-  const filtered = accounts.filter((account) => {
-    if (statusFilter === "verification_requested") {
-      if (!hasPendingHighVolumeVerification(account)) {
-        return false;
-      }
-    } else if (statusFilter !== "all" && account.status !== statusFilter) {
-      return false;
-    }
-
-    if (normalizedQuery === "") {
-      return true;
-    }
-
-    const emailMatch =
-      account.ownerEmail?.toLowerCase().includes(normalizedQuery) ?? false;
-
-    const idMatch = account.id.toLowerCase().includes(normalizedQuery);
-
-    const statusMatch = statusLabel(account.status)
-      .toLowerCase()
-      .includes(normalizedQuery);
-
-    const verificationMatch =
-      hasPendingHighVolumeVerification(account) &&
-      "verification requested".includes(normalizedQuery);
-
-    return emailMatch || idMatch || statusMatch || verificationMatch;
-  });
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-
-  if (page !== safePage) {
-    setPage(safePage);
+const cursorToParams = (cursor: PageCursor<BillingAccountId> | undefined) => {
+  if (cursor === undefined) {
+    return { after: undefined, before: undefined };
   }
 
-  const atFirstPage = safePage === 0;
-  const atLastPage = safePage >= totalPages - 1;
-  const pageStart = safePage * PAGE_SIZE;
-  const pageRows = filtered.slice(pageStart, pageStart + PAGE_SIZE);
-  const rangeStart = filtered.length === 0 ? 0 : pageStart + 1;
-  const rangeEnd = pageStart + pageRows.length;
+  return "after" in cursor
+    ? { after: cursor.after, before: undefined }
+    : { after: undefined, before: cursor.before };
+};
+
+const BillingAccountsToolbar = ({
+  onClearSearch,
+  onSearchChange,
+  onSearchSubmit,
+  onStatusChange,
+  search,
+  searchInputRef,
+  statusFilter,
+}: {
+  readonly onClearSearch: () => void;
+  readonly onSearchChange: (next: string) => void;
+  readonly onSearchSubmit: () => void;
+  readonly onStatusChange: (next: StatusFilter) => void;
+  readonly search: string;
+  readonly searchInputRef: RefObject<HTMLInputElement | null>;
+  readonly statusFilter: StatusFilter;
+}) => (
+  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+    <search className="min-w-0 flex-1">
+      <form
+        className="relative w-full"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSearchSubmit();
+        }}
+      >
+        <MagnifyingGlassIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+        />
+        <Input
+          aria-label="Search billing accounts"
+          className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+          maxLength={MAX_CONTACT_SEARCH_LENGTH}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Search by owner email or bac_ ID"
+          ref={searchInputRef}
+          type="search"
+          value={search}
+        />
+        {search === "" ? null : (
+          <button
+            aria-label="Clear billing account search"
+            className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            onClick={onClearSearch}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-3.5" />
+          </button>
+        )}
+      </form>
+    </search>
+    <div className="w-full shrink-0 sm:w-48">
+      <LabeledSelect
+        aria-label="Filter by status"
+        className="w-full"
+        items={STATUS_FILTER_ITEMS}
+        onValueChange={(next) => {
+          if (isStatusFilter(next)) {
+            onStatusChange(next);
+          }
+        }}
+        value={statusFilter}
+      >
+        {STATUS_FILTER_OPTIONS.map((option) => (
+          <LabeledSelect.Option key={option} value={option}>
+            {STATUS_FILTER_ITEMS[option]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    </div>
+  </div>
+);
+
+const BillingAccountsPagerFooter = ({
+  loading,
+  nextCursor,
+  onNavigate,
+  previousCursor,
+  shown,
+  start,
+  total,
+  totalCapped,
+}: {
+  readonly loading: boolean;
+  readonly nextCursor: BillingAccountId | null;
+  readonly onNavigate: (cursor: PageCursor<BillingAccountId>) => void;
+  readonly previousCursor: BillingAccountId | null;
+  readonly shown: number;
+  readonly start: number;
+  readonly total: number;
+  readonly totalCapped: boolean;
+}) => {
+  const pagerRef = useRef<HTMLDivElement>(null);
+  const pagerPressedRef = useRef(false);
+  const atFirstPage = previousCursor === null;
+  const atLastPage = nextCursor === null;
+  const hasMultiplePages = !atFirstPage || !atLastPage;
 
   // WARNING: reaching the first or last page disables the arrow just pressed, so move focus to the opposite enabled arrow before the browser drops it to document.body.
   useEffect(() => {
+    if (loading) {
+      return;
+    }
+
     const focused = document.activeElement;
 
     const lostFocus =
@@ -781,12 +855,189 @@ export const InstanceBillingAccountsSection = () => {
     }
 
     pagerPressedRef.current = false;
-  }, [atFirstPage, atLastPage]);
+  }, [atFirstPage, atLastPage, loading]);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
+      <span className="tabular-nums">
+        {formatBillingAccountsPagerSummary({
+          shown,
+          start,
+          total,
+          totalCapped,
+        })}
+      </span>
+      {hasMultiplePages ? (
+        <div className="flex items-center gap-1" ref={pagerRef}>
+          <Button
+            aria-label="Previous billing accounts page"
+            className="size-7 justify-center px-0"
+            disabled={atFirstPage || loading}
+            onClick={() => {
+              if (previousCursor === null || loading) {
+                return;
+              }
+
+              pagerPressedRef.current = true;
+              onNavigate({ before: previousCursor });
+            }}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            <CaretLeftIcon aria-hidden="true" className="size-3.5" />
+          </Button>
+          <Button
+            aria-label="Next billing accounts page"
+            className="size-7 justify-center px-0"
+            disabled={atLastPage || loading}
+            onClick={() => {
+              if (nextCursor === null || loading) {
+                return;
+              }
+
+              pagerPressedRef.current = true;
+              onNavigate({ after: nextCursor });
+            }}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            <CaretRightIcon aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+interface UnfilteredBillingSummary {
+  readonly total: number;
+  readonly totalCapped: boolean;
+}
+
+const shouldSyncUnfilteredSummary = (
+  isFiltered: boolean,
+  isPlaceholderData: boolean,
+  pageData: InstanceBillingAccountPage | undefined,
+  current: UnfilteredBillingSummary | null
+) => {
+  if (isFiltered || isPlaceholderData || pageData === undefined) {
+    return false;
+  }
+
+  const totalCapped = pageData.totalCapped === true;
+
+  return (
+    current === null ||
+    current.total !== pageData.total ||
+    current.totalCapped !== totalCapped
+  );
+};
+
+const shouldResetStaleBillingCursor = (
+  isFiltered: boolean,
+  isPlaceholderData: boolean,
+  cursor: PageCursor<BillingAccountId> | undefined,
+  pageData: InstanceBillingAccountPage | undefined
+) =>
+  !isFiltered &&
+  !isPlaceholderData &&
+  cursor !== undefined &&
+  pageData !== undefined &&
+  pageData.accounts.length === 0 &&
+  pageData.total > 0;
+
+/**
+ * Instance Settings → Billing accounts section (hosted installs only).
+ * Lists cursor-paginated hosted Billing Accounts with server-side search,
+ * status filtering, `>10M verified` toggles, and flush inline hairline beta
+ * editors (ADR 0008).
+ */
+export const InstanceBillingAccountsSection = () => {
+  const t = useT("settings");
+
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [cursor, setCursor] = useState<PageCursor<BillingAccountId>>();
+  const [expandedId, setExpandedId] = useState<BillingAccountId | null>(null);
+
+  const [unfilteredSummary, setUnfilteredSummary] =
+    useState<UnfilteredBillingSummary | null>(null);
+
+  const [endBetaTarget, setEndBetaTarget] =
+    useState<InstanceBillingAccount | null>(null);
+
+  const [revokeTarget, setRevokeTarget] =
+    useState<InstanceBillingAccount | null>(null);
+
+  useEffect(() => {
+    const normalized = normalizeBillingSearch(search);
+
+    if (normalized === appliedSearch) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setAppliedSearch(normalized);
+      setCursor(undefined);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [appliedSearch, search]);
+
+  const { after, before } = cursorToParams(cursor);
+
+  const accountsQuery = useInstanceBillingAccounts(true, {
+    after,
+    before,
+    q: appliedSearch,
+    status: statusFilter === "all" ? undefined : statusFilter,
+  });
+
+  const endBetaDialog = useDialog();
+  const revokeDialog = useDialog();
+  const endBetaTriggerRef = useRef<HTMLElement | null>(null);
+  const revokeTriggerRef = useRef<HTMLElement | null>(null);
+  const focusSearchWhenBelowRef = useRef<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const manageButtonRefs = useRef(new Map<string, HTMLButtonElement | null>());
+  const switchRefs = useRef(new Map<string, HTMLElement | null>());
+
+  const pageData = accountsQuery.data;
+  const pageRows = pageData?.accounts ?? [];
+  const total = pageData?.total ?? 0;
+  const totalCapped = pageData?.totalCapped === true;
+  const isFiltered = appliedSearch !== undefined || statusFilter !== "all";
+
+  if (
+    shouldSyncUnfilteredSummary(
+      isFiltered,
+      accountsQuery.isPlaceholderData,
+      pageData,
+      unfilteredSummary
+    ) &&
+    pageData !== undefined
+  ) {
+    setUnfilteredSummary({ total: pageData.total, totalCapped });
+  }
+
+  if (
+    shouldResetStaleBillingCursor(
+      isFiltered,
+      accountsQuery.isPlaceholderData,
+      cursor,
+      pageData
+    )
+  ) {
+    setCursor(undefined);
+  }
 
   useEffect(() => {
     if (
       focusSearchWhenBelowRef.current === null ||
-      filtered.length >= focusSearchWhenBelowRef.current
+      total >= focusSearchWhenBelowRef.current
     ) {
       return;
     }
@@ -799,7 +1050,7 @@ export const InstanceBillingAccountsSection = () => {
     ) {
       searchInputRef.current?.focus();
     }
-  }, [filtered.length]);
+  }, [total]);
 
   const closeEditor = (accountId: BillingAccountId, restoreFocus = true) => {
     setExpandedId((current) => (current === accountId ? null : current));
@@ -817,6 +1068,37 @@ export const InstanceBillingAccountsSection = () => {
     }
   };
 
+  const resetFilters = () => {
+    setSearch("");
+    setAppliedSearch(undefined);
+    setStatusFilter("all");
+    setCursor(undefined);
+    searchInputRef.current?.focus();
+  };
+
+  const toolbar = (
+    <BillingAccountsToolbar
+      onClearSearch={() => {
+        setSearch("");
+        setAppliedSearch(undefined);
+        setCursor(undefined);
+        searchInputRef.current?.focus();
+      }}
+      onSearchChange={setSearch}
+      onSearchSubmit={() => {
+        setAppliedSearch(normalizeBillingSearch(search));
+        setCursor(undefined);
+      }}
+      onStatusChange={(next) => {
+        setStatusFilter(next);
+        setCursor(undefined);
+      }}
+      search={search}
+      searchInputRef={searchInputRef}
+      statusFilter={statusFilter}
+    />
+  );
+
   const body = (() => {
     if (loadingFirstTime(accountsQuery)) {
       return (
@@ -827,11 +1109,8 @@ export const InstanceBillingAccountsSection = () => {
       );
     }
 
-    if (
-      failedWithoutRealData(accountsQuery) ||
-      accountsQuery.data === undefined
-    ) {
-      return (
+    if (failedWithoutRealData(accountsQuery) || pageData === undefined) {
+      const loadFailed = (
         <TableRegion label="Billing accounts">
           <LoadFailed
             onRetry={() => {
@@ -842,9 +1121,20 @@ export const InstanceBillingAccountsSection = () => {
           />
         </TableRegion>
       );
+
+      if (unfilteredSummary !== null) {
+        return (
+          <div className="flex flex-col gap-3">
+            {toolbar}
+            {loadFailed}
+          </div>
+        );
+      }
+
+      return loadFailed;
     }
 
-    if (accounts.length === 0) {
+    if (!isFiltered && !accountsQuery.isPlaceholderData && total === 0) {
       return (
         <TableRegion label="Billing accounts">
           <EmptyState
@@ -857,72 +1147,14 @@ export const InstanceBillingAccountsSection = () => {
 
     return (
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <search className="relative min-w-0 flex-1">
-            <MagnifyingGlassIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
-            />
-            <Input
-              aria-label="Search billing accounts"
-              className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(0);
-              }}
-              placeholder="Search by owner email or bac_ ID"
-              ref={searchInputRef}
-              type="search"
-              value={search}
-            />
-            {search === "" ? null : (
-              <button
-                aria-label="Clear billing account search"
-                className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                onClick={() => {
-                  setSearch("");
-                  setPage(0);
-                  searchInputRef.current?.focus();
-                }}
-                type="button"
-              >
-                <XIcon aria-hidden="true" className="size-3.5" />
-              </button>
-            )}
-          </search>
-          <div className="w-full shrink-0 sm:w-48">
-            <LabeledSelect
-              aria-label="Filter by status"
-              className="w-full"
-              items={STATUS_FILTER_ITEMS}
-              onValueChange={(next) => {
-                if (isStatusFilter(next)) {
-                  setStatusFilter(next);
-                  setPage(0);
-                }
-              }}
-              value={statusFilter}
-            >
-              {STATUS_FILTER_OPTIONS.map((option) => (
-                <LabeledSelect.Option key={option} value={option}>
-                  {STATUS_FILTER_ITEMS[option]}
-                </LabeledSelect.Option>
-              ))}
-            </LabeledSelect>
-          </div>
-        </div>
+        {toolbar}
 
-        {filtered.length === 0 ? (
+        {pageRows.length === 0 ? (
           <TableRegion bordered label="Billing accounts">
             <EmptyState
               actions={
                 <Button
-                  onClick={() => {
-                    setSearch("");
-                    setStatusFilter("all");
-                    setPage(0);
-                    searchInputRef.current?.focus();
-                  }}
+                  onClick={resetFilters}
                   type="button"
                   variant="secondary"
                 >
@@ -953,8 +1185,8 @@ export const InstanceBillingAccountsSection = () => {
                     onApproveStart={() => {
                       focusSearchWhenBelowRef.current =
                         statusFilter === "verification_requested" ||
-                        normalizedQuery !== ""
-                          ? filtered.length
+                        appliedSearch !== undefined
+                          ? total
                           : null;
                     }}
                     onCloseEditor={() => closeEditor(account.id, true)}
@@ -980,64 +1212,50 @@ export const InstanceBillingAccountsSection = () => {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
-              <span className="tabular-nums">
-                {formatCount(rangeStart)}–{formatCount(rangeEnd)} of{" "}
-                {formatCount(filtered.length)}{" "}
-                {filtered.length === 1 ? "billing account" : "billing accounts"}
-              </span>
-              {totalPages > 1 ? (
-                <div className="flex items-center gap-1" ref={pagerRef}>
-                  <Button
-                    aria-label="Previous billing accounts page"
-                    className="size-7 justify-center px-0"
-                    disabled={atFirstPage}
-                    onClick={() => {
-                      pagerPressedRef.current = true;
-                      setPage((current) => Math.max(0, current - 1));
-                    }}
-                    size="xs"
-                    type="button"
-                    variant="secondary"
-                  >
-                    <CaretLeftIcon aria-hidden="true" className="size-3.5" />
-                  </Button>
-                  <Button
-                    aria-label="Next billing accounts page"
-                    className="size-7 justify-center px-0"
-                    disabled={atLastPage}
-                    onClick={() => {
-                      pagerPressedRef.current = true;
-                      setPage((current) =>
-                        Math.min(totalPages - 1, current + 1)
-                      );
-                    }}
-                    size="xs"
-                    type="button"
-                    variant="secondary"
-                  >
-                    <CaretRightIcon aria-hidden="true" className="size-3.5" />
-                  </Button>
-                </div>
-              ) : null}
-            </div>
+            <BillingAccountsPagerFooter
+              loading={accountsQuery.isPlaceholderData}
+              nextCursor={pageData.next}
+              onNavigate={setCursor}
+              previousCursor={pageData.previous}
+              shown={pageRows.length}
+              start={pageData.start}
+              total={total}
+              totalCapped={totalCapped}
+            />
           </LayerCard>
         )}
       </div>
     );
   })();
 
+  const headerTotal =
+    unfilteredSummary ??
+    (pageData === undefined
+      ? null
+      : {
+          total: pageData.total,
+          totalCapped: pageData.totalCapped === true,
+        });
+
+  const revokeLeavesView =
+    statusFilter === "verification_requested" || appliedSearch !== undefined;
+
+  const endBetaLeavesView =
+    statusFilter === "beta" || appliedSearch !== undefined;
+
   return (
     <SettingsSection
       about={t("instanceBillingAccountsAbout")}
       title={
-        accountsQuery.data ? (
+        headerTotal === null ? (
+          t("instanceBillingAccountsTitle")
+        ) : (
           <>
             {t("instanceBillingAccountsTitle")}{" "}
-            <span className="mq-tone">{formatCount(accounts.length)}</span>
+            <span className="mq-tone">
+              {formatCappedCount(headerTotal.total, headerTotal.totalCapped)}
+            </span>
           </>
-        ) : (
-          t("instanceBillingAccountsTitle")
         )
       }
     >
@@ -1047,7 +1265,7 @@ export const InstanceBillingAccountsSection = () => {
         finalFocus={revokeTriggerRef}
         key={revokeDialog.key}
         onCompleted={() => {
-          if (statusFilter === "verification_requested") {
+          if (revokeLeavesView) {
             revokeTriggerRef.current = searchInputRef.current;
           }
         }}
@@ -1064,11 +1282,10 @@ export const InstanceBillingAccountsSection = () => {
         key={endBetaDialog.key}
         onCompleted={() => {
           if (endBetaTarget !== null) {
-            endBetaTriggerRef.current =
-              statusFilter === "beta"
-                ? searchInputRef.current
-                : (manageButtonRefs.current.get(endBetaTarget.id) ?? null);
-            closeEditor(endBetaTarget.id, statusFilter !== "beta");
+            endBetaTriggerRef.current = endBetaLeavesView
+              ? searchInputRef.current
+              : (manageButtonRefs.current.get(endBetaTarget.id) ?? null);
+            closeEditor(endBetaTarget.id, !endBetaLeavesView);
           }
         }}
         onExited={() => {

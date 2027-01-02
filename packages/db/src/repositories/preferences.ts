@@ -11,7 +11,7 @@ import {
   SnoozePresetDaySchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -167,7 +167,9 @@ export const PreferencesLive = Layer.effect(
               ) as lists
             from contacts c
             join organizations o on o.id = c.organization_id
-            where c.organization_id = ${organization} and c.id = ${contactId}
+            where c.organization_id = ${organization}
+              and c.id = ${contactId}
+              and o.deleting_at is null
           `);
 
           const [row] = rows;
@@ -442,6 +444,21 @@ export const PreferencesLive = Layer.effect(
 
           return yield* db.transaction(() =>
             Effect.gen(function* unsubscribeInsideTransaction() {
+              const [organizationRow] = yield* db
+                .select({ id: organizations.id })
+                .from(organizations)
+                .where(
+                  and(
+                    eq(organizations.id, organization),
+                    isNull(organizations.deletingAt)
+                  )
+                )
+                .limit(1);
+
+              if (organizationRow === undefined) {
+                return "notFound" as const;
+              }
+
               // WARNING: lock the Contact row first to preserve contacts -> subscriptions lock order and verify existence without a redundant pre-read.
               const [contact] = yield* db
                 .select({ id: contacts.id })
@@ -510,18 +527,20 @@ export const PreferencesLive = Layer.effect(
 
           return yield* db.transaction(() =>
             Effect.gen(function* saveTrackingInsideTx() {
-              if (allowed) {
-                const [organizationRow] = yield* db
-                  .select({ suspendedAt: organizations.suspendedAt })
-                  .from(organizations)
-                  .where(eq(organizations.id, organization));
+              const [organizationRow] = yield* db
+                .select({
+                  deletingAt: organizations.deletingAt,
+                  suspendedAt: organizations.suspendedAt,
+                })
+                .from(organizations)
+                .where(eq(organizations.id, organization));
 
-                if (
-                  organizationRow === undefined ||
-                  organizationRow.suspendedAt !== null
-                ) {
-                  return false;
-                }
+              if (
+                organizationRow === undefined ||
+                organizationRow.deletingAt !== null ||
+                (allowed && organizationRow.suspendedAt !== null)
+              ) {
+                return false;
               }
 
               const [contact] = yield* db
@@ -601,6 +620,7 @@ export const PreferencesLive = Layer.effect(
                 ) as allowed
                 from organizations
                 where id = ${organization}
+                  and deleting_at is null
               `);
 
               const [orgRow] = orgRows;

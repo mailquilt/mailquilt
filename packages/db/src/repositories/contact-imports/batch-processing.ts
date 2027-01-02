@@ -2330,7 +2330,9 @@ export const makeBatchProcessingMethods = ({
               and(
                 eq(contactImports.organizationId, organization),
                 eq(contactImports.id, id),
-                isNotNull(contactImports.stagedAt)
+                isNotNull(contactImports.stagedAt),
+                isNull(organizations.deletingAt),
+                isNull(organizations.suspendedAt)
               )
             )
             .pipe(Effect.orDie);

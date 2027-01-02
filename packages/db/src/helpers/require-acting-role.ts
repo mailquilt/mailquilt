@@ -5,7 +5,7 @@ import {
   OrganizationNotFound,
   RoleSchema,
 } from "@repo/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Effect, Schema } from "effect";
 
@@ -41,7 +41,12 @@ export const requireActingRole = (
         requireTwoFactor: organizations.requireTwoFactor,
       })
       .from(organizations)
-      .where(eq(organizations.id, organizationId))
+      .where(
+        and(
+          eq(organizations.id, organizationId),
+          isNull(organizations.deletingAt)
+        )
+      )
       .for(lockMode)
       .pipe(Effect.orDie);
 

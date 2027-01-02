@@ -309,7 +309,7 @@ const makeSecurityHarness = (options: SecurityHarnessOptions = {}) =>
       forCurrentOrganization: () => Effect.succeed(Option.none()),
       isCurrentOrganizationReadOnly: Effect.succeed(false),
       isOrganizationReadOnly: () => Effect.succeed(false),
-      listAll: () => Effect.succeed([]),
+      listAll: () => unused,
       organizationsHealthForCurrentBillingAccount: () =>
         Effect.succeed(Option.none()),
       planStatusForOrganization: () => Effect.succeed(Option.none()),

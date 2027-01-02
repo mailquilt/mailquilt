@@ -1830,9 +1830,13 @@ export {
   BillingCheckoutSession,
   BillingPortalSession,
   InstanceBillingAccount,
+  InstanceBillingAccountPage,
+  InstanceBillingAccountStatusFilterSchema,
   OrganizationBilling,
   OrganizationBillingUsage,
 } from "./billing/billing-account.ts";
+
+export type { InstanceBillingAccountStatusFilter } from "./billing/billing-account.ts";
 
 export {
   BillingAccountOrganizationsHealth,

@@ -104,10 +104,14 @@ export class SunsetPolicies extends Context.Service<
       | TagNotFound,
       CurrentOrganization
     >;
-    /** Lists non-suspended Organization IDs with an enabled Sunset Policy. */
-    readonly listEnabledOrganizationIds: () => Effect.Effect<
-      readonly OrganizationId[]
-    >;
+    /**
+     * Lists non-suspended, writable Organization IDs with an enabled Sunset
+     * Policy in ascending `organization_id` order, supporting keyset paging.
+     */
+    readonly listEnabledOrganizationIds: (options?: {
+      readonly after?: OrganizationId;
+      readonly limit?: number;
+    }) => Effect.Effect<readonly OrganizationId[]>;
     /**
      * Evaluates and applies the enabled Sunset Policy for one Organization in
      * bounded ascending `contact_id` batches with per-Organization overlap
@@ -413,29 +417,104 @@ export const runSunsetPolicyForOrganization = (
     });
   });
 
+const SUNSET_DISPATCH_PAGE_SIZE = 100;
+
+const collectEnabledSunsetOrganizationIds = (
+  policies: SunsetPolicies["Service"]
+) =>
+  Effect.gen(function* pageEnabledSunsetOrgs() {
+    const all: OrganizationId[] = [];
+    const seen = new Set<OrganizationId>();
+    let after: OrganizationId | undefined;
+
+    for (;;) {
+      const page = yield* policies.listEnabledOrganizationIds(
+        after === undefined
+          ? { limit: SUNSET_DISPATCH_PAGE_SIZE }
+          : { after, limit: SUNSET_DISPATCH_PAGE_SIZE }
+      );
+
+      if (page.length === 0) {
+        break;
+      }
+
+      let added = 0;
+
+      for (const organizationId of page) {
+        if (!seen.has(organizationId)) {
+          seen.add(organizationId);
+          all.push(organizationId);
+          added += 1;
+        }
+      }
+
+      if (added === 0 || page.length < SUNSET_DISPATCH_PAGE_SIZE) {
+        break;
+      }
+
+      after = page.at(-1);
+    }
+
+    return all;
+  });
+
 /**
- * Lightweight daily scheduler coordinator: lists enabled Organizations and fans
- * out one `RunSunsetPolicyForOrganization` job per Organization onto the
- * concurrent `run-sunset-policy-org` queue. Any listing or enqueue failure
- * propagates cleanly so `pg-boss` retries the scheduler tick.
+ * Lightweight daily scheduler coordinator: lists enabled Organizations in
+ * bounded keyset pages and fans out one `RunSunsetPolicyForOrganization` job
+ * per Organization onto the concurrent `run-sunset-policy-org` queue. Any
+ * listing or enqueue failure propagates cleanly so `pg-boss` retries the
+ * scheduler tick.
  */
 export const dispatchDueSunsetPolicies = Effect.gen(
   function* fanOutDueSunsetPolicies() {
     const policies = yield* SunsetPolicies;
     const queue = yield* Queue;
-    const organizationIds = yield* policies.listEnabledOrganizationIds();
+    const seen = new Set<OrganizationId>();
+    let after: OrganizationId | undefined;
+    let organizationsDispatched = 0;
 
-    if (organizationIds.length > 0) {
+    for (;;) {
+      const page = yield* policies.listEnabledOrganizationIds(
+        after === undefined
+          ? { limit: SUNSET_DISPATCH_PAGE_SIZE }
+          : { after, limit: SUNSET_DISPATCH_PAGE_SIZE }
+      );
+
+      if (page.length === 0) {
+        break;
+      }
+
+      const fresh: OrganizationId[] = [];
+
+      for (const organizationId of page) {
+        if (!seen.has(organizationId)) {
+          seen.add(organizationId);
+          fresh.push(organizationId);
+        }
+      }
+
+      if (fresh.length === 0) {
+        break;
+      }
+
       yield* queue.enqueue(
-        organizationIds.map(
+        fresh.map(
           (organizationId) =>
             new RunSunsetPolicyForOrganization({ organizationId })
         )
       );
+
+      organizationsDispatched += fresh.length;
+
+      if (page.length < SUNSET_DISPATCH_PAGE_SIZE) {
+        break;
+      }
+
+      after = page.at(-1);
     }
 
     return {
-      organizationsDispatched: organizationIds.length,
+      organizationsDispatched,
     };
   }
 );
@@ -448,7 +527,9 @@ export const dispatchDueSunsetPolicies = Effect.gen(
 export const runDueSunsetPolicies = Effect.gen(
   function* executeAllEnabledSunsetPolicies() {
     const policies = yield* SunsetPolicies;
-    const organizationIds = yield* policies.listEnabledOrganizationIds();
+
+    const organizationIds =
+      yield* collectEnabledSunsetOrganizationIds(policies);
 
     let runsExecuted = 0;
     let totalWarned = 0;

@@ -532,22 +532,86 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             yield* installBatchRecorder(trackedTables);
           }).pipe(Effect.provide(pg));
 
+          let enqueuedInsideTx = false;
+
           const removed = yield* Effect.gen(function* runRemove() {
             const organizations = yield* Organizations;
+            const { removeAndEnqueue } = organizations;
 
-            return yield* organizations.remove;
+            assert.isDefined(removeAndEnqueue);
+
+            return yield* removeAndEnqueue(
+              Effect.sync(() => {
+                enqueuedInsideTx = true;
+              })
+            );
           }).pipe(
             asMemberOf(ORG_ID, "owner"),
             asSignedIn(),
             Effect.provide(repos)
           );
 
+          assert.isTrue(enqueuedInsideTx);
           assert.strictEqual(removed.organizationName, "Acme Corp");
           assert.deepStrictEqual(removed.ownerEmails, [
             "owner@example.com",
             "co-owner@example.com",
           ]);
-          assert.deepStrictEqual(removed.imageKeys.toSorted(), [
+          assert.deepStrictEqual(removed.imageKeys, []);
+
+          const visibilityAfterTombstone = yield* Effect.gen(
+            function* checkTombstoneVisibility() {
+              const organizations = yield* Organizations;
+
+              const [listed, role, access, tombstonedIds] = yield* Effect.all([
+                organizations.listFor(OWNER_ID),
+                organizations.roleOf(OWNER_ID, ORG_ID),
+                organizations.accessOf === undefined
+                  ? Effect.succeed(Option.none())
+                  : organizations.accessOf(OWNER_ID, ORG_ID, {
+                      checkBillingReadOnly: true,
+                    }),
+                organizations.listTombstonedOrganizationIds === undefined
+                  ? Effect.succeed([])
+                  : organizations.listTombstonedOrganizationIds({ limit: 10 }),
+              ]);
+
+              return { access, listed, role, tombstonedIds };
+            }
+          ).pipe(Effect.provide(repos));
+
+          assert.deepStrictEqual(
+            visibilityAfterTombstone.listed.map((org) => org.id),
+            [OTHER_ORG_ID]
+          );
+          assert.isTrue(Option.isNone(visibilityAfterTombstone.role));
+          assert.isTrue(Option.isNone(visibilityAfterTombstone.access));
+          assert.deepStrictEqual(visibilityAfterTombstone.tombstonedIds, [
+            ORG_ID,
+          ]);
+
+          const purged = yield* Effect.gen(function* drainTombstonedOrg() {
+            const organizations = yield* Organizations;
+            const purgeBatch = organizations.purgeTombstonedBatch;
+
+            assert.isDefined(purgeBatch);
+
+            const collectedKeys: string[] = [];
+            let passes = 0;
+
+            for (;;) {
+              passes += 1;
+              const slice = yield* purgeBatch(ORG_ID, { maxChunks: 4 });
+              collectedKeys.push(...slice.imageKeys);
+
+              if (slice.done) {
+                return { imageKeys: collectedKeys, passes };
+              }
+            }
+          }).pipe(Effect.provide(repos));
+
+          assert.isAbove(purged.passes, 1);
+          assert.deepStrictEqual(purged.imageKeys.toSorted(), [
             `organizations/${ORG_ID}/images/img_acme_1`,
             `organizations/${ORG_ID}/images/img_acme_2`,
           ]);
@@ -992,6 +1056,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             return yield* sql<{
               readonly organizations: number;
+              readonly active_organizations: number;
               readonly contacts: number;
               readonly campaign_recipients: number;
               readonly delivery_events: number;
@@ -1000,6 +1065,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             }>`
               select
                 (select count(*)::int from organizations where id = ${ORG_ID}) as organizations,
+                (select count(*)::int from organizations where id = ${ORG_ID} and deleting_at is null) as active_organizations,
                 (select count(*)::int from contacts where organization_id = ${ORG_ID}) as contacts,
                 (select count(*)::int from campaign_recipients where organization_id = ${ORG_ID}) as campaign_recipients,
                 (select count(*)::int from delivery_events where organization_id = ${ORG_ID}) as delivery_events,
@@ -1009,6 +1075,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           }).pipe(Effect.provide(observerConn));
 
           assert.deepStrictEqual(intactCounts, {
+            active_organizations: 1,
             campaign_recipients: 5,
             contact_import_rows: 5,
             contacts: 5,

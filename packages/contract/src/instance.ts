@@ -1,6 +1,10 @@
 import {
+  BillingAccountIdSchema,
+  ContactSearch,
   EmailAddress,
   InstanceBillingAccount,
+  InstanceBillingAccountPage,
+  InstanceBillingAccountStatusFilterSchema,
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
@@ -42,7 +46,18 @@ import {
   SystemMailerFromEnvironmentError,
   TelemetryDisabledByEnvironmentError,
 } from "./errors.ts";
-import { billingAccountParams, organizationParams } from "./params.ts";
+import {
+  billingAccountParams,
+  organizationParams,
+  singleCursorFilter,
+} from "./params.ts";
+
+const InstanceBillingAccountsQuery = Schema.Struct({
+  after: Schema.optionalKey(BillingAccountIdSchema),
+  before: Schema.optionalKey(BillingAccountIdSchema),
+  q: Schema.optionalKey(ContactSearch),
+  status: Schema.optionalKey(InstanceBillingAccountStatusFilterSchema),
+}).check(singleCursorFilter);
 
 const SmtpSystemMailerChanges = Schema.Struct({
   provider: Schema.optionalKey(Schema.Literal("smtp")),
@@ -250,7 +265,8 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         InstanceAdminRequiredError,
         RateLimitedError,
       ],
-      success: Schema.Array(InstanceBillingAccount),
+      query: InstanceBillingAccountsQuery,
+      success: InstanceBillingAccountPage,
     })
   )
   .add(

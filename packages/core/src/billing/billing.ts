@@ -7,6 +7,8 @@ import type {
   BillingInterval,
   BillingStatus,
   InstanceBillingAccount,
+  InstanceBillingAccountPage,
+  InstanceBillingAccountStatusFilter,
   OnboardingGoal,
   Organization,
   OrganizationBillingUsage,
@@ -57,6 +59,8 @@ import { SignupPageCache } from "../lists/signup-page-cache.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
+import { PurgeOrganization } from "../organizations/purge-organization-job.ts";
+import { Queue } from "../queue/queue.ts";
 import { consumeRateLimit } from "../security/rate-limiter.ts";
 import { InvalidBillingWebhookPayload } from "./billing-errors.ts";
 import type { BillingWebhookEvent } from "./billing-provider.ts";
@@ -197,6 +201,14 @@ export type HighVolumeVerificationTransition =
 export interface SetHighVolumeVerifiedResult {
   readonly account: InstanceBillingAccount;
   readonly transition: HighVolumeVerificationTransition;
+}
+
+/** Cursor and filter options for listing hosted Billing Accounts (ADR 0008). */
+export interface InstanceBillingAccountFilter {
+  readonly after?: BillingAccountId | undefined;
+  readonly before?: BillingAccountId | undefined;
+  readonly q?: string | undefined;
+  readonly status?: InstanceBillingAccountStatusFilter | undefined;
 }
 
 /** Port: hosted Billing Accounts, send-volume metering, and webhook replay deduplication (ADR 0028). */
@@ -375,10 +387,11 @@ export class BillingAccounts extends Context.Service<
       event: BillingWebhookEvent,
       now: DateTime.Utc
     ) => Effect.Effect<AppliedBillingWebhookResult>;
-    /** Lists every hosted Billing Account with current-period usage, newest first, for instance-admin oversight. */
+    /** Lists one cursor-paginated page of hosted Billing Accounts with current-period usage, newest first by ID (ADR 0008). */
     readonly listAll: (
-      now: DateTime.Utc
-    ) => Effect.Effect<readonly InstanceBillingAccount[], never, InstanceAdmin>;
+      now: DateTime.Utc,
+      filter?: InstanceBillingAccountFilter
+    ) => Effect.Effect<InstanceBillingAccountPage, never, InstanceAdmin>;
     /** Instance-admin control to enable or disable comped `beta` status and its optional send limit. */
     readonly setBeta: (
       billingAccountId: BillingAccountId,
@@ -419,12 +432,14 @@ export class BillingAccounts extends Context.Service<
       now: DateTime.Utc
     ) => Effect.Effect<readonly DueReadOnlyReminder[]>;
     /**
-     * Permanently deletes every Organization whose Billing Account is in
-     * `read_only` with `delete_after <= now`, returning removed S3 image keys
-     * for post-commit object cleanup.
+     * Tombstones Organizations whose Billing Account is in `read_only` with
+     * `delete_after <= now`, optionally running `enqueuePurge` inside each
+     * tombstone transaction so asynchronous row reclamation is committed
+     * atomically (ADR 0050).
      */
     readonly purgeExpiredOrganizations: (
-      now: DateTime.Utc
+      now: DateTime.Utc,
+      enqueuePurge?: (organizationId: OrganizationId) => Effect.Effect<void>
     ) => Effect.Effect<readonly PurgedBillingOrganization[]>;
     /** Drains any buffered `billing_usage_periods` deltas to Postgres. No-op when unbatched. */
     readonly flushUsage?: Effect.Effect<void>;
@@ -1406,15 +1421,14 @@ export const receiveBillingWebhook = (
     return applied.status;
   });
 
-/** Lists every hosted Billing Account with current-period usage, for instance-admin oversight. */
-export const listAllBillingAccounts = Effect.gen(
-  function* listInstanceBillingAccounts() {
+/** Lists one cursor-paginated page of hosted Billing Accounts with current-period usage, for instance-admin oversight (ADR 0008). */
+export const listAllBillingAccounts = (filter?: InstanceBillingAccountFilter) =>
+  Effect.gen(function* listInstanceBillingAccounts() {
     const billingAccounts = yield* BillingAccounts;
     const now = yield* DateTime.now;
 
-    return yield* billingAccounts.listAll(now);
-  }
-);
+    return yield* billingAccounts.listAll(now, filter);
+  });
 
 /** Sets or clears comped `beta` status and optional monthly send cap on a Billing Account. */
 export const setBillingAccountBeta = (
@@ -1533,7 +1547,37 @@ export const maintainBillingLifecycle = Effect.gen(
       }
     }
 
-    const purged = yield* billingAccounts.purgeExpiredOrganizations(now);
+    const queue = yield* Effect.serviceOption(Queue);
+
+    const enqueuePurge = Option.isSome(queue)
+      ? (organizationId: OrganizationId) =>
+          queue.value.enqueue([new PurgeOrganization({ organizationId })])
+      : undefined;
+
+    const purged: PurgedBillingOrganization[] = [];
+    const seenPurgedOrgIds = new Set<OrganizationId>();
+    const expiredPurgeBatchLimit = 100;
+
+    for (;;) {
+      const batch = yield* billingAccounts.purgeExpiredOrganizations(
+        now,
+        enqueuePurge
+      );
+
+      let added = 0;
+
+      for (const item of batch) {
+        if (!seenPurgedOrgIds.has(item.organizationId)) {
+          seenPurgedOrgIds.add(item.organizationId);
+          purged.push(item);
+          added += 1;
+        }
+      }
+
+      if (batch.length < expiredPurgeBatchLimit || added === 0) {
+        break;
+      }
+    }
 
     const trackingDomainCache =
       yield* Effect.serviceOption(TrackingDomainCache);

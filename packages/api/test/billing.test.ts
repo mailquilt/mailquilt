@@ -574,9 +574,9 @@ layer(
         assert.strictEqual(signInResponse.status, 200);
 
         const admin = yield* adminClient;
-        const allBeforeOrg = yield* admin.instance.listBillingAccounts();
+        const page = yield* admin.instance.listBillingAccounts({ query: {} });
 
-        const createdAtSignup = allBeforeOrg.find(
+        const createdAtSignup = page.accounts.find(
           (account) => account.ownerEmail?.toLowerCase() === ownerEmail
         );
 
@@ -879,7 +879,7 @@ layer(
         assert.strictEqual(revokedEmails.length, 1);
 
         const nonAdminErr = yield* owner.instance
-          .listBillingAccounts()
+          .listBillingAccounts({ query: {} })
           .pipe(Effect.flip);
 
         assert.strictEqual(nonAdminErr._tag, "InstanceAdminRequired");
@@ -1116,11 +1116,9 @@ layer(
         const deleteRun = yield* maintainBillingLifecycle;
         assert.strictEqual(deleteRun.purgedOrganizations, 1);
 
-        const orgAfterPurge = yield* owner.organizations
-          .get({ params })
-          .pipe(Effect.flip);
-
-        assert.strictEqual(orgAfterPurge._tag, "OrganizationNotFound");
+        const orgErr = yield* Effect.flip(owner.organizations.get({ params }));
+        assert.strictEqual(orgErr._tag, "OrganizationNotFound");
+        yield* worker.deliverAll;
         assert.isFalse((yield* storage.keys).includes(storedKey));
       }).pipe(Effect.provide(TestClock.layer()))
   );

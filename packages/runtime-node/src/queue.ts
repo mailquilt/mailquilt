@@ -50,6 +50,7 @@ import {
   dispatchDueSesHealthPolls,
   dispatchDueSmtpBouncePolls,
   dispatchDueSunsetPolicies,
+  dispatchTombstonedOrganizationPurges,
   handleQueueMessage,
   ImageCache,
   maintainBillingLifecycle,
@@ -169,6 +170,8 @@ export const RUN_SUNSET_POLICIES_QUEUE = "run-sunset-policies";
 
 export const RUN_SUNSET_POLICY_ORG_QUEUE = "run-sunset-policy-org";
 
+export const PURGE_ORGANIZATION_QUEUE = "purge-organization";
+
 export const TRANSACTIONAL_QUEUE_CONCURRENCY = 8;
 
 export const AUTOMATION_QUEUE_CONCURRENCY = 8;
@@ -232,6 +235,10 @@ export const RUN_SUNSET_POLICIES_QUEUE_CONCURRENCY = 1;
 export const RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY = 4;
 
 export const RUN_SUNSET_POLICY_ORG_QUEUE_GROUP_CONCURRENCY = 1;
+
+export const PURGE_ORGANIZATION_QUEUE_CONCURRENCY = 2;
+
+export const PURGE_ORGANIZATION_QUEUE_GROUP_CONCURRENCY = 1;
 
 const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/u;
 
@@ -335,6 +342,17 @@ export const RUN_SUNSET_POLICIES_QUEUE_OPTIONS = {
 };
 
 export const RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
+  expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  policy: "stately" as const,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const PURGE_ORGANIZATION_QUEUE_OPTIONS = {
   deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   expireInSeconds: MAINTENANCE_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
@@ -634,6 +652,10 @@ const MIGRATION_POOL_MAX = 2;
 const BAM_DRAIN_POLL_INTERVAL_MS = 100;
 
 const SQL_CLOSE_TIMEOUT_SECONDS = 5;
+
+const SQL_CONNECTION_TIMEOUT_SECONDS = 10;
+
+const SQL_IDLE_TIMEOUT_SECONDS = 60;
 
 const parseQueueInteger = (options: {
   readonly defaultValue: number;
@@ -1029,6 +1051,9 @@ const toUpdateQueueOptions = (
     | (typeof RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS & {
         readonly notify: boolean;
       })
+    | (typeof PURGE_ORGANIZATION_QUEUE_OPTIONS & {
+        readonly notify: boolean;
+      })
 ) => {
   if (!("policy" in options)) {
     return options;
@@ -1162,6 +1187,10 @@ export const acquireBoss = <T extends BossLifecycle>(
           RUN_SUNSET_POLICY_ORG_QUEUE,
           { ...RUN_SUNSET_POLICY_ORG_QUEUE_OPTIONS, notify: listenNotify },
         ],
+        [
+          PURGE_ORGANIZATION_QUEUE,
+          { ...PURGE_ORGANIZATION_QUEUE_OPTIONS, notify: listenNotify },
+        ],
       ] as const,
       ([name, queueOptions]) => {
         const createQueue = Effect.promise(() =>
@@ -1191,6 +1220,8 @@ const createBossSqlOptions = (options: {
   readonly url: Redacted.Redacted<string>;
 }) => ({
   connection: { application_name: "mailquilt-queue" },
+  connectionTimeout: SQL_CONNECTION_TIMEOUT_SECONDS,
+  idleTimeout: SQL_IDLE_TIMEOUT_SECONDS,
   max: options.poolMax,
   prepare: Option.isSome(options.directUrl) ? true : options.prepare,
   url: Redacted.value(
@@ -1452,6 +1483,10 @@ const queueFor = (
     return Effect.succeed(RUN_SUNSET_POLICY_ORG_QUEUE);
   }
 
+  if (message._tag === "PurgeOrganization") {
+    return Effect.succeed(PURGE_ORGANIZATION_QUEUE);
+  }
+
   if (
     message._tag === "SendCampaignBatch" ||
     message._tag === "PrepareCampaignSnapshot"
@@ -1543,7 +1578,10 @@ export const PgBossQueueLive = Layer.effectContext(
                 payload.singletonKey = message.providerConnectionId;
               }
 
-              if (message._tag === "RunSunsetPolicyForOrganization") {
+              if (
+                message._tag === "RunSunsetPolicyForOrganization" ||
+                message._tag === "PurgeOrganization"
+              ) {
                 payload.singletonKey = message.organizationId;
               }
 
@@ -1598,6 +1636,7 @@ export const PgBossQueueLive = Layer.effectContext(
           POLL_SES_HEALTH_QUEUE,
           POLL_SMTP_BOUNCES_QUEUE,
           RUN_SUNSET_POLICY_ORG_QUEUE,
+          PURGE_ORGANIZATION_QUEUE,
         ] as const;
 
         for (const queueName of queuesToInsert) {
@@ -1956,6 +1995,8 @@ export const reindexPgBossIndexes = (options: {
         () =>
           new SQL({
             connection: { application_name: "mailquilt-queue-reindex" },
+            connectionTimeout: SQL_CONNECTION_TIMEOUT_SECONDS,
+            idleTimeout: SQL_IDLE_TIMEOUT_SECONDS,
             max: 1,
             prepare: options.prepare ?? true,
             url: options.url,
@@ -2233,6 +2274,12 @@ export const runMaintenanceJob = (jobId: string) =>
       maintainBillingLifecycle
     );
 
+    const tombstonedOrganizationPurgesFailure = yield* runMaintenanceTask(
+      "dispatchTombstonedOrganizationPurges",
+      jobId,
+      dispatchTombstonedOrganizationPurges
+    );
+
     const onboardingLifecycleFailure = yield* runMaintenanceTask(
       "maintainOnboardingLifecycleEmails",
       jobId,
@@ -2303,6 +2350,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(billingLifecycleFailure)) {
       return yield* Effect.failCause(billingLifecycleFailure.value);
+    }
+
+    if (Option.isSome(tombstonedOrganizationPurgesFailure)) {
+      return yield* Effect.failCause(tombstonedOrganizationPurgesFailure.value);
     }
 
     if (Option.isSome(onboardingLifecycleFailure)) {
@@ -2657,6 +2708,15 @@ export const makeQueueWorkersLive = (options?: {
         localGroupConcurrency: Math.min(
           RUN_SUNSET_POLICY_ORG_QUEUE_GROUP_CONCURRENCY,
           RUN_SUNSET_POLICY_ORG_QUEUE_CONCURRENCY
+        ),
+        pollingIntervalSeconds: backgroundPollingIntervalSeconds,
+      });
+      yield* registerMessageWorker(PURGE_ORGANIZATION_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: PURGE_ORGANIZATION_QUEUE_CONCURRENCY,
+        localGroupConcurrency: Math.min(
+          PURGE_ORGANIZATION_QUEUE_GROUP_CONCURRENCY,
+          PURGE_ORGANIZATION_QUEUE_CONCURRENCY
         ),
         pollingIntervalSeconds: backgroundPollingIntervalSeconds,
       });

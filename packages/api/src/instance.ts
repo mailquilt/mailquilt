@@ -210,8 +210,8 @@ export const InstanceHandlers = HttpApiBuilder.group(
           signedIn
         )
       )
-      .handle("listBillingAccounts", () =>
-        listAllBillingAccounts.pipe(asInstanceAdmin, signedIn)
+      .handle("listBillingAccounts", ({ query }) =>
+        listAllBillingAccounts(query).pipe(asInstanceAdmin, signedIn)
       )
       .handle("setBillingAccountBeta", ({ params, payload }) =>
         setBillingAccountBeta(params.billingAccountId, payload).pipe(

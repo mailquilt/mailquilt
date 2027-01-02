@@ -26,12 +26,17 @@ import { DeploymentMode } from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { Telemetry } from "../observability/telemetry-port.ts";
 import type { TelemetryCaptureInput } from "../observability/telemetry-port.ts";
+import { Queue } from "../queue/queue.ts";
+import type { QueueMessage } from "../queue/queue.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import {
   createOrganization,
   deleteOrganization,
+  dispatchTombstonedOrganizationPurges,
   Organizations,
+  purgeTombstonedOrganization,
 } from "./organizations.ts";
+import { PurgeOrganization } from "./purge-organization-job.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const USER_ID = UserIdSchema.make("usr_1");
@@ -239,6 +244,123 @@ describe("deleteOrganization ordering and atomic image key cleanup", () => {
         );
 
         assert.lengthOf(warnings, 2);
+      })
+  );
+
+  it.effect(
+    "enqueues PurgeOrganization via removeAndEnqueue and re-enqueues unfinished purge slices",
+    () =>
+      Effect.gen(function* testAsyncPurgeLifecycle() {
+        const now = yield* DateTime.now;
+        const enqueued: QueueMessage[] = [];
+        const deletedKeys: string[] = [];
+        let sliceCall = 0;
+
+        const orgB = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02r"
+        );
+
+        const ports = Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(CurrentUser, {
+            email: "owner@example.com",
+            id: USER_ID,
+            ipAddress: Option.none(),
+            signedInAt: now,
+          }),
+          Layer.succeed(Queue, {
+            enqueue: (messages) =>
+              Effect.sync(() => {
+                enqueued.push(...messages);
+              }),
+          }),
+          Layer.mock(Organizations, {
+            listTombstonedOrganizationIds: (options) =>
+              Effect.succeed(
+                options?.after === undefined ? [ORG_ID, orgB] : []
+              ),
+            purgeTombstonedBatch: (organizationId) =>
+              Effect.sync(() => {
+                sliceCall += 1;
+
+                return sliceCall === 1
+                  ? {
+                      done: false,
+                      imageKeys: [
+                        `organizations/${organizationId}/images/img_1`,
+                      ],
+                    }
+                  : {
+                      done: true,
+                      imageKeys: [
+                        `organizations/${organizationId}/images/img_2`,
+                      ],
+                    };
+              }),
+            removeAndEnqueue: (enqueuePurge) =>
+              enqueuePurge.pipe(
+                Effect.as({
+                  imageKeys: [],
+                  organizationName: "Acme",
+                  ownerEmails: ["owner@example.com"],
+                })
+              ),
+          }),
+          Layer.succeed(SystemMailer, {
+            send: () => Effect.void,
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: (key) =>
+              Effect.sync(() => {
+                deletedKeys.push(key);
+              }),
+            get: () => Effect.die("unused"),
+            put: () => Effect.die("unused"),
+          })
+        );
+
+        yield* deleteOrganization.pipe(Effect.provide(ports));
+        assert.deepStrictEqual(enqueued, [
+          new PurgeOrganization({ organizationId: ORG_ID }),
+        ]);
+
+        const firstSlice = yield* purgeTombstonedOrganization(ORG_ID).pipe(
+          Effect.provide(ports)
+        );
+
+        assert.deepStrictEqual(firstSlice, {
+          done: false,
+          imageKeysDeleted: 1,
+        });
+        assert.deepStrictEqual(enqueued, [
+          new PurgeOrganization({ organizationId: ORG_ID }),
+          new PurgeOrganization({ organizationId: ORG_ID }),
+        ]);
+
+        const secondSlice = yield* purgeTombstonedOrganization(ORG_ID).pipe(
+          Effect.provide(ports)
+        );
+
+        assert.deepStrictEqual(secondSlice, {
+          done: true,
+          imageKeysDeleted: 1,
+        });
+        assert.strictEqual(enqueued.length, 2);
+        assert.deepStrictEqual(deletedKeys, [
+          `organizations/${ORG_ID}/images/img_1`,
+          `organizations/${ORG_ID}/images/img_2`,
+        ]);
+
+        const swept = yield* dispatchTombstonedOrganizationPurges.pipe(
+          Effect.provide(ports)
+        );
+
+        assert.deepStrictEqual(swept, { organizationsDispatched: 2 });
+        assert.deepStrictEqual(enqueued.slice(2), [
+          new PurgeOrganization({ organizationId: ORG_ID }),
+          new PurgeOrganization({ organizationId: orgB }),
+        ]);
       })
   );
 });

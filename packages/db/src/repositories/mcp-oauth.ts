@@ -128,6 +128,7 @@ export const McpOAuthStoreLive = Layer.effect(
               and(
                 eq(members.organizationId, row.organizationId),
                 eq(members.userId, row.userId),
+                isNull(organizations.deletingAt),
                 isNull(organizations.suspendedAt),
                 or(
                   eq(organizations.requireTwoFactor, false),
@@ -243,6 +244,7 @@ export const McpOAuthStoreLive = Layer.effect(
                 // WARNING: lock `organizations` FOR SHARE first (parent-first, serializing with `MembersLive.remove`/`leave` and `OrganizationTransfersLive.accept` FOR NO KEY UPDATE), then lock `members` FOR KEY SHARE and `users` FOR SHARE, then burn `mcp_oauth_codes.used_at` before eligibility checks so rejected codes cannot be replayed if suspension or 2FA temporarily clears (S15-1).
                 const [org] = yield* db
                   .select({
+                    deletingAt: organizations.deletingAt,
                     id: organizations.id,
                     requireTwoFactor: organizations.requireTwoFactor,
                     suspendedAt: organizations.suspendedAt,
@@ -311,6 +313,7 @@ export const McpOAuthStoreLive = Layer.effect(
                 if (
                   row === undefined ||
                   org === undefined ||
+                  org.deletingAt !== null ||
                   org.suspendedAt !== null ||
                   membership === undefined ||
                   user === undefined ||
@@ -411,7 +414,8 @@ export const McpOAuthStoreLive = Layer.effect(
               and(
                 eq(mcpOAuthTokens.accessTokenHash, accessTokenHash),
                 isNull(mcpOAuthTokens.revokedAt),
-                gt(mcpOAuthTokens.accessTokenExpiresAt, nowDate)
+                gt(mcpOAuthTokens.accessTokenExpiresAt, nowDate),
+                isNull(organizations.deletingAt)
               )
             )
             .limit(1)

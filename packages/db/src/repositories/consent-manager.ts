@@ -270,6 +270,12 @@ const earliestOptedOutAt = (
   return first === undefined ? null : DateTime.fromDateUnsafe(first);
 };
 
+const resolveDatabaseNow = (db: EffectPgDatabase) =>
+  db.execute<{ readonly now: Date }>(sql`select now() as now`).pipe(
+    Effect.orDie,
+    Effect.map(({ rows }) => rows[0]?.now ?? new Date())
+  );
+
 /**
  * Per-Organization Consent Manager webhook signing secret storage (sealed with
  * ADR 0009 row-bound AES-256-GCM) and idempotent withdrawal processing in
@@ -291,7 +297,12 @@ export const ConsentManagerLive = Layer.effect(
               keyVersion: organizations.consentManagerSecretKeyVersion,
             })
             .from(organizations)
-            .where(eq(organizations.id, organizationId))
+            .where(
+              and(
+                eq(organizations.id, organizationId),
+                isNull(organizations.deletingAt)
+              )
+            )
             .limit(1)
             .pipe(Effect.orDie);
 
@@ -369,17 +380,42 @@ export const ConsentManagerLive = Layer.effect(
               const consentManagerId = request.consentManagerId ?? null;
               const externalRef = request.externalRef ?? null;
 
-              let occurredDate: Date;
+              const [activeOrg] = yield* db
+                .select({ id: organizations.id })
+                .from(organizations)
+                .where(
+                  and(
+                    eq(organizations.id, organizationId),
+                    isNull(organizations.deletingAt)
+                  )
+                )
+                .limit(1)
+                .pipe(Effect.orDie);
 
-              if (occurredAt === null) {
-                const { rows: nowRows } = yield* db
-                  .execute<{ readonly now: Date }>(sql`select now() as now`)
-                  .pipe(Effect.orDie);
-
-                occurredDate = nowRows[0]?.now ?? new Date();
-              } else {
-                occurredDate = DateTime.toDateUtc(occurredAt);
+              if (activeOrg === undefined) {
+                return {
+                  newlyOptedOut: [],
+                  receipt: new ConsentManagerWithdrawalReceipt({
+                    consentManagerId,
+                    externalRef,
+                    matchedCount: 0,
+                    receiptId: consentManagerReceiptId({
+                      consentManagerId,
+                      contactIds: [],
+                      externalRef,
+                      organizationId,
+                      withdrawalId: request.withdrawalId,
+                    }),
+                    status: "not_found",
+                    withdrawnAt: null,
+                  }),
+                };
               }
+
+              const occurredDate =
+                occurredAt === null
+                  ? yield* resolveDatabaseNow(db)
+                  : DateTime.toDateUtc(occurredAt);
 
               const effectiveOccurredAt = DateTime.fromDateUnsafe(occurredDate);
 

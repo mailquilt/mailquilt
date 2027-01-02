@@ -157,6 +157,7 @@ import {
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
   Organizations,
+  purgeTombstonedOrganization,
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
 import {
@@ -5232,6 +5233,12 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
     if (message._tag === "ProcessProviderFeedback") {
       return yield* processProviderFeedback(message, attempt).pipe(
         asQueuedFor(message)
+      );
+    }
+
+    if (message._tag === "PurgeOrganization") {
+      return yield* purgeTombstonedOrganization(message.organizationId).pipe(
+        Effect.asVoid
       );
     }
 

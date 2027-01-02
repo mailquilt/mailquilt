@@ -611,7 +611,7 @@ export const ENDPOINT_MATRIX = {
   },
   "GET /api/instance/billing-accounts": {
     access: "session-only",
-    call: (client) => client.instance.listBillingAccounts(),
+    call: (client) => client.instance.listBillingAccounts({ query: {} }),
   },
   "GET /api/instance/organizations": {
     access: "session-only",

@@ -486,9 +486,12 @@ layer(
           assert.isNull(billingAfterAll4.usage?.alert100SentAt);
 
           const admin = yield* clockedAdminClient;
-          const instanceAccounts = yield* admin.instance.listBillingAccounts();
 
-          const instanceAccount = instanceAccounts.find(
+          const instanceAccounts = yield* admin.instance.listBillingAccounts({
+            query: {},
+          });
+
+          const instanceAccount = instanceAccounts.accounts.find(
             (account) => account.id === billingAfterAll4.billingAccount?.id
           );
 
@@ -931,9 +934,11 @@ layer(
             requestedAt
           );
 
-          const instanceList = yield* admin.instance.listBillingAccounts();
+          const instanceList = yield* admin.instance.listBillingAccounts({
+            query: {},
+          });
 
-          const pendingAccount = instanceList.find(
+          const pendingAccount = instanceList.accounts.find(
             (account) => account.id === billingAccountId
           );
 

@@ -1,7 +1,15 @@
 import { CampaignIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { Schema } from "effect";
 
-import { CampaignDispatchLaneSchema } from "./campaign-dispatch-lane.ts";
+/**
+ * Campaign dispatch queue lane (ADR 0027):
+ * - `"scale"` routes Campaign dispatch onto `send-campaign-scale` (hosted Scale Plans).
+ * - `"standard"` routes Campaign dispatch onto `send-campaign` (Pro, Agency, and self-hosted).
+ */
+export const CampaignDispatchLaneSchema = Schema.Literals([
+  "standard",
+  "scale",
+]);
 
 /**
  * Advances a progressive warm-up Campaign to its next daily slice after

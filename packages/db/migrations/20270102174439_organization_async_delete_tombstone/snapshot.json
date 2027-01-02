@@ -1,0 +1,119 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "69e113bf-6997-40e9-ba90-a32e2192cc8d",
+  "prevIds": ["ce3d53dd-e9c2-4f63-94ab-b9f39122e02f"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "organizations", "deleting_at"],
+      "writes": [
+        "s|col|public.organizations.deleting_at",
+        "n|col|public.organizations.deleting_at",
+        "e|col|public.organizations.deleting_at"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "organizations",
+        "organizations_deleting_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.organizations_deleting_at_idx",
+        "n|idx|public.organizations_deleting_at_idx",
+        "e|idx|public.organizations_deleting_at_idx",
+        "n|rel|public.organizations_deleting_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.deleting_at",
+        "n|col|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_deleting_state_check",
+        "n|ck|public.organizations.organizations_deleting_state_check",
+        "e|ck|public.organizations.organizations_deleting_state_check",
+        "n|con|public.organizations.organizations_deleting_state_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.deleting_at",
+        "n|col|public.organizations.suspended_at",
+        "n|col|public.organizations.billing_account_id",
+        "n|col|public.organizations.tracking_domain",
+        "n|col|public.organizations.public_pages_domain",
+        "n|col|public.organizations.public_archive_enabled",
+        "n|col|public.organizations.public_archive_slug"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "deleting_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_deleting_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "deleting_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"deleting_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_deleting_state_check",
+        "value": "\"deleting_at\" is null or (\"suspended_at\" is not null and \"billing_account_id\" is null and \"tracking_domain\" is null and \"public_pages_domain\" is null and not \"public_archive_enabled\" and \"public_archive_slug\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

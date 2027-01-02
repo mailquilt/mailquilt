@@ -1,19 +1,10 @@
 import type { OrganizationId } from "@repo/domain";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 
 import { BillingAccounts } from "../billing/billing.ts";
 import type { BillingPlanStatus } from "../billing/billing.ts";
 import { DeploymentMode } from "../instance/instance-config.ts";
-
-/**
- * Campaign dispatch queue lane (ADR 0027):
- * - `"scale"` routes Campaign dispatch onto `send-campaign-scale` (hosted Scale Plans).
- * - `"standard"` routes Campaign dispatch onto `send-campaign` (Pro, Agency, and self-hosted).
- */
-export const CampaignDispatchLaneSchema = Schema.Literals([
-  "standard",
-  "scale",
-]);
+import type { CampaignDispatchLaneSchema } from "./campaign-jobs.ts";
 
 export type CampaignDispatchLane = typeof CampaignDispatchLaneSchema.Type;
 

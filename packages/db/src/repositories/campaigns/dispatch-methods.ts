@@ -1790,7 +1790,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update");
+                .for("no key update");
 
               if (
                 lockedAb === undefined ||
@@ -1919,7 +1919,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update");
+                .for("no key update");
 
               if (
                 locked === undefined ||
@@ -2062,7 +2062,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (!isWaitingOnSampleEvaluation(campaign, evaluateAt)) {
@@ -2298,7 +2298,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (
@@ -2456,7 +2456,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (
@@ -2586,7 +2586,7 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
                 })
                 .from(campaigns)
                 .where(inOrganization(organization, id))
-                .for("update")
+                .for("no key update")
                 .pipe(Effect.orDie);
 
               if (locked === undefined) {

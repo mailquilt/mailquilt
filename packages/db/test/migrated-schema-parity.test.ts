@@ -54,6 +54,7 @@ layer(SharedMigratedSchema, { timeout: "2 minutes" })(
             join pg_namespace as n on n.oid = c.connamespace
             where n.nspname = 'public'
               and c.contype = 'c'
+              and c.convalidated
           `;
 
           const columnsByKey = new Map(

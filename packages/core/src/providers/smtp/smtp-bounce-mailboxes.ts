@@ -161,12 +161,14 @@ export interface UpsertSmtpBounceMailboxInput {
 /** Cursor for keyset-paginated due SMTP bounce mailbox polling. */
 export interface DueSmtpBouncePollCursor {
   readonly nextPollAt: DateTime.Utc | null;
+  readonly nextPollAtText?: string | null;
   readonly providerConnectionId: ProviderConnectionId;
 }
 
 /** One due SMTP bounce mailbox poll reference returned by `listDueForPolling`. */
 export interface DueSmtpBouncePoll {
   readonly nextPollAt?: DateTime.Utc | null;
+  readonly nextPollAtText?: string | null;
   readonly organizationId: OrganizationId;
   readonly providerConnectionId: ProviderConnectionId;
 }
@@ -1103,10 +1105,17 @@ export const dispatchDueSmtpBouncePolls = Effect.gen(
         break;
       }
 
-      cursor = {
-        nextPollAt: last.nextPollAt ?? null,
-        providerConnectionId: last.providerConnectionId,
-      };
+      cursor =
+        last.nextPollAtText === undefined
+          ? {
+              nextPollAt: last.nextPollAt ?? null,
+              providerConnectionId: last.providerConnectionId,
+            }
+          : {
+              nextPollAt: last.nextPollAt ?? null,
+              nextPollAtText: last.nextPollAtText,
+              providerConnectionId: last.providerConnectionId,
+            };
     }
 
     return totalEnqueued;

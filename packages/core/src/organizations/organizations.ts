@@ -60,12 +60,14 @@ import {
   whenTelemetryEnabled,
 } from "../observability/telemetry-port.ts";
 import type { TelemetryEvent } from "../observability/telemetry-port.ts";
+import { Queue } from "../queue/queue.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { CurrentMembership } from "./current-membership.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,
 } from "./current-organization.ts";
+import { PurgeOrganization } from "./purge-organization-job.ts";
 
 /** Member role and Organization guard state loaded together for request authorization. */
 export interface OrganizationMemberAccess {
@@ -86,6 +88,12 @@ export interface OrganizationOwnerAlertTarget {
 
 /** Information returned atomically when an Organization is deleted. */
 export interface RemovedOrganization extends OrganizationOwnerAlertTarget {
+  readonly imageKeys: readonly string[];
+}
+
+/** Result of draining one bounded batch slice of a tombstoned Organization (ADR 0050). */
+export interface OrganizationPurgeBatchResult {
+  readonly done: boolean;
   readonly imageKeys: readonly string[];
 }
 
@@ -409,16 +417,55 @@ export class Organizations extends Context.Service<
       user: UserId
     ) => Effect.Effect<readonly OrganizationOwnerAlertTarget[]>;
     /**
-     * Permanently removes the current Organization and all of its tenant data,
-     * rechecking that the acting user is still an owner under lock. Returns the
-     * deleted Organization's name, its owners' email addresses for alerting,
-     * and every image storage key removed inside the same transaction.
+     * Tombstones the current Organization so it becomes immediately invisible
+     * and releases its hosted billing slot and unique domains/slugs, rechecking
+     * that the acting user is still an owner under lock (ADR 0050).
      */
     readonly remove: Effect.Effect<
       RemovedOrganization,
       OrganizationNotFound | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
+    /**
+     * Same as `remove`, running `enqueuePurge` inside the same tombstone
+     * transaction so background child-row reclamation is committed atomically
+     * with the tombstone (ADR 0050).
+     */
+    readonly removeAndEnqueue?:
+      | ((
+          enqueuePurge: Effect.Effect<void>
+        ) => Effect.Effect<
+          RemovedOrganization,
+          OrganizationNotFound | InsufficientRole,
+          CurrentOrganization | CurrentUser
+        >)
+      | undefined;
+    /**
+     * Drains up to `maxChunks` bounded delete batches for a tombstoned
+     * Organization in independent transactions, returning deleted image storage
+     * keys and whether the Organization row itself has been removed (ADR 0050).
+     */
+    readonly purgeTombstonedBatch?:
+      | ((
+          organizationId: OrganizationId,
+          options?: {
+            readonly deleteStorageKeys?:
+              | ((keys: readonly string[]) => Effect.Effect<void>)
+              | undefined;
+            readonly maxChunks?: number | undefined;
+          }
+        ) => Effect.Effect<OrganizationPurgeBatchResult>)
+      | undefined;
+    /**
+     * Keyset-paginated list of tombstoned Organization IDs still awaiting
+     * background reclamation, ordered ascending by `id` (ADR 0050).
+     */
+    readonly listTombstonedOrganizationIds?:
+      | ((options?: {
+          readonly after?: OrganizationId | undefined;
+          readonly limit?: number | undefined;
+        }) => Effect.Effect<readonly OrganizationId[]>)
+      | undefined;
   }
 >()("@repo/core/Organizations") {}
 
@@ -1205,23 +1252,10 @@ export const updateAddressCheckSettings = (settings: AddressCheckSettings) =>
 
 const ORGANIZATION_IMAGE_DELETE_CONCURRENCY = 8;
 
-/**
- * Deletes the current Organization and all of its tenant data, alerts all
- * owners via the System Mailer, and then removes its uploaded image objects
- * from `Storage` on a best-effort basis. Owner-only and requires a sign-in
- * within the last 10 minutes.
- */
-export const deleteOrganization = Effect.gen(
-  function* deleteCurrentOrganization() {
-    yield* checkRecentSignIn;
-    const user = yield* CurrentUser;
-    const organizationId = yield* currentOrganizationId;
-    const organizations = yield* Organizations;
-    const storage = yield* Storage;
+const TOMBSTONED_ORGANIZATION_DISPATCH_PAGE_SIZE = 100;
 
-    const { imageKeys, organizationName, ownerEmails } =
-      yield* organizations.remove;
-
+const evictOrganizationCaches = (organizationId: OrganizationId) =>
+  Effect.gen(function* evictCaches() {
     const cache = yield* Effect.serviceOption(TrackingDomainCache);
 
     if (Option.isSome(cache)) {
@@ -1239,6 +1273,57 @@ export const deleteOrganization = Effect.gen(
     if (Option.isSome(signupCache)) {
       signupCache.value.invalidateOrganization(organizationId);
     }
+  });
+
+const deleteOrganizationStorageImages = (
+  storage: Storage["Service"],
+  imageKeys: readonly string[]
+) =>
+  Effect.forEach(
+    imageKeys,
+    (key) =>
+      storage.delete(key).pipe(
+        Effect.catchTag("StorageError", (failure) =>
+          Effect.logWarning(
+            "Failed to delete organization image from storage",
+            {
+              detail: scrubLogText(failure.detail),
+              reason: failure.reason,
+            }
+          )
+        )
+      ),
+    { concurrency: ORGANIZATION_IMAGE_DELETE_CONCURRENCY, discard: true }
+  );
+
+/**
+ * Tombstones the current Organization so it is immediately invisible and its
+ * billing slot and unique domains/slugs are released, atomically enqueues
+ * asynchronous row reclamation (`PurgeOrganization`, ADR 0050), alerts all
+ * owners via the System Mailer, and deletes any synchronously returned image
+ * keys from `Storage` on a best-effort basis. Owner-only and requires a sign-in
+ * within the last 10 minutes.
+ */
+export const deleteOrganization = Effect.gen(
+  function* deleteCurrentOrganization() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
+    const organizations = yield* Organizations;
+    const storage = yield* Storage;
+    const queue = yield* Effect.serviceOption(Queue);
+
+    const enqueuePurge = Option.isSome(queue)
+      ? queue.value.enqueue([new PurgeOrganization({ organizationId })])
+      : Effect.void;
+
+    const { imageKeys, organizationName, ownerEmails } =
+      Object.hasOwn(organizations, "removeAndEnqueue") &&
+      organizations.removeAndEnqueue !== undefined
+        ? yield* organizations.removeAndEnqueue(enqueuePurge)
+        : yield* organizations.remove;
+
+    yield* evictOrganizationCaches(organizationId);
 
     yield* captureTelemetry({
       event: "organization_deleted",
@@ -1256,22 +1341,125 @@ export const deleteOrganization = Effect.gen(
       });
     }
 
-    yield* Effect.forEach(
-      imageKeys,
-      (key) =>
-        storage.delete(key).pipe(
-          Effect.catchTag("StorageError", (error) =>
-            Effect.logWarning(
-              "Failed to delete organization image from storage",
-              {
-                detail: scrubLogText(error.detail),
-                reason: error.reason,
-              }
+    yield* deleteOrganizationStorageImages(storage, imageKeys);
+  }
+);
+
+/**
+ * Executes one bounded background reclamation pass for a tombstoned
+ * Organization, deleting any reclaimed image objects from `Storage` and
+ * re-enqueueing `PurgeOrganization` if more child rows remain (ADR 0050).
+ */
+export const purgeTombstonedOrganization = (organizationId: OrganizationId) =>
+  Effect.gen(function* runOrganizationPurgeSlice() {
+    const organizations = yield* Organizations;
+
+    if (
+      !Object.hasOwn(organizations, "purgeTombstonedBatch") ||
+      organizations.purgeTombstonedBatch === undefined
+    ) {
+      return { done: true, imageKeysDeleted: 0 };
+    }
+
+    const storage = yield* Effect.serviceOption(Storage);
+    let deletedBeforeCommit = false;
+
+    const deleteStorageKeys = Option.isSome(storage)
+      ? (keys: readonly string[]) =>
+          deleteOrganizationStorageImages(storage.value, keys).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                deletedBeforeCommit = true;
+              })
             )
           )
-        ),
-      { concurrency: ORGANIZATION_IMAGE_DELETE_CONCURRENCY, discard: true }
-    );
+      : undefined;
+
+    const result = yield* organizations.purgeTombstonedBatch(organizationId, {
+      deleteStorageKeys,
+    });
+
+    if (
+      !deletedBeforeCommit &&
+      Option.isSome(storage) &&
+      result.imageKeys.length > 0
+    ) {
+      yield* deleteOrganizationStorageImages(storage.value, result.imageKeys);
+    }
+
+    yield* evictOrganizationCaches(organizationId);
+
+    if (!result.done) {
+      const queue = yield* Effect.serviceOption(Queue);
+
+      if (Option.isSome(queue)) {
+        yield* queue.value.enqueue([new PurgeOrganization({ organizationId })]);
+      }
+    }
+
+    return {
+      done: result.done,
+      imageKeysDeleted: result.imageKeys.length,
+    };
+  });
+
+/**
+ * Daily fail-safe sweeper that pages every tombstoned Organization still
+ * awaiting physical reclamation and enqueues one `PurgeOrganization` job per
+ * Organization (ADR 0050).
+ */
+export const dispatchTombstonedOrganizationPurges = Effect.gen(
+  function* fanOutTombstonedOrganizationPurges() {
+    const organizations = yield* Organizations;
+
+    if (
+      !Object.hasOwn(organizations, "listTombstonedOrganizationIds") ||
+      organizations.listTombstonedOrganizationIds === undefined
+    ) {
+      return { organizationsDispatched: 0 };
+    }
+
+    const queue = yield* Queue;
+    const seen = new Set<OrganizationId>();
+    let after: OrganizationId | undefined;
+    let organizationsDispatched = 0;
+
+    for (;;) {
+      const page = yield* organizations.listTombstonedOrganizationIds({
+        after,
+        limit: TOMBSTONED_ORGANIZATION_DISPATCH_PAGE_SIZE,
+      });
+
+      if (page.length === 0) {
+        break;
+      }
+
+      const fresh: OrganizationId[] = [];
+
+      for (const organizationId of page) {
+        if (!seen.has(organizationId)) {
+          seen.add(organizationId);
+          fresh.push(organizationId);
+        }
+      }
+
+      if (fresh.length === 0) {
+        break;
+      }
+
+      yield* queue.enqueue(
+        fresh.map((organizationId) => new PurgeOrganization({ organizationId }))
+      );
+      organizationsDispatched += fresh.length;
+
+      if (page.length < TOMBSTONED_ORGANIZATION_DISPATCH_PAGE_SIZE) {
+        break;
+      }
+
+      after = page.at(-1);
+    }
+
+    return { organizationsDispatched };
   }
 );
 

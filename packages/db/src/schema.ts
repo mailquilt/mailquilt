@@ -456,6 +456,8 @@ export const organizations = pgTable(
     suspendedAt: timestamp("suspended_at", { withTimezone: true }),
     /** Why an instance admin suspended this Organization, or `null` when active. */
     suspendedReason: text("suspended_reason"),
+    /** When the Organization was tombstoned for asynchronous deletion (ADR 0050), or `null` when live. */
+    deletingAt: timestamp("deleting_at", { withTimezone: true }),
     /** Built-in email address check policy (`mx`, `disposableSignup`, `disposableImport`, `role`). */
     addressCheckSettings: jsonb("address_check_settings")
       .notNull()
@@ -482,6 +484,13 @@ export const organizations = pgTable(
       table.billingAccountId,
       table.createdAt,
       table.id
+    ),
+    index("organizations_deleting_at_idx")
+      .on(table.deletingAt, table.id)
+      .where(sql`${table.deletingAt} is not null`),
+    check(
+      "organizations_deleting_state_check",
+      sql`${table.deletingAt} is null or (${table.suspendedAt} is not null and ${table.billingAccountId} is null and ${table.trackingDomain} is null and ${table.publicPagesDomain} is null and not ${table.publicArchiveEnabled} and ${table.publicArchiveSlug} is null)`
     ),
     check(
       "organizations_address_check_settings_check",
@@ -1035,6 +1044,10 @@ export const contactFieldValues = pgTable(
     check(
       "contact_field_values_one_value_check",
       sql`num_nonnulls(${table.valueText}, ${table.valueNumber}, ${table.valueDate}, ${table.valueBoolean}) = 1`
+    ),
+    check(
+      "contact_field_values_number_finite_check",
+      sql`${table.valueNumber} is null or (${table.valueNumber} <> 'NaN'::double precision and ${table.valueNumber} <> 'Infinity'::double precision and ${table.valueNumber} <> '-Infinity'::double precision)`
     ),
   ]
 );
@@ -2098,7 +2111,7 @@ export const campaigns = pgTable(
     ),
     check(
       "campaigns_pause_detail_pair_check",
-      sql`coalesce(${table.pauseReason} in ('complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled'), false) = (${table.pauseDetail} is not null) and (${table.pauseDetail} is null or btrim(${table.pauseDetail}) <> '')`
+      sql`coalesce(${table.pauseReason} in ('complaint-rate', 'hard-bounce-rate', 'sample-failed', 'ses-tenant-disabled'), false) = (${table.pauseDetail} is not null) and (${table.pauseDetail} is null or btrim(${table.pauseDetail}, E' \\t\\r\\n') <> '')`
     ),
     check(
       "campaigns_sample_size_check",
@@ -2275,7 +2288,7 @@ export const segments = pgTable(
     ),
     check(
       "segments_name_trimmed_check",
-      sql`${table.name} = btrim(${table.name})`
+      sql`${table.name} = btrim(${table.name}, E' \\t\\r\\n')`
     ),
   ]
 );
@@ -3113,7 +3126,10 @@ export const tags = pgTable(
       "tags_name_length_check",
       sql`char_length(${table.name}) between 1 and 64`
     ),
-    check("tags_name_trimmed_check", sql`${table.name} = btrim(${table.name})`),
+    check(
+      "tags_name_trimmed_check",
+      sql`${table.name} = btrim(${table.name}, E' \\t\\r\\n')`
+    ),
   ]
 );
 
@@ -3309,7 +3325,7 @@ export const templateVersions = pgTable(
     ),
     check(
       "template_versions_note_check",
-      sql`${table.note} is null or (char_length(${table.note}) between 1 and 300 and ${table.note} = btrim(${table.note}))`
+      sql`${table.note} is null or (char_length(${table.note}) between 1 and 300 and ${table.note} = btrim(${table.note}, E' \\t\\r\\n'))`
     ),
     check(
       "template_versions_default_locale_check",
@@ -3357,7 +3373,7 @@ export const contentBlocks = pgTable(
     ),
     check(
       "content_blocks_name_check",
-      sql`char_length(btrim(${table.name})) between 1 and 100`
+      sql`char_length(btrim(${table.name}, E' \\t\\r\\n')) between 1 and 100`
     ),
     check(
       "content_blocks_category_check",
@@ -3998,7 +4014,7 @@ export const automations = pgTable(
     ),
     check(
       "automations_name_trimmed_check",
-      sql`${table.name} = btrim(${table.name})`
+      sql`${table.name} = btrim(${table.name}, E' \\t\\r\\n')`
     ),
     check(
       "automations_published_state_check",
