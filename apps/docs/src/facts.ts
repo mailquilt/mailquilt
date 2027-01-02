@@ -602,7 +602,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
       {
         heading: "Retention & i18n · v0.14",
         items: [
-          "v0.14 Retention: Preference Center Snooze, 1-click tag/list Link Triggers & Lead Magnets",
+          "v0.14 Retention: Preference Center Snooze, topics, frequency & unified Automation Link Triggers",
           "v0.14 Retention: automated sunset cleanup, custom public domains & dashboard i18n",
         ],
       },
@@ -861,7 +861,7 @@ export const ROADMAP_ALBUM_PAGES: readonly RoadmapAlbumPage[] = [
     issued: false,
     stamps: [
       { badge: "V0.14", issued: false, name: "Snooze and topics" },
-      { badge: "V0.14", issued: false, name: "Link triggers & lead magnets" },
+      { badge: "V0.14", issued: false, name: "Automation link triggers" },
       {
         badge: "V0.14",
         issued: false,

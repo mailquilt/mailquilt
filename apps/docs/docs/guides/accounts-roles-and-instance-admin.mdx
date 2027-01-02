@@ -12,8 +12,9 @@ Every Organization **Member** holds one of three roles:
 | Action | Member | Admin | Owner |
 | --- | --- | --- | --- |
 | Contacts, Lists, Tags, Segments, Suppressions, Templates, Campaigns & Automations | Yes | Yes | Yes |
-| Provider Connections, Sending Domains, Tracking Domain, Postal address, Recipient language & legal footer | Read-only | Yes | Yes |
+| Provider Connections, Sending Domains, Tracking Domain, Public Pages Domain, Postal address, Preference center, Recipient language & legal footer | Read-only | Yes | Yes |
 | Address checks & BYO verification | Read-only | Yes | Yes |
+| Automated Sunset Policy (`contacts:read` / `contacts:write`) | No | Yes | Yes |
 | Incoming Webhooks, API keys, Organization-required 2FA policy & Consent Manager secret | No | Yes | Yes |
 | Organization security log | No | No | Yes |
 | Invite Members, revoke invitations, change roles & remove Members | No | No | Yes |
@@ -75,6 +76,14 @@ Every user manages their own login and security settings under **Account** (`/ac
 - **Two-factor authentication (TOTP):** Enable TOTP authenticator app 2FA with encrypted single-use **backup codes** (requires an account password).
 - **Active sessions:** Review active browser sessions and revoke individual or other sessions at any time.
 - **Onboarding email preferences (Mailquilt Cloud):** Hosted users can toggle lifecycle onboarding emails under `/account` (`GET` / `PUT /api/account/onboarding-emails`) or via the one-click signed link in any onboarding email (`/onboarding-unsubscribe`).
+
+### Dashboard interface language
+
+Every user picks their own dashboard UI language under **Account → Interface language** (`/account`, or via `GET` / `PUT /api/account/ui-locale`, stored on `users.ui_locale`):
+
+- **Supported locales:** **English (`en`)**, **German (`de`)**, **French (`fr`)**, **Spanish (`es`)**, **Italian (`it`)**, and **Portuguese (`pt`)**, plus **Browser default** (`uiLocale: null`, which matches `navigator.languages` and falls back to `en`).
+- **Lazy-loaded catalogs & formatting:** Non-English namespace catalogs (`common`, `shell`, `account`, `audience`, `homeAuth`, `sending`, `settings`) load on demand with `Intl`-formatted numbers and dates, runtime `dir` (`ltr`/`rtl`) support, and CI key-parity verification.
+- **Separate from Organization Recipient Language:** Your personal dashboard language changes only your own signed-in interface. It never changes another Member’s dashboard or an Organization’s configured **Recipient language** (the 50-locale setting under **Settings → General → Recipient language & legal footer** that controls marketing footers, default confirmation emails, and public pages).
 
 ## Instance settings & System Mailer (self-hosted)
 

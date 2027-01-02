@@ -67,6 +67,7 @@ How each Contact action behaves:
 
 1. **Unsubscribe (`/unsubscribe?token=…`):**
    - `GET` only renders a confirmation button so mail scanners never unsubscribe Contacts accidentally.
+   - Before confirming an unsubscribe, the page also offers a calm **30-day Snooze** option that pauses marketing emails for 30 days (`contacts.snoozed_until`) without changing any List Subscriptions.
    - `POST` (from the button or a mail client's RFC 8058 one-click header) unsubscribes the Contact from:
      - **Campaigns:** every List a List-only Campaign targeted, or records an Organization-wide **Opt-out** for any Campaign that includes a Segment (Segment-only or List + Segment) so the Contact cannot keep matching that Segment through another List.
      - **Automations:** the Trigger List for a List-triggered Automation, or an Organization-wide **Opt-out** for any Automation without a List trigger (such as a Tag, field, or Event trigger).
@@ -75,8 +76,28 @@ How each Contact action behaves:
    - Blocks every future Campaign and Automation send in that Organization, regardless of List Subscriptions (Transactional Messages are unaffected unless the address is Suppressed for a bounce or complaint).
    - **Only the Contact can lift an Opt-out**—imports, public signup forms, Members, and API keys can never lift it. A Contact can lift their Opt-out either by subscribing to a List on `/preferences?token=…` or by confirming a valid pending double opt-in link on `/confirm?token=…`. In both cases, Mailquilt lifts the Opt-out and unsubscribes all of the Contact's other Lists in one atomic statement so they receive only what they explicitly chose.
 3. **Preference center (`/preferences?token=…`):**
-   - Lists only the Lists the Contact already has a Subscription to (never exposing internal Lists they never joined) and works without JavaScript.
+   - Works without cookies or JavaScript and resolves page language from `contact.locale ?? organization.recipientLocale`.
+   - Lists every List the Contact already has a Subscription to, plus any **Public Topics** the Organization opted into showing—never exposing private Lists the Contact never joined.
    - If the Contact has an Opt-out, all Lists show as off until they explicitly opt back into a List.
+
+### Preference Center Public Topics, Contact Snooze & Email Frequency
+
+Organization admins and owners configure Preference Center behavior under **Settings → General → Preference center** (`PUT /api/organizations/:organizationId/preference-center`):
+
+- **Public Topics (`lists.public_topic_enabled`):** Enable `publicTopicEnabled` and an optional `publicTopicDescription` on any List so Contacts can opt into or out of that topic directly from `/preferences?token=…`. Private Lists stay hidden unless the Contact already holds a Subscription on them.
+- **Contact Snooze (`contacts.snoozed_until`):** Contacts can pause marketing email from `/preferences` using Organization-configured day presets (`snoozePresetsDays`, chosen from `7`, `14`, `30`, `60`, or `90` days; default `[7, 30, 60]`), choose the 30-day Snooze alternative on `/unsubscribe`, or resume early at any time. While `snoozed_until` is in the future, the Contact is excluded automatically from Campaigns (reported as `snoozedExcluded` in preflight) and Automation Send Steps while Transactional Messages remain unblocked. Snoozing emits the `contact.snoozed` Outbound Webhook event and appends `snoozed` / `snooze_resumed` Consent Events.
+- **Email Frequency (`email_frequency`):** When `preferenceCenterShowFrequency` is enabled, Contacts can choose `all`, `weekly`, or `monthly` marketing cadence (recording a `frequency_updated` Consent Event), which can be filtered in Segments (for Campaign targeting) and recipient-count previews.
+- **Brand Kit logo & exports:** Toggle `preference_center_show_brand_logo` (`preferenceCenterShowBrandLogo`) to display your Brand Kit logo in the Preference Center header. Both `snoozed_until` and `email_frequency` are built-in Contact columns included automatically in CSV exports and per-Contact GDPR JSON exports.
+
+## Automated Sunset Policy (inactive Contact cleanup)
+
+Under **Audience → Automated sunset** (`/contacts/sunset`), Organization admins and owners (or scoped API keys with `contacts:read` / `contacts:write`) can configure a per-Organization **Sunset Policy** (`GET` / `PUT /api/organizations/:organizationId/sunset-policy`) to remove or tag long-inactive Contacts automatically:
+
+- **Verified-human engagement basis:** Sunset eligibility reads verified-human timestamps (`contact_engagement.last_human_clicked_at` and `last_human_opened_at`) rather than raw open counts so Apple Mail Privacy Protection and bot opens do not keep dead addresses active. Pick from `verified_human_clicks` (default), `human_clicks_or_non_machine_opens`, or `clicks_or_opens_with_mpp_caveat`.
+- **Rule thresholds & actions:** Configure `inactivityDays` (`30`–`730`, default `180`), `minEmailsDelivered` (`1`–`100`, default `5`), up to `50` `excludedListIds`, and one action: `unsubscribe_all_lists` (default), `opt_out`, or `tag_only` (which requires a same-Organization `tagId`, returning `422 SunsetTagRequired` when enabling `tag_only` without a `tagId`).
+- **Live dry-run preview & `>50%` blast-radius guard:** Run `POST /api/organizations/:organizationId/sunset-policy/preview` to inspect `matchingCount`, percentage of subscribed Contacts, `skippedSnoozed`, `inWinBackWindow`, and sample Contacts before saving. Enabling a policy that matches strictly more than `50%` of subscribed Contacts returns `409 SunsetBlastRadiusConfirmationRequired` unless `confirmBlastRadius: true` is passed.
+- **Optional win-back warning window:** Set `warningDaysBefore` (`1`–`30` days) to emit a `mailquilt.sunset_warning` Contact Event once per inactivity cycle before sunsetting takes effect. Click **Create win-back automation** (`POST /api/organizations/:organizationId/sunset-policy/win-back-automation`, requiring `automations:write`) to generate a 1-click starter Automation triggered by that event. A verified human click cancels pending sunsetting automatically.
+- **Daily worker, snooze protection & webhook:** A daily singleton `pg-boss` worker (`run-sunset-policies`, scheduled `0 4 * * *` UTC) evaluates enabled policies, skips currently snoozed Contacts, records bounded run history (`snr_…`), and emits `contact.sunsetted` Outbound Webhook events.
 
 ## Suppressions
 

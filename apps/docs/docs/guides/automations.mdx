@@ -27,7 +27,7 @@ Every Automation (`aut_…`) consists of:
 
 Inside **Send → Automations**, Mailquilt includes built-in authoring and verification tools:
 
-- **Starter blueprints:** Start from ready-made templates (**Welcome series**, **Single welcome email**, **Re-engagement check-in**, and **Product onboarding drip**) that pre-wire Triggers, waits, branches, and Send Steps for your Organization.
+- **Starter blueprints:** Start from ready-made templates (**Welcome series**, **Single welcome email**, **Re-engagement check-in**, **Product onboarding drip**, and the 1-click **Link trigger** blueprint) that pre-wire Triggers, waits, branches, and Send Steps for your Organization.
 - **Dry-run simulator (`Simulate`):** Click **Simulate** in the builder toolbar to open **Simulate with a contact** and trace the exact path any existing Contact would take through either the `draft` or `live` version (`POST /api/organizations/:organizationId/automations/:automationId/simulate`) without sending emails or mutating Contact state. You can pass sample `eventProperties` JSON to preview rendered `{{ event.* }}` merge tags (subject, preheader, and plain text), toggle whether `wait_for_event` steps match or time out, and preview early **Goal met** exits.
 - **Builder test send (`Send test`):** Send a live test copy of any Send Step—including unsaved edits in the builder—from the step inspector. To also pass optional sample `eventProperties`, call `POST /api/organizations/:organizationId/automations/:automationId/test-send` directly.
 
@@ -40,8 +40,17 @@ Inside **Send → Automations**, Mailquilt includes built-in authoring and verif
 | `tag_removed` | `tagId` is detached from a Contact | `tagId` |
 | `field_changed` | Custom field `fieldKey` changes (to any value when `value: null`, or to a specific scalar `value`) | `fieldKey`, `value` |
 | `event_recorded` | A non-deduplicated Contact Event with `eventName` is recorded via the [Events API or an Incoming Webhook](/guides/events-and-incoming-webhooks) | `eventName` |
-| `link_clicked` | A Contact makes a verified human click on a tracked link (any link when `url: null`, or a specific normalized `http://`/`https://` URL); automated scanner and prefetch hits are filtered out without blocking subsequent human clicks | `url` |
+| `link_clicked` | A Contact makes a verified human click on a tracked link (any link when `url: null`, or a specific UTM-safe canonical `http://`/`https://` URL); automated scanner and prefetch hits are filtered out without blocking subsequent human clicks | `url` |
 | `email_opened` | A Contact opens a tracked email | `excludeMachineOpens` (boolean) |
+
+### Unified Link Triggers & Welcome Resources
+
+Link Triggers live directly inside Automations rather than as a separate standalone subsystem:
+
+- **UTM-safe canonical URL matching:** Both `link_clicked` Triggers and `clicked_step` waits/branches canonicalize the configured URL and the clicked URL by stripping all `utm_*` query parameters (case-insensitively), removing `#fragment` hashes, and sorting remaining query parameters deterministically. Enabling Auto UTM tagging on a Campaign or Automation never breaks link-trigger matching, and matching still requires a verified human click (ADR 0034).
+- **Email editor Link Trigger picker:** In Campaign Studio and Automation Send Email editors, click **Insert link trigger** to browse active `link_clicked` Automations and insert their target URL directly into your email. The popover warns inline if click tracking is turned off on that send so you never ship an untracked trigger link by mistake.
+- **1-click Link trigger starter blueprint:** Under **Send → Automations**, open **Starter blueprints** and pick **Link trigger** to create a pre-wired `link_clicked` Automation draft with an `add_tag` step that you can extend to add Contacts to a List or send a follow-up.
+- **Delivering welcome resources after Double Opt-In:** To deliver a welcome file, checklist, or download link after signup, enable double opt-in on the signup List and attach a `list_joined` Automation. Mailquilt fires `list_joined` only after the Contact confirms `/confirm?token=…`, keeping unconfirmed signups from triggering follow-up emails.
 
 ### Re-entry policies and loop guards
 

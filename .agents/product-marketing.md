@@ -113,7 +113,7 @@ Check `ROADMAP.md` and `apps/docs/src/facts.ts` before quoting capabilities. Nev
   - Remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human approval gates, single-binary `mailquilt` CLI, `@mailquilt/sdk`, Agent Skills, 8-platform Contact importers (+ generic CSV, plus live API pull for Mailchimp, Kit, and listmonk), and HTML/MJML template migration importer.
   - Data policy: 13-month raw event retention on Cloud (configurable on self-hosted), 30-day read-only export window after cancellation.
 - **Upcoming (`v0.14.0` – `v1.4.0`):**
-  - `v0.14.0`: Preference Center Snooze and topic/frequency controls, 1-click tag/list Link Triggers and Lead Magnet delivery, automated sunset, custom domains for public pages, and dashboard UI i18n.
+  - `v0.14.0`: Preference Center Snooze, Public Topics, and frequency controls, unified UTM-safe Automation Link Triggers, automated sunset cleanup, custom domains for public pages, and dashboard UI i18n.
   - `v1.0.0` (Cloud GA): Cloud-first marketing/SEO/comparison/free-tools relaunch, IndexNow, trial anti-abuse guardrails, and 100% EU Cloud cutover (Hetzner Object Storage + self-hosted ALTCHA).
   - `v1.1.0`: Visual forms/popups/slide-ins, landing pages, in-email polls, and native CMS/Auth/Payment/CRM/Analytics connectors.
   - `v1.2.0`: WooCommerce (HPOS-first) and Shopify Commerce with dynamic coupon pools, product blocks, click-only + holdout attribution, and BYO-SMS webhooks.
