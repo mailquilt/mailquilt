@@ -156,6 +156,10 @@ import {
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
 import {
+  resolvePublicPagesOrigin,
+  verifiedPublicPagesDomainOf,
+} from "../organizations/public-pages-domain.ts";
+import {
   deliverOutboundWebhook,
   enqueueOutboundWebhookEvent,
   OutboundWebhooks,
@@ -316,6 +320,8 @@ export interface CampaignBatch {
   readonly postalAddress: string | null;
   readonly legalFooter?: string | null | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
+  readonly publicPagesDomain?: string | null | undefined;
+  readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
   readonly trackingDomain: string | null;
   readonly trackingDomainVerifiedAt: DateTime.Utc | null;
   readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
@@ -2258,7 +2264,7 @@ export const preflightCampaign = (
         : postalAddressLine(organization.name, organization.postalAddress);
 
     const publicPagesOrigin = Option.isSome(publicPages)
-      ? publicPages.value.origin
+      ? resolvePublicPagesOrigin(publicPages.value.origin, organization)
       : null;
 
     const trackingDomain =
@@ -3416,6 +3422,8 @@ const compileBatchTemplate = (
   batch: {
     readonly html: string;
     readonly preheader: string | null;
+    readonly publicPagesDomain?: string | null | undefined;
+    readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
     readonly subject: string;
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
@@ -3428,6 +3436,7 @@ const compileBatchTemplate = (
     canTrack,
     html: batch.html,
     preheader: batch.preheader,
+    publicPagesDomain: verifiedPublicPagesDomainOf(batch),
     subject: batch.subject,
     trackClicks: batch.trackClicks,
     trackingDomain: batch.trackingDomain,
@@ -3471,6 +3480,7 @@ const compileBatchVariantTemplates = (
           canTrack,
           html: variantContent.html,
           preheader: variantContent.preheader,
+          publicPagesDomain: verifiedPublicPagesDomainOf(batch),
           subject: variantContent.subject,
           trackClicks: batch.trackClicks,
           trackingDomain: batch.trackingDomain,
@@ -3522,6 +3532,7 @@ const compileBatchLocaleTemplates = (
           canTrack,
           html: variantContent.html,
           preheader: variantContent.preheader,
+          publicPagesDomain: verifiedPublicPagesDomainOf(batch),
           subject: variantContent.subject,
           trackClicks: batch.trackClicks,
           trackingDomain: batch.trackingDomain,
@@ -3874,16 +3885,29 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       currentConnection: Option.Option<ProviderConnectionWithCredentials>
     ) =>
       Effect.gen(function* buildRecipientEmail() {
-        const unsubscribe = yield* unsubscribeUrl({
-          campaignId: message.campaignId,
-          contactId: recipient.contactId,
-          organizationId: message.organizationId,
-        });
+        const defaultPublicOrigin = (yield* PublicPagesUrl).origin;
 
-        const preferences = yield* preferencesUrl({
-          contactId: recipient.contactId,
-          organizationId: message.organizationId,
-        });
+        const recipientPublicOrigin = resolvePublicPagesOrigin(
+          defaultPublicOrigin,
+          batch
+        );
+
+        const unsubscribe = yield* unsubscribeUrl(
+          {
+            campaignId: message.campaignId,
+            contactId: recipient.contactId,
+            organizationId: message.organizationId,
+          },
+          recipientPublicOrigin
+        );
+
+        const preferences = yield* preferencesUrl(
+          {
+            contactId: recipient.contactId,
+            organizationId: message.organizationId,
+          },
+          recipientPublicOrigin
+        );
 
         let templateForRecipient = compiledTemplate;
 

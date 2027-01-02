@@ -121,10 +121,20 @@ export {
   OrganizationSuspended,
   OrganizationTwoFactorRequired,
   PostalAddressRequired,
+  PublicPagesDomainMatchesTrackingDomain,
+  PublicPagesDomainRequired,
+  PublicPagesDomainUnavailable,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
   TwoFactorEnrollmentRequired,
 } from "./organizations/organization-errors.ts";
+
+export {
+  PublicPagesDomainName,
+  PublicPagesDomainStatus,
+} from "./organizations/public-pages-domain.ts";
+
+export type { PublicPagesDomainState } from "./organizations/public-pages-domain.ts";
 
 export {
   Campaign,
@@ -1429,6 +1439,8 @@ export {
   CloudflareDnsRecordInput,
   CloudflareDnsResult,
   PlannedDnsAction,
+  PublicPagesDomainCloudflareDnsApplied,
+  PublicPagesDomainCloudflareDnsResult,
   TrackingDomainCloudflareDnsApplied,
   TrackingDomainCloudflareDnsResult,
 } from "./providers/cloudflare-dns.ts";

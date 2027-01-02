@@ -210,6 +210,8 @@ export type SendStepClaimResult =
       readonly openPixelAllowed?: boolean | null | undefined;
       readonly organizationName: string;
       readonly postalAddress: string | null;
+      readonly publicPagesDomain?: string | null | undefined;
+      readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
       readonly recipientLocale?: RecipientLocale | undefined;
       readonly trackingDomain: string | null;
       readonly trackingDomainVerifiedAt: DateTime.Utc | null;

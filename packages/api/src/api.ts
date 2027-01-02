@@ -1,5 +1,11 @@
 import { MailquiltApi } from "@repo/contract";
-import { PublicPagesUrl, PublicUrl } from "@repo/core";
+import {
+  lookupPublicPagesDomainHost,
+  Organizations,
+  PublicPagesUrl,
+  PublicUrl,
+  TrackingDomainCache,
+} from "@repo/core";
 import { EMAIL_LOGO_PATH, MAX_AUTOMATION_DRAFT_BYTES } from "@repo/domain";
 import { ByteSize, Effect, Layer, Option } from "effect";
 import {
@@ -51,6 +57,10 @@ import {
 import { PreferencesRoutes } from "./preferences/routes.ts";
 import { ProofingPublicRoutes } from "./proofing/routes.ts";
 import { ProviderConnectionsHandlers } from "./provider-connections.ts";
+import {
+  customDomainNotFoundResponse,
+  CustomPublicPagesHost,
+} from "./public-pages/custom-domain.ts";
 import { ReconfirmRoutes } from "./reconfirm/routes.ts";
 import { extractRequestHostname, hostnameFromOrigin } from "./request-host.ts";
 import { SecurityEventsHandlers } from "./security-events.ts";
@@ -295,6 +305,51 @@ interface OriginHostnames {
   readonly separateDomain: boolean;
 }
 
+const CUSTOM_PUBLIC_PAGES_ALLOWED_PREFIXES = [
+  "/subscribe",
+  "/preferences",
+  "/unsubscribe",
+  "/confirm",
+  "/reconfirm",
+  "/archive",
+] as const;
+
+const isAllowedOnCustomPublicPagesDomain = (pathname: string) =>
+  isSharedPublicStaticPath(pathname) ||
+  CUSTOM_PUBLIC_PAGES_ALLOWED_PREFIXES.some((prefix) =>
+    matchesPathPrefix(pathname, prefix)
+  );
+
+const lookupCustomPublicPagesHostWithFallback = (
+  hostname: string,
+  capturedOrganizations: Option.Option<typeof Organizations.Service>,
+  capturedTrackingCache: Option.Option<typeof TrackingDomainCache.Service>
+) =>
+  Effect.gen(function* resolveCustomHost() {
+    let effect = lookupPublicPagesDomainHost(hostname);
+
+    const requestOrganizations = yield* Effect.serviceOption(Organizations);
+
+    if (
+      Option.isNone(requestOrganizations) &&
+      Option.isSome(capturedOrganizations)
+    ) {
+      effect = effect.pipe(
+        Effect.provideService(Organizations, capturedOrganizations.value)
+      );
+    }
+
+    const requestCache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isNone(requestCache) && Option.isSome(capturedTrackingCache)) {
+      effect = effect.pipe(
+        Effect.provideService(TrackingDomainCache, capturedTrackingCache.value)
+      );
+    }
+
+    return yield* effect;
+  });
+
 const resolveOriginHostnames = (
   appOrigin: string,
   publicPagesOrigin: string,
@@ -408,19 +463,56 @@ const OriginIsolationRouteMiddleware = HttpRouter.middleware(
         const publicUrl = yield* Effect.serviceOption(PublicUrl);
         const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
 
-        if (
-          Option.isSome(publicUrl) &&
-          Option.isSome(publicPagesUrl) &&
-          !isHostAllowedForRequest(
-            request,
-            getOrigins(
-              publicUrl.value.origin,
-              publicPagesUrl.value.origin,
-              publicPagesUrl.value.separateDomain
+        if (Option.isSome(publicUrl) && Option.isSome(publicPagesUrl)) {
+          const appHost = hostnameFromOrigin(publicUrl.value.origin);
+
+          const publicPagesHost = hostnameFromOrigin(
+            publicPagesUrl.value.origin
+          );
+
+          const requestHost = extractRequestHostname(request);
+          const pathname = extractRequestPathname(request);
+
+          if (
+            requestHost !== null &&
+            requestHost !== appHost &&
+            requestHost !== publicPagesHost
+          ) {
+            const customHost = yield* lookupPublicPagesDomainHost(requestHost);
+
+            if (customHost.kind === "inactive") {
+              return customDomainNotFoundResponse;
+            }
+
+            if (customHost.kind === "active") {
+              if (!isAllowedOnCustomPublicPagesDomain(pathname)) {
+                return customDomainNotFoundResponse;
+              }
+
+              return yield* httpEffect.pipe(
+                Effect.provideService(
+                  CustomPublicPagesHost,
+                  Option.some({
+                    hostname: requestHost,
+                    organizationId: customHost.organizationId,
+                  })
+                )
+              );
+            }
+          }
+
+          if (
+            !isHostAllowedForRequest(
+              request,
+              getOrigins(
+                publicUrl.value.origin,
+                publicPagesUrl.value.origin,
+                publicPagesUrl.value.separateDomain
+              )
             )
-          )
-        ) {
-          return hostMismatchNotFound(extractRequestPathname(request));
+          ) {
+            return hostMismatchNotFound(pathname);
+          }
         }
 
         return yield* httpEffect;
@@ -437,6 +529,13 @@ export const OriginIsolationMiddleware = HttpRouter.middleware(
   Effect.gen(function* makeOriginIsolationMiddleware() {
     const publicUrl = yield* PublicUrl;
     const publicPagesUrl = yield* PublicPagesUrl;
+    const capturedOrganizations = yield* Effect.serviceOption(Organizations);
+
+    const capturedTrackingCache =
+      yield* Effect.serviceOption(TrackingDomainCache);
+
+    const appHost = hostnameFromOrigin(publicUrl.origin);
+    const publicPagesHost = hostnameFromOrigin(publicPagesUrl.origin);
 
     const origins = resolveOriginHostnames(
       publicUrl.origin,
@@ -454,8 +553,43 @@ export const OriginIsolationMiddleware = HttpRouter.middleware(
           return unsafeTargetNotFound;
         }
 
+        const requestHost = extractRequestHostname(request);
+        const pathname = extractRequestPathname(request);
+
+        if (
+          requestHost !== null &&
+          requestHost !== appHost &&
+          requestHost !== publicPagesHost
+        ) {
+          const customHost = yield* lookupCustomPublicPagesHostWithFallback(
+            requestHost,
+            capturedOrganizations,
+            capturedTrackingCache
+          );
+
+          if (customHost.kind === "inactive") {
+            return customDomainNotFoundResponse;
+          }
+
+          if (customHost.kind === "active") {
+            if (!isAllowedOnCustomPublicPagesDomain(pathname)) {
+              return customDomainNotFoundResponse;
+            }
+
+            return yield* httpEffect.pipe(
+              Effect.provideService(
+                CustomPublicPagesHost,
+                Option.some({
+                  hostname: requestHost,
+                  organizationId: customHost.organizationId,
+                })
+              )
+            );
+          }
+        }
+
         if (!isHostAllowedForRequest(request, origins)) {
-          return hostMismatchNotFound(extractRequestPathname(request));
+          return hostMismatchNotFound(pathname);
         }
 
         return yield* httpEffect;
@@ -465,14 +599,20 @@ export const OriginIsolationMiddleware = HttpRouter.middleware(
 
 /**
  * Route-scoped middleware for app-only routes (such as the dashboard SPA and
- * hashed `/assets/*` bundles) that rejects unsafe request targets and, when
- * `PUBLIC_PAGES_URL` is a separate domain, refuses every non-`APP_URL` host so
- * `PUBLIC_PAGES_URL` can never reach wildcard static serving.
+ * hashed `/assets/*` bundles) that rejects unsafe request targets, refuses any
+ * custom `public_pages_domain` host, and when `PUBLIC_PAGES_URL` is a separate
+ * domain refuses every non-`APP_URL` host so neither `PUBLIC_PAGES_URL` nor a
+ * custom public pages domain can ever reach wildcard static serving.
  */
 export const AppOriginIsolationMiddleware = HttpRouter.middleware(
   Effect.gen(function* makeAppOriginIsolationMiddleware() {
     const publicUrl = yield* PublicUrl;
     const publicPagesUrl = yield* PublicPagesUrl;
+    const capturedOrganizations = yield* Effect.serviceOption(Organizations);
+
+    const capturedTrackingCache =
+      yield* Effect.serviceOption(TrackingDomainCache);
+
     const appHostname = hostnameFromOrigin(publicUrl.origin);
 
     return <E, R>(
@@ -485,12 +625,25 @@ export const AppOriginIsolationMiddleware = HttpRouter.middleware(
           return unsafeTargetNotFound;
         }
 
+        const requestHost = extractRequestHostname(request);
+
         if (
           publicPagesUrl.separateDomain &&
-          (appHostname === null ||
-            extractRequestHostname(request) !== appHostname)
+          (appHostname === null || requestHost !== appHostname)
         ) {
-          return hostMismatchNotFound(extractRequestPathname(request));
+          return customDomainNotFoundResponse;
+        }
+
+        if (requestHost !== null && requestHost !== appHostname) {
+          const customHost = yield* lookupCustomPublicPagesHostWithFallback(
+            requestHost,
+            capturedOrganizations,
+            capturedTrackingCache
+          );
+
+          if (customHost.kind !== "none") {
+            return customDomainNotFoundResponse;
+          }
         }
 
         return yield* httpEffect;

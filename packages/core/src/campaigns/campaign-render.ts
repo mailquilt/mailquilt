@@ -533,6 +533,7 @@ export interface CompiledCampaignTemplate {
   readonly preheader: string | null;
   readonly prescannedClosingBodyIndex: number | undefined;
   readonly prescannedLinks: readonly PrescannedLink[] | null;
+  readonly publicPagesDomain: string | null;
   readonly rawHtml: string;
   readonly sharedPreheader: string | null;
   readonly sharedSubject: string | null;
@@ -567,6 +568,7 @@ const matchesCachedTemplate = (
     readonly html: string;
     readonly preheader: string | null;
     readonly publicOrigin: string;
+    readonly publicPagesDomain: string | null;
     readonly publicPagesOrigin: string;
     readonly subject: string;
     readonly trackClicks: boolean;
@@ -580,6 +582,7 @@ const matchesCachedTemplate = (
   return (
     entry.publicOrigin === input.publicOrigin &&
     entry.publicPagesOrigin === input.publicPagesOrigin &&
+    template.publicPagesDomain === input.publicPagesDomain &&
     template.canTrack === input.canTrack &&
     template.trackClicks === input.trackClicks &&
     template.trackOpens === input.trackOpens &&
@@ -601,6 +604,7 @@ const getCachedTemplate = (
     readonly html: string;
     readonly preheader: string | null;
     readonly publicOrigin: string;
+    readonly publicPagesDomain: string | null;
     readonly publicPagesOrigin: string;
     readonly subject: string;
     readonly trackClicks: boolean;
@@ -641,7 +645,8 @@ const putCachedTemplate = (
 
 const resolveCompilationOrigins = (
   needsOrigins: boolean,
-  trackingDomain: string | null
+  trackingDomain: string | null,
+  publicPagesDomain: string | null
 ) =>
   Effect.gen(function* loadOrigins() {
     if (!needsOrigins) {
@@ -657,10 +662,18 @@ const resolveCompilationOrigins = (
     const { origin: publicPagesOrigin } = yield* PublicPagesUrl;
     const trackingOrigin = yield* trackingOriginFor(trackingDomain);
 
+    const customPublicPagesOrigin =
+      publicPagesDomain !== null && publicPagesDomain !== ""
+        ? `https://${publicPagesDomain}`
+        : "";
+
     const internalOrigins = new Set(
-      [publicOrigin, publicPagesOrigin, trackingOrigin].filter(
-        (origin) => origin !== ""
-      )
+      [
+        publicOrigin,
+        publicPagesOrigin,
+        trackingOrigin,
+        customPublicPagesOrigin,
+      ].filter((origin) => origin !== "")
     );
 
     return { internalOrigins, publicOrigin, publicPagesOrigin, trackingOrigin };
@@ -783,6 +796,7 @@ const compileTemplateWithCache = (
     readonly explicitText: string | null;
     readonly html: string;
     readonly preheader?: string | null;
+    readonly publicPagesDomain?: string | null | undefined;
     readonly subject: string;
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
@@ -792,6 +806,7 @@ const compileTemplateWithCache = (
 ) =>
   Effect.gen(function* compileTemplate() {
     const preheader = input.preheader ?? null;
+    const publicPagesDomain = input.publicPagesDomain ?? null;
     const utmConfig = input.utmConfig ?? null;
     const utmConfigKey = utmCacheKeyOf(utmConfig);
     const utmEnabled = utmConfig !== null && utmConfig.enabled;
@@ -799,7 +814,8 @@ const compileTemplateWithCache = (
     const { internalOrigins, publicOrigin, publicPagesOrigin } =
       yield* resolveCompilationOrigins(
         (input.canTrack && input.trackClicks) || utmEnabled,
-        input.trackingDomain
+        input.trackingDomain,
+        publicPagesDomain
       );
 
     if (input.cacheKey !== undefined) {
@@ -809,6 +825,7 @@ const compileTemplateWithCache = (
         html: input.html,
         preheader,
         publicOrigin,
+        publicPagesDomain,
         publicPagesOrigin,
         subject: input.subject,
         trackClicks: input.trackClicks,
@@ -879,6 +896,7 @@ const compileTemplateWithCache = (
       preheader,
       prescannedClosingBodyIndex,
       prescannedLinks,
+      publicPagesDomain,
       rawHtml: input.html,
       sharedPreheader,
       sharedSubject,
@@ -950,6 +968,7 @@ export const compileCampaignTemplate = (input: {
   readonly canTrack: boolean;
   readonly html: string;
   readonly preheader?: string | null;
+  readonly publicPagesDomain?: string | null | undefined;
   readonly subject: string;
   readonly trackClicks: boolean;
   readonly trackingDomain: string | null;
@@ -970,6 +989,7 @@ export const compileAutomationStepTemplate = (input: {
   readonly canTrack: boolean;
   readonly html: string;
   readonly preheader?: string | null;
+  readonly publicPagesDomain?: string | null | undefined;
   readonly subject: string;
   readonly text: string | null;
   readonly trackClicks: boolean;
@@ -1213,6 +1233,7 @@ const renderRecipientHtmlBody = (
     const bodyHtml = effectiveTrackClicks
       ? yield* rewriteLinksForTracking(mergedHtml, {
           ...trackingTarget,
+          publicPagesDomain: compiled.publicPagesDomain,
           trackingDomain: compiled.trackingDomain,
         })
       : mergedHtml;

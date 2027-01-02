@@ -9,6 +9,7 @@ export interface PublicArchiveOrganization {
   readonly description: string | null;
   readonly id: OrganizationId;
   readonly name: string;
+  readonly publicPagesDomain?: string | null | undefined;
   readonly recipientLocale: RecipientLocale;
   readonly signupFormSlug: string | null;
   readonly slug: string;

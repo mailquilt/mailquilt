@@ -29,6 +29,10 @@ import {
   consentProofFromRequest,
 } from "../client-ip.ts";
 import {
+  customDomainNotFoundResponse,
+  signedTokenMatchesCustomHost,
+} from "../public-pages/custom-domain.ts";
+import {
   formFields,
   htmlPage,
   precompressedErrorPage,
@@ -164,6 +168,10 @@ const showPage = Effect.gen(function* showPreferencesPage() {
   const notice = yield* noticeParam;
   const footer = yield* publicPageFooter;
 
+  if (!(yield* signedTokenMatchesCustomHost("preferences", token))) {
+    return customDomainNotFoundResponse;
+  }
+
   return yield* preferencesPage(token).pipe(
     Effect.map((preferences) => {
       const actions = actionsFor(token);
@@ -274,6 +282,10 @@ const act = (step: {
     const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
+    if (!(yield* signedTokenMatchesCustomHost("preferences", token))) {
+      return customDomainNotFoundResponse;
+    }
+
     return yield* enforcePreferencesLimits(
       request,
       authConfig.clientIpHeader,
@@ -374,6 +386,10 @@ export const PreferencesRoutes = Layer.mergeAll(
       const footer = yield* publicPageFooter;
       const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
+      if (!(yield* signedTokenMatchesCustomHost("preferences", token))) {
+        return customDomainNotFoundResponse;
+      }
+
       return yield* enforcePreferencesLimits(
         request,
         authConfig.clientIpHeader,
@@ -425,6 +441,10 @@ export const PreferencesRoutes = Layer.mergeAll(
       const authConfig = yield* AuthConfig;
       const footer = yield* publicPageFooter;
       const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      if (!(yield* signedTokenMatchesCustomHost("preferences", token))) {
+        return customDomainNotFoundResponse;
+      }
 
       return yield* enforcePreferencesLimits(
         request,
@@ -478,6 +498,10 @@ export const PreferencesRoutes = Layer.mergeAll(
       const authConfig = yield* AuthConfig;
       const footer = yield* publicPageFooter;
       const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      if (!(yield* signedTokenMatchesCustomHost("preferences", token))) {
+        return customDomainNotFoundResponse;
+      }
 
       return yield* enforcePreferencesLimits(
         request,
@@ -535,6 +559,10 @@ export const PreferencesRoutes = Layer.mergeAll(
       const authConfig = yield* AuthConfig;
       const footer = yield* publicPageFooter;
       const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      if (!(yield* signedTokenMatchesCustomHost("preferences", token))) {
+        return customDomainNotFoundResponse;
+      }
 
       return yield* enforcePreferencesLimits(
         request,

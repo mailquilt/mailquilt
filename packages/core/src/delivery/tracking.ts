@@ -65,6 +65,9 @@ const INTERNAL_PATHS = new Set([
   "/unsubscribe",
   "/preferences",
   "/confirm",
+  "/reconfirm",
+  "/subscribe",
+  "/archive",
   "/t/o",
   "/t/c",
 ]);
@@ -925,7 +928,10 @@ export const isInternalMailquiltLink = (
  */
 export const rewriteLinksForTracking = (
   html: string,
-  options: OpenTrackingTarget & { readonly trackingDomain: string | null }
+  options: OpenTrackingTarget & {
+    readonly publicPagesDomain?: string | null | undefined;
+    readonly trackingDomain: string | null;
+  }
 ) =>
   Effect.gen(function* rewriteLinks() {
     const { origin: publicOrigin } = yield* PublicUrl;
@@ -936,6 +942,11 @@ export const rewriteLinksForTracking = (
       publicOrigin,
       publicPagesOrigin,
       trackingOrigin,
+      ...(options.publicPagesDomain !== undefined &&
+      options.publicPagesDomain !== null &&
+      options.publicPagesDomain !== ""
+        ? [`https://${options.publicPagesDomain}`]
+        : []),
     ]);
 
     const anchorTags = scanHtmlOpenTags(html, "a");

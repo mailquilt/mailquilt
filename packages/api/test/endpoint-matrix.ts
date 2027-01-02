@@ -3185,6 +3185,52 @@ export const ENDPOINT_MATRIX = {
         payload: { trackingDomain: "track.acme.example" },
       }),
   },
+  "GET /api/organizations/:organizationId/public-pages-domain": {
+    access: "session-only",
+    role: "member",
+    call: (client, { organizationId }) =>
+      client.organizations.getPublicPagesDomain({
+        params: { organizationId },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/public-pages-domain": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updatePublicPagesDomain({
+        params: { organizationId },
+        payload: { publicPagesDomain: "pages.acme.example" },
+      }),
+  },
+  "DELETE /api/organizations/:organizationId/public-pages-domain": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.removePublicPagesDomain({
+        params: { organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/public-pages-domain/verify": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.verifyPublicPagesDomain({
+        params: { organizationId },
+      }),
+  },
+  "POST /api/organizations/:organizationId/public-pages-domain/cloudflare-dns":
+    {
+      access: "session-only",
+      role: "admin",
+      call: (client, { organizationId }) =>
+        client.organizations.publishPublicPagesDomainCloudflareDns({
+          params: { organizationId },
+          payload: {
+            apiToken: Redacted.make("cf_test_token"),
+            mode: "preview",
+          },
+        }),
+    },
   "GET /api/organizations/:organizationId/billing": {
     access: "session-only",
     role: "member",

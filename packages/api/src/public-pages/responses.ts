@@ -1,4 +1,4 @@
-import { AbuseContact, DeploymentMode } from "@repo/core";
+import { AbuseContact, DeploymentMode, PublicPagesUrl } from "@repo/core";
 import { isSafeBrandLogoUrl } from "@repo/domain";
 import type { SignupFormSpamProtection } from "@repo/domain";
 import { ByteSize, Effect, Option, Schema } from "effect";
@@ -9,6 +9,7 @@ import {
   UrlParams,
 } from "effect/http";
 
+import { CustomPublicPagesHost } from "./custom-domain.ts";
 import {
   makePrecompressedHtmlCache,
   servePrecompressedAsset,
@@ -69,7 +70,7 @@ export const signupCspFor = (mode: SignupFormSpamProtection | "honeypot") => {
 
 /** Deterministic cache key fragment for a `PublicPageFooter`. */
 export const publicFooterCacheKey = (footer: PublicPageFooter) =>
-  `${footer.hosted ? "1" : "0"}|${footer.showAbuseLink ? "1" : "0"}|${footer.stylesheet ?? ""}`;
+  `${footer.hosted ? "1" : "0"}|${footer.showAbuseLink ? "1" : "0"}|${footer.stylesheet ?? ""}|${footer.operatorBaseUrl ?? ""}`;
 
 const pageHeadersFor = (brandLogoUrl?: string | null) => {
   if (
@@ -214,14 +215,35 @@ export const tokenParam = HttpServerRequest.schemaSearchParams(
   Effect.orElseSucceed(() => "")
 );
 
-/** Reads deployment mode, abuse-contact presence, and stylesheet path for public pages. */
+const trimTrailingSlashes = (origin: string) => {
+  let result = origin;
+
+  while (result.endsWith("/")) {
+    result = result.slice(0, -1);
+  }
+
+  return result;
+};
+
+/** Reads deployment mode, abuse-contact presence, stylesheet path, and custom-domain operator base URL for public pages. */
 export const publicPageFooter = Effect.gen(function* readPublicPageFooter() {
   const { hosted } = yield* DeploymentMode;
   const { email } = yield* AbuseContact;
   const stylesheet = yield* PublicPagesStylesheet;
+  const customHost = yield* CustomPublicPagesHost;
+  let operatorBaseUrl: string | undefined;
+
+  if (Option.isSome(customHost)) {
+    const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
+
+    if (Option.isSome(publicPagesUrl)) {
+      operatorBaseUrl = trimTrailingSlashes(publicPagesUrl.value.origin);
+    }
+  }
 
   return {
     hosted,
+    operatorBaseUrl,
     showAbuseLink: Option.isSome(email),
     stylesheet,
   } satisfies PublicPageFooter;

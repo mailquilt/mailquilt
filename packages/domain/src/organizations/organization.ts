@@ -368,6 +368,21 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   trackingDomainVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Latest CNAME verification diagnostics for the tracking domain, or `null` before the first check or after a hostname change. */
   trackingDomainLastCheck: Schema.NullOr(TrackingDomainCheck),
+  /** Custom hostname used for public pages (`/subscribe/*`, `/preferences`, `/unsubscribe`, `/confirm`, `/reconfirm`, `/archive/*`), or `null` when unset. */
+  publicPagesDomain: Schema.NullOr(DomainName).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
+  /** When the custom public pages domain last passed CNAME verification, or `null` when unset or unverified. */
+  publicPagesDomainVerifiedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
+  /** Latest CNAME verification diagnostics for the public pages domain, or `null` before the first check or after a hostname change. */
+  publicPagesDomainLastCheck: Schema.NullOr(TrackingDomainCheck).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+    Schema.withConstructorDefault(Effect.succeed(null))
+  ),
   /** When an instance admin suspended sending for this Organization, or `null` when active. */
   suspendedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Why an instance admin suspended this Organization, or `null` when active. */

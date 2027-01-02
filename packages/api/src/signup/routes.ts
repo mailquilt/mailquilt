@@ -34,6 +34,10 @@ import {
 import { AuthConfig } from "../auth/config.ts";
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import {
+  customDomainNotFoundResponse,
+  CustomPublicPagesHost,
+} from "../public-pages/custom-domain.ts";
+import {
   publicPagesCopy,
   signupBlockedMessageForLocale,
   signupFieldErrorForLocale,
@@ -295,12 +299,18 @@ const serveAltchaChallenge = Effect.gen(function* handleAltchaChallenge() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const slug = yield* slugParam;
   const authConfig = yield* AuthConfig;
+  const customHost = yield* CustomPublicPagesHost;
 
   const remoteIp = Option.getOrNull(
     clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
   );
 
-  return yield* createPublicAltchaChallenge(slug, remoteIp).pipe(
+  return yield* createPublicAltchaChallenge(slug, remoteIp, {
+    expectedOrganizationId: Option.isSome(customHost)
+      ? customHost.value.organizationId
+      : undefined,
+    hostKey: Option.isSome(customHost) ? customHost.value.hostname : undefined,
+  }).pipe(
     Effect.map((challenge) =>
       HttpServerResponse.text(JSON.stringify(challenge), {
         contentType: "application/json; charset=utf-8",
@@ -363,15 +373,27 @@ const showPage = Effect.gen(function* showSignupPage() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const slug = yield* slugParam;
   const footer = yield* publicPageFooter;
+  const customHost = yield* CustomPublicPagesHost;
   const parsedUrl = URL.parse(request.url, "http://mailquilt.local");
   const submitted = parsedUrl?.searchParams.get("submitted") === "1";
 
+  const hostKey = Option.isSome(customHost)
+    ? customHost.value.hostname
+    : undefined;
+
   const loadPage = submitted
     ? publicSignupPage(slug)
-    : publicSignupPageCached(slug);
+    : publicSignupPageCached(slug, hostKey);
 
   return yield* loadPage.pipe(
     Effect.map((loaded) => {
+      if (
+        Option.isSome(customHost) &&
+        loaded.form.organizationId !== customHost.value.organizationId
+      ) {
+        return customDomainNotFoundResponse;
+      }
+
       if (submitted) {
         return signupHtmlPage(submittedSignupPage(loaded.form, footer), {
           captchaMode: "none",
@@ -405,7 +427,11 @@ const showPage = Effect.gen(function* showSignupPage() {
       });
     }),
     Effect.catchTag("SignupFormNotFound", () =>
-      Effect.succeed(notFoundResponse(request, footer))
+      Effect.succeed(
+        Option.isSome(customHost)
+          ? customDomainNotFoundResponse
+          : notFoundResponse(request, footer)
+      )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
@@ -520,6 +546,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const authConfig = yield* AuthConfig;
   const footer = yield* publicPageFooter;
+  const customHost = yield* CustomPublicPagesHost;
   const fields = yield* formFields;
 
   const rawEmail = fieldOf(fields, "email");
@@ -586,6 +613,9 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       captchaToken,
       customFieldValues,
       email,
+      expectedOrganizationId: Option.isSome(customHost)
+        ? customHost.value.organizationId
+        : undefined,
       hcaptchaToken,
       honeypot,
       keepEmail: keepEmail === "" ? undefined : keepEmail,
@@ -618,7 +648,11 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       )
     ),
     Effect.catchTag("SignupFormNotFound", () =>
-      Effect.succeed(notFoundResponse(request, footer))
+      Effect.succeed(
+        Option.isSome(customHost)
+          ? customDomainNotFoundResponse
+          : notFoundResponse(request, footer)
+      )
     ),
     Effect.catchTag("InvalidSignupEmail", () =>
       renderFormError(

@@ -2051,6 +2051,7 @@ layer(
       "DELETE /api/organizations/{organizationId}/campaigns/{campaignId}/report/link",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-bounce-mailbox",
       "DELETE /api/organizations/{organizationId}/provider-connections/{providerConnectionId}/smtp-webhooks/signing-secret",
+      "DELETE /api/organizations/{organizationId}/public-pages-domain",
       "DELETE /api/organizations/{organizationId}/templates/{templateId}/proofing/link",
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
@@ -2068,7 +2069,6 @@ layer(
       "POST /api/organizations/{organizationId}/transactional/{messageId}/cancel",
     ]);
 
-    const MUTATING_METHODS = ["post", "put", "patch", "delete"] as const;
     const spec = mailquiltOpenApiDocument();
     const checked: string[] = [];
     const missing: string[] = [];
@@ -2082,7 +2082,7 @@ layer(
         continue;
       }
 
-      for (const method of MUTATING_METHODS) {
+      for (const method of ["post", "put", "patch", "delete"] as const) {
         const operation = pathItem[method];
         const key = `${method.toUpperCase()} ${path}`;
 

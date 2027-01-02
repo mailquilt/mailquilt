@@ -15,6 +15,10 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
+import {
+  customDomainNotFoundResponse,
+  CustomPublicPagesHost,
+} from "../public-pages/custom-domain.ts";
 import { publicPageFooter } from "../public-pages/responses.ts";
 import { THEME_SCRIPT_HASH } from "../public-pages/shell.ts";
 import { API_CSP } from "../security-headers.ts";
@@ -160,18 +164,53 @@ const normalizeOrigin = (rawOrigin: string) => {
   return origin;
 };
 
+const archiveOriginFor = (
+  defaultOrigin: string,
+  organizationPublicPagesDomain: string | null | undefined,
+  customHost: Option.Option<{ readonly hostname: string }>
+) => {
+  if (Option.isSome(customHost)) {
+    return `https://${customHost.value.hostname}`;
+  }
+
+  if (
+    organizationPublicPagesDomain !== undefined &&
+    organizationPublicPagesDomain !== null &&
+    organizationPublicPagesDomain !== ""
+  ) {
+    return `https://${organizationPublicPagesDomain}`;
+  }
+
+  return normalizeOrigin(defaultOrigin);
+};
+
 const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
   const orgSlug = yield* orgSlugParam;
   const footer = yield* publicPageFooter;
   const publicPagesUrl = yield* PublicPagesUrl;
+  const customHost = yield* CustomPublicPagesHost;
 
   return yield* enforceArchiveRateLimit.pipe(
     Effect.andThen(getPublicArchiveIndex(orgSlug)),
     Effect.flatMap(
       Option.match({
-        onNone: () => archiveNotFoundResponse(),
+        onNone: () =>
+          Option.isSome(customHost)
+            ? Effect.succeed(customDomainNotFoundResponse)
+            : archiveNotFoundResponse(),
         onSome: (data) => {
-          const origin = normalizeOrigin(publicPagesUrl.origin);
+          if (
+            Option.isSome(customHost) &&
+            data.organization.id !== customHost.value.organizationId
+          ) {
+            return Effect.succeed(customDomainNotFoundResponse);
+          }
+
+          const origin = archiveOriginFor(
+            publicPagesUrl.origin,
+            data.organization.publicPagesDomain,
+            customHost
+          );
 
           const renderedIssues = data.issues.map((issue) => {
             const rendered = renderArchivedCampaignContent({
@@ -236,23 +275,37 @@ const showArchiveIndex = Effect.gen(function* handleArchiveIndex() {
 const serveArchiveRss = Effect.gen(function* handleArchiveRss() {
   const orgSlug = yield* orgSlugParam;
   const publicPagesUrl = yield* PublicPagesUrl;
+  const customHost = yield* CustomPublicPagesHost;
 
   return yield* enforceArchiveRateLimit.pipe(
     Effect.andThen(getPublicArchiveIndex(orgSlug)),
     Effect.flatMap(
       Option.match({
         onNone: () =>
-          Effect.succeed(
-            HttpServerResponse.empty({
-              headers: {
-                ...ARCHIVE_RSS_HEADERS,
-                "Cache-Control": "no-store",
-              },
-              status: 404,
-            })
-          ),
+          Option.isSome(customHost)
+            ? Effect.succeed(customDomainNotFoundResponse)
+            : Effect.succeed(
+                HttpServerResponse.empty({
+                  headers: {
+                    ...ARCHIVE_RSS_HEADERS,
+                    "Cache-Control": "no-store",
+                  },
+                  status: 404,
+                })
+              ),
         onSome: (data) => {
-          const origin = normalizeOrigin(publicPagesUrl.origin);
+          if (
+            Option.isSome(customHost) &&
+            data.organization.id !== customHost.value.organizationId
+          ) {
+            return Effect.succeed(customDomainNotFoundResponse);
+          }
+
+          const origin = archiveOriginFor(
+            publicPagesUrl.origin,
+            data.organization.publicPagesDomain,
+            customHost
+          );
 
           const archiveUrl = `${origin}${archivePath(data.organization.slug)}`;
           const feedUrl = `${origin}${archiveRssPath(data.organization.slug)}`;
@@ -331,6 +384,7 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
   const issueSlug = yield* issueSlugParam;
   const footer = yield* publicPageFooter;
   const publicPagesUrl = yield* PublicPagesUrl;
+  const customHost = yield* CustomPublicPagesHost;
 
   if (issueSlug === "rss.xml") {
     return yield* serveArchiveRss;
@@ -340,9 +394,23 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
     Effect.andThen(getPublicArchiveIssue(orgSlug, issueSlug)),
     Effect.flatMap(
       Option.match({
-        onNone: () => archiveNotFoundResponse(),
+        onNone: () =>
+          Option.isSome(customHost)
+            ? Effect.succeed(customDomainNotFoundResponse)
+            : archiveNotFoundResponse(),
         onSome: (data) => {
-          const origin = normalizeOrigin(publicPagesUrl.origin);
+          if (
+            Option.isSome(customHost) &&
+            data.organization.id !== customHost.value.organizationId
+          ) {
+            return Effect.succeed(customDomainNotFoundResponse);
+          }
+
+          const origin = archiveOriginFor(
+            publicPagesUrl.origin,
+            data.organization.publicPagesDomain,
+            customHost
+          );
 
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
@@ -408,13 +476,24 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
 const serveArchiveIssueBody = Effect.gen(function* handleArchiveIssueBody() {
   const orgSlug = yield* orgSlugParam;
   const issueSlug = yield* issueSlugParam;
+  const customHost = yield* CustomPublicPagesHost;
 
   return yield* enforceArchiveRateLimit.pipe(
     Effect.andThen(getPublicArchiveIssue(orgSlug, issueSlug)),
     Effect.flatMap(
       Option.match({
-        onNone: () => archiveNotFoundResponse(ARCHIVE_BODY_ERROR_HEADERS),
+        onNone: () =>
+          Option.isSome(customHost)
+            ? Effect.succeed(customDomainNotFoundResponse)
+            : archiveNotFoundResponse(ARCHIVE_BODY_ERROR_HEADERS),
         onSome: (data) => {
+          if (
+            Option.isSome(customHost) &&
+            data.organization.id !== customHost.value.organizationId
+          ) {
+            return Effect.succeed(customDomainNotFoundResponse);
+          }
+
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
             preheader: data.issue.preheader,

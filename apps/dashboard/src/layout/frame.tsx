@@ -9,6 +9,7 @@ import { useT } from "../i18n/i18n-context.tsx";
 import type { PlainMessageKey } from "../i18n/namespaces.ts";
 import {
   AnalyticsUpIcon,
+  ArrowSquareOutIcon,
   EnvelopeBlockIcon,
   FlowchartIcon,
   GlobeHemisphereWestIcon,
@@ -232,6 +233,11 @@ const NAV: readonly {
         href: "/settings/tracking-domain",
         icon: LinkIcon,
         labelKey: "navTrackingDomain",
+      },
+      {
+        href: "/settings/public-pages-domain",
+        icon: ArrowSquareOutIcon,
+        label: "Public pages domain",
       },
     ],
     labelKey: "sectionDeliverability",

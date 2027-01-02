@@ -270,6 +270,11 @@ export const InvitationsLive = Layer.effect(
                   publicArchiveEnabled: organizations.publicArchiveEnabled,
                   publicArchiveSlug: organizations.publicArchiveSlug,
                   publicArchiveTitle: organizations.publicArchiveTitle,
+                  publicPagesDomain: organizations.publicPagesDomain,
+                  publicPagesDomainLastCheck:
+                    organizations.publicPagesDomainLastCheck,
+                  publicPagesDomainVerifiedAt:
+                    organizations.publicPagesDomainVerifiedAt,
                   recipientLocale: organizations.recipientLocale,
                   requireTwoFactor: organizations.requireTwoFactor,
                   suspendedAt: organizations.suspendedAt,
@@ -304,6 +309,13 @@ export const InvitationsLive = Layer.effect(
                       organization.trackingDomainLastCheck
                     ).pipe(Effect.orDie);
 
+              const publicPagesDomainLastCheck =
+                organization.publicPagesDomainLastCheck === null
+                  ? null
+                  : yield* decodeTrackingDomainCheck(
+                      organization.publicPagesDomainLastCheck
+                    ).pipe(Effect.orDie);
+
               const brandKit =
                 organization.brandKit === null
                   ? null
@@ -316,6 +328,13 @@ export const InvitationsLive = Layer.effect(
                 brandKit,
                 ownBillingAccount:
                   organization.billingAccountOwnerUserId === input.userId,
+                publicPagesDomainLastCheck,
+                publicPagesDomainVerifiedAt:
+                  organization.publicPagesDomainVerifiedAt === null
+                    ? null
+                    : DateTime.fromDateUnsafe(
+                        organization.publicPagesDomainVerifiedAt
+                      ),
                 recipientLocale: resolveRecipientLocale(
                   organization.recipientLocale
                 ),
@@ -504,6 +523,11 @@ export const InvitationsLive = Layer.effect(
                     publicArchiveEnabled: organizations.publicArchiveEnabled,
                     publicArchiveSlug: organizations.publicArchiveSlug,
                     publicArchiveTitle: organizations.publicArchiveTitle,
+                    publicPagesDomain: organizations.publicPagesDomain,
+                    publicPagesDomainLastCheck:
+                      organizations.publicPagesDomainLastCheck,
+                    publicPagesDomainVerifiedAt:
+                      organizations.publicPagesDomainVerifiedAt,
                     recipientLocale: organizations.recipientLocale,
                     requireTwoFactor: organizations.requireTwoFactor,
                     suspendedAt: organizations.suspendedAt,
@@ -535,6 +559,13 @@ export const InvitationsLive = Layer.effect(
                         organization.trackingDomainLastCheck
                       ).pipe(Effect.orDie);
 
+                const publicPagesDomainLastCheck =
+                  organization.publicPagesDomainLastCheck === null
+                    ? null
+                    : yield* decodeTrackingDomainCheck(
+                        organization.publicPagesDomainLastCheck
+                      ).pipe(Effect.orDie);
+
                 const brandKit =
                   organization.brandKit === null
                     ? null
@@ -546,6 +577,13 @@ export const InvitationsLive = Layer.effect(
                   ...organization,
                   brandKit,
                   ownBillingAccount: false,
+                  publicPagesDomainLastCheck,
+                  publicPagesDomainVerifiedAt:
+                    organization.publicPagesDomainVerifiedAt === null
+                      ? null
+                      : DateTime.fromDateUnsafe(
+                          organization.publicPagesDomainVerifiedAt
+                        ),
                   recipientLocale: resolveRecipientLocale(
                     organization.recipientLocale
                   ),

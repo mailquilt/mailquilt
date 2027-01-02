@@ -19,6 +19,9 @@ import {
   PreferenceCenterSettingsInput,
   PrivacyNoticeUrl,
   PublicArchiveSettingsInput,
+  PublicPagesDomainCloudflareDnsResult,
+  PublicPagesDomainName,
+  PublicPagesDomainStatus,
   RecipientLocaleSchema,
   SidebarCounts,
   TrackingDomainCloudflareDnsResult,
@@ -40,6 +43,9 @@ import {
   OrganizationLimitReachedError,
   OrganizationNotFoundError,
   OrganizationTwoFactorRequiredError,
+  PublicPagesDomainMatchesTrackingDomainError,
+  PublicPagesDomainRequiredError,
+  PublicPagesDomainUnavailableError,
   RateLimitedError,
   RecentSignInRequiredError,
   SendFailedError,
@@ -394,6 +400,106 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           state: DomainConnectStateToken,
         }),
         success: TrackingDomainConnectCompleteResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getPublicPagesDomain",
+      "/organizations/:organizationId/public-pages-domain",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: PublicPagesDomainStatus,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updatePublicPagesDomain",
+      "/organizations/:organizationId/public-pages-domain",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          PublicPagesDomainUnavailableError,
+          PublicPagesDomainMatchesTrackingDomainError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          publicPagesDomain: Schema.NullOr(PublicPagesDomainName),
+        }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "removePublicPagesDomain",
+      "/organizations/:organizationId/public-pages-domain",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "verifyPublicPagesDomain",
+      "/organizations/:organizationId/public-pages-domain/verify",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          PublicPagesDomainRequiredError,
+          DnsLookupFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "publishPublicPagesDomainCloudflareDns",
+      "/organizations/:organizationId/public-pages-domain/cloudflare-dns",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          PublicPagesDomainRequiredError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          apiToken: CloudflareDnsApiToken,
+          mode: Schema.Literals(["preview", "apply"]),
+        }),
+        success: PublicPagesDomainCloudflareDnsResult,
       }
     )
   )

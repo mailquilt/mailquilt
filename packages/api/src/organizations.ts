@@ -8,10 +8,13 @@ import {
   getConsentManagerSecretStatus,
   getOrganization,
   getOrganizationTwoFactorPolicy,
+  getPublicPagesDomainStatus,
   getSidebarCounts,
   getTrackingDomainConnect,
   listOrganizations,
+  publishPublicPagesDomainToCloudflare,
   publishTrackingDomainToCloudflare,
+  removePublicPagesDomain,
   requireBillingAccountWritable,
   rotateConsentManagerSecret,
   startTrackingDomainConnect,
@@ -23,10 +26,12 @@ import {
   updatePostalAddress,
   updatePreferenceCenterSettings,
   updatePublicArchiveSettings,
+  updatePublicPagesDomain,
   updateRecipientSettings,
   updateTrackingDomain,
   updateTrackingPrivacyProfile,
   updateTransactionalSettings,
+  verifyPublicPagesDomain,
   verifyTrackingDomain,
 } from "@repo/core";
 import { CLOUDFLARE_DNS_PUSH_LIMIT, DOMAIN_CONNECT_LIMIT } from "@repo/domain";
@@ -196,6 +201,51 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
             attachRateLimitHeaders({
               limit: DOMAIN_CONNECT_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("getPublicPagesDomain", ({ params }) =>
+        getPublicPagesDomainStatus.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("updatePublicPagesDomain", ({ params, payload }) => {
+        if (payload.publicPagesDomain === null) {
+          return updatePublicPagesDomain(null).pipe(
+            asMemberOf(params.organizationId, "admin"),
+            signedIn
+          );
+        }
+
+        return updatePublicPagesDomain(payload.publicPagesDomain).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        );
+      })
+      .handle("removePublicPagesDomain", ({ params }) =>
+        removePublicPagesDomain.pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("verifyPublicPagesDomain", ({ params }) =>
+        verifyPublicPagesDomain.pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("publishPublicPagesDomainCloudflareDns", ({ params, payload }) =>
+        publishPublicPagesDomainToCloudflare(payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: CLOUDFLARE_DNS_PUSH_LIMIT.max,
               remaining: 0,
               resetSeconds: retryAfterSeconds,
               retryAfterSeconds,

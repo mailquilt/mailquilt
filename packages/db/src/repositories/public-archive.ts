@@ -108,6 +108,9 @@ export const PublicArchiveLive = Layer.effect(
               description: organizations.publicArchiveDescription,
               id: organizations.id,
               name: organizations.name,
+              publicPagesDomain: organizations.publicPagesDomain,
+              publicPagesDomainVerifiedAt:
+                organizations.publicPagesDomainVerifiedAt,
               rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
                 select count(*)::int
                 from organizations as sibling
@@ -174,6 +177,11 @@ export const PublicArchiveLive = Layer.effect(
             description: orgRow.description,
             id: decodeOrganizationId(orgRow.id),
             name: orgRow.name,
+            publicPagesDomain:
+              orgRow.publicPagesDomain !== null &&
+              orgRow.publicPagesDomainVerifiedAt !== null
+                ? orgRow.publicPagesDomain
+                : null,
             recipientLocale: resolveRecipientLocale(orgRow.recipientLocale),
             signupFormSlug,
             slug: orgRow.slug,
@@ -231,6 +239,9 @@ export const PublicArchiveLive = Layer.effect(
               orgDescription: organizations.publicArchiveDescription,
               orgId: organizations.id,
               orgName: organizations.name,
+              orgPublicPagesDomain: organizations.publicPagesDomain,
+              orgPublicPagesDomainVerifiedAt:
+                organizations.publicPagesDomainVerifiedAt,
               orgRecipientLocale: organizations.recipientLocale,
               orgSlug: organizations.publicArchiveSlug,
               orgTitle: organizations.publicArchiveTitle,
@@ -297,6 +308,11 @@ export const PublicArchiveLive = Layer.effect(
               description: row.orgDescription,
               id: decodeOrganizationId(row.orgId),
               name: row.orgName,
+              publicPagesDomain:
+                row.orgPublicPagesDomain !== null &&
+                row.orgPublicPagesDomainVerifiedAt !== null
+                  ? row.orgPublicPagesDomain
+                  : null,
               recipientLocale: resolveRecipientLocale(row.orgRecipientLocale),
               signupFormSlug,
               slug: row.orgSlug,

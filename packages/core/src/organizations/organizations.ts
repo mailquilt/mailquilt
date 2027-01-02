@@ -9,6 +9,8 @@ import type {
   OrganizationId,
   OrganizationTwoFactorPolicy,
   PublicArchiveSettingsInputValue,
+  PublicPagesDomainMatchesTrackingDomain,
+  PublicPagesDomainUnavailable,
   RecipientLocale,
   Role,
   SidebarCounts,
@@ -86,6 +88,12 @@ export interface OrganizationOwnerAlertTarget {
 export interface RemovedOrganization extends OrganizationOwnerAlertTarget {
   readonly imageKeys: readonly string[];
 }
+
+/** Classification of an incoming request `Host` against `organizations.public_pages_domain`. */
+export type PublicPagesDomainHostLookup =
+  | { readonly kind: "active"; readonly organizationId: OrganizationId }
+  | { readonly kind: "inactive" }
+  | { readonly kind: "none" };
 
 /** Port: Organizations and who belongs to them. */
 export class Organizations extends Context.Service<
@@ -207,6 +215,54 @@ export class Organizations extends Context.Service<
       OrganizationNotFound | InsufficientRole | TrackingDomainUnavailable,
       CurrentOrganization | CurrentUser
     >;
+    /** Sets or clears the custom hostname used for public pages, enforcing uniqueness across both `tracking_domain` and `public_pages_domain` and clearing verification state when changed. */
+    readonly updatePublicPagesDomain?: (
+      publicPagesDomain: string | null
+    ) => Effect.Effect<
+      Organization,
+      | OrganizationNotFound
+      | InsufficientRole
+      | PublicPagesDomainUnavailable
+      | PublicPagesDomainMatchesTrackingDomain,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Persists a live Public Pages Domain CNAME check result if the Organization's
+     * `public_pages_domain` still matches `expectedDomain`, rechecking acting
+     * admin/owner under lock.
+     */
+    readonly savePublicPagesDomainCheck?: (
+      expectedDomain: string,
+      check: typeof TrackingDomainCheck.Type
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * The current Organization's configured public pages domain and verification
+     * timestamp, or `Option.none()` if the Organization no longer exists.
+     */
+    readonly publicPagesDomain?: Effect.Effect<
+      Option.Option<OrganizationTrackingDomainState>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Fast indexed lookup returning the active (non-suspended), verified
+     * Organization ID owning `hostname` as its `public_pages_domain`.
+     */
+    readonly findActiveOrganizationByPublicPagesDomain?: (
+      hostname: string
+    ) => Effect.Effect<Option.Option<OrganizationId>>;
+    /**
+     * Classifies `hostname` against `organizations.public_pages_domain`:
+     * `"active"` when verified and non-suspended, `"inactive"` when configured
+     * but unverified or suspended, or `"none"` when unconfigured.
+     */
+    readonly lookupPublicPagesDomainHost?: (
+      hostname: string
+    ) => Effect.Effect<PublicPagesDomainHostLookup>;
     /**
      * Persists a live Tracking Domain CNAME check result if the Organization's
      * `tracking_domain` still matches `expectedDomain`, rechecking acting

@@ -60,6 +60,8 @@ interface ReconfirmSendRow {
   readonly postal_address: string | null;
   readonly privacy_notice_url: string | null;
   readonly provider_connection_id: string | null;
+  readonly public_pages_domain: string | null;
+  readonly public_pages_domain_verified_at: Date | null;
   readonly recipient_locale: string;
   readonly server_now_micros: string;
   readonly status: string;
@@ -399,6 +401,7 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
 select floor(extract(epoch from now()) * 1000000)::bigint::text as server_now_micros,
 c.email, c.email_hash, o.name as organization_name, o.postal_address,
 o.legal_footer, o.recipient_locale, o.privacy_notice_url, o.grievance_officer_contact,
+o.public_pages_domain, o.public_pages_domain_verified_at,
 l.name as list_name, s.status, s.legal_basis, s.consent_expires_at,
 c.opted_out_at is not null as opted_out,
 ${SUPPRESSED_JOIN_SQL} as suppressed,
@@ -437,6 +440,10 @@ where s.organization_id = ${organization} and s.list_id = ${listId} and s.contac
               row.provider_connection_id === null
                 ? null
                 : ProviderConnectionIdSchema.make(row.provider_connection_id),
+            publicPagesDomain: row.public_pages_domain,
+            publicPagesDomainVerifiedAt: toNullableUtc(
+              row.public_pages_domain_verified_at
+            ),
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             serverNowMicros: BigInt(row.server_now_micros),
             status: yield* decodeStatus(row.status),

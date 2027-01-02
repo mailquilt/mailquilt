@@ -43,7 +43,7 @@ import { Captcha, HONEYPOT_FIELD_NAME } from "../account/captcha.ts";
 import { checkContactEmail } from "../address-checks/address-checks.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
-import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import {
   captureTelemetry,
   whenTelemetryEnabled,
@@ -52,6 +52,7 @@ import {
   CurrentOrganization,
   currentOrganizationId,
 } from "../organizations/current-organization.ts";
+import { currentOrganizationPublicPagesOrigin } from "../organizations/public-pages-domain.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { Queue } from "../queue/queue.ts";
 import {
@@ -216,6 +217,7 @@ export interface SubmitSignupFormInput {
   readonly captchaToken: string;
   readonly customFieldValues?: Readonly<Record<string, string>> | undefined;
   readonly email: string;
+  readonly expectedOrganizationId?: OrganizationId | undefined;
   readonly hcaptchaToken?: string | undefined;
   readonly honeypot: string;
   readonly keepEmail?: string | undefined;
@@ -458,7 +460,7 @@ const readHostedFlag = Effect.serviceOption(DeploymentMode).pipe(
 export const getSignupForm = (listId: ListId) =>
   Effect.gen(function* readSignupForm() {
     const signupForms = yield* SignupForms;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = yield* currentOrganizationPublicPagesOrigin;
     const captcha = yield* Captcha;
     const hosted = yield* readHostedFlag;
     const saved = yield* signupForms.get(listId);
@@ -521,7 +523,7 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
     const captcha = yield* Captcha;
     const signupForms = yield* SignupForms;
     const organizationId = yield* currentOrganizationId;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = yield* currentOrganizationPublicPagesOrigin;
     const hosted = yield* readHostedFlag;
 
     const existingForValidation = yield* validateCaptchaSelection(
@@ -642,7 +644,7 @@ export const publicSignupPage = (slug: string) =>
  * (including single-flight coalescing and negative-404 caching) when mounted,
  * falling back to `publicSignupPage(slug)` otherwise.
  */
-export const publicSignupPageCached = (slug: string) =>
+export const publicSignupPageCached = (slug: string, hostKey?: string) =>
   Effect.gen(function* loadCachedPublicSignupPage() {
     const cache = yield* Effect.serviceOption(SignupPageCache);
 
@@ -650,13 +652,16 @@ export const publicSignupPageCached = (slug: string) =>
       return yield* publicSignupPage(slug);
     }
 
-    const loaded = yield* cache.value.getOrLoad(slug, () =>
-      publicSignupPage(slug).pipe(
-        Effect.map(Option.some),
-        Effect.catchTag("SignupFormNotFound", () =>
-          Effect.succeed(Option.none<PublicSignupPage>())
-        )
-      )
+    const loaded = yield* cache.value.getOrLoad(
+      slug,
+      () =>
+        publicSignupPage(slug).pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("SignupFormNotFound", () =>
+            Effect.succeed(Option.none<PublicSignupPage>())
+          )
+        ),
+      hostKey
     );
 
     if (Option.isNone(loaded)) {
@@ -672,7 +677,11 @@ export const publicSignupPageCached = (slug: string) =>
  */
 export const createPublicAltchaChallenge = (
   slug: string,
-  remoteIp: string | null
+  remoteIp: string | null,
+  options?: {
+    readonly expectedOrganizationId?: OrganizationId | undefined;
+    readonly hostKey?: string | undefined;
+  }
 ) =>
   Effect.gen(function* issuePublicAltchaChallenge() {
     const rateLimiter = yield* RateLimiter;
@@ -692,7 +701,14 @@ export const createPublicAltchaChallenge = (
       });
     }
 
-    const loaded = yield* publicSignupPageCached(slug);
+    const loaded = yield* publicSignupPageCached(slug, options?.hostKey);
+
+    if (
+      options?.expectedOrganizationId !== undefined &&
+      loaded.form.organizationId !== options.expectedOrganizationId
+    ) {
+      return yield* new SignupFormNotFound();
+    }
 
     if (loaded.form.spamProtection !== "altcha") {
       return yield* new SignupFormNotFound();
@@ -907,6 +923,32 @@ const emitSignupContactActivity = (activity: SignupContactActivity) =>
     })
   );
 
+const loadWritablePublicSignupForm = (
+  slug: string,
+  expectedOrganizationId?: OrganizationId
+) =>
+  Effect.gen(function* loadForm() {
+    const signupForms = yield* SignupForms;
+    const found = yield* signupForms.findPublishedBySlug(slug);
+
+    if (Option.isNone(found)) {
+      return yield* new SignupFormNotFound();
+    }
+
+    if (
+      expectedOrganizationId !== undefined &&
+      found.value.organizationId !== expectedOrganizationId
+    ) {
+      return yield* new SignupFormNotFound();
+    }
+
+    if (yield* isOrganizationIdBillingReadOnly(found.value.organizationId)) {
+      return yield* new SignupFormNotFound();
+    }
+
+    return found.value;
+  });
+
 /**
  * Handles a public signup form submission: enforces the 10/minute/IP rate
  * limit, verifies the slug is published, validates the email address, checks
@@ -943,16 +985,11 @@ export const submitSignupForm = (
     const signupForms = yield* SignupForms;
     const captcha = yield* Captcha;
     const hosted = yield* readHostedFlag;
-    const found = yield* signupForms.findPublishedBySlug(input.slug);
 
-    if (
-      Option.isNone(found) ||
-      (yield* isOrganizationIdBillingReadOnly(found.value.organizationId))
-    ) {
-      return yield* new SignupFormNotFound();
-    }
-
-    const form = found.value;
+    const form = yield* loadWritablePublicSignupForm(
+      input.slug,
+      input.expectedOrganizationId
+    );
 
     hooks?.onPageLoaded?.({
       challenge: resolvePublicChallenge(form, captcha, hosted),
