@@ -226,8 +226,6 @@ describe("Preference Center, Snooze & Email Frequency dashboard UI", () => {
 
     await waitFor(() => {
       expect(savedBody).toStrictEqual({
-        doubleOptIn: false,
-        name: "Weekly Roast",
         publicTopicDescription: "Weekly harvest notes and roast releases.",
         publicTopicEnabled: true,
       });

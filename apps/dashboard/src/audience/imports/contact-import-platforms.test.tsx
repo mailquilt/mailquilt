@@ -219,6 +219,8 @@ describe("Klaviyo, Beehiiv, and Brevo CSV platform picker and mapping", () => {
         lastImportedAt: null,
         lastSentAt: null,
         name: "Weekly Newsletter",
+        publicTopicDescription: null,
+        publicTopicEnabled: false,
         signupFormUrl: null,
         subscriptions: { pending: 0, subscribed: 5, unsubscribed: 0 },
       };
@@ -381,6 +383,8 @@ describe("Klaviyo, Beehiiv, and Brevo CSV platform picker and mapping", () => {
             lastImportedAt: null,
             lastSentAt: null,
             name: "Weekly News",
+            publicTopicDescription: null,
+            publicTopicEnabled: false,
             signupFormUrl: null,
             subscriptions: { pending: 0, subscribed: 5, unsubscribed: 0 },
           }),

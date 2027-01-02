@@ -405,8 +405,8 @@ export const useUpdateList = (
 
   return useMutation({
     mutationFn: (payload: {
-      readonly name: string;
-      readonly doubleOptIn: boolean;
+      readonly name?: string;
+      readonly doubleOptIn?: boolean;
       readonly confirmationEmail?: typeof ConfirmationEmailInput.Type;
       readonly publicTopicDescription?: string | null;
       readonly publicTopicEnabled?: boolean;
@@ -450,18 +450,16 @@ export const useRenameList = (organizationId: OrganizationId) => {
 
   return useMutation({
     mutationFn: ({
-      doubleOptIn,
       listId,
       name,
     }: {
-      readonly doubleOptIn: boolean;
       readonly listId: ListId;
       readonly name: string;
     }) =>
       callApi((client) =>
         client.lists.update({
           params: { listId, organizationId },
-          payload: { doubleOptIn, name },
+          payload: { name },
         })
       ),
     onSuccess: async (updated) => {

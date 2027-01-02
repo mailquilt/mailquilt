@@ -195,6 +195,61 @@ layer(TestApp, { timeout: "2 minutes" })("Lists", (test) => {
         assert.strictEqual(renamed.name, "Weekly digest");
         assert.strictEqual(renamed.signupFormUrl, expectedUrl);
 
+        const toggledDoubleOptIn = yield* client.lists.update({
+          params: listParams,
+          payload: { doubleOptIn: !news.doubleOptIn },
+        });
+
+        assert.strictEqual(toggledDoubleOptIn.name, "Weekly digest");
+        assert.strictEqual(toggledDoubleOptIn.doubleOptIn, !news.doubleOptIn);
+
+        const topicSaved = yield* client.lists.update({
+          params: listParams,
+          payload: {
+            publicTopicDescription: "Weekly product updates",
+            publicTopicEnabled: true,
+          },
+        });
+
+        assert.strictEqual(topicSaved.name, "Weekly digest");
+        assert.strictEqual(topicSaved.doubleOptIn, !news.doubleOptIn);
+        assert.strictEqual(topicSaved.publicTopicEnabled, true);
+        assert.strictEqual(
+          topicSaved.publicTopicDescription,
+          "Weekly product updates"
+        );
+
+        const renamedPartial = yield* client.lists.update({
+          params: listParams,
+          payload: { name: "Weekly digest v2" },
+        });
+
+        assert.strictEqual(renamedPartial.name, "Weekly digest v2");
+        assert.strictEqual(renamedPartial.doubleOptIn, !news.doubleOptIn);
+        assert.strictEqual(renamedPartial.publicTopicEnabled, true);
+        assert.strictEqual(
+          renamedPartial.publicTopicDescription,
+          "Weekly product updates"
+        );
+
+        const emptyError = yield* client.lists
+          .update({
+            params: listParams,
+            payload: {},
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(emptyError._tag, "SchemaError");
+
+        const emptyConfirmationError = yield* client.lists
+          .update({
+            params: listParams,
+            payload: { confirmationEmail: {} },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(emptyConfirmationError._tag, "SchemaError");
+
         yield* client.lists.updateSignupForm({
           params: listParams,
           payload: { enabled: false, slug: "weekly-news-live" },

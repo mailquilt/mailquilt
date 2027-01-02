@@ -79,6 +79,14 @@ export const formatContactFieldCsvValue = (
   return value;
 };
 
+const BUILTIN_CONTACT_CSV_COLUMNS = new Set([
+  "email",
+  "created_at",
+  "opted_out_at",
+  "snoozed_until",
+  "email_frequency",
+]);
+
 /** Formats the header row for a Contact CSV export. */
 export const formatContactCsvHeader = (
   fields: readonly ContactCsvFieldColumn[],
@@ -90,7 +98,11 @@ export const formatContactCsvHeader = (
     "opted_out_at",
     "snoozed_until",
     "email_frequency",
-    ...fields.map((field) => field.key),
+    ...fields.map((field) =>
+      BUILTIN_CONTACT_CSV_COLUMNS.has(field.key)
+        ? `field.${field.key}`
+        : field.key
+    ),
     ...lists.map((list) => `list:${list.name}`),
   ]);
 

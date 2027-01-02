@@ -19,6 +19,7 @@ import {
 } from "../../organizations/test-organizations.tsx";
 import { server } from "../../test-setup.ts";
 import { IMPORT_POLL_INTERVAL_MS } from "../audience-api.ts";
+import { makeListFixture } from "../audience.fixture.ts";
 import { ContactImportPage } from "./contact-import-page.tsx";
 import { decodeContactImportSearch } from "./contact-import-search.ts";
 
@@ -26,22 +27,11 @@ const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const IMPORT_ID = "imp_01h455vb4pex5vsknk084sn02q";
 
-const NEWS = {
-  confirmationEmail: {
-    body: "Confirm subscription.",
-    buttonLabel: "Confirm",
-    providerConnectionId: null,
-    subject: "Confirm",
-  },
-  createdAt: "2026-11-02T09:00:00.000Z",
-  doubleOptIn: false,
-  id: "lst_01h455vb4pex5vsknk084sn02q",
-  lastImportedAt: null,
-  lastSentAt: null,
+const NEWS = makeListFixture({
   name: "Weekly Roast",
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 10, unsubscribed: 0 },
-};
+});
 
 const PLAN_FIELD = {
   createdAt: "2026-11-01T09:00:00.000Z",

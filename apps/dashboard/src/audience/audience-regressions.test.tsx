@@ -84,7 +84,6 @@ describe("audience regressions", () => {
     });
 
     await renameHook.current.mutateAsync({
-      doubleOptIn: false,
       listId: AUDIENCE_LIST_ID,
       name: "Renamed weekly",
     });

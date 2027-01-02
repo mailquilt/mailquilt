@@ -37,6 +37,8 @@ const NEWS = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Weekly Dispatch",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 1, unsubscribed: 1 },
 };
@@ -59,11 +61,16 @@ const CHRIS = {
   createdAt: "2026-02-14T09:00:00.000Z",
   email:
     "christopher.montgomery-smyth+newsletter-ops@enterprise-mail.nordicpay.co.uk",
+  emailFrequency: "all",
   engagement: {
     bounced: 0,
     clicked: 7,
     complained: 0,
+    humanClicked: 7,
+    humanOpened: 10,
     lastClickedAt: "2026-03-20T12:00:00.000Z",
+    lastHumanClickedAt: "2026-03-20T12:00:00.000Z",
+    lastHumanOpenedAt: "2026-03-20T11:00:00.000Z",
     lastOpenedAt: "2026-03-20T11:00:00.000Z",
     lastSentAt: "2026-03-20T09:00:00.000Z",
     opened: 10,
@@ -80,6 +87,7 @@ const CHRIS = {
   optedOutAt: null,
   openPixelAllowed: null,
   clickProfilingAllowed: null,
+  snoozedUntil: null,
   subscriptions: [
     {
       consentExpiresAt: null,
@@ -118,11 +126,16 @@ const SAM = {
   addressVerifiedAt: null,
   createdAt: "2026-01-09T09:00:00.000Z",
   email: "sam.okonkwo@brightleaf.org",
+  emailFrequency: "all",
   engagement: {
     bounced: 1,
     clicked: 0,
     complained: 0,
+    humanClicked: 0,
+    humanOpened: 2,
     lastClickedAt: null,
+    lastHumanClickedAt: null,
+    lastHumanOpenedAt: "2026-02-19T11:00:00.000Z",
     lastOpenedAt: "2026-02-19T11:00:00.000Z",
     lastSentAt: "2026-03-28T09:00:00.000Z",
     opened: 2,
@@ -137,6 +150,7 @@ const SAM = {
   optedOutAt: "2026-03-28T10:00:00.000Z",
   openPixelAllowed: null,
   clickProfilingAllowed: null,
+  snoozedUntil: null,
   subscriptions: [
     {
       consentExpiresAt: null,

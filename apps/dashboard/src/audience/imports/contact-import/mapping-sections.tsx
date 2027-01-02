@@ -1,8 +1,8 @@
 import { Banner, Button, Checkbox, Switch } from "@cloudflare/kumo";
 import {
-  ContactFieldKey,
   ContactFieldName,
   ContactFieldTypeSchema,
+  NewContactFieldKey,
 } from "@repo/domain";
 import type {
   AddressVerificationVendor,
@@ -42,7 +42,7 @@ import {
 } from "./shared.tsx";
 
 const NewInlineFieldSchema = Schema.Struct({
-  key: ContactFieldKey,
+  key: NewContactFieldKey,
   name: ContactFieldName,
   type: ContactFieldTypeSchema,
 });

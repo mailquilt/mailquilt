@@ -239,4 +239,68 @@ describe("OrganizationBillingTab regressions", () => {
     expect(screen.queryByText("Billing details didn’t load")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
+
+  it("shows a conflict banner and refetches billing state when PUT /billing/plan rejects a stale expectedUpdatedAt", async () => {
+    let getCount = 0;
+
+    server.use(
+      http.get(BILLING_URL, () => {
+        getCount += 1;
+
+        return HttpResponse.json(
+          billingPayload({
+            extraOrganizations: getCount === 1 ? 1 : 3,
+            monthlySendLimit: 5_000_000,
+            organizationCount: 6,
+            organizationLimit: getCount === 1 ? 6 : 8,
+            perOrganizationMonthlySendLimit: null,
+            plan: "agency",
+            status: "active",
+            updatedAt:
+              getCount === 1
+                ? "2026-12-15T00:00:00.000Z"
+                : "2026-12-16T00:00:00.000Z",
+          })
+        );
+      }),
+      http.put(`${BILLING_URL}/plan`, () =>
+        HttpResponse.json(
+          {
+            _tag: "BillingPlanChangeNotAllowed",
+            detail:
+              "This billing account was updated by another request. Refresh and try again.",
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderBillingTab();
+
+    const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
+
+    fireEvent.click(
+      within(addOnsRegion).getByRole("button", {
+        name: "Adjust extra organizations",
+      })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Extra organizations",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Extra organizations"), {
+      target: { value: "4" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save organizations" })
+    );
+
+    await expect(
+      within(dialog).findByText(
+        "This billing account was updated by another request. Refresh and try again."
+      )
+    ).resolves.toBeDefined();
+    expect(getCount).toBeGreaterThanOrEqual(2);
+  });
 });

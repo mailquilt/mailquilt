@@ -52,7 +52,7 @@ import { Context, Effect, Option, Schema } from "effect";
 
 import { CurrentUser } from "../account/current-user.ts";
 import { createCampaignWithOrigin } from "../campaigns/campaigns.ts";
-import { DeploymentMode } from "../instance/instance-config.ts";
+import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { canBypassContentLocks } from "../organizations/current-membership.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
@@ -214,6 +214,14 @@ const decodeTemplatePreheader = Schema.decodeUnknownOption(
   Schema.NullOr(CampaignPreheader)
 );
 
+const loadOptionalPublicPagesOrigin = Effect.map(
+  Effect.serviceOption(PublicPagesUrl),
+  Option.match({
+    onNone: () => null,
+    onSome: (url) => url.origin,
+  })
+);
+
 const loadOptionalBrandKit = Effect.gen(function* readOptionalBrandKit() {
   const organizations = yield* Effect.serviceOption(Organizations);
 
@@ -282,9 +290,12 @@ const resolveTemplateSourceFields = (
 
       ({ markdown } = draft);
       const brand = yield* loadOptionalBrandKit;
+      const publicPagesOrigin = yield* loadOptionalPublicPagesOrigin;
+
       html = renderMarkdownEmailHtml(draft.markdown, {
         brandKit: brand.brandKit,
         organizationName: brand.name,
+        publicPagesOrigin,
       });
     }
 
@@ -329,7 +340,8 @@ const normalizeOneTemplateVariant = (
   brand: {
     readonly brandKit: BrandKit | null;
     readonly name: string | null;
-  } | null
+  } | null,
+  publicPagesOrigin?: string | null
 ) =>
   Effect.gen(function* normalizeOneVariant() {
     const subjectOption = decodeTemplateSubject(variant.subject ?? null);
@@ -363,6 +375,7 @@ const normalizeOneTemplateVariant = (
       html = renderMarkdownEmailHtml(variant.markdown, {
         brandKit: brand?.brandKit ?? null,
         organizationName: brand?.name ?? null,
+        publicPagesOrigin,
       });
     } else if (draft.format === "mjml") {
       if (variant.mjml === undefined || variant.mjml === null) {
@@ -412,9 +425,17 @@ const normalizeTemplateLocaleVariants = (
     const brand =
       draft.format === "markdown" ? yield* loadOptionalBrandKit : null;
 
+    const publicPagesOrigin =
+      draft.format === "markdown" ? yield* loadOptionalPublicPagesOrigin : null;
+
     for (const variant of rawVariants) {
       normalized.push(
-        yield* normalizeOneTemplateVariant(draft, variant, brand)
+        yield* normalizeOneTemplateVariant(
+          draft,
+          variant,
+          brand,
+          publicPagesOrigin
+        )
       );
     }
 

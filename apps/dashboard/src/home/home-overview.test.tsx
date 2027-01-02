@@ -24,6 +24,7 @@ import { HomeOverview, transactionalStatusMeta } from "./home-overview.tsx";
 import {
   HOME_POSTMARK as POSTMARK,
   homeInstanceHandler,
+  makeTestList,
 } from "./home.fixture.ts";
 
 const organization = Schema.decodeSync(Organization)(ACME);
@@ -51,38 +52,17 @@ const HELD_SECOND_DOMAIN = {
 };
 
 const LISTS = [
-  {
-    confirmationEmail: {
-      body: "Confirm",
-      buttonLabel: "Confirm",
-      providerConnectionId: null,
-      subject: "Confirm",
-    },
-    createdAt: "2026-11-01T09:00:00.000Z",
-    doubleOptIn: false,
+  makeTestList({
     id: WEEKLY_LIST_ID,
-    lastImportedAt: null,
-    lastSentAt: null,
     name: "Weekly Dispatch",
-    signupFormUrl: null,
     subscriptions: { pending: 2, subscribed: 420, unsubscribed: 5 },
-  },
-  {
-    confirmationEmail: {
-      body: "Confirm",
-      buttonLabel: "Confirm",
-      providerConnectionId: null,
-      subject: "Confirm",
-    },
-    createdAt: "2026-11-02T09:00:00.000Z",
+  }),
+  makeTestList({
     doubleOptIn: true,
     id: "lst_01h455vb4pex5vsknk084sn02r",
-    lastImportedAt: null,
-    lastSentAt: null,
     name: "Product Updates",
-    signupFormUrl: null,
     subscriptions: { pending: 0, subscribed: 180, unsubscribed: 1 },
-  },
+  }),
 ];
 
 const CAMPAIGN_BASE = {

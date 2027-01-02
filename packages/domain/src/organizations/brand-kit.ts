@@ -107,6 +107,96 @@ const isSafeHttpsUrl = (value: string) => {
   );
 };
 
+const normalizePublicPagesOrigin = (
+  publicPagesOrigin: string | null | undefined
+) => {
+  if (publicPagesOrigin === undefined || publicPagesOrigin === null) {
+    return null;
+  }
+
+  const trimmed = publicPagesOrigin.trim();
+
+  if (
+    trimmed.length === 0 ||
+    hasControlOrWhitespace(trimmed) ||
+    trimmed.includes("\\")
+  ) {
+    return null;
+  }
+
+  const parsed = Url.fromString(trimmed);
+
+  if (Result.isFailure(parsed)) {
+    return null;
+  }
+
+  const originUrl = parsed.success;
+
+  if (
+    (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") ||
+    originUrl.hostname.length === 0 ||
+    originUrl.username !== "" ||
+    originUrl.password !== ""
+  ) {
+    return null;
+  }
+
+  return originUrl.origin;
+};
+
+/**
+ * Resolves a Mailquilt-hosted `/images/...` asset path against the operator's
+ * `PublicPagesUrl` origin (never a custom `public_pages_domain`, which does not
+ * serve `/images/*`). Preserves valid `https://` and `http://` URLs and leaves
+ * relative `/images/...` paths intact when `publicPagesOrigin` is omitted for
+ * same-origin dashboard previews. Returns `null` for unsafe schemes or
+ * malformed paths.
+ */
+export const absolutizePublicAssetUrl = (
+  rawUrl: string,
+  publicPagesOrigin?: string | null
+) => {
+  const trimmed = rawUrl.trim();
+
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_BRAND_KIT_URL_LENGTH ||
+    hasControlOrWhitespace(trimmed) ||
+    trimmed.includes("\\")
+  ) {
+    return null;
+  }
+
+  if (trimmed.startsWith("/images/")) {
+    if (trimmed.includes("..") || !ORG_IMAGE_PATH_PATTERN.test(trimmed)) {
+      return null;
+    }
+
+    const origin = normalizePublicPagesOrigin(publicPagesOrigin);
+
+    return origin === null ? trimmed : `${origin}${trimmed}`;
+  }
+
+  const parsed = Url.fromString(trimmed);
+
+  if (Result.isFailure(parsed)) {
+    return null;
+  }
+
+  const parsedUrl = parsed.success;
+
+  if (
+    (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") ||
+    parsedUrl.hostname.length === 0 ||
+    parsedUrl.username !== "" ||
+    parsedUrl.password !== ""
+  ) {
+    return null;
+  }
+
+  return trimmed;
+};
+
 /** Returns `true` when `value` is a safe `https://` URL or uploaded `/images/...` path for a Brand Kit logo. */
 export const isSafeBrandLogoUrl = (value: string) => {
   if (value.startsWith("/images/")) {

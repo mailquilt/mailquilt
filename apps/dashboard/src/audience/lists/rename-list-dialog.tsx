@@ -73,7 +73,6 @@ export const RenameListDialog = ({
 
       rename.mutate(
         {
-          doubleOptIn: list.doubleOptIn,
           listId: list.id,
           name,
         },

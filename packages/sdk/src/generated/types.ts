@@ -1371,14 +1371,14 @@ export type ContactEncoded = {
   readonly clickProfilingAllowed: boolean | null;
   readonly createdAt: string;
   readonly email: string;
-  readonly emailFrequency?: "all" | "weekly" | "monthly" | undefined;
+  readonly emailFrequency: "all" | "weekly" | "monthly";
   readonly engagement: ContactEngagementEncoded;
   readonly fields: Readonly<Record<string, string | number | boolean>>;
   readonly id: string;
   readonly locale: "en" | "de" | "fr" | "fr-CA" | "es" | "it" | "nl" | "pt" | "pt-BR" | "pl" | "cs" | "sk" | "hu" | "ro" | "ca" | "sv" | "nb" | "da" | "fi" | "is" | "et" | "lv" | "lt" | "el" | "bg" | "hr" | "sl" | "sr" | "uk" | "ru" | "tr" | "ar" | "he" | "fa" | "ur" | "ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "th" | "id" | "ms" | "fil" | "hi" | "bn" | "ta" | "te" | "mr" | "af" | null;
   readonly openPixelAllowed: boolean | null;
   readonly optedOutAt: string | null;
-  readonly snoozedUntil?: string | null | undefined;
+  readonly snoozedUntil: string | null;
   readonly subscriptions: readonly (SubscriptionEncoded)[];
   readonly suppression: ContactSuppressionEncoded | null;
   readonly tags: readonly (ContactTagEncoded)[];
@@ -1392,11 +1392,11 @@ export type ContactEngagementEncoded = {
   readonly bounced: number;
   readonly clicked: number;
   readonly complained: number;
-  readonly humanClicked?: number | undefined;
-  readonly humanOpened?: number | undefined;
+  readonly humanClicked: number;
+  readonly humanOpened: number;
   readonly lastClickedAt: string | null;
-  readonly lastHumanClickedAt?: string | null | undefined;
-  readonly lastHumanOpenedAt?: string | null | undefined;
+  readonly lastHumanClickedAt: string | null;
+  readonly lastHumanOpenedAt: string | null;
   readonly lastOpenedAt: string | null;
   readonly lastSentAt: string | null;
   readonly opened: number;
@@ -2388,8 +2388,8 @@ export type ListEncoded = {
   readonly lastImportedAt: string | null;
   readonly lastSentAt: string | null;
   readonly name: string;
-  readonly publicTopicDescription?: string | null | undefined;
-  readonly publicTopicEnabled?: boolean | undefined;
+  readonly publicTopicDescription: string | null;
+  readonly publicTopicEnabled: boolean;
   readonly signupFormUrl: string | null;
   readonly subscriptions: {
     readonly pending: number;
@@ -5445,8 +5445,8 @@ export interface MailquiltOperations {
         readonly providerConnectionId?: string | null | undefined;
         readonly subject?: string | undefined;
       } | undefined;
-      readonly doubleOptIn: boolean;
-      readonly name: string;
+      readonly doubleOptIn?: boolean | undefined;
+      readonly name?: string | undefined;
       readonly publicTopicDescription?: string | null | undefined;
       readonly publicTopicEnabled?: boolean | undefined;
     };

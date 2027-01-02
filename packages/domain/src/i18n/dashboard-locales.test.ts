@@ -101,7 +101,7 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
     });
   });
 
-  it("validates EmailFrequencySchema and applies backward-compatible Contact defaults", () => {
+  it("validates EmailFrequencySchema and requires explicit Contact and ContactEngagement fields", () => {
     const isEmailFrequency = Schema.is(EmailFrequencySchema);
 
     expect(EMAIL_FREQUENCIES).toStrictEqual(["all", "weekly", "monthly"]);
@@ -116,11 +116,29 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
       Schema.toCodecJson(ContactEngagement)
     );
 
+    expect(() =>
+      decodeEngagement({
+        bounced: 0,
+        clicked: 2,
+        complained: 0,
+        lastClickedAt: "2026-06-01T00:00:00.000Z",
+        lastOpenedAt: null,
+        lastSentAt: null,
+        opened: 3,
+        sent: 5,
+        unsubscribed: 0,
+      })
+    ).toThrow(/Missing key/u);
+
     const decodedEngagement = decodeEngagement({
       bounced: 0,
       clicked: 2,
       complained: 0,
+      humanClicked: 1,
+      humanOpened: 2,
       lastClickedAt: "2026-06-01T00:00:00.000Z",
+      lastHumanClickedAt: "2026-06-01T00:00:00.000Z",
+      lastHumanOpenedAt: null,
       lastOpenedAt: null,
       lastSentAt: null,
       opened: 3,
@@ -128,19 +146,41 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
       unsubscribed: 0,
     });
 
-    expect({
-      humanClicked: decodedEngagement.humanClicked,
-      humanOpened: decodedEngagement.humanOpened,
-      lastHumanClickedAt: decodedEngagement.lastHumanClickedAt,
-      lastHumanOpenedAt: decodedEngagement.lastHumanOpenedAt,
-    }).toStrictEqual({
-      humanClicked: 0,
-      humanOpened: 0,
-      lastHumanClickedAt: null,
-      lastHumanOpenedAt: null,
-    });
-
     const decodeContact = Schema.decodeUnknownSync(Schema.toCodecJson(Contact));
+
+    expect(() =>
+      decodeContact({
+        addressFlags: [],
+        addressVerificationStatus: null,
+        addressVerifiedAt: null,
+        clickProfilingAllowed: null,
+        createdAt: "2026-06-01T00:00:00.000Z",
+        email: "ada@example.com",
+        engagement: {
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          humanClicked: 0,
+          humanOpened: 0,
+          lastClickedAt: null,
+          lastHumanClickedAt: null,
+          lastHumanOpenedAt: null,
+          lastOpenedAt: null,
+          lastSentAt: null,
+          opened: 0,
+          sent: 0,
+          unsubscribed: 0,
+        },
+        fields: {},
+        id: "cnt_01h455vb4pex5vsknk084sn02q",
+        locale: null,
+        openPixelAllowed: null,
+        optedOutAt: null,
+        subscriptions: [],
+        suppression: null,
+        tags: [],
+      })
+    ).toThrow(/Missing key/u);
 
     const decodedContact = decodeContact({
       addressFlags: [],
@@ -149,11 +189,16 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
       clickProfilingAllowed: null,
       createdAt: "2026-06-01T00:00:00.000Z",
       email: "ada@example.com",
+      emailFrequency: "weekly",
       engagement: {
         bounced: 0,
         clicked: 0,
         complained: 0,
+        humanClicked: 0,
+        humanOpened: 0,
         lastClickedAt: null,
+        lastHumanClickedAt: null,
+        lastHumanOpenedAt: null,
         lastOpenedAt: null,
         lastSentAt: null,
         opened: 0,
@@ -165,6 +210,7 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
       locale: null,
       openPixelAllowed: null,
       optedOutAt: null,
+      snoozedUntil: null,
       subscriptions: [],
       suppression: null,
       tags: [],
@@ -172,9 +218,15 @@ describe("dashboard UI locales and Contact v0.14 defaults", () => {
 
     expect({
       emailFrequency: decodedContact.emailFrequency,
+      humanClicked: decodedEngagement.humanClicked,
+      humanOpened: decodedEngagement.humanOpened,
+      lastHumanOpenedAt: decodedEngagement.lastHumanOpenedAt,
       snoozedUntil: decodedContact.snoozedUntil,
     }).toStrictEqual({
-      emailFrequency: "all",
+      emailFrequency: "weekly",
+      humanClicked: 1,
+      humanOpened: 2,
+      lastHumanOpenedAt: null,
       snoozedUntil: null,
     });
   });

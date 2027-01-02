@@ -182,6 +182,7 @@ describe("Preference Center outbound webhooks and MCP diagnostic tools", () => {
           clickProfilingAllowed: null,
           createdAt: expiredAt,
           email: "expired@example.com",
+          emailFrequency: "all",
           engagement: {
             bounced: 0,
             clicked: 0,
@@ -202,6 +203,7 @@ describe("Preference Center outbound webhooks and MCP diagnostic tools", () => {
           locale: null,
           openPixelAllowed: null,
           optedOutAt: null,
+          snoozedUntil: null,
           subscriptions: [
             {
               consentExpiresAt: expiredAt,

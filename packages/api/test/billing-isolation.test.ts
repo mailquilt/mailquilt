@@ -5,7 +5,7 @@ import type {
   OrganizationId,
   PlanVolumeLimitReached,
 } from "@repo/domain";
-import { DateTime, Effect } from "effect";
+import { DateTime, Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -664,6 +664,72 @@ layer(
           pivotPortalErr._tag,
           "OrganizationTwoFactorRequired"
         );
+      })
+  );
+
+  test.effect(
+    "rejects stale expectedUpdatedAt on PUT /billing/plan with 409 BillingPlanChangeNotAllowed before calling Creem",
+    () =>
+      Effect.gen(function* rejectStaleExpectedUpdatedAt() {
+        const ownerAccount = yield* signedInAccount;
+        const ownerClient = yield* clientWithCookie(ownerAccount.cookie);
+
+        const org = yield* ownerClient.organizations.create({
+          payload: { name: "Concurrent Plan Co" },
+        });
+
+        const params = { organizationId: org.id };
+        const before = yield* ownerClient.billing.get({ params });
+        const billingAccountId = before.billingAccount?.id;
+
+        assert.isDefined(billingAccountId);
+
+        if (billingAccountId === undefined) {
+          return;
+        }
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update billing_accounts
+          set status = 'active',
+              plan = 'agency',
+              provider_customer_id = 'cus_stale_test',
+              provider_subscription_id = 'sub_stale_test',
+              extra_organizations = 2
+          where id = ${billingAccountId}
+        `;
+
+        const active = yield* ownerClient.billing.get({ params });
+        const currentUpdatedAt = active.billingAccount?.updatedAt;
+
+        assert.isDefined(currentUpdatedAt);
+
+        if (currentUpdatedAt === undefined) {
+          return;
+        }
+
+        const staleErr = yield* ownerClient.billing
+          .updatePlan({
+            params,
+            payload: {
+              billingInterval: "monthly",
+              expectedUpdatedAt: DateTime.subtractDuration(
+                currentUpdatedAt,
+                Duration.minutes(5)
+              ),
+              extraOrganizations: 0,
+              extraVolumeBlocks: 0,
+              plan: "agency",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(staleErr._tag, "BillingPlanChangeNotAllowed");
+
+        const unchanged = yield* ownerClient.billing.get({ params });
+
+        assert.strictEqual(unchanged.billingAccount?.extraOrganizations, 2);
       })
   );
 });

@@ -4,6 +4,7 @@ import {
   asSignedIn,
   Campaigns,
   Contacts,
+  Invitations,
   Organizations,
   Preferences,
   Segments,
@@ -11,6 +12,7 @@ import {
 } from "@repo/core";
 import {
   ContactIdSchema,
+  InvitationIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
   UserIdSchema,
@@ -22,6 +24,7 @@ import { SqlClient } from "effect/sql";
 import { DatabaseLive } from "../src/database.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { ContactsLive } from "../src/repositories/contacts.ts";
+import { InvitationsLive } from "../src/repositories/invitations.ts";
 import { ListsLive } from "../src/repositories/lists.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { PreferencesLive } from "../src/repositories/preferences.ts";
@@ -41,6 +44,7 @@ const NOW = DateTime.makeUnsafe("2026-12-31T12:00:00Z");
 const TestLive = Layer.mergeAll(
   CampaignsLive,
   ContactsLive,
+  InvitationsLive,
   ListsLive,
   OrganizationsLive,
   PreferencesLive,
@@ -311,6 +315,89 @@ layer(TestLive)(
           assert.strictEqual(activeExport?.emailFrequency, "monthly");
           assert.isNull(activeExport?.snoozedUntil);
           assert.isNull(activeExport?.optedOutAt);
+        })
+    );
+
+    it.effect(
+      "returns persisted Preference Center settings on invitation acceptance for existing and new accounts",
+      () =>
+        Effect.gen(function* testInvitationAcceptReturnsPersistedSettings() {
+          const pg = yield* SqlClient.SqlClient;
+          const invitationsRepo = yield* Invitations;
+          const organizationsRepo = yield* Organizations;
+
+          assert.isDefined(organizationsRepo.updatePreferenceCenterSettings);
+
+          if (organizationsRepo.updatePreferenceCenterSettings === undefined) {
+            return;
+          }
+
+          yield* organizationsRepo
+            .updatePreferenceCenterSettings({
+              preferenceCenterShowBrandLogo: false,
+              preferenceCenterShowFrequency: false,
+              snoozePresetsDays: [14, 90],
+            })
+            .pipe(asOwner);
+
+          const existingInviteeId = UserIdSchema.make(
+            "usr_01h455vb4pex5vsknk084pr09a"
+          );
+
+          const existingInviteId = InvitationIdSchema.make(
+            "inv_01h455vb4pex5vsknk084pr09a"
+          );
+
+          const newAccountInviteId = InvitationIdSchema.make(
+            "inv_01h455vb4pex5vsknk084pr09b"
+          );
+
+          yield* pg`
+            insert into users (id, name, email)
+            values (${existingInviteeId}, 'Existing Invitee', 'existing-invitee@pr.example')
+            on conflict (id) do nothing
+          `;
+
+          yield* pg`
+            insert into invitations (id, organization_id, email, role, invited_by_user_id, expires_at)
+            values
+              (${existingInviteId}, ${ORG_ID}, 'existing-invitee@pr.example', 'member', ${OWNER_ID}, now() + interval '7 days'),
+              (${newAccountInviteId}, ${ORG_ID}, 'new-invitee@pr.example', 'admin', ${OWNER_ID}, now() + interval '7 days')
+          `;
+
+          const joinedExisting = yield* invitationsRepo.accept(
+            existingInviteId,
+            existingInviteeId
+          );
+
+          assert.strictEqual(
+            joinedExisting.preferenceCenterShowBrandLogo,
+            false
+          );
+          assert.strictEqual(
+            joinedExisting.preferenceCenterShowFrequency,
+            false
+          );
+          assert.deepStrictEqual(joinedExisting.snoozePresetsDays, [14, 90]);
+
+          const joinedNew = yield* invitationsRepo.acceptWithNewAccount({
+            invitationId: newAccountInviteId,
+            name: "New Invitee",
+            passwordHash: "scrypt$fakehash",
+          });
+
+          assert.strictEqual(
+            joinedNew.organization.preferenceCenterShowBrandLogo,
+            false
+          );
+          assert.strictEqual(
+            joinedNew.organization.preferenceCenterShowFrequency,
+            false
+          );
+          assert.deepStrictEqual(
+            joinedNew.organization.snoozePresetsDays,
+            [14, 90]
+          );
         })
     );
   }

@@ -30,6 +30,8 @@ const NEWS = {
   lastImportedAt: null,
   lastSentAt: null,
   name: "Roast of the month",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 1, subscribed: 10, unsubscribed: 0 },
 };

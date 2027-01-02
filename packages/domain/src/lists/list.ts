@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { ListIdSchema } from "../ids.ts";
 import { Count } from "../shared/count.ts";
@@ -41,14 +41,8 @@ export class List extends Schema.Class<List>("List")({
   name: ListName,
   doubleOptIn: Schema.Boolean,
   confirmationEmail: ConfirmationEmail,
-  publicTopicEnabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(false)),
-    Schema.withConstructorDefault(Effect.succeed(false))
-  ),
-  publicTopicDescription: Schema.NullOr(PublicTopicDescription).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(null)),
-    Schema.withConstructorDefault(Effect.succeed(null))
-  ),
+  publicTopicEnabled: Schema.Boolean,
+  publicTopicDescription: Schema.NullOr(PublicTopicDescription),
   signupFormUrl: Schema.NullOr(Schema.String),
   lastImportedAt: Schema.NullOr(Schema.DateTimeUtc),
   lastSentAt: Schema.NullOr(Schema.DateTimeUtc),

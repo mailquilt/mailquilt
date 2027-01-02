@@ -116,13 +116,30 @@ export class ListsApi extends HttpApiGroup.make("lists")
         params: listParams,
         payload: Schema.Struct({
           confirmationEmail: Schema.optionalKey(ConfirmationEmailInput),
-          doubleOptIn: Schema.Boolean,
-          name: ListName,
+          doubleOptIn: Schema.optionalKey(Schema.Boolean),
+          name: Schema.optionalKey(ListName),
           publicTopicDescription: Schema.optionalKey(
             Schema.NullOr(PublicTopicDescription)
           ),
           publicTopicEnabled: Schema.optionalKey(Schema.Boolean),
-        }),
+        }).check(
+          Schema.makeFilter(
+            (input) =>
+              input.name !== undefined ||
+              input.doubleOptIn !== undefined ||
+              (input.confirmationEmail !== undefined &&
+                (input.confirmationEmail.subject !== undefined ||
+                  input.confirmationEmail.body !== undefined ||
+                  input.confirmationEmail.buttonLabel !== undefined ||
+                  input.confirmationEmail.providerConnectionId !==
+                    undefined)) ||
+              input.publicTopicEnabled !== undefined ||
+              input.publicTopicDescription !== undefined,
+            {
+              message: "Provide at least one list setting to update.",
+            }
+          )
+        ),
         success: List,
       }
     )

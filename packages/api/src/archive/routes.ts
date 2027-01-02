@@ -415,6 +415,7 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
             preheader: data.issue.preheader,
+            publicPagesOrigin: publicPagesUrl.origin,
             subject: data.issue.subject,
           });
 
@@ -476,6 +477,7 @@ const showArchiveIssue = Effect.gen(function* handleArchiveIssue() {
 const serveArchiveIssueBody = Effect.gen(function* handleArchiveIssueBody() {
   const orgSlug = yield* orgSlugParam;
   const issueSlug = yield* issueSlugParam;
+  const publicPagesUrl = yield* PublicPagesUrl;
   const customHost = yield* CustomPublicPagesHost;
 
   return yield* enforceArchiveRateLimit.pipe(
@@ -497,6 +499,7 @@ const serveArchiveIssueBody = Effect.gen(function* handleArchiveIssueBody() {
           const rendered = renderArchivedCampaignContent({
             html: data.issue.html,
             preheader: data.issue.preheader,
+            publicPagesOrigin: publicPagesUrl.origin,
             subject: data.issue.subject,
           });
 

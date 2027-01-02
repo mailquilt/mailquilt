@@ -232,6 +232,10 @@ const loadOrganizationForOwner = (
         name: organizations.name,
         onboardingGoal: organizations.onboardingGoal,
         postalAddress: organizations.postalAddress,
+        preferenceCenterShowBrandLogo:
+          organizations.preferenceCenterShowBrandLogo,
+        preferenceCenterShowFrequency:
+          organizations.preferenceCenterShowFrequency,
         privacyNoticeUrl: organizations.privacyNoticeUrl,
         publicArchiveDescription: organizations.publicArchiveDescription,
         publicArchiveEnabled: organizations.publicArchiveEnabled,
@@ -242,6 +246,7 @@ const loadOrganizationForOwner = (
         publicPagesDomainVerifiedAt: organizations.publicPagesDomainVerifiedAt,
         recipientLocale: organizations.recipientLocale,
         requireTwoFactor: organizations.requireTwoFactor,
+        snoozePresetsDays: organizations.snoozePresetsDays,
         suspendedAt: organizations.suspendedAt,
         suspendedReason: organizations.suspendedReason,
         trackingDomain: organizations.trackingDomain,

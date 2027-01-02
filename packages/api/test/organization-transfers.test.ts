@@ -177,6 +177,15 @@ layer(
           "OrganizationTransferNotEligible"
         );
 
+        yield* agency.organizations.updatePreferenceCenterSettings({
+          params,
+          payload: {
+            preferenceCenterShowBrandLogo: false,
+            preferenceCenterShowFrequency: false,
+            snoozePresetsDays: [14, 60],
+          },
+        });
+
         const initiated = yield* agency.organizationTransfers.create({
           params,
           payload: {
@@ -248,6 +257,9 @@ layer(
         assert.strictEqual(transferred.id, org.id);
         assert.strictEqual(transferred.role, "owner");
         assert.strictEqual(transferred.ownBillingAccount, true);
+        assert.strictEqual(transferred.preferenceCenterShowBrandLogo, false);
+        assert.strictEqual(transferred.preferenceCenterShowFrequency, false);
+        assert.deepStrictEqual(transferred.snoozePresetsDays, [14, 60]);
 
         const replayErr = yield* client.organizationTransfers
           .accept({ payload: { token } })

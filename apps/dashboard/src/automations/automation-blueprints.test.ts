@@ -39,6 +39,8 @@ const LIST_ONE = decodeList({
   lastImportedAt: null,
   lastSentAt: null,
   name: "Newsletter",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: null,
   subscriptions: { pending: 0, subscribed: 420, unsubscribed: 0 },
 });

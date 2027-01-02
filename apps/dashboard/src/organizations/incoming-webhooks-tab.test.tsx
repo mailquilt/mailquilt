@@ -187,6 +187,8 @@ describe("Organization settings: Incoming webhooks tab", () => {
             lastImportedAt: null,
             lastSentAt: null,
             name: "Wholesale waitlist",
+            publicTopicDescription: null,
+            publicTopicEnabled: false,
             signupFormUrl: null,
             subscriptions: {
               pending: 0,

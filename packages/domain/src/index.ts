@@ -476,6 +476,7 @@ export {
   MAX_CONTACT_FIELD_TEXT_LENGTH,
   MAX_CONTACT_FIELDS,
   MAX_CONTACT_SEARCH_LENGTH,
+  NewContactFieldKey,
   parseContactFieldFilterValue,
   validateContactFieldValue,
 } from "./contacts/contact-field.ts";
@@ -700,6 +701,13 @@ export type {
 } from "./contacts/contact-event.ts";
 
 export { Count } from "./shared/count.ts";
+
+/**
+ * Resolves uploaded `/images/...` paths against the operator `PublicPagesUrl` origin.
+ *
+ * @public
+ */
+export { absolutizePublicAssetUrl } from "./organizations/brand-kit.ts";
 
 export {
   BRAND_KIT_FONT_FAMILIES,

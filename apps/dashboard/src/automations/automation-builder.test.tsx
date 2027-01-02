@@ -15,6 +15,7 @@ import { http, HttpResponse } from "msw";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeContactFixture } from "../audience/audience.fixture.ts";
 import { requestLeaveWithUnsavedChanges } from "../layout/leave-guard-registry.ts";
 import {
   BOLT,
@@ -156,32 +157,10 @@ const RefetchHarness = () => {
   );
 };
 
-const EMPTY_SIM_CONTACT = {
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
-  clickProfilingAllowed: null,
+const EMPTY_SIM_CONTACT = makeContactFixture({
   createdAt: "2026-11-01T09:00:00.000Z",
   email: "",
-  engagement: {
-    bounced: 0,
-    clicked: 0,
-    complained: 0,
-    lastClickedAt: null,
-    lastOpenedAt: null,
-    lastSentAt: null,
-    opened: 0,
-    sent: 0,
-    unsubscribed: 0,
-  },
-  fields: {},
-  locale: null,
-  openPixelAllowed: null,
-  optedOutAt: null,
-  subscriptions: [],
-  suppression: null,
-  tags: [],
-};
+});
 
 describe("automation flowchart builder", () => {
   beforeEach(() => {

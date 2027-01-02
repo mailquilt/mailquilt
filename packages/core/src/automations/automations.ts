@@ -241,12 +241,21 @@ const loadOptionalAutomationBrandKit = Effect.gen(
   }
 );
 
+const loadOptionalPublicPagesOrigin = Effect.map(
+  Effect.serviceOption(PublicPagesUrl),
+  Option.match({
+    onNone: () => null,
+    onSome: (url) => url.origin,
+  })
+);
+
 const normalizeMarkdownSendStep = (
   step: Extract<
     AutomationDraft["definition"]["steps"][number],
     { readonly kind: "send" }
   >,
-  brand: AutomationBrandKitState
+  brand: AutomationBrandKitState,
+  publicPagesOrigin?: string | null
 ) => {
   const preheader = step.preheader ?? null;
   const utmConfig = normalizeUtmConfig(step.utmConfig);
@@ -274,6 +283,7 @@ const normalizeMarkdownSendStep = (
   const compiledHtml = renderMarkdownEmailHtml(step.markdown, {
     brandKit: brand.brandKit,
     organizationName: brand.name,
+    publicPagesOrigin,
   });
 
   if (campaignHtmlBytes(compiledHtml) > MAX_CAMPAIGN_HTML_BYTES) {
@@ -403,6 +413,10 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
       ? yield* loadOptionalAutomationBrandKit
       : EMPTY_AUTOMATION_BRAND_KIT_STATE;
 
+    const publicPagesOrigin = needsBrandKit
+      ? yield* loadOptionalPublicPagesOrigin
+      : null;
+
     const normalizedSteps: AutomationStep[] = [];
 
     for (const step of draft.definition.steps) {
@@ -431,7 +445,7 @@ const normalizeAutomationDraft = (draft: AutomationDraft) =>
 
       const normalizedSend =
         (step.format ?? "html") === "markdown"
-          ? yield* normalizeMarkdownSendStep(step, brand)
+          ? yield* normalizeMarkdownSendStep(step, brand, publicPagesOrigin)
           : yield* normalizeHtmlSendStep(step);
 
       normalizedSteps.push(normalizedSend);
@@ -800,21 +814,26 @@ const resolveTestSendHtml = (
     );
   }
 
-  const compiledHtml = renderMarkdownEmailHtml(effectiveMarkdown, {
-    brandKit: organization.brandKit,
-    organizationName: organization.name,
-  });
+  return loadOptionalPublicPagesOrigin.pipe(
+    Effect.flatMap((publicPagesOrigin) => {
+      const compiledHtml = renderMarkdownEmailHtml(effectiveMarkdown, {
+        brandKit: organization.brandKit,
+        organizationName: organization.name,
+        publicPagesOrigin,
+      });
 
-  if (campaignHtmlBytes(compiledHtml) > MAX_CAMPAIGN_HTML_BYTES) {
-    return Effect.fail(
-      new AutomationInvalidDefinition({
-        message:
-          "The rendered Markdown HTML is too large to send. Keep it under 256 KB.",
-      })
-    );
-  }
+      if (campaignHtmlBytes(compiledHtml) > MAX_CAMPAIGN_HTML_BYTES) {
+        return Effect.fail(
+          new AutomationInvalidDefinition({
+            message:
+              "The rendered Markdown HTML is too large to send. Keep it under 256 KB.",
+          })
+        );
+      }
 
-  return Effect.succeed(compiledHtml);
+      return Effect.succeed(compiledHtml);
+    })
+  );
 };
 
 const resolveTestSendInput = (
@@ -1212,11 +1231,13 @@ const buildAutomationStepEmail = (
       effectiveHtml = renderMarkdownEmailHtml(step.markdown, {
         brandKit,
         organizationName: claim.organizationName,
+        publicPagesOrigin: defaultPublicOrigin,
       });
 
       const brandKey = JSON.stringify({
         brandKit,
         organizationName: claim.organizationName,
+        publicPagesOrigin: defaultPublicOrigin,
       });
 
       cacheKey = `${organizationId}:${run.versionId}:${step.id}:${brandKey}`;

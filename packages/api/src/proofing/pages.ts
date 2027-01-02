@@ -1512,6 +1512,7 @@ export const publicProofingPage = ({
   openApproveDialog = false,
   organizationName,
   phonePanel = "preview",
+  publicPagesOrigin,
   selectedTargetId: rawSelectedTargetId = "",
   selectedVersion,
   targetKind,
@@ -1527,6 +1528,7 @@ export const publicProofingPage = ({
   readonly openApproveDialog?: boolean | undefined;
   readonly organizationName: string;
   readonly phonePanel?: "preview" | "comments" | "versions" | undefined;
+  readonly publicPagesOrigin?: string | null | undefined;
   readonly selectedTargetId?: string | undefined;
   readonly selectedVersion: StoredProofingVersion;
   readonly targetKind: ProofingTargetKind;
@@ -1565,6 +1567,7 @@ export const publicProofingPage = ({
   const renderedPreview = renderArchivedCampaignContent({
     html: selectedVersion.html,
     preheader: selectedVersion.preheader,
+    publicPagesOrigin,
     subject: selectedVersion.subject,
   });
 

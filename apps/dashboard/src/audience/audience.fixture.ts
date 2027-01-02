@@ -20,11 +20,31 @@ const CONFIRMATION_EMAIL = {
   subject: "Confirm your subscription",
 };
 
-const NO_ENGAGEMENT = {
+interface ContactEngagementFixture {
+  readonly bounced: number;
+  readonly clicked: number;
+  readonly complained: number;
+  readonly humanClicked: number;
+  readonly humanOpened: number;
+  readonly lastClickedAt: string | null;
+  readonly lastHumanClickedAt: string | null;
+  readonly lastHumanOpenedAt: string | null;
+  readonly lastOpenedAt: string | null;
+  readonly lastSentAt: string | null;
+  readonly opened: number;
+  readonly sent: number;
+  readonly unsubscribed: number;
+}
+
+const NO_ENGAGEMENT: ContactEngagementFixture = {
   bounced: 0,
   clicked: 0,
   complained: 0,
+  humanClicked: 0,
+  humanOpened: 0,
   lastClickedAt: null,
+  lastHumanClickedAt: null,
+  lastHumanOpenedAt: null,
   lastOpenedAt: null,
   lastSentAt: null,
   opened: 0,
@@ -40,6 +60,8 @@ export const makeListFixture = (
     readonly lastImportedAt: string | null;
     readonly lastSentAt: string | null;
     readonly name: string;
+    readonly publicTopicDescription: string | null;
+    readonly publicTopicEnabled: boolean;
     readonly signupFormUrl: string | null;
     readonly subscriptions: {
       readonly pending: number;
@@ -55,44 +77,55 @@ export const makeListFixture = (
   lastImportedAt: null,
   lastSentAt: null,
   name: "Weekly news",
+  publicTopicDescription: null,
+  publicTopicEnabled: false,
   signupFormUrl: "https://pages.mailquilt.app/subscribe/weekly-news",
   subscriptions: { pending: 386, subscribed: 1204, unsubscribed: 52 },
   ...overrides,
 });
 
-export const makeContactFixture = (
+export const makeContactFixture = <S extends object = object>(
   overrides: Partial<{
     readonly addressFlags: readonly string[];
     readonly addressVerificationStatus: string | null;
     readonly addressVerifiedAt: string | null;
     readonly createdAt: string;
     readonly email: string;
+    readonly emailFrequency: "all" | "weekly" | "monthly";
+    readonly engagement: ContactEngagementFixture;
     readonly fields: Record<string, boolean | number | string>;
     readonly id: string;
     readonly locale: string | null;
     readonly optedOutAt: string | null;
-    readonly subscriptions: readonly object[];
+    readonly snoozedUntil: string | null;
+    readonly subscriptions: readonly S[];
     readonly suppression: object | null;
     readonly tags: readonly { readonly id: string; readonly name: string }[];
   }> = {}
-) => ({
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
-  createdAt: "2026-11-21T09:00:00.000Z",
-  email: "ada@example.com",
-  engagement: NO_ENGAGEMENT,
-  fields: {},
-  id: "cnt_01h455vb4pex5vsknk084sn02q",
-  locale: null,
-  optedOutAt: null,
-  openPixelAllowed: null,
-  clickProfilingAllowed: null,
-  subscriptions: [],
-  suppression: null,
-  tags: [],
-  ...overrides,
-});
+) => {
+  const emptySubscriptions: readonly S[] = [];
+
+  return {
+    addressFlags: [],
+    addressVerificationStatus: null,
+    addressVerifiedAt: null,
+    createdAt: "2026-11-21T09:00:00.000Z",
+    email: "ada@example.com",
+    emailFrequency: "all",
+    engagement: NO_ENGAGEMENT,
+    fields: {},
+    id: "cnt_01h455vb4pex5vsknk084sn02q",
+    locale: null,
+    optedOutAt: null,
+    openPixelAllowed: null,
+    clickProfilingAllowed: null,
+    snoozedUntil: null,
+    subscriptions: emptySubscriptions,
+    suppression: null,
+    tags: [],
+    ...overrides,
+  };
+};
 
 export const makeContactPage = (
   contacts: readonly object[],

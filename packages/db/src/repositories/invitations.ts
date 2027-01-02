@@ -264,6 +264,10 @@ export const InvitationsLive = Layer.effect(
                   name: organizations.name,
                   onboardingGoal: organizations.onboardingGoal,
                   postalAddress: organizations.postalAddress,
+                  preferenceCenterShowBrandLogo:
+                    organizations.preferenceCenterShowBrandLogo,
+                  preferenceCenterShowFrequency:
+                    organizations.preferenceCenterShowFrequency,
                   privacyNoticeUrl: organizations.privacyNoticeUrl,
                   publicArchiveDescription:
                     organizations.publicArchiveDescription,
@@ -277,6 +281,7 @@ export const InvitationsLive = Layer.effect(
                     organizations.publicPagesDomainVerifiedAt,
                   recipientLocale: organizations.recipientLocale,
                   requireTwoFactor: organizations.requireTwoFactor,
+                  snoozePresetsDays: organizations.snoozePresetsDays,
                   suspendedAt: organizations.suspendedAt,
                   suspendedReason: organizations.suspendedReason,
                   trackingDomain: organizations.trackingDomain,
@@ -517,6 +522,10 @@ export const InvitationsLive = Layer.effect(
                     name: organizations.name,
                     onboardingGoal: organizations.onboardingGoal,
                     postalAddress: organizations.postalAddress,
+                    preferenceCenterShowBrandLogo:
+                      organizations.preferenceCenterShowBrandLogo,
+                    preferenceCenterShowFrequency:
+                      organizations.preferenceCenterShowFrequency,
                     privacyNoticeUrl: organizations.privacyNoticeUrl,
                     publicArchiveDescription:
                       organizations.publicArchiveDescription,
@@ -530,6 +539,7 @@ export const InvitationsLive = Layer.effect(
                       organizations.publicPagesDomainVerifiedAt,
                     recipientLocale: organizations.recipientLocale,
                     requireTwoFactor: organizations.requireTwoFactor,
+                    snoozePresetsDays: organizations.snoozePresetsDays,
                     suspendedAt: organizations.suspendedAt,
                     suspendedReason: organizations.suspendedReason,
                     trackingDomain: organizations.trackingDomain,

@@ -40,11 +40,16 @@ const BASE_CONTACT = {
   clickProfilingAllowed: null,
   createdAt: nowIso,
   email: "casl.reader@fernhill.ca",
+  emailFrequency: "all",
   engagement: {
     bounced: 0,
     clicked: 0,
     complained: 0,
+    humanClicked: 0,
+    humanOpened: 0,
     lastClickedAt: null,
+    lastHumanClickedAt: null,
+    lastHumanOpenedAt: null,
     lastOpenedAt: null,
     lastSentAt: null,
     opened: 0,
@@ -56,6 +61,7 @@ const BASE_CONTACT = {
   locale: "en",
   openPixelAllowed: null,
   optedOutAt: null,
+  snoozedUntil: null,
   subscriptions: [
     {
       consentExpiresAt: null,

@@ -217,6 +217,69 @@ describe("CSV export escaping and serialization", () => {
     );
   });
 
+  it("disambiguates legacy custom fields named after built-in Contact CSV columns", () => {
+    const createdAt = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
+    const snoozedUntil = DateTime.makeUnsafe("2026-07-01T12:00:00.000Z");
+
+    const fields = [
+      { key: "snoozed_until" },
+      { key: "email_frequency" },
+      { key: "company" },
+    ];
+
+    const csv =
+      formatContactCsvHeader(fields, []) +
+      formatContactCsvRows(
+        [
+          {
+            createdAt,
+            email: "ada@example.com",
+            emailFrequency: "weekly",
+            fields: {
+              company: "Acme",
+              email_frequency: "legacy-cadence",
+              snoozed_until: "2026-08-01",
+            },
+            optedOutAt: null,
+            snoozedUntil,
+            subscriptions: new Map(),
+          },
+        ],
+        fields,
+        []
+      );
+
+    const parsed = parseCsvText(csv);
+    assert.isTrue(parsed.ok);
+
+    if (!parsed.ok) {
+      return;
+    }
+
+    assert.deepStrictEqual(parsed.rows, [
+      [
+        "email",
+        "created_at",
+        "opted_out_at",
+        "snoozed_until",
+        "email_frequency",
+        "field.snoozed_until",
+        "field.email_frequency",
+        "company",
+      ],
+      [
+        "ada@example.com",
+        "2026-06-01T12:00:00.000Z",
+        "",
+        "2026-07-01T12:00:00.000Z",
+        "weekly",
+        "2026-08-01",
+        "legacy-cadence",
+        "Acme",
+      ],
+    ]);
+  });
+
   it("ignores inherited Object.prototype properties such as constructor when a custom field is unset", () => {
     const createdAt = DateTime.makeUnsafe("2026-06-01T12:00:00.000Z");
 

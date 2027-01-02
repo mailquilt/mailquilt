@@ -411,7 +411,6 @@ const DoubleOptInSection = ({
             subject: decoded.subject,
           },
           doubleOptIn,
-          name: list.name,
         },
         {
           onSuccess: (updated) => {

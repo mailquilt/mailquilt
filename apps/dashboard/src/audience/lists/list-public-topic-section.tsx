@@ -70,8 +70,6 @@ export const ListPublicTopicSection = ({
 
     update.mutate(
       {
-        doubleOptIn: list.doubleOptIn,
-        name: list.name,
         publicTopicDescription:
           trimmedDescription.length === 0 ? null : trimmedDescription,
         publicTopicEnabled: synced.draft.enabled,
