@@ -23,6 +23,7 @@ import { loadingFirstTime } from "../../api.ts";
 import { FormField } from "../../forms/form-field.tsx";
 import { submitForm } from "../../forms/submit-form.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import {
   EmptyState,
@@ -86,6 +87,8 @@ const ProviderConnectionField = ({
   onChange: (next: ProviderConnectionId | null) => void;
   value: ProviderConnectionId | null;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
   const containerRef = useRef<HTMLDivElement>(null);
   const retriedRef = useRef(false);
   const labelId = useId();
@@ -121,11 +124,11 @@ const ProviderConnectionField = ({
     return (
       <div className="flex flex-col gap-1">
         <span className="text-base font-medium text-kumo-strong">
-          Send confirmation through
+          {t("listSettingsProviderLabel")}
         </span>
         <output className="flex items-center py-2">
           <PatchLoader />
-          <span className="sr-only">Loading provider connections…</span>
+          <span className="sr-only">{t("listSettingsProviderLoading")}</span>
         </output>
       </div>
     );
@@ -135,13 +138,13 @@ const ProviderConnectionField = ({
     return (
       <div className="flex flex-col gap-2">
         <span className="text-base font-medium text-kumo-strong">
-          Send confirmation through
+          {t("listSettingsProviderLabel")}
         </span>
         <Banner
           action={
             <BusyButton
               busy={connectionsQuery.isFetching}
-              busyLabel="Retrying…"
+              busyLabel={t("actionRetrying")}
               onClick={() => {
                 retriedRef.current = true;
                 connectionsQuery.refetch();
@@ -150,7 +153,7 @@ const ProviderConnectionField = ({
               type="button"
               variant="secondary"
             >
-              Try again
+              {tCommon("tryAgain")}
             </BusyButton>
           }
           className="[&>div]:flex-wrap"
@@ -178,8 +181,8 @@ const ProviderConnectionField = ({
 
   const defaultLabel =
     defaultConnection === undefined
-      ? "Default for new campaigns"
-      : `Default for new campaigns (${defaultConnection.name})`;
+      ? t("listSettingsProviderDefault")
+      : t("listSettingsProviderDefaultNamed", { name: defaultConnection.name });
 
   const selectedConnection =
     value === null
@@ -193,7 +196,7 @@ const ProviderConnectionField = ({
         htmlFor={triggerId}
         id={labelId}
       >
-        Send confirmation through
+        {t("listSettingsProviderLabel")}
       </label>
       <SearchablePicker
         aria-labelledby={labelId}
@@ -202,11 +205,11 @@ const ProviderConnectionField = ({
             ? { label: defaultLabel }
             : { detail: defaultConnection.from.email, label: defaultLabel }
         }
-        emptyMessage="No matching connections"
+        emptyMessage={t("listSettingsProviderNoMatches")}
         id={triggerId}
         itemPlural="connections"
         itemSingular="connection"
-        label="Send confirmation through"
+        label={t("listSettingsProviderLabel")}
         mode="single"
         onClear={() => onChange(null)}
         onSelect={(next) => {
@@ -214,7 +217,7 @@ const ProviderConnectionField = ({
           onChange(found?.id ?? null);
         }}
         options={connectionOptions}
-        searchPlaceholder="Search connections"
+        searchPlaceholder={t("listSettingsProviderSearch")}
         triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
         triggerValue={selectedConnection?.name ?? defaultLabel}
         value={selectedConnection?.id}
@@ -248,13 +251,17 @@ const previewSenderOf = (
     : `${connection.from.name} <${connection.from.email}>`;
 };
 
-const pendingDoubleOptInNote = (doubleOptIn: boolean, list: List) => {
+const pendingDoubleOptInNote = (
+  doubleOptIn: boolean,
+  list: List,
+  locale: ReturnType<typeof useI18n>["locale"] = "en"
+) => {
   if (doubleOptIn) {
     return;
   }
 
   if (list.subscriptions.pending > 0) {
-    return `${formatCount(list.subscriptions.pending)} existing pending ${list.subscriptions.pending === 1 ? "contact stays" : "contacts stay"} pending until they confirm. Only new contacts subscribe immediately.`;
+    return `${formatCount(list.subscriptions.pending, locale)} existing pending ${list.subscriptions.pending === 1 ? "contact stays" : "contacts stay"} pending until they confirm. Only new contacts subscribe immediately.`;
   }
 
   if (list.doubleOptIn) {
@@ -296,6 +303,9 @@ const DoubleOptInSection = ({
   list: List;
   organization: Organization;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale: uiLocale } = useI18n();
   const update = useUpdateList(organization.id, list.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -377,7 +387,7 @@ const DoubleOptInSection = ({
         );
 
   const previewSender = previewSenderOf(connectionsQuery, previewConnection);
-  const pendingNote = pendingDoubleOptInNote(doubleOptIn, list);
+  const pendingNote = pendingDoubleOptInNote(doubleOptIn, list, uiLocale);
 
   const form = useForm({
     defaultValues: {
@@ -458,20 +468,20 @@ const DoubleOptInSection = ({
 
   return (
     <SettingsSection
-      about="When double opt-in is on, any new contact added to this list (via signup forms, CSV imports, the dashboard, or the API) stays Pending until they click their 7-day confirmation link."
+      about={t("listSettingsDoubleOptInAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("actionSaving")}
           form={formId}
           ref={saveButtonRef}
           type="submit"
           variant="primary"
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Double opt-in"
+      title={t("listSettingsDoubleOptInTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -487,11 +497,10 @@ const DoubleOptInSection = ({
                 htmlFor={doubleOptInId}
                 id={doubleOptInLabelId}
               >
-                Require email confirmation
+                {t("listSettingsRequireConfirmLabel")}
               </label>
               <span className="text-sm text-kumo-subtle" id={doubleOptInDescId}>
-                Recommended for public signup forms to prevent spam traps and
-                typos.
+                {t("listSettingsRequireConfirmDesc")}
               </span>
             </div>
             <div className="pt-0.5">
@@ -531,7 +540,7 @@ const DoubleOptInSection = ({
             <FormField
               className="w-full"
               field={field}
-              label="Confirmation subject"
+              label={t("listSettingsConfirmationSubject")}
             />
           )}
         </form.Field>
@@ -549,7 +558,7 @@ const DoubleOptInSection = ({
             <FormField
               className="w-full"
               field={field}
-              label="Confirmation message"
+              label={t("listSettingsConfirmationBody")}
               rows={4}
             />
           )}
@@ -568,7 +577,11 @@ const DoubleOptInSection = ({
           name="buttonLabel"
         >
           {(field) => (
-            <FormField className="w-full" field={field} label="Button label" />
+            <FormField
+              className="w-full"
+              field={field}
+              label={t("listSettingsButtonLabel")}
+            />
           )}
         </form.Field>
 
@@ -603,26 +616,26 @@ const DoubleOptInSection = ({
 
             return (
               <section
-                aria-label="Confirmation email preview"
+                aria-label={t("listSettingsPreviewAria")}
                 className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3"
               >
                 <div className="flex flex-col gap-1 border-b border-kumo-hairline pb-3 text-sm">
                   <p className="text-xs font-medium text-kumo-subtle">
-                    Preview
+                    {t("listSettingsPreviewHeading")}
                   </p>
                   <p className="wrap-anywhere text-kumo-subtle">
-                    From:{" "}
+                    {t("listSettingsPreviewFrom")}{" "}
                     <span className="text-kumo-strong">{previewSender}</span>
                   </p>
                   <p className="break-words text-kumo-subtle">
-                    Subject:{" "}
+                    {t("listSettingsPreviewSubject")}{" "}
                     <span
                       className="font-medium text-kumo-strong"
                       dir={dir}
                       lang={locale}
                     >
                       {localized.subject.trim() === ""
-                        ? "(No subject)"
+                        ? t("listSettingsPreviewNoSubject")
                         : localized.subject}
                     </span>
                   </p>
@@ -630,7 +643,7 @@ const DoubleOptInSection = ({
                 <div className="flex flex-col gap-3" dir={dir} lang={locale}>
                   <p className="text-sm break-words whitespace-pre-wrap text-kumo-default">
                     {localized.body.trim() === ""
-                      ? "(Empty message)"
+                      ? t("listSettingsPreviewEmptyBody")
                       : localized.body}
                   </p>
                   <div>
@@ -675,6 +688,7 @@ export const ListSettingsPage = ({
   listId: ListId;
   organization: Organization;
 }) => {
+  const t = useT("audience");
   const listQuery = useList(organization.id, listId);
 
   const connectionsQuery = useProviderConnections(organization.id, {
@@ -682,7 +696,7 @@ export const ListSettingsPage = ({
   });
 
   if (loadingFirstTime(listQuery) || loadingFirstTime(connectionsQuery)) {
-    return <PageAreaLoading label="Loading list settings" />;
+    return <PageAreaLoading label={t("listSettingsLoading")} />;
   }
 
   if (listQuery.data === null) {
@@ -692,12 +706,14 @@ export const ListSettingsPage = ({
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
-                Back to lists
+                {t("actionBackToLists")}
               </LinkButton>
             }
-            description="It may belong to another organization, or the link is out of date."
+            description={t("contactsMissingListDesc")}
             headingLevel="h1"
-            title={`That list isn’t in ${organization.name}`}
+            title={t("contactsMissingListTitle", {
+              organization: organization.name,
+            })}
           />
         </div>
       </PageFrame>
@@ -712,7 +728,7 @@ export const ListSettingsPage = ({
             headingLevel="h1"
             onRetry={() => listQuery.refetch()}
             retrying={listQuery.isFetching}
-            title="This list didn’t load"
+            title={t("listDetailLoadFailed")}
           />
         </div>
       </PageFrame>
@@ -730,15 +746,15 @@ export const ListSettingsPage = ({
               href={`/lists/${list.id}/signup-form`}
               variant="secondary"
             >
-              Signup form
+              {t("listSettingsSignupFormAction")}
             </LinkButton>
           }
           crumbs={[
-            { href: "/lists", label: "Lists" },
+            { href: "/lists", label: t("listsTitle") },
             { href: `/lists/${list.id}`, label: list.name },
           ]}
-          description={`Configure how new contacts confirm their subscription to ${list.name}.`}
-          title="Double opt-in"
+          description={t("listSettingsDescription", { name: list.name })}
+          title={t("listSettingsDoubleOptInTitle")}
         />
         <DoubleOptInSection
           connectionsQuery={connectionsQuery}

@@ -15,6 +15,8 @@ import { useEffect, useRef, useState } from "react";
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { SquareChip } from "../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../../i18n/namespaces.ts";
 import {
   DownloadSimpleIcon,
   FileArrowUpIcon,
@@ -37,7 +39,7 @@ import type { StackedArea } from "../data-table.tsx";
 import { EmailSearchInput } from "../email-search-input.tsx";
 import { formatCappedCount, formatDay } from "../format.ts";
 import { LabeledSelect } from "../labeled-select.tsx";
-import { SUPPRESSION_REASON_LABELS } from "../subscription-status.tsx";
+import { suppressionReasonLabel } from "../subscription-status.tsx";
 import { ImportSuppressionsDialog } from "./import-suppressions-dialog.tsx";
 import { RemoveSuppressionDialog } from "./remove-suppression-dialog.tsx";
 import { SuppressAddressesDialog } from "./suppress-addresses-dialog.tsx";
@@ -160,33 +162,108 @@ const REASON_FILLS: Record<SuppressionReason, string> = {
   unsubscribed: "bg-(--mq-patch-pale)",
 };
 
+const ColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"audience">;
+}) => {
+  const t = useT("audience");
+
+  return <>{t(messageKey)}</>;
+};
+
+const SrColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"audience">;
+}) => {
+  const t = useT("audience");
+
+  return <span className="sr-only">{t(messageKey)}</span>;
+};
+
 const ReasonLabel = ({
   day,
   reason,
 }: {
   day?: string;
   reason: SuppressionReason;
-}) => (
-  <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
-    <span
-      aria-hidden="true"
-      className={`inline-block size-3 shrink-0 rounded-quilt ${REASON_FILLS[reason]}`}
-    />
-    <span>
-      {SUPPRESSION_REASON_LABELS[reason]}
-      {day === undefined ? null : (
-        <span className="text-kumo-subtle"> on {day}</span>
-      )}
-    </span>
-  </span>
-);
+}) => {
+  const t = useT("audience");
 
-const CantBeRemoved = () => (
-  <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle">
-    <LockSimpleIcon aria-hidden="true" className="size-4" />
-    Can’t be removed
-  </span>
-);
+  return (
+    <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
+      <span
+        aria-hidden="true"
+        className={`inline-block size-3 shrink-0 rounded-quilt ${REASON_FILLS[reason]}`}
+      />
+      <span>
+        {suppressionReasonLabel(t, reason)}
+        {day === undefined ? null : (
+          <span className="text-kumo-subtle"> on {day}</span>
+        )}
+      </span>
+    </span>
+  );
+};
+
+const CantBeRemoved = () => {
+  const t = useT("audience");
+
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-kumo-subtle">
+      <LockSimpleIcon aria-hidden="true" className="size-4" />
+      {t("suppressionsCantBeRemoved")}
+    </span>
+  );
+};
+
+const SuppressedEmailCell = ({
+  suppression,
+}: {
+  readonly suppression: Suppression;
+}) => {
+  const t = useT("audience");
+  const { email, erased, keyedHashPrefix } = suppression;
+
+  if (erased || email === null) {
+    return (
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:py-2.5">
+        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+          <span className="font-medium text-kumo-strong">
+            {t("suppressionsErasedContact")}
+          </span>
+          <SquareChip>{t("badgeKeyedHash")}</SquareChip>
+        </span>
+        {keyedHashPrefix === null ? null : (
+          <span className="font-mono text-xs text-kumo-subtle tabular-nums">
+            {keyedHashPrefix}
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <span className="block font-medium text-kumo-strong sm:py-2.5">
+      <Breakable value={email} />
+    </span>
+  );
+};
+
+const SuppressedDayCell = ({
+  date,
+}: {
+  readonly date: Suppression["createdAt"];
+}) => {
+  const { locale } = useI18n();
+
+  return (
+    <span className="text-sm text-kumo-subtle tabular-nums">
+      {formatDay(date, locale)}
+    </span>
+  );
+};
 
 // WARNING: TanStack renders each cell as a component, so new columns remount every row's open dialog; rows carry what the actions need and COLUMNS stays module-level.
 interface SuppressionRow {
@@ -202,6 +279,7 @@ const RemoveAction = ({
   removedFocus,
   suppression,
 }: SuppressionRow) => {
+  const t = useT("audience");
   const removing = useDialog();
   const button = useRef<HTMLButtonElement>(null);
 
@@ -214,8 +292,11 @@ const RemoveAction = ({
         size="sm"
         variant="secondary"
       >
-        Remove
-        <span className="sr-only"> suppression of {suppression.email}</span>
+        {t("actionRemove")}
+        <span className="sr-only">
+          {" "}
+          {t("suppressionsRemoveSr", { email: suppression.email ?? "" })}
+        </span>
       </Button>
       <RemoveSuppressionDialog
         finalFocus={button}
@@ -238,34 +319,8 @@ const helper = createColumnHelper<typeof features, SuppressionRow>();
 
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.suppression, {
-    cell: ({ getValue }) => {
-      const { email, erased, keyedHashPrefix } = getValue();
-
-      if (erased || email === null) {
-        return (
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:py-2.5">
-            <span className="inline-flex items-center gap-2 whitespace-nowrap">
-              <span className="font-medium text-kumo-strong">
-                Erased contact
-              </span>
-              <SquareChip>Keyed hash</SquareChip>
-            </span>
-            {keyedHashPrefix === null ? null : (
-              <span className="font-mono text-xs text-kumo-subtle tabular-nums">
-                {keyedHashPrefix}
-              </span>
-            )}
-          </span>
-        );
-      }
-
-      return (
-        <span className="block font-medium text-kumo-strong sm:py-2.5">
-          <Breakable value={email} />
-        </span>
-      );
-    },
-    header: "Email",
+    cell: ({ getValue }) => <SuppressedEmailCell suppression={getValue()} />,
+    header: () => <ColumnHeaderLabel messageKey="colEmail" />,
     id: "email",
   }),
   helper.accessor((row) => row.suppression, {
@@ -274,16 +329,12 @@ const COLUMNS = helper.columns([
 
       return <ReasonLabel reason={reason} />;
     },
-    header: "Reason",
+    header: () => <ColumnHeaderLabel messageKey="colReason" />,
     id: "reason",
   }),
   helper.accessor((row) => row.suppression.createdAt, {
-    cell: ({ getValue }) => (
-      <span className="text-sm text-kumo-subtle tabular-nums">
-        {formatDay(getValue())}
-      </span>
-    ),
-    header: "Suppressed",
+    cell: ({ getValue }) => <SuppressedDayCell date={getValue()} />,
+    header: () => <ColumnHeaderLabel messageKey="colSuppressed" />,
     id: "day",
   }),
   helper.display({
@@ -295,7 +346,7 @@ const COLUMNS = helper.columns([
       ) : (
         <CantBeRemoved />
       ),
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <SrColumnHeaderLabel messageKey="colActions" />,
     id: "actions",
   }),
 ]);
@@ -315,6 +366,8 @@ const AREAS = {
 } satisfies Record<string, StackedArea>;
 
 const SuppressionsTable = ({ rows }: { rows: readonly SuppressionRow[] }) => {
+  const t = useT("audience");
+
   const table = useTable({
     columns: COLUMNS,
     data: rows,
@@ -326,7 +379,7 @@ const SuppressionsTable = ({ rows }: { rows: readonly SuppressionRow[] }) => {
     <DataTable
       areas={AREAS}
       columnClassNames={COLUMN_CLASSES}
-      label="Suppressions"
+      label={t("suppressionsTitle")}
       table={table}
     />
   );
@@ -347,6 +400,8 @@ const SuppressionsExportButton = ({
   readonly search?: string;
   readonly totalCapped: boolean;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const exportAbortRef = useRef<AbortController | null>(null);
   const [exporting, setExporting] = useState(false);
   const confirmToast = useConfirmationToast();
@@ -399,7 +454,7 @@ const SuppressionsExportButton = ({
           return;
         }
 
-        const formattedCount = formatCappedCount(count, totalCapped);
+        const formattedCount = formatCappedCount(count, totalCapped, locale);
 
         confirmToast.add({
           title: `Exported ${formattedCount} suppressed ${count === 1 && !totalCapped ? "address" : "addresses"}`,
@@ -414,13 +469,13 @@ const SuppressionsExportButton = ({
   return (
     <BusyButton
       busy={exporting}
-      busyLabel="Exporting…"
+      busyLabel={t("actionExporting")}
       disabled={disabled}
       onClick={handleExportCsv}
       variant="secondary"
     >
       <DownloadSimpleIcon aria-hidden="true" className="size-4" />
-      Export CSV
+      {t("actionExportCsv")}
     </BusyButton>
   );
 };
@@ -440,6 +495,8 @@ export const SuppressionsPage = ({
   organization: Organization;
   search: SuppressionSearch;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const page = useSuppressionPage(organization.id, search);
   const adding = useDialog();
   const importing = useDialog();
@@ -490,7 +547,7 @@ export const SuppressionsPage = ({
     setLastRemoved((last) => ({ count: (last?.count ?? 0) + 1, email }));
 
   if (loadingFirstTime(page)) {
-    return <PageAreaLoading label="Loading suppressions" />;
+    return <PageAreaLoading label={t("suppressionsLoading")} />;
   }
 
   const importCsv = (
@@ -500,7 +557,7 @@ export const SuppressionsPage = ({
       ref={importButton}
       variant="secondary"
     >
-      Import CSV
+      {t("actionImportCsv")}
     </Button>
   );
 
@@ -511,7 +568,7 @@ export const SuppressionsPage = ({
       ref={addButton}
       variant="primary"
     >
-      Suppress addresses
+      {t("actionSuppressAddresses")}
     </Button>
   );
 
@@ -536,7 +593,7 @@ export const SuppressionsPage = ({
   const toolbar = (
     <Toolbar>
       <EmailSearchInput
-        ariaLabel="Search suppressions"
+        ariaLabel={t("suppressionsSearchAria")}
         onApply={(emailQuery) => {
           const base = withoutCursors(search);
 
@@ -550,7 +607,7 @@ export const SuppressionsPage = ({
         value={search.search}
       />
       <LabeledSelect
-        aria-label="Reason"
+        aria-label={t("suppressionsReasonLabel")}
         className="max-sm:w-full sm:min-w-48"
         onValueChange={(value) => {
           const { reason: _removed, ...rest } = withoutCursors(search);
@@ -562,16 +619,18 @@ export const SuppressionsPage = ({
         }}
         renderValue={() => (
           <span>
-            <span className="text-kumo-subtle">Reason </span>
+            <span className="text-kumo-subtle">
+              {t("suppressionsReasonLabel")}{" "}
+            </span>
             {search.reason === undefined
-              ? "All"
-              : SUPPRESSION_REASON_LABELS[search.reason]}
+              ? t("suppressionsReasonAll")
+              : suppressionReasonLabel(t, search.reason)}
           </span>
         )}
         value={search.reason ?? ALL_REASONS}
       >
         <LabeledSelect.Option value={ALL_REASONS}>
-          All reasons
+          {t("suppressionsAllReasons")}
         </LabeledSelect.Option>
         {REASONS.map((reason) => (
           <LabeledSelect.Option key={reason} value={reason}>
@@ -585,11 +644,11 @@ export const SuppressionsPage = ({
   const body = () => {
     if (failed || page.data === undefined) {
       return (
-        <TableRegion bordered label="Suppressions">
+        <TableRegion bordered label={t("suppressionsTitle")}>
           <LoadFailed
             onRetry={() => page.refetch()}
             retrying={page.isFetching}
-            title="Your suppressions didn’t load"
+            title={t("suppressionsLoadFailed")}
           />
         </TableRegion>
       );
@@ -603,16 +662,16 @@ export const SuppressionsPage = ({
             <TableRegion
               bordered
               busy={page.isPlaceholderData}
-              label="Suppressions"
+              label={t("suppressionsTitle")}
             >
               <EmptyState
                 actions={
                   <Button onClick={() => onSearch({})} variant="secondary">
-                    Clear filters
+                    {t("actionClearFilters")}
                   </Button>
                 }
-                description="No suppressed addresses match your current search or reason filter."
-                title="No matching suppressions"
+                description={t("suppressionsEmptyMatchDesc")}
+                title={t("suppressionsEmptyMatchTitle")}
               />
             </TableRegion>
           </>
@@ -620,7 +679,7 @@ export const SuppressionsPage = ({
       }
 
       return (
-        <TableRegion bordered label="Suppressions">
+        <TableRegion bordered label={t("suppressionsTitle")}>
           <EmptyState
             actions={
               <>
@@ -628,8 +687,8 @@ export const SuppressionsPage = ({
                 {importCsv}
               </>
             }
-            description="Suppress an address to keep every campaign away from it, such as someone who asked not to be emailed again, or import the list from the tool you used before."
-            title="No suppressed addresses yet"
+            description={t("suppressionsEmptyAllDesc")}
+            title={t("suppressionsEmptyAllTitle")}
           />
         </TableRegion>
       );
@@ -649,7 +708,7 @@ export const SuppressionsPage = ({
           busy={page.isPlaceholderData}
           footer={
             <CursorPager
-              label="Pages of suppressions"
+              label={t("suppressionsPagerLabel")}
               loading={page.isPlaceholderData}
               next={shown.next}
               onPage={(cursor) =>
@@ -665,7 +724,7 @@ export const SuppressionsPage = ({
               totalCapped={shown.totalCapped}
             />
           }
-          label="Suppressions"
+          label={t("suppressionsTitle")}
         >
           <SuppressionsTable
             rows={shown.suppressions.map((suppression) => ({
@@ -678,9 +737,7 @@ export const SuppressionsPage = ({
         </TableRegion>
         {hasErasedRows ? (
           <p className="mt-3 text-sm text-kumo-subtle">
-            Erased contacts store no plaintext email address. Future imports,
-            API upserts, and sends match the organization’s keyed hash and block
-            automatically.
+            {t("suppressionsErasedFootnote")}
           </p>
         ) : null}
       </>
@@ -698,10 +755,12 @@ export const SuppressionsPage = ({
           </>
         )
       }
-      description={`Addresses no campaign from ${organization.name} will reach, whatever lists they’re on and whether or not they’re a contact.`}
-      title="Suppressions"
+      description={t("suppressionsDescription", {
+        organization: organization.name,
+      })}
+      title={t("suppressionsTitle")}
       titleDetail={
-        total === 0 ? undefined : formatCappedCount(total, totalCapped)
+        total === 0 ? undefined : formatCappedCount(total, totalCapped, locale)
       }
     >
       {lastRemoved === undefined ? null : (

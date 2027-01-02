@@ -119,6 +119,37 @@ const ACCOUNT_LOADERS: Record<
   },
 };
 
+const AUDIENCE_LOADERS: Record<
+  NonEnglishLocale,
+  () => Promise<NamespaceMessagesMap["audience"]>
+> = {
+  de: async () => {
+    const mod = await import("./locales/de/audience.ts");
+
+    return mod.deAudience;
+  },
+  es: async () => {
+    const mod = await import("./locales/es/audience.ts");
+
+    return mod.esAudience;
+  },
+  fr: async () => {
+    const mod = await import("./locales/fr/audience.ts");
+
+    return mod.frAudience;
+  },
+  it: async () => {
+    const mod = await import("./locales/it/audience.ts");
+
+    return mod.itAudience;
+  },
+  pt: async () => {
+    const mod = await import("./locales/pt/audience.ts");
+
+    return mod.ptAudience;
+  },
+};
+
 const SENDING_LOADERS: Record<
   NonEnglishLocale,
   () => Promise<NamespaceMessagesMap["sending"]>
@@ -152,6 +183,7 @@ const SENDING_LOADERS: Record<
 
 const NAMESPACE_LOADERS = {
   account: ACCOUNT_LOADERS,
+  audience: AUDIENCE_LOADERS,
   common: COMMON_LOADERS,
   sending: SENDING_LOADERS,
   shell: SHELL_LOADERS,

@@ -21,6 +21,11 @@ import {
 import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { notifySignInRequired } from "../../auth/auth-client.ts";
 import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../../i18n/namespaces.ts";
 import { BusyButton } from "../../layout/busy-button.tsx";
 import { useConfirmationToast, useProblemToast } from "../../layout/toast.tsx";
 import {
@@ -48,18 +53,21 @@ type ConsentFilter = "all" | "opt-out" | "subscribed" | "unsubscribed";
 
 const FILTER_OPTIONS: readonly {
   readonly id: ConsentFilter;
-  readonly label: string;
+  readonly labelKey: PlainMessageKey<"audience">;
 }[] = [
-  { id: "all", label: "All" },
-  { id: "subscribed", label: "Subscribed" },
-  { id: "unsubscribed", label: "Unsubscribed" },
-  { id: "opt-out", label: "Opt-out" },
+  { id: "all", labelKey: "consentFilterAll" },
+  { id: "subscribed", labelKey: "consentFilterSubscribed" },
+  { id: "unsubscribed", labelKey: "consentFilterUnsubscribed" },
+  { id: "opt-out", labelKey: "consentFilterOptOut" },
 ];
 
-const FILTER_EMPTY_NOUN: Record<Exclude<ConsentFilter, "all">, string> = {
-  "opt-out": "opt-out",
-  subscribed: "subscription",
-  unsubscribed: "unsubscribe",
+const FILTER_EMPTY_TITLE_KEYS: Record<
+  Exclude<ConsentFilter, "all">,
+  PlainMessageKey<"audience">
+> = {
+  "opt-out": "consentFilterEmptyOptOut",
+  subscribed: "consentFilterEmptySubscribed",
+  unsubscribed: "consentFilterEmptyUnsubscribed",
 };
 
 const matchesFilter = (action: ConsentEventAction, filter: ConsentFilter) => {
@@ -84,59 +92,66 @@ const matchesFilter = (action: ConsentEventAction, filter: ConsentFilter) => {
 
 const sourceLabelFor = (
   source: ConsentEventSource,
-  action: ConsentEventAction
+  action: ConsentEventAction,
+  t: NamespaceTranslator<"audience">
 ) => {
   if (source === "member") {
     if (action === "unsubscribed") {
-      return "Unsubscribed by member";
+      return t("consentSourceUnsubscribedByMember");
     }
 
     if (
       action === "tracking_consent_updated" ||
       action === "frequency_updated"
     ) {
-      return "Updated by member";
+      return t("consentSourceUpdatedByMember");
     }
 
     if (action === "snoozed") {
-      return "Snoozed by member";
+      return t("consentSourceSnoozedByMember");
     }
 
     if (action === "snooze_resumed") {
-      return "Resumed by member";
+      return t("consentSourceResumedByMember");
     }
 
     if (action === "reconfirmed") {
-      return "Upgraded by member";
+      return t("consentSourceUpgradedByMember");
     }
 
     if (action === "consent_manager_linked") {
-      return "Linked by member";
+      return t("consentSourceLinkedByMember");
     }
 
-    return "Added by member";
+    return t("consentSourceAddedByMember");
   }
 
-  const labels: Record<Exclude<ConsentEventSource, "member">, string> = {
-    api: "API key",
-    automation: "Automation",
-    "consent-manager": "Consent Manager",
-    "double-opt-in": "Double opt-in",
-    import: "CSV import",
-    "incoming-webhook": "Incoming webhook",
-    "one-click": "One-click header",
-    preferences: "Preferences page",
-    "reconfirm-link": "Re-confirmation link",
-    "signup-form": "Signup form",
-    sunset: "Automated sunset",
-    system: "Automatic expiry",
-    "unsubscribe-link": "Unsubscribe link",
+  const labelKeys: Record<
+    Exclude<ConsentEventSource, "member">,
+    PlainMessageKey<"audience">
+  > = {
+    api: "consentSourceApiKey",
+    automation: "consentSourceAutomation",
+    "consent-manager": "consentSourceConsentManager",
+    "double-opt-in": "consentSourceDoubleOptIn",
+    import: "consentSourceCsvImport",
+    "incoming-webhook": "consentSourceIncomingWebhook",
+    "one-click": "consentSourceOneClick",
+    preferences: "consentSourcePreferencesPage",
+    "reconfirm-link": "consentSourceReconfirmLink",
+    "signup-form": "consentSourceSignupForm",
+    sunset: "consentSourceAutomatedSunset",
+    system: "consentSourceAutoExpiry",
+    "unsubscribe-link": "consentSourceUnsubscribeLink",
   };
 
-  return labels[source];
+  return t(labelKeys[source]);
 };
 
-const listLabelFor = (event: ConsentEvent) => {
+const listLabelFor = (
+  event: ConsentEvent,
+  t: NamespaceTranslator<"audience">
+) => {
   if (
     event.action === "opted_out" ||
     event.action === "opt_out_lifted" ||
@@ -148,19 +163,19 @@ const listLabelFor = (event: ConsentEvent) => {
     event.action === "snooze_resumed" ||
     event.action === "frequency_updated"
   ) {
-    let text = "All marketing";
+    let text = t("consentListAllMarketing");
 
     if (event.action === "tracking_consent_updated") {
-      text = "Tracking privacy";
+      text = t("consentListTrackingPrivacy");
     } else if (event.action === "consent_manager_linked") {
-      text = "Consent Manager";
+      text = t("consentListConsentManager");
     } else if (
       event.action === "sunset_warned" ||
       event.action === "sunset_tagged"
     ) {
-      text = "Automated sunset";
+      text = t("consentListAutomatedSunset");
     } else if (event.action === "frequency_updated") {
-      text = "Email frequency";
+      text = t("consentListEmailFrequency");
     }
 
     return {
@@ -173,92 +188,114 @@ const listLabelFor = (event: ConsentEvent) => {
     return { muted: false, text: event.listName };
   }
 
-  return { muted: true, text: "Deleted list" };
+  return { muted: true, text: t("consentListDeleted") };
 };
 
-const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
+const actionDisplayFor = (
+  event: ConsentEvent,
+  isPendingList: boolean,
+  t: NamespaceTranslator<"audience">
+) => {
   if (event.action === "confirmed") {
     return {
       indicator: "subscribed" as const,
-      label: "Confirmed subscription",
+      label: t("consentActionConfirmed"),
     };
   }
 
   if (event.action === "reconfirmed") {
     return {
       indicator: "subscribed" as const,
-      label: "Express consent re-confirmed",
+      label: t("consentActionReconfirmed"),
     };
   }
 
   if (event.action === "consent_expired") {
     return {
       indicator: "warning" as const,
-      label: "Implied consent expired",
+      label: t("consentActionExpired"),
     };
   }
 
   if (event.action === "subscribed") {
     return isPendingList
-      ? { indicator: "pending" as const, label: "Subscribed (pending)" }
-      : { indicator: "subscribed" as const, label: "Subscribed" };
+      ? {
+          indicator: "pending" as const,
+          label: t("consentActionSubscribedPending"),
+        }
+      : {
+          indicator: "subscribed" as const,
+          label: t("consentActionSubscribed"),
+        };
   }
 
   if (event.action === "unsubscribed") {
-    return { indicator: "unsubscribed" as const, label: "Unsubscribed" };
+    return {
+      indicator: "unsubscribed" as const,
+      label: t("consentActionUnsubscribed"),
+    };
   }
 
   if (event.action === "opt_out_lifted") {
-    return { indicator: "subscribed" as const, label: "Opt-out lifted" };
+    return {
+      indicator: "subscribed" as const,
+      label: t("consentActionOptOutLifted"),
+    };
   }
 
   if (event.action === "tracking_consent_updated") {
     return {
       indicator: "subscribed" as const,
-      label: "Tracking consent updated",
+      label: t("consentActionTrackingUpdated"),
     };
   }
 
   if (event.action === "consent_manager_linked") {
     return {
       indicator: "subscribed" as const,
-      label: "Consent Manager linked",
+      label: t("consentActionConsentManagerLinked"),
     };
   }
 
   if (event.action === "sunset_warned") {
     return {
       indicator: "warning" as const,
-      label: "Sunset warning sent",
+      label: t("consentActionSunsetWarned"),
     };
   }
 
   if (event.action === "sunset_tagged") {
     return {
       indicator: "warning" as const,
-      label: "Tagged as inactive",
+      label: t("consentActionSunsetTagged"),
     };
   }
 
   if (event.action === "snoozed") {
-    return { indicator: "warning" as const, label: "Paused marketing emails" };
+    return {
+      indicator: "warning" as const,
+      label: t("consentActionSnoozed"),
+    };
   }
 
   if (event.action === "snooze_resumed") {
     return {
       indicator: "subscribed" as const,
-      label: "Resumed marketing emails",
+      label: t("consentActionSnoozeResumed"),
     };
   }
 
   if (event.action === "frequency_updated") {
     return {
       indicator: "subscribed" as const,
-      label: "Email frequency updated",
+      label: t("consentActionFrequencyUpdated"),
     };
   }
 
-  return { indicator: "warning" as const, label: "Opted out" };
+  return {
+    indicator: "warning" as const,
+    label: t("consentActionOptedOut"),
+  };
 };
 
 const ConsentActionIndicator = ({
@@ -469,9 +506,11 @@ const ConsentEventRow = ({
   isLast: boolean;
   isPendingList: boolean;
 }) => {
-  const action = actionDisplayFor(event, isPendingList);
-  const list = listLabelFor(event);
-  const source = sourceLabelFor(event.source, event.action);
+  const t = useT("audience");
+  const { locale } = useI18n();
+  const action = actionDisplayFor(event, isPendingList, t);
+  const list = listLabelFor(event, t);
+  const source = sourceLabelFor(event.source, event.action, t);
   const utmSummary = formatUtmSummary(event.utm);
 
   const hasProof =
@@ -537,11 +576,11 @@ const ConsentEventRow = ({
             )}
           </>
         ) : (
-          <span>Recorded internally</span>
+          <span>{t("consentRecordedInternally")}</span>
         )}
       </div>
       <div className="mq-consent-when" role="cell">
-        {formatDateTime(event.occurredAt)}
+        {formatDateTime(event.occurredAt, locale)}
       </div>
     </div>
   );
@@ -564,6 +603,7 @@ export const ContactConsentCard = ({
   exporting: boolean;
   onExportJson: () => void;
 }) => {
+  const t = useT("audience");
   const headingId = useId();
   const [filter, setFilter] = useState<ConsentFilter>("all");
   const isDesktop = useMediaQuery(MIN_SM_QUERY, true);
@@ -615,12 +655,9 @@ export const ContactConsentCard = ({
     ledgerContent = (
       <div className="px-4 py-7 text-center">
         <p className="text-sm font-medium text-kumo-strong">
-          No consent events recorded yet
+          {t("consentEmptyTitle")}
         </p>
-        <p className="mt-1 text-sm text-kumo-subtle">
-          Future signups, confirmations, unsubscribes, and opt-outs appear here
-          automatically.
-        </p>
+        <p className="mt-1 text-sm text-kumo-subtle">{t("consentEmptyDesc")}</p>
       </div>
     );
   } else if (filteredEvents.length === 0 && filter !== "all") {
@@ -628,15 +665,14 @@ export const ContactConsentCard = ({
       <div className="flex flex-col items-center gap-3 px-4 py-7 text-center">
         <div>
           <p className="text-sm font-medium text-kumo-strong">
-            No {FILTER_EMPTY_NOUN[filter]} events recorded
+            {t(FILTER_EMPTY_TITLE_KEYS[filter])}
           </p>
           <p className="mt-1 text-sm text-kumo-subtle">
-            Switch back to All to view the full consent history for this
-            contact.
+            {t("consentFilterEmptyDesc")}
           </p>
         </div>
         <Button onClick={() => setFilter("all")} size="sm" variant="secondary">
-          Show all events
+          {t("actionShowAllEvents")}
         </Button>
       </div>
     );
@@ -647,11 +683,11 @@ export const ContactConsentCard = ({
         role="rowgroup"
       >
         <div className="contents" role="row">
-          <div role="columnheader">Action</div>
-          <div role="columnheader">List &amp; source</div>
-          <div role="columnheader">Recorded proof</div>
+          <div role="columnheader">{t("colAction")}</div>
+          <div role="columnheader">{t("colListAndSource")}</div>
+          <div role="columnheader">{t("colRecordedProof")}</div>
           <div className="text-right" role="columnheader">
-            When
+            {t("colWhen")}
           </div>
         </div>
       </div>
@@ -659,7 +695,7 @@ export const ContactConsentCard = ({
 
     ledgerContent = useVirtual ? (
       <VirtualList
-        aria-label="Consent history"
+        aria-label={t("consentHeading")}
         aria-rowcount={filteredEvents.length + 1}
         estimateSize={
           isDesktop ? DESKTOP_ROW_ESTIMATE_PX : PHONE_ROW_ESTIMATE_PX
@@ -680,7 +716,7 @@ export const ContactConsentCard = ({
       />
     ) : (
       <div
-        aria-label="Consent history"
+        aria-label={t("consentHeading")}
         aria-rowcount={filteredEvents.length + 1}
         role="table"
       >
@@ -702,12 +738,12 @@ export const ContactConsentCard = ({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 className="sr-only" id={headingId}>
-        Consent history
+        {t("consentHeading")}
       </h2>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         {events.length > 0 ? (
           <div
-            aria-label="Filter consent events"
+            aria-label={t("consentFilterAria")}
             className="mq-consent-seg max-sm:flex max-sm:w-full"
             role="group"
           >
@@ -719,20 +755,20 @@ export const ContactConsentCard = ({
                 onClick={() => setFilter(option.id)}
                 type="button"
               >
-                {option.label}
+                {t(option.labelKey)}
               </button>
             ))}
           </div>
         ) : null}
         <BusyButton
           busy={exporting}
-          busyLabel="Exporting…"
+          busyLabel={t("actionExporting")}
           className="h-8 rounded-lg px-3 text-sm max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base sm:ml-auto"
           onClick={onExportJson}
           size="sm"
           variant="secondary"
         >
-          Export JSON
+          {t("actionExportJson")}
         </BusyButton>
       </div>
 
@@ -740,9 +776,7 @@ export const ContactConsentCard = ({
         {ledgerContent}
 
         <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
-          Append-only audit log. JSON export includes profile, custom fields,
-          tags, subscriptions, consent history, immutable consent artifacts,
-          engagement, and delivery events.
+          {t("consentAuditFooter")}
         </div>
       </div>
     </section>

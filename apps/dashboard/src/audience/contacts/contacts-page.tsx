@@ -24,6 +24,11 @@ import type { DateTime } from "effect";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../../i18n/namespaces.ts";
 import {
   DotsThreeIcon,
   DownloadSimpleIcon,
@@ -61,8 +66,8 @@ import { AddToListDialog } from "../lists/add-to-list-dialog.tsx";
 import {
   ContactStatusBadges,
   ListChip,
-  STATUS_LABELS,
   SubscriptionStatusLabel,
+  subscriptionStatusLabel,
 } from "../subscription-status.tsx";
 import { BulkTagsDialog } from "../tags/bulk-tags-dialog.tsx";
 import { AddContactDialog } from "./add-contact-dialog.tsx";
@@ -164,32 +169,90 @@ const AREAS = {
 const CHECKBOX_TARGET_LIKE_KUMO_TABLE =
   "relative flex leading-none before:absolute before:-inset-3 before:content-['']";
 
-const selectColumn = helper.display({
-  cell: ({ row }) => (
+const ColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"audience">;
+}) => {
+  const t = useT("audience");
+
+  return <>{t(messageKey)}</>;
+};
+
+const SrColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"audience">;
+}) => {
+  const t = useT("audience");
+
+  return <span className="sr-only">{t(messageKey)}</span>;
+};
+
+const SelectRowCell = ({
+  checked,
+  email,
+  onCheckedChange,
+}: {
+  readonly checked: boolean;
+  readonly email: string;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) => {
+  const t = useT("audience");
+
+  return (
     <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
       <Checkbox
-        aria-label={`Select ${row.original.contact.email}`}
-        checked={row.getIsSelected()}
-        onCheckedChange={(checked) => row.toggleSelected(checked)}
+        aria-label={t("contactsSelectContactAria", { email })}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
       />
     </span>
-  ),
-  header: ({ table }) => (
+  );
+};
+
+const SelectAllHeader = ({
+  checked,
+  indeterminate,
+  onCheckedChange,
+}: {
+  readonly checked: boolean;
+  readonly indeterminate: boolean;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) => {
+  const t = useT("audience");
+
+  return (
     <span className="flex items-center gap-3">
       <span className={CHECKBOX_TARGET_LIKE_KUMO_TABLE}>
         <Checkbox
-          aria-label="Select every contact on this page"
-          checked={table.getIsAllPageRowsSelected()}
-          indeterminate={table.getIsSomePageRowsSelected()}
-          onCheckedChange={(checked) =>
-            table.toggleAllPageRowsSelected(checked)
-          }
+          aria-label={t("contactsSelectAllAria")}
+          checked={checked}
+          indeterminate={indeterminate}
+          onCheckedChange={onCheckedChange}
         />
       </span>
       <span aria-hidden="true" className="text-sm text-kumo-subtle sm:hidden">
-        Select all
+        {t("contactsSelectAll")}
       </span>
     </span>
+  );
+};
+
+const selectColumn = helper.display({
+  cell: ({ row }) => (
+    <SelectRowCell
+      checked={row.getIsSelected()}
+      email={row.original.contact.email}
+      onCheckedChange={(checked) => row.toggleSelected(checked)}
+    />
+  ),
+  header: ({ table }) => (
+    <SelectAllHeader
+      checked={table.getIsAllPageRowsSelected()}
+      indeterminate={table.getIsSomePageRowsSelected()}
+      onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)}
+    />
   ),
   id: "select",
 });
@@ -230,15 +293,92 @@ const emailColumn = helper.accessor((row) => row.contact.email, {
       </Link>
     );
   },
-  header: "Email",
+  header: () => <ColumnHeaderLabel messageKey="colEmail" />,
   id: "email",
 });
 
-const quietDate = (date: DateTime.Utc) => (
-  <span className="text-sm text-kumo-subtle tabular-nums">
-    {formatDay(date)}
-  </span>
-);
+const QuietDateCell = ({ date }: { readonly date: DateTime.Utc }) => {
+  const { locale } = useI18n();
+
+  return (
+    <span className="text-sm text-kumo-subtle tabular-nums">
+      {formatDay(date, locale)}
+    </span>
+  );
+};
+
+const ContactListsCell = ({
+  contact,
+  listNames,
+  subscriptions,
+}: {
+  readonly contact: Contact;
+  readonly listNames: ReadonlyMap<ListId, string>;
+  readonly subscriptions: Contact["subscriptions"];
+}) => {
+  const t = useT("audience");
+
+  const nameOf = (listId: ListId) =>
+    listNames.get(listId) ?? t("contactsListFallback");
+
+  if (subscriptions.length === 0) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <span className="text-sm text-kumo-subtle">{t("contactsNoLists")}</span>
+        <ContactStatusBadges contact={contact} />
+      </span>
+    );
+  }
+
+  const moreThan = (shown: number) => subscriptions.length - shown;
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span className="sr-only">
+        {subscriptions
+          .map(
+            (subscription) =>
+              `${nameOf(subscription.listId)}, ${subscriptionStatusLabel(t, subscription.status).toLowerCase()}`
+          )
+          .join("; ")}
+      </span>
+      <span
+        aria-hidden="true"
+        className="flex min-w-0 items-center gap-1.5"
+        title={subscriptions
+          .map((subscription) => nameOf(subscription.listId))
+          .join(", ")}
+      >
+        {subscriptions.slice(0, 2).map((subscription, index) => (
+          <span
+            className={
+              index === 0
+                ? "inline-flex min-w-0"
+                : "inline-flex min-w-0 max-xl:hidden"
+            }
+            key={subscription.listId}
+          >
+            <ListChip
+              name={nameOf(subscription.listId)}
+              status={subscription.status}
+            />
+          </span>
+        ))}
+        {moreThan(1) > 0 ? (
+          <span className="text-sm text-kumo-subtle xl:hidden">
+            +{moreThan(1)}
+          </span>
+        ) : null}
+        {moreThan(2) > 0 ? (
+          <span className="text-sm text-kumo-subtle max-xl:hidden">
+            +{moreThan(2)}
+          </span>
+        ) : null}
+      </span>
+      <ContactStatusBadges contact={contact} />
+    </span>
+  );
+};
 
 const rowActionColumn = helper.display({
   cell: ({ row }) => (
@@ -250,7 +390,7 @@ const rowActionColumn = helper.display({
       onEdit={row.original.handleEdit}
     />
   ),
-  header: () => <span className="sr-only">Actions</span>,
+  header: () => <SrColumnHeaderLabel messageKey="colActions" />,
   id: "actions",
 });
 
@@ -259,76 +399,19 @@ const ALL_CONTACTS_COLUMNS = helper.columns([
   selectColumn,
   emailColumn,
   helper.accessor((row) => row.contact.subscriptions, {
-    cell: ({ getValue, row }) => {
-      const subscriptions = getValue();
-
-      const nameOf = (listId: ListId) =>
-        row.original.listNames.get(listId) ?? "List";
-
-      if (subscriptions.length === 0) {
-        return (
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <span className="text-sm text-kumo-subtle">No lists</span>
-            <ContactStatusBadges contact={row.original.contact} />
-          </span>
-        );
-      }
-
-      const moreThan = (shown: number) => subscriptions.length - shown;
-
-      return (
-        <span className="inline-flex flex-wrap items-center gap-1.5">
-          <span className="sr-only">
-            {subscriptions
-              .map(
-                (subscription) =>
-                  `${nameOf(subscription.listId)}, ${STATUS_LABELS[subscription.status].toLowerCase()}`
-              )
-              .join("; ")}
-          </span>
-          <span
-            aria-hidden="true"
-            className="flex min-w-0 items-center gap-1.5"
-            title={subscriptions
-              .map((subscription) => nameOf(subscription.listId))
-              .join(", ")}
-          >
-            {subscriptions.slice(0, 2).map((subscription, index) => (
-              <span
-                className={
-                  index === 0
-                    ? "inline-flex min-w-0"
-                    : "inline-flex min-w-0 max-xl:hidden"
-                }
-                key={subscription.listId}
-              >
-                <ListChip
-                  name={nameOf(subscription.listId)}
-                  status={subscription.status}
-                />
-              </span>
-            ))}
-            {moreThan(1) > 0 ? (
-              <span className="text-sm text-kumo-subtle xl:hidden">
-                +{moreThan(1)}
-              </span>
-            ) : null}
-            {moreThan(2) > 0 ? (
-              <span className="text-sm text-kumo-subtle max-xl:hidden">
-                +{moreThan(2)}
-              </span>
-            ) : null}
-          </span>
-          <ContactStatusBadges contact={row.original.contact} />
-        </span>
-      );
-    },
-    header: "Lists",
+    cell: ({ getValue, row }) => (
+      <ContactListsCell
+        contact={row.original.contact}
+        listNames={row.original.listNames}
+        subscriptions={getValue()}
+      />
+    ),
+    header: () => <ColumnHeaderLabel messageKey="colLists" />,
     id: "lists",
   }),
   helper.accessor((row) => row.contact.createdAt, {
-    cell: ({ getValue }) => quietDate(getValue()),
-    header: "Added",
+    cell: ({ getValue }) => <QuietDateCell date={getValue()} />,
+    header: () => <ColumnHeaderLabel messageKey="colAdded" />,
     id: "added",
   }),
   rowActionColumn,
@@ -350,7 +433,7 @@ const LIST_CONTACTS_COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Status",
+    header: () => <ColumnHeaderLabel messageKey="colStatus" />,
     id: "status",
   }),
   helper.display({
@@ -359,11 +442,11 @@ const LIST_CONTACTS_COLUMNS = helper.columns([
         (s) => s.listId === row.original.listId
       );
 
-      return subscription === undefined
-        ? null
-        : quietDate(subscription.createdAt);
+      return subscription === undefined ? null : (
+        <QuietDateCell date={subscription.createdAt} />
+      );
     },
-    header: "Joined list",
+    header: () => <ColumnHeaderLabel messageKey="colJoinedList" />,
     id: "joined",
   }),
   rowActionColumn,
@@ -382,14 +465,17 @@ const ListFilter = ({
   totalContacts: number | undefined;
   totalContactsCapped?: boolean | undefined;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
   const options = useMemo<readonly SearchablePickerOption[]>(
     () =>
       lists.map((candidate) => ({
-        detail: formatCount(totalOf(candidate)),
+        detail: formatCount(totalOf(candidate), locale),
         id: candidate.id,
         label: candidate.name,
       })),
-    [lists]
+    [lists, locale]
   );
 
   return (
@@ -400,21 +486,25 @@ const ListFilter = ({
         detail:
           totalContacts === undefined
             ? undefined
-            : formatCappedCount(totalContacts, totalContactsCapped),
-        label: "All contacts",
+            : formatCappedCount(totalContacts, totalContactsCapped, locale),
+        label: t("contactsFilterAllContacts"),
       }}
-      emptyMessage={lists.length === 0 ? "No lists yet" : "No matching lists"}
+      emptyMessage={
+        lists.length === 0
+          ? t("contactsFilterListNoneYet")
+          : t("contactsFilterListNoMatches")
+      }
       itemPlural="lists"
       itemSingular="list"
-      label="List"
+      label={t("contactsFilterListLabel")}
       mode="single"
       onClear={() => onChange(ALL_CONTACTS)}
       onSelect={(id) => onChange(id)}
       options={options}
-      searchPlaceholder="Search lists"
+      searchPlaceholder={t("contactsFilterListSearch")}
       triggerClassName="min-w-0 max-sm:w-full sm:w-auto sm:max-w-80"
-      triggerPrefix="List"
-      triggerValue={list?.name ?? "All contacts"}
+      triggerPrefix={t("contactsFilterListLabel")}
+      triggerValue={list?.name ?? t("contactsFilterAllContacts")}
       value={list?.id}
     />
   );
@@ -429,25 +519,32 @@ const TagFilter = ({
   tag: Tag | undefined;
   tags: readonly Tag[];
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
   const options = useMemo<readonly SearchablePickerOption[]>(
     () =>
       tags.map((candidate) => ({
-        detail: formatCount(candidate.contactCount),
+        detail: formatCount(candidate.contactCount, locale),
         id: candidate.id,
         label: candidate.name,
       })),
-    [tags]
+    [locale, tags]
   );
 
   return (
     <SearchablePicker
       activeHighlight={tag !== undefined}
       align="start"
-      clearOption={{ label: "All tags" }}
-      emptyMessage={tags.length === 0 ? "No tags yet" : "No matching tags"}
+      clearOption={{ label: t("contactsFilterAllTags") }}
+      emptyMessage={
+        tags.length === 0
+          ? t("contactsFilterTagNoneYet")
+          : t("contactsFilterTagNoMatches")
+      }
       itemPlural="tags"
       itemSingular="tag"
-      label="Tag"
+      label={t("contactsFilterTagLabel")}
       mode="single"
       onClear={() => onChange(undefined)}
       onSelect={(id) => {
@@ -458,10 +555,10 @@ const TagFilter = ({
         }
       }}
       options={options}
-      searchPlaceholder="Search tags"
+      searchPlaceholder={t("contactsFilterTagSearch")}
       triggerClassName="min-w-0 max-sm:w-full sm:w-auto sm:max-w-72"
-      triggerPrefix="Tag"
-      triggerValue={tag?.name ?? "All tags"}
+      triggerPrefix={t("contactsFilterTagLabel")}
+      triggerValue={tag?.name ?? t("contactsFilterAllTags")}
       value={tag?.id}
     />
   );
@@ -475,46 +572,55 @@ const StatusFilter = ({
   list: List;
   onChange: (status: string) => void;
   status: SubscriptionStatus | undefined;
-}) => (
-  <LabeledSelect
-    aria-label={`Status on ${list.name}`}
-    className="max-sm:w-full sm:min-w-44"
-    onValueChange={(value) => onChange(String(value))}
-    renderValue={() => (
-      <span>
-        <span className="text-kumo-subtle">Status </span>
-        {status === undefined ? "All" : STATUS_LABELS[status]}
-      </span>
-    )}
-    value={status ?? ALL_STATUSES}
-  >
-    <LabeledSelect.Option
-      className="mq-count-option *:first:flex-1"
-      value={ALL_STATUSES}
-    >
-      <span className="flex w-full justify-between gap-6">
-        All
-        <span className="text-kumo-subtle tabular-nums">
-          {formatCount(totalOf(list))}
+}) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
+  return (
+    <LabeledSelect
+      aria-label={t("contactsFilterStatusAria", { name: list.name })}
+      className="max-sm:w-full sm:min-w-44"
+      onValueChange={(value) => onChange(String(value))}
+      renderValue={() => (
+        <span>
+          <span className="text-kumo-subtle">
+            {t("contactsFilterStatusPrefix")}{" "}
+          </span>
+          {status === undefined
+            ? t("contactsFilterAll")
+            : subscriptionStatusLabel(t, status)}
         </span>
-      </span>
-    </LabeledSelect.Option>
-    {STATUSES.map((candidate) => (
+      )}
+      value={status ?? ALL_STATUSES}
+    >
       <LabeledSelect.Option
         className="mq-count-option *:first:flex-1"
-        key={candidate}
-        value={candidate}
+        value={ALL_STATUSES}
       >
         <span className="flex w-full justify-between gap-6">
-          <SubscriptionStatusLabel status={candidate} />
+          {t("contactsFilterAll")}
           <span className="text-kumo-subtle tabular-nums">
-            {formatCount(list.subscriptions[candidate])}
+            {formatCount(totalOf(list), locale)}
           </span>
         </span>
       </LabeledSelect.Option>
-    ))}
-  </LabeledSelect>
-);
+      {STATUSES.map((candidate) => (
+        <LabeledSelect.Option
+          className="mq-count-option *:first:flex-1"
+          key={candidate}
+          value={candidate}
+        >
+          <span className="flex w-full justify-between gap-6">
+            <SubscriptionStatusLabel status={candidate} />
+            <span className="text-kumo-subtle tabular-nums">
+              {formatCount(list.subscriptions[candidate], locale)}
+            </span>
+          </span>
+        </LabeledSelect.Option>
+      ))}
+    </LabeledSelect>
+  );
+};
 
 const NoContacts = ({
   addButton,
@@ -537,9 +643,11 @@ const NoContacts = ({
   search: ContactSearch;
   status: SubscriptionStatus | undefined;
 }) => {
+  const t = useT("audience");
+
   const add = (
     <Button icon={PlusIcon} onClick={onAdd} ref={addButton} variant="primary">
-      Add contact
+      {t("actionAddContact")}
     </Button>
   );
 
@@ -550,19 +658,18 @@ const NoContacts = ({
       <EmptyState
         actions={
           <Button onClick={onClearFieldFilter} variant="secondary">
-            Clear field filter
+            {t("actionClearFieldFilter")}
           </Button>
         }
         description={
           isNotFound
-            ? "It may have been deleted or belong to another organization."
-            : (invalidFieldFilter.detail ??
-              "The filter value doesn’t match this custom field’s type.")
+            ? t("contactsEmptyMissingFieldDesc")
+            : (invalidFieldFilter.detail ?? t("contactsEmptyInvalidFieldDesc"))
         }
         title={
           isNotFound
-            ? "That custom field doesn’t exist"
-            : "That field filter isn’t valid"
+            ? t("contactsEmptyMissingFieldTitle")
+            : t("contactsEmptyInvalidFieldTitle")
         }
       />
     );
@@ -577,15 +684,15 @@ const NoContacts = ({
       <EmptyState
         actions={
           <Button onClick={onClearFilters} variant="secondary">
-            Clear filters
+            {t("actionClearFilters")}
           </Button>
         }
         description={
           search.tagId === undefined
-            ? "No contacts match your current search or custom field filter."
-            : "No contacts match your current filters."
+            ? t("contactsEmptyMatchSearchDesc")
+            : t("contactsEmptyMatchAllDesc")
         }
-        title="No matching contacts"
+        title={t("contactsEmptyMatchTitle")}
       />
     );
   }
@@ -601,12 +708,12 @@ const NoContacts = ({
               icon={FileArrowUpIcon}
               variant="secondary"
             >
-              Import CSV
+              {t("actionImportCsv")}
             </LinkButton>
           </>
         }
-        description="Add contacts one at a time or import a CSV from the tool you use today."
-        title="No contacts yet"
+        description={t("contactsEmptyAllDesc")}
+        title={t("contactsEmptyAllTitle")}
       />
     );
   }
@@ -618,25 +725,30 @@ const NoContacts = ({
           <>
             {add}
             <Button onClick={onShowAll} variant="secondary">
-              Show all contacts
+              {t("actionShowAllContacts")}
             </Button>
           </>
         }
-        description="Select contacts in All contacts and choose Add to list, or add a new contact straight to this list."
-        title={`No one is on ${list.name} yet`}
+        description={t("contactsEmptyListDesc")}
+        title={t("contactsEmptyListTitle", { name: list.name })}
       />
     );
   }
+
+  const statusText = subscriptionStatusLabel(t, status).toLowerCase();
 
   return (
     <EmptyState
       actions={
         <Button onClick={onShowAll} variant="secondary">
-          Show everyone on {list.name}
+          {t("actionShowEveryoneOnList", { name: list.name })}
         </Button>
       }
-      description={`Nobody on ${list.name} is ${STATUS_LABELS[status].toLowerCase()} right now.`}
-      title={`No ${STATUS_LABELS[status].toLowerCase()} contacts`}
+      description={t("contactsEmptyStatusDesc", {
+        name: list.name,
+        status: statusText,
+      })}
+      title={t("contactsEmptyStatusTitle", { status: statusText })}
     />
   );
 };
@@ -713,6 +825,7 @@ const ContactsTable = ({
   totalContactsCapped?: boolean | undefined;
   untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const t = useT("audience");
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [selectionFor, setSelectionFor] = useState(shownSearchKey);
 
@@ -840,7 +953,7 @@ const ContactsTable = ({
             {fieldFilterChipLabel}
           </span>
           <button
-            aria-label="Remove field filter"
+            aria-label={t("contactsFilterRemoveFieldAria")}
             className="mq-press inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               const {
@@ -853,9 +966,13 @@ const ContactsTable = ({
               onSearch(rest);
 
               if (filterFieldButton.current === null) {
-                document
-                  .querySelector<HTMLElement>('[aria-label="Search contacts"]')
-                  ?.focus();
+                const searchAria = t("emailSearchAria");
+
+                const target = [
+                  ...document.querySelectorAll<HTMLElement>("[aria-label]"),
+                ].find((el) => el.getAttribute("aria-label") === searchAria);
+
+                target?.focus();
               } else {
                 filterFieldButton.current.focus();
               }
@@ -874,7 +991,7 @@ const ContactsTable = ({
           type="button"
         >
           <PlusIcon aria-hidden="true" className="size-4" />
-          Filter by field
+          {t("actionFilterByField")}
         </button>
       )}
     </>
@@ -912,7 +1029,7 @@ const ContactsTable = ({
               ref={addToListButton}
               type="button"
             >
-              Add to list
+              {t("actionAddToList")}
             </button>
             <button
               className="mq-selbar-button"
@@ -922,7 +1039,7 @@ const ContactsTable = ({
               ref={tagButton}
               type="button"
             >
-              Tag
+              {t("actionTag")}
             </button>
             <button
               className="mq-selbar-button"
@@ -931,19 +1048,21 @@ const ContactsTable = ({
               ref={untagButton}
               type="button"
             >
-              Untag
+              {t("actionUntag")}
             </button>
           </>
         }
         count={selected.length}
-        label="Selected contacts"
+        label={t("contactsSelectedLabel")}
         onClear={() => {
           setRowSelection({});
-          document
-            .querySelector<HTMLElement>(
-              '[aria-label="Select every contact on this page"]'
-            )
-            ?.focus();
+          const selectAllAria = t("contactsSelectAllAria");
+
+          const target = [
+            ...document.querySelectorAll<HTMLElement>("[aria-label]"),
+          ].find((el) => el.getAttribute("aria-label") === selectAllAria);
+
+          target?.focus();
         }}
       />
       <TableRegion
@@ -952,7 +1071,7 @@ const ContactsTable = ({
         footer={
           page.total === 0 ? undefined : (
             <CursorPager
-              label="Pages of contacts"
+              label={t("contactsPagerLabel")}
               loading={query.isPlaceholderData}
               next={page.next}
               onPage={(cursor) =>
@@ -969,7 +1088,7 @@ const ContactsTable = ({
             />
           )
         }
-        label="Contacts"
+        label={t("contactsTitle")}
       >
         {page.total === 0 ? (
           <NoContacts
@@ -992,8 +1111,8 @@ const ContactsTable = ({
             }
             label={
               shownList === undefined
-                ? "Contacts"
-                : `Contacts on ${shownList.name}`
+                ? t("contactsTitle")
+                : t("contactsTableOnListLabel", { name: shownList.name })
             }
             onRowClick={(rowId, event) => {
               if (
@@ -1063,7 +1182,9 @@ const countOf = (
   lists: readonly List[] | undefined,
   page: ContactPage | null | undefined,
   shownList: List | undefined,
-  shownSearch: ContactSearch
+  shownSearch: ContactSearch,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
 ) => {
   if (lists === undefined || page === undefined || page === null) {
     return;
@@ -1082,8 +1203,8 @@ const countOf = (
   }
 
   return usesPageTotal
-    ? formatCappedCount(count, page.totalCapped)
-    : `${formatCount(count)} on this list`;
+    ? formatCappedCount(count, page.totalCapped, locale)
+    : t("contactsCountOnList", { count: formatCount(count, locale) });
 };
 
 const ContactsHeaderActions = ({
@@ -1105,12 +1226,13 @@ const ContactsHeaderActions = ({
   page: Exclude<ContactPageResult, null>;
   shownSearch: ContactSearch;
 }) => {
+  const t = useT("audience");
   const showsPrimaryActions = headerAddsContact(lists, page, shownSearch);
 
   if (!showsPrimaryActions && page.total === 0) {
     return (
       <LinkButton href="/contacts/fields" variant="secondary">
-        Custom fields
+        {t("contactsCustomFields")}
       </LinkButton>
     );
   }
@@ -1124,7 +1246,7 @@ const ContactsHeaderActions = ({
             icon={FileArrowUpIcon}
             variant="secondary"
           >
-            Import CSV
+            {t("actionImportCsv")}
           </LinkButton>
           <Button
             icon={PlusIcon}
@@ -1132,7 +1254,7 @@ const ContactsHeaderActions = ({
             ref={addContactButton}
             variant="primary"
           >
-            Add contact
+            {t("actionAddContact")}
           </Button>
         </>
       ) : null}
@@ -1140,13 +1262,15 @@ const ContactsHeaderActions = ({
         <DropdownMenu.Trigger
           className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
           ref={exportButton}
-          render={<button aria-label="More contact actions" type="button" />}
+          render={
+            <button aria-label={t("contactsMoreActionsAria")} type="button" />
+          }
         >
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
           <DropdownMenu.Item href="/contacts/fields" icon={FieldEditIcon}>
-            Custom fields
+            {t("contactsCustomFields")}
           </DropdownMenu.Item>
           {page.total > 0 ? (
             <DropdownMenu.Item
@@ -1154,7 +1278,7 @@ const ContactsHeaderActions = ({
               icon={DownloadSimpleIcon}
               onClick={onExport}
             >
-              Export CSV
+              {t("actionExportCsv")}
             </DropdownMenu.Item>
           ) : null}
         </DropdownMenu.Content>
@@ -1239,6 +1363,8 @@ const ContactsBody = ({
   totalContactsCapped?: boolean | undefined;
   untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const t = useT("audience");
+
   if (
     failed ||
     lists === undefined ||
@@ -1247,11 +1373,11 @@ const ContactsBody = ({
     page.data === undefined
   ) {
     return (
-      <TableRegion bordered label="Contacts">
+      <TableRegion bordered label={t("contactsTitle")}>
         <LoadFailed
           onRetry={onRetry}
           retrying={retrying}
-          title="Your contacts didn’t load"
+          title={t("contactsLoadFailed")}
         />
       </TableRegion>
     );
@@ -1259,15 +1385,17 @@ const ContactsBody = ({
 
   if (page.data === null) {
     return (
-      <TableRegion bordered label="Contacts">
+      <TableRegion bordered label={t("contactsTitle")}>
         <EmptyState
           actions={
             <Button onClick={() => onSearch({})} variant="secondary">
-              Show all contacts
+              {t("actionShowAllContacts")}
             </Button>
           }
-          description="It may belong to another organization, or the link is out of date."
-          title={`That list isn’t in ${organization.name}`}
+          description={t("contactsMissingListDesc")}
+          title={t("contactsMissingListTitle", {
+            organization: organization.name,
+          })}
         />
       </TableRegion>
     );
@@ -1275,15 +1403,17 @@ const ContactsBody = ({
 
   if (page.data.missingTag === true) {
     return (
-      <TableRegion bordered label="Contacts">
+      <TableRegion bordered label={t("contactsTitle")}>
         <EmptyState
           actions={
             <Button onClick={() => onSearch({})} variant="secondary">
-              Show all contacts
+              {t("actionShowAllContacts")}
             </Button>
           }
-          description="It may have been deleted or belong to another organization."
-          title={`That tag isn’t in ${organization.name}`}
+          description={t("contactsEmptyMissingFieldDesc")}
+          title={t("contactsMissingTagTitle", {
+            organization: organization.name,
+          })}
         />
       </TableRegion>
     );
@@ -1424,6 +1554,8 @@ export const ContactsPage = ({
   organization: Organization;
   search: ContactSearch;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const lists = useLists(organization.id);
   const tagsQuery = useTags(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
@@ -1557,7 +1689,7 @@ export const ContactsPage = ({
   const queries = [lists, tagsQuery, customFieldsQuery, page] as const;
 
   if (queries.some(loadingFirstTime)) {
-    return <PageAreaLoading label="Loading contacts" />;
+    return <PageAreaLoading label={t("contactsLoading")} />;
   }
 
   const retry = () => {
@@ -1626,11 +1758,13 @@ export const ContactsPage = ({
   return (
     <TablePage
       actions={actions}
-      description={`Everyone in ${organization.name}’s audience. Each address appears once.`}
-      title="Contacts"
+      description={t("contactsDescription", {
+        organization: organization.name,
+      })}
+      title={t("contactsTitle")}
       titleDetail={
         ready
-          ? countOf(lists.data, loadedPage, shownList, shownSearch)
+          ? countOf(lists.data, loadedPage, shownList, shownSearch, t, locale)
           : undefined
       }
     >

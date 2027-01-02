@@ -45,11 +45,16 @@ import { useEffect, useId, useRef, useState } from "react";
 import { matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
 import { QuiltStatusBlock, SquareChip } from "../../brand/quilt-block.tsx";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
 import {
   ALL_RECIPIENT_LOCALE_OPTIONS,
   BdiLocaleFullLabel,
   parseRecipientLocaleOption,
 } from "../../i18n/locale-ui.tsx";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../../i18n/namespaces.ts";
 import {
   CaretUpDownIcon,
   DotsThreeIcon,
@@ -93,7 +98,7 @@ import { LabeledSelect } from "../labeled-select.tsx";
 import { AddToListDialog } from "../lists/add-to-list-dialog.tsx";
 import {
   SubscriptionStatusLabel,
-  SUPPRESSION_REASON_LABELS,
+  suppressionReasonLabel,
 } from "../subscription-status.tsx";
 import {
   ContactConsentCard,
@@ -129,22 +134,20 @@ const isContactDetailTab = (value: string): value is ContactDetailTab =>
   value === "consent";
 
 const suppressionImpactSentence = (
-  reason: NonNullable<Contact["suppression"]>["reason"]
+  reason: NonNullable<Contact["suppression"]>["reason"],
+  t: NamespaceTranslator<"audience">
 ) =>
   reason === "manual" || reason === "unsubscribed"
-    ? "Blocks campaigns and automations. Transactional messages still send."
-    : "Blocks campaigns, automations, and transactional messages.";
+    ? t("contactDetailSuppressionImpactMarketing")
+    : t("contactDetailSuppressionImpactAll");
 
-const EVENT_SOURCE_LABELS: Record<ContactEvent["source"], string> = {
-  api: "API",
-  "incoming-webhook": "Incoming webhook",
+const EVENT_SOURCE_KEYS: Record<
+  ContactEvent["source"],
+  PlainMessageKey<"audience">
+> = {
+  api: "eventSourceApi",
+  "incoming-webhook": "eventSourceIncomingWebhook",
 };
-
-const formatEventTimestamp = (value: ContactEvent["occurredAt"]) =>
-  DateTime.formatLocal(value, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
 
 const ContactEventsPanel = ({
   contactId,
@@ -153,6 +156,9 @@ const ContactEventsPanel = ({
   readonly contactId: ContactId;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { formatDateTime: formatLocaleDateTime } = useI18n();
   const headingId = useId();
   const [cursor, setCursor] = useState<PageCursor<EventId> | null>(null);
 
@@ -175,7 +181,7 @@ const ContactEventsPanel = ({
         action={
           <BusyButton
             busy={eventsQuery.isFetching}
-            busyLabel="Retrying…"
+            busyLabel={t("actionRetrying")}
             onClick={() => {
               void eventsQuery.refetch();
             }}
@@ -183,12 +189,12 @@ const ContactEventsPanel = ({
             type="button"
             variant="secondary"
           >
-            Try again
+            {tCommon("tryAgain")}
           </BusyButton>
         }
         className="[&>div]:flex-wrap"
         role="alert"
-        title="Couldn’t load the latest events"
+        title={t("contactDetailEventsRefetchFailed")}
         variant="error"
       />
     </div>
@@ -200,7 +206,7 @@ const ContactEventsPanel = ({
     body = (
       <div className="flex flex-col items-center justify-center py-10">
         <PatchLoader />
-        <span className="sr-only">Loading events</span>
+        <span className="sr-only">{t("contactDetailEventsLoading")}</span>
       </div>
     );
   } else if (eventsQuery.isError && page === undefined) {
@@ -210,7 +216,7 @@ const ContactEventsPanel = ({
           void eventsQuery.refetch();
         }}
         retrying={eventsQuery.isFetching}
-        title="Events didn’t load"
+        title={t("contactDetailEventsLoadFailed")}
       />
     );
   } else if (page === undefined || page.events.length === 0) {
@@ -218,8 +224,8 @@ const ContactEventsPanel = ({
       <>
         {refetchErrorBanner}
         <EmptyState
-          description="Custom events sent through POST /events or mapped from Incoming Webhooks appear here so you can verify exact event names and properties."
-          title="No events recorded yet"
+          description={t("contactDetailEventsEmptyDesc")}
+          title={t("contactDetailEventsEmptyTitle")}
         />
       </>
     );
@@ -228,7 +234,7 @@ const ContactEventsPanel = ({
       <>
         {refetchErrorBanner}
         <ul
-          aria-label="Recorded contact events"
+          aria-label={t("contactDetailEventsListAria")}
           className={`divide-y divide-kumo-hairline ${eventsQuery.isPlaceholderData && eventsQuery.isFetching ? "opacity-60" : ""}`}
         >
           {page.events.map((event) => {
@@ -241,18 +247,20 @@ const ContactEventsPanel = ({
                     <code className="mq-inline-mono font-medium text-kumo-strong">
                       {event.name}
                     </code>
-                    <SquareChip>{EVENT_SOURCE_LABELS[event.source]}</SquareChip>
+                    <SquareChip>
+                      {t(EVENT_SOURCE_KEYS[event.source])}
+                    </SquareChip>
                   </div>
                   <time
                     className="text-sm text-kumo-subtle tabular-nums"
                     dateTime={DateTime.formatIso(event.occurredAt)}
                   >
-                    {formatEventTimestamp(event.occurredAt)}
+                    {formatLocaleDateTime(event.occurredAt)}
                   </time>
                 </div>
                 {propEntries.length === 0 ? (
                   <p className="mt-1.5 text-sm text-kumo-subtle">
-                    No properties
+                    {t("contactDetailNoProperties")}
                   </p>
                 ) : (
                   <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
@@ -280,12 +288,12 @@ const ContactEventsPanel = ({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 className="sr-only" id={headingId}>
-        Events
+        {t("contactDetailEventsHeading")}
       </h2>
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <BusyButton
           busy={eventsQuery.isFetching}
-          busyLabel="Refreshing…"
+          busyLabel={t("actionRefreshing")}
           className="h-8 rounded-lg px-3 text-sm max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
           onClick={() => {
             void eventsQuery.refetch();
@@ -294,7 +302,7 @@ const ContactEventsPanel = ({
           type="button"
           variant="secondary"
         >
-          Refresh
+          {t("actionRefresh")}
         </BusyButton>
       </div>
       <div className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
@@ -302,7 +310,7 @@ const ContactEventsPanel = ({
         {showPager ? (
           <div className="border-t border-kumo-hairline px-4 py-2.5 sm:px-5">
             <CursorPager
-              label="Pages of events"
+              label={t("contactDetailEventsPagerLabel")}
               loading={eventsQuery.isPlaceholderData && eventsQuery.isFetching}
               next={page.next}
               onPage={setCursor}
@@ -319,50 +327,74 @@ const ContactEventsPanel = ({
   );
 };
 
-const SUPPRESSION_BANNER_PREFIX: Record<SuppressionReason, string> = {
-  complaint: "Address suppressed after a spam complaint on",
-  "hard-bounce": "Address suppressed after a hard bounce on",
-  manual: "Address manually suppressed on",
-  "soft-bounce": "Address suppressed after repeated soft bounces on",
-  unsubscribed: "Address permanently suppressed after unsubscribing on",
+const suppressionBannerTitle = (
+  suppression: ContactSuppression,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
+) => {
+  const date = formatDay(suppression.createdAt, locale);
+
+  if (suppression.reason === "complaint") {
+    return t("contactDetailSuppressionBannerComplaint", { date });
+  }
+
+  if (suppression.reason === "hard-bounce") {
+    return t("contactDetailSuppressionBannerHardBounce", { date });
+  }
+
+  if (suppression.reason === "manual") {
+    return t("contactDetailSuppressionBannerManual", { date });
+  }
+
+  if (suppression.reason === "soft-bounce") {
+    return t("contactDetailSuppressionBannerSoftBounce", { date });
+  }
+
+  return t("contactDetailSuppressionBannerUnsubscribed", { date });
 };
 
-const suppressionBannerTitle = (suppression: ContactSuppression) =>
-  `${SUPPRESSION_BANNER_PREFIX[suppression.reason]} ${formatDay(suppression.createdAt)}`;
-
-const SUPPRESSION_REMOVABLE_SENTENCE: Record<SuppressionReason, string> = {
-  complaint: "Spam complaint suppressions can’t be removed.",
-  "hard-bounce": "Bounce suppressions can’t be removed.",
-  manual: "Manual suppressions can be removed from Suppressions.",
-  "soft-bounce": "Bounce suppressions can’t be removed.",
-  unsubscribed: "Unsubscribed suppressions can’t be removed.",
+const SUPPRESSION_REMOVABLE_KEYS: Record<
+  SuppressionReason,
+  PlainMessageKey<"audience">
+> = {
+  complaint: "contactDetailSuppressionRemovableComplaint",
+  "hard-bounce": "contactDetailSuppressionRemovableBounce",
+  manual: "contactDetailSuppressionRemovableManual",
+  "soft-bounce": "contactDetailSuppressionRemovableBounce",
+  unsubscribed: "contactDetailSuppressionRemovableUnsubscribed",
 };
 
-const suppressionRemovableSentence = (reason: SuppressionReason) =>
-  SUPPRESSION_REMOVABLE_SENTENCE[reason];
+const suppressionRemovableSentence = (
+  reason: SuppressionReason,
+  t: NamespaceTranslator<"audience">
+) => t(SUPPRESSION_REMOVABLE_KEYS[reason]);
 
-const headerStatusSentence = (contact: Contact, now: DateTime.Utc) => {
+const headerStatusSentence = (
+  contact: Contact,
+  now: DateTime.Utc,
+  t: NamespaceTranslator<"audience">
+) => {
   const optedOut = contact.optedOutAt !== null;
   const suppressed = contact.suppression !== null;
 
   if (optedOut && suppressed) {
-    return "Opted out and suppressed.";
+    return t("contactDetailStatusOptedOutAndSuppressed");
   }
 
   if (suppressed) {
-    return "Address suppressed.";
+    return t("contactDetailStatusSuppressed");
   }
 
   if (optedOut) {
-    return "Opted out of marketing email.";
+    return t("contactDetailStatusOptedOut");
   }
 
   if (contact.subscriptions.length === 0) {
-    return "Not on any lists yet.";
+    return t("contactDetailStatusNoLists");
   }
 
   if (contact.subscriptions.some((sub) => isSubscriptionActive(sub, now))) {
-    return "Can receive campaigns.";
+    return t("contactDetailStatusCanReceive");
   }
 
   if (
@@ -371,27 +403,31 @@ const headerStatusSentence = (contact: Contact, now: DateTime.Utc) => {
         sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
     )
   ) {
-    return "Implied consent expired. Excluded from marketing sends.";
+    return t("contactDetailStatusConsentExpired");
   }
 
-  return "Not currently subscribed to any list.";
+  return t("contactDetailStatusNotSubscribed");
 };
 
-const deliverabilityValue = (contact: Contact, now: DateTime.Utc) => {
+const deliverabilityValue = (
+  contact: Contact,
+  now: DateTime.Utc,
+  t: NamespaceTranslator<"audience">
+) => {
   if (contact.suppression !== null) {
-    return "Suppressed";
+    return t("contactDetailDeliverabilitySuppressed");
   }
 
   if (contact.optedOutAt !== null) {
-    return "Opted out";
+    return t("contactDetailDeliverabilityOptedOut");
   }
 
   if (contact.subscriptions.length === 0) {
-    return "No lists";
+    return t("contactDetailDeliverabilityNoLists");
   }
 
   if (contact.subscriptions.some((sub) => isSubscriptionActive(sub, now))) {
-    return "Reachable";
+    return t("contactDetailDeliverabilityReachable");
   }
 
   if (
@@ -400,22 +436,26 @@ const deliverabilityValue = (contact: Contact, now: DateTime.Utc) => {
         sub.status === "subscribed" && isSubscriptionConsentExpired(sub, now)
     )
   ) {
-    return "Consent expired";
+    return t("contactDetailDeliverabilityConsentExpired");
   }
 
-  return "Not subscribed";
+  return t("contactDetailDeliverabilityNotSubscribed");
 };
 
-const deliverabilitySubline = (contact: Contact) => {
+const deliverabilitySubline = (
+  contact: Contact,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
+) => {
   const parts: string[] = [];
 
   if (contact.suppression !== null && contact.optedOutAt !== null) {
-    parts.push("Opted out");
+    parts.push(t("contactDetailDeliverabilityOptedOut"));
   }
 
   if (contact.addressFlags.length > 0) {
     parts.push(
-      `${formatCount(contact.addressFlags.length)} ${contact.addressFlags.length === 1 ? "address flag" : "address flags"}`
+      `${formatCount(contact.addressFlags.length, locale)} ${contact.addressFlags.length === 1 ? "address flag" : "address flags"}`
     );
   }
 
@@ -424,19 +464,23 @@ const deliverabilitySubline = (contact: Contact) => {
 
 const EXPIRING_SOON_DAYS = 30;
 
-const LEGAL_BASIS_LABELS: Readonly<Record<ConsentLegalBasis, string>> = {
-  express: "Express",
-  implied_inquiry: "Implied inquiry",
-  implied_purchase: "Implied purchase",
-  legitimate_interest: "Legitimate interest",
+const LEGAL_BASIS_KEYS: Readonly<
+  Record<ConsentLegalBasis, PlainMessageKey<"audience">>
+> = {
+  express: "legalBasisExpress",
+  implied_inquiry: "legalBasisImpliedInquiry",
+  implied_purchase: "legalBasisImpliedPurchase",
+  legitimate_interest: "legalBasisLegitimateInterest",
 };
 
 const subscriptionsSummary = (
   subscriptions: readonly Subscription[],
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
 ) => {
   if (subscriptions.length === 0) {
-    return "0 lists";
+    return t("contactDetailSubscriptionsZero");
   }
 
   let subscribed = 0;
@@ -461,31 +505,48 @@ const subscriptionsSummary = (
   const parts: string[] = [];
 
   if (subscribed > 0) {
-    parts.push(`${formatCount(subscribed)} subscribed`);
+    parts.push(
+      `${formatCount(subscribed, locale)} ${t("statusSubscribed").toLowerCase()}`
+    );
   }
 
   if (expired > 0) {
-    parts.push(`${formatCount(expired)} expired`);
+    parts.push(
+      `${formatCount(expired, locale)} ${t("contactDetailSubExpiredChip").toLowerCase()}`
+    );
   }
 
   if (pending > 0) {
-    parts.push(`${formatCount(pending)} pending`);
+    parts.push(
+      `${formatCount(pending, locale)} ${t("statusPending").toLowerCase()}`
+    );
   }
 
   if (parts.length === 0 && unsubscribed > 0) {
-    parts.push(`${formatCount(unsubscribed)} unsubscribed`);
+    parts.push(
+      `${formatCount(unsubscribed, locale)} ${t("statusUnsubscribed").toLowerCase()}`
+    );
   }
 
   return parts.join(", ");
 };
 
-const engagementSummary = (contact: Contact) => {
+const engagementSummary = (
+  contact: Contact,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
+) => {
   const { sent } = contact.engagement;
 
-  return sent === 0 ? "No emails sent yet" : `${formatCount(sent)} sent`;
+  return sent === 0
+    ? t("contactDetailEngagementNoEmails")
+    : t("contactDetailEngagementSent", { count: formatCount(sent, locale) });
 };
 
-const engagementDetail = (contact: Contact) => {
+const engagementDetail = (
+  contact: Contact,
+  locale: ReturnType<typeof useI18n>["locale"]
+) => {
   const { clicked, opened, sent } = contact.engagement;
 
   if (sent === 0) {
@@ -495,32 +556,38 @@ const engagementDetail = (contact: Contact) => {
   const openLabel = opened === 1 ? "open" : "opens";
   const clickLabel = clicked === 1 ? "click" : "clicks";
 
-  return `${formatCount(opened)} ${openLabel}, ${formatCount(clicked)} ${clickLabel}`;
+  return `${formatCount(opened, locale)} ${openLabel}, ${formatCount(clicked, locale)} ${clickLabel}`;
 };
 
-const issuesSummary = (contact: Contact) => {
+const issuesSummary = (
+  contact: Contact,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
+) => {
   const { bounced, complained, unsubscribed } = contact.engagement;
 
   if (bounced === 0 && complained === 0 && unsubscribed === 0) {
-    return "0 bounces, 0 complaints";
+    return t("contactDetailNoBouncesComplaints");
   }
 
   const parts: string[] = [];
 
   if (bounced > 0) {
     parts.push(
-      `${formatCount(bounced)} ${bounced === 1 ? "bounce" : "bounces"}`
+      `${formatCount(bounced, locale)} ${bounced === 1 ? "bounce" : "bounces"}`
     );
   }
 
   if (complained > 0) {
     parts.push(
-      `${formatCount(complained)} ${complained === 1 ? "complaint" : "complaints"}`
+      `${formatCount(complained, locale)} ${complained === 1 ? "complaint" : "complaints"}`
     );
   }
 
   if (unsubscribed > 0) {
-    parts.push(`${formatCount(unsubscribed)} unsubscribed`);
+    parts.push(
+      `${formatCount(unsubscribed, locale)} ${t("statusUnsubscribed").toLowerCase()}`
+    );
   }
 
   return parts.join(", ");
@@ -528,20 +595,22 @@ const issuesSummary = (contact: Contact) => {
 
 const subscriptionSubtitleInfo = (
   subscription: Subscription,
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  t: NamespaceTranslator<"audience">,
+  locale: ReturnType<typeof useI18n>["locale"]
 ) => {
-  const day = formatDay(subscription.updatedAt);
+  const day = formatDay(subscription.updatedAt, locale);
 
   if (subscription.status === "pending") {
     return {
-      text: `Confirmation sent ${day}`,
+      text: t("contactDetailSubPending", { date: day }),
       tone: "muted" as const,
     };
   }
 
   if (subscription.status === "unsubscribed") {
     return {
-      text: `Unsubscribed ${day}. Only contact can re-subscribe.`,
+      text: t("contactDetailSubUnsubscribed", { date: day }),
       tone: "muted" as const,
     };
   }
@@ -549,39 +618,54 @@ const subscriptionSubtitleInfo = (
   const daysLeft = daysUntilConsentExpiry(subscription, now);
 
   if (subscription.consentExpiresAt !== null && daysLeft !== null) {
-    const expiryDay = formatDay(subscription.consentExpiresAt);
+    const expiryDay = formatDay(subscription.consentExpiresAt, locale);
 
     if (daysLeft <= 0) {
       return {
-        text: `Expired ${expiryDay}. Automatically excluded from marketing sends.`,
+        text: t("contactDetailSubExpired", { date: expiryDay }),
         tone: "danger" as const,
       };
     }
 
     if (daysLeft <= EXPIRING_SOON_DAYS) {
-      const dayLabel = daysLeft === 1 ? "day" : "days";
-
       return {
-        text: `Consent expires in ${formatCount(daysLeft)} ${dayLabel} (${expiryDay})`,
+        text:
+          daysLeft === 1
+            ? t("contactDetailSubConsentExpiresOne", {
+                date: expiryDay,
+                days: formatCount(daysLeft, locale),
+              })
+            : t("contactDetailSubConsentExpiresMany", {
+                date: expiryDay,
+                days: formatCount(daysLeft, locale),
+              }),
         tone: "warn" as const,
       };
     }
 
     return {
-      text: `Subscribed ${day}. Expires ${expiryDay}.`,
+      text: t("contactDetailSubSubscribedExpires", {
+        date: day,
+        expiryDate: expiryDay,
+      }),
       tone: "muted" as const,
     };
   }
 
   if (subscription.consentSource === "double-opt-in") {
     return {
-      text: `Double opt-in confirmed ${subscription.consentedAt === null ? day : formatDay(subscription.consentedAt)}. No expiry.`,
+      text: t("contactDetailSubConfirmedDoi", {
+        date:
+          subscription.consentedAt === null
+            ? day
+            : formatDay(subscription.consentedAt, locale),
+      }),
       tone: "muted" as const,
     };
   }
 
   return {
-    text: `Subscribed ${day}. No expiry.`,
+    text: t("contactDetailSubSubscribedNoExpiry", { date: day }),
     tone: "muted" as const,
   };
 };
@@ -641,63 +725,64 @@ const deliverabilityTone = (contact: Contact, now: DateTime.Utc) => {
   return "grey" as const;
 };
 
-const addressFlagDetails = (flag: AddressFlag, email: string) => {
+const addressFlagDetails = (
+  flag: AddressFlag,
+  email: string,
+  t: NamespaceTranslator<"audience">
+) => {
   const parts = splitEmailAddress(email);
   const domain = parts?.domain ?? "This domain";
   const local = parts?.local ?? "This address";
 
   if (flag === "disposable") {
     return {
-      description: `${domain} is on Mailquilt’s disposable-domain list.`,
+      description: t("addressFlagDisposableDesc", { domain }),
       isVendor: false,
-      title: "Throwaway domain",
+      title: t("addressFlagDisposableTitle"),
       tone: "warn" as const,
     };
   }
 
   if (flag === "role") {
     return {
-      description: `${local}@ matches a shared role prefix, which tends to have higher complaint rates.`,
+      description: t("addressFlagRoleDesc", { local }),
       isVendor: false,
-      title: "Role address",
+      title: t("addressFlagRoleTitle"),
       tone: "warn" as const,
     };
   }
 
   if (flag === "vendor-invalid") {
     return {
-      description:
-        "The address verifier reported that this mailbox cannot receive mail.",
+      description: t("addressFlagInvalidDesc"),
       isVendor: true,
-      title: "Invalid address (address verifier)",
+      title: t("addressFlagInvalidTitle"),
       tone: "danger" as const,
     };
   }
 
   if (flag === "vendor-catch-all") {
     return {
-      description:
-        "The receiving domain accepts all addresses, so mailbox validity cannot be confirmed before sending.",
+      description: t("addressFlagCatchAllDesc"),
       isVendor: true,
-      title: "Catch-all domain (address verifier)",
+      title: t("addressFlagCatchAllTitle"),
       tone: "warn" as const,
     };
   }
 
   if (flag === "vendor-unknown") {
     return {
-      description:
-        "The address verifier couldn’t confirm whether this mailbox accepts mail.",
+      description: t("addressFlagUnknownDesc"),
       isVendor: true,
-      title: "Unverifiable address (address verifier)",
+      title: t("addressFlagUnknownTitle"),
       tone: "warn" as const,
     };
   }
 
   return {
-    description: `${domain} doesn’t publish MX or address records to receive mail.`,
+    description: t("addressFlagNoMxDesc", { domain }),
     isVendor: false,
-    title: "No MX record",
+    title: t("addressFlagNoMxTitle"),
     tone: "warn" as const,
   };
 };
@@ -709,6 +794,8 @@ const AddressFlagsSection = ({
   readonly contact: Contact;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const headingId = useId();
   const canManage = hasRole(organization.role, "admin");
 
@@ -718,7 +805,8 @@ const AddressFlagsSection = ({
       : formatDay(
           DateTime.add(contact.addressVerifiedAt, {
             days: ADDRESS_VERIFICATION_CACHE_DAYS,
-          })
+          }),
+          locale
         );
 
   return (
@@ -729,17 +817,19 @@ const AddressFlagsSection = ({
             className="font-display text-display-xs font-semibold text-kumo-strong"
             id={headingId}
           >
-            Address flags
+            {t("addressFlagsHeading")}
           </h2>
           <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-            {formatCount(contact.addressFlags.length)}
+            {formatCount(contact.addressFlags.length, locale)}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {recheckDay === null ? null : (
             <span className="text-xs text-kumo-subtle">
-              Cached for {ADDRESS_VERIFICATION_CACHE_DAYS} days (rechecks after{" "}
-              {recheckDay})
+              {t("addressFlagsCachedNote", {
+                date: recheckDay,
+                days: ADDRESS_VERIFICATION_CACHE_DAYS,
+              })}
             </span>
           )}
           {canManage ? (
@@ -748,14 +838,14 @@ const AddressFlagsSection = ({
               search={{ tab: "address-checks" }}
               to="/settings"
             >
-              Address check rules
+              {t("addressFlagsRulesLink")}
             </Link>
           ) : null}
         </div>
       </div>
       <ul className="border-t border-kumo-hairline">
         {contact.addressFlags.map((flag) => {
-          const detail = addressFlagDetails(flag, contact.email);
+          const detail = addressFlagDetails(flag, contact.email, t);
 
           return (
             <li
@@ -775,17 +865,16 @@ const AddressFlagsSection = ({
               </div>
               {detail.isVendor && contact.addressVerifiedAt !== null ? (
                 <span className="shrink-0 text-sm text-kumo-subtle">
-                  Verified {formatDay(contact.addressVerifiedAt)}
+                  {t("addressFlagsVerifiedDate", {
+                    date: formatDay(contact.addressVerifiedAt, locale),
+                  })}
                 </span>
               ) : null}
             </li>
           );
         })}
       </ul>
-      <p className="text-sm text-kumo-subtle">
-        This contact stays subscribed. Exclude flagged addresses from campaigns
-        using a Segment rule.
-      </p>
+      <p className="text-sm text-kumo-subtle">{t("addressFlagsExcludeNote")}</p>
     </section>
   );
 };
@@ -879,6 +968,8 @@ const SubscriptionsSection = ({
   ) => void;
   organization: Organization;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const headingId = useId();
   const resend = useResendListConfirmation(organization.id);
   const sendReconfirm = useSendReconfirmation(organization.id);
@@ -998,14 +1089,14 @@ const SubscriptionsSection = ({
             className="font-display text-display-xs font-semibold text-kumo-strong"
             id={headingId}
           >
-            Subscriptions
+            {t("contactDetailSubscriptions")}
           </h2>
           <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-            {formatCount(contact.subscriptions.length)}
+            {formatCount(contact.subscriptions.length, locale)}
           </span>
         </div>
         <span className="text-xs text-kumo-subtle">
-          Consent status per list
+          {t("contactDetailSubscriptionsPerList")}
         </span>
       </div>
       {contact.subscriptions.length === 0 ? (
@@ -1019,23 +1110,28 @@ const SubscriptionsSection = ({
                   ref={emptyAddButton}
                   variant="primary"
                 >
-                  Add to list
+                  {t("actionAddToList")}
                 </Button>
               ) : (
                 <LinkButton href="/lists" variant="primary">
-                  Create a list
+                  {t("actionCreateList")}
                 </LinkButton>
               )
             }
-            description="Add this contact to a list so they can receive campaigns sent to it."
+            description={t("contactDetailSubscriptionsEmptyDesc")}
             icon="slot"
-            title="Not on any lists yet"
+            title={t("contactDetailSubscriptionsEmptyTitle")}
           />
         </div>
       ) : (
         <ul className="border-t border-kumo-hairline">
           {contact.subscriptions.map((subscription) => {
-            const subtitle = subscriptionSubtitleInfo(subscription, now);
+            const subtitle = subscriptionSubtitleInfo(
+              subscription,
+              now,
+              t,
+              locale
+            );
 
             const expired =
               subscription.status === "subscribed" &&
@@ -1073,10 +1169,12 @@ const SubscriptionsSection = ({
                       {subscription.listName}
                     </Link>
                     <SquareChip>
-                      {LEGAL_BASIS_LABELS[subscription.legalBasis]}
+                      {t(LEGAL_BASIS_KEYS[subscription.legalBasis])}
                     </SquareChip>
                     {expired ? (
-                      <SquareChip tone="danger">Expired</SquareChip>
+                      <SquareChip tone="danger">
+                        {t("contactDetailSubExpiredChip")}
+                      </SquareChip>
                     ) : null}
                   </div>
                   <p className={subtitleClass}>{subtitle.text}</p>
@@ -1088,7 +1186,7 @@ const SubscriptionsSection = ({
                   {canUpgradeExpired ? (
                     <BusyButton
                       busy={upgradingListId === subscription.listId}
-                      busyLabel="Upgrading…"
+                      busyLabel={t("actionUpgrading")}
                       disabled={
                         upgradingListId !== null &&
                         upgradingListId !== subscription.listId
@@ -1098,7 +1196,7 @@ const SubscriptionsSection = ({
                       type="button"
                       variant="secondary"
                     >
-                      Upgrade to express
+                      {t("actionUpgradeToExpress")}
                       <span className="sr-only">
                         {" "}
                         for {subscription.listName}
@@ -1108,7 +1206,7 @@ const SubscriptionsSection = ({
                   {isImpliedActive ? (
                     <BusyButton
                       busy={reconfirmingListId === subscription.listId}
-                      busyLabel="Sending…"
+                      busyLabel={t("actionSending")}
                       disabled={
                         reconfirmingListId !== null &&
                         reconfirmingListId !== subscription.listId
@@ -1118,7 +1216,7 @@ const SubscriptionsSection = ({
                       type="button"
                       variant="secondary"
                     >
-                      Send re-confirmation
+                      {t("actionSendReconfirmation")}
                       <span className="sr-only">
                         {" "}
                         for {subscription.listName}
@@ -1130,7 +1228,7 @@ const SubscriptionsSection = ({
                   contact.suppression === null ? (
                     <BusyButton
                       busy={resendingListId === subscription.listId}
-                      busyLabel="Sending…"
+                      busyLabel={t("actionSending")}
                       disabled={
                         resendingListId !== null &&
                         resendingListId !== subscription.listId
@@ -1140,7 +1238,7 @@ const SubscriptionsSection = ({
                       type="button"
                       variant="secondary"
                     >
-                      Resend confirmation
+                      {t("actionResendConfirmation")}
                       <span className="sr-only">
                         {" "}
                         for {subscription.listName}
@@ -1156,7 +1254,7 @@ const SubscriptionsSection = ({
                       size="sm"
                       variant="secondary"
                     >
-                      Unsubscribe
+                      {t("actionUnsubscribe")}
                       <span className="sr-only">
                         {" "}
                         from {subscription.listName}
@@ -1225,6 +1323,8 @@ const CustomFieldsTabPanel = ({
   organization: Organization;
   submissionAttempt: number;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
   const update = useUpdateContact(organization.id);
   const toasts = useConfirmationToast();
   const headingId = useId();
@@ -1305,18 +1405,20 @@ const CustomFieldsTabPanel = ({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
       <h2 className="sr-only" id={headingId}>
-        Custom fields
+        {t("contactDetailFieldsHeading")}
       </h2>
       {customFields.length === 0 ? (
         <EmptyState
           actions={
             <LinkButton href="/contacts/fields" variant="secondary">
-              Manage custom fields
+              {t("actionManageCustomFields")}
             </LinkButton>
           }
-          description={`No custom fields defined in ${organization.name} yet.`}
+          description={t("contactDetailFieldsEmptyDesc", {
+            organization: organization.name,
+          })}
           icon="slot"
-          title="No custom fields yet"
+          title={t("contactDetailFieldsEmptyTitle")}
         />
       ) : (
         <form
@@ -1369,11 +1471,11 @@ const CustomFieldsTabPanel = ({
           <div className="mq-form-end">
             <BusyButton
               busy={update.isPending}
-              busyLabel="Saving…"
+              busyLabel={t("actionSaving")}
               type="submit"
               variant="primary"
             >
-              Save changes
+              {tCommon("saveChanges")}
             </BusyButton>
           </div>
         </form>
@@ -1397,6 +1499,8 @@ const PreferredLanguageSection = ({
   readonly contact: Contact;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
   const headingId = useId();
   const pickerId = useId();
   const valueId = useId();
@@ -1469,15 +1573,16 @@ const PreferredLanguageSection = ({
             className="font-display text-display-xs font-semibold text-kumo-strong"
             id={headingId}
           >
-            Preferred language
+            {t("contactDetailPrefLangHeading")}
           </h2>
           {selectedLocale !== null && isRtlLocale(selectedLocale) ? (
             <SquareChip tone="strong">RTL</SquareChip>
           ) : null}
         </div>
         <p className="mt-0.5 text-sm text-kumo-subtle">
-          Picks a matching language variant on multilingual sends. Falls back to{" "}
-          {fallbackInfo.englishName} when unset.
+          {t("contactDetailPrefLangDesc", {
+            language: fallbackInfo.englishName,
+          })}
         </p>
       </div>
 
@@ -1485,12 +1590,14 @@ const PreferredLanguageSection = ({
         <div className="min-w-0 flex-1 sm:min-w-[220px]">
           <SearchablePicker
             clearOption={{
-              detail: `Fallback to ${fallbackInfo.englishName}`,
-              label: "Unset (use campaign default)",
+              detail: t("contactDetailPrefLangClearDetail", {
+                language: fallbackInfo.englishName,
+              }),
+              label: t("contactDetailPrefLangUnset"),
             }}
             disabled={update.isPending}
-            emptyMessage="No matching language"
-            label="Preferred language"
+            emptyMessage={t("contactDetailPrefLangEmpty")}
+            label={t("contactDetailPrefLangHeading")}
             mode="single"
             onClear={() => saveLocale(null)}
             onSelect={(id) => {
@@ -1501,7 +1608,7 @@ const PreferredLanguageSection = ({
               }
             }}
             options={ALL_RECIPIENT_LOCALE_OPTIONS}
-            searchPlaceholder="Search 50 languages…"
+            searchPlaceholder={t("contactDetailPrefLangSearch")}
             trigger={
               <button
                 aria-labelledby={`${headingId} ${valueId}`}
@@ -1513,7 +1620,7 @@ const PreferredLanguageSection = ({
               >
                 <span className="min-w-0 truncate" id={valueId}>
                   {selectedLocale === null ? (
-                    "Unset (use campaign default)"
+                    t("contactDetailPrefLangUnset")
                   ) : (
                     <BdiLocaleFullLabel locale={selectedLocale} />
                   )}
@@ -1536,7 +1643,7 @@ const PreferredLanguageSection = ({
             type="button"
             variant="secondary"
           >
-            Clear
+            {tCommon("clear")}
           </Button>
         )}
       </div>
@@ -1562,10 +1669,18 @@ const EmailPreferencesSection = ({
   readonly now: DateTime.Utc;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const headingId = useId();
   const frequencyId = useId();
   const update = useUpdateContact(organization.id);
   const toasts = useConfirmationToast();
+
+  const frequencyOptions: Readonly<Record<EmailFrequency, string>> = {
+    all: t("emailFrequencyAll"),
+    monthly: t("emailFrequencyMonthly"),
+    weekly: t("emailFrequencyWeekly"),
+  };
 
   const problemToast = useProblemToast(
     `contact-email-preferences-${contact.id}`,
@@ -1647,18 +1762,22 @@ const EmailPreferencesSection = ({
             className="font-display text-display-xs font-semibold text-kumo-strong"
             id={headingId}
           >
-            Email preferences
+            {t("contactDetailEmailPrefsHeading")}
           </h2>
           {snoozed && contact.snoozedUntil !== null ? (
             <SquareChip tone="strong">
-              Snoozed until {formatDay(contact.snoozedUntil)}
+              {t("contactDetailEmailPrefsSnoozedChip", {
+                date: formatDay(contact.snoozedUntil, locale),
+              })}
             </SquareChip>
           ) : null}
         </div>
         <p className="mt-0.5 text-sm text-kumo-subtle">
           {snoozed && contact.snoozedUntil !== null
-            ? `Marketing campaigns and automations skip this contact until ${formatDay(contact.snoozedUntil)}. Transactional messages still send.`
-            : "Recipient-chosen marketing cadence and temporary snooze status."}
+            ? t("contactDetailEmailPrefsSnoozedDesc", {
+                date: formatDay(contact.snoozedUntil, locale),
+              })
+            : t("contactDetailEmailPrefsDesc")}
         </p>
       </div>
 
@@ -1668,14 +1787,14 @@ const EmailPreferencesSection = ({
             className="shrink-0 text-sm font-medium whitespace-nowrap text-kumo-subtle"
             htmlFor={frequencyId}
           >
-            Frequency
+            {t("contactDetailFrequencyLabel")}
           </label>
           <div className="min-w-[180px] flex-1 sm:flex-initial">
             <LabeledSelect
               className="w-full"
               disabled={update.isPending}
               id={frequencyId}
-              items={EMAIL_FREQUENCY_OPTIONS}
+              items={frequencyOptions}
               onValueChange={(value) => {
                 if (isEmailFrequency(value)) {
                   saveFrequency(value);
@@ -1685,13 +1804,13 @@ const EmailPreferencesSection = ({
               value={contact.emailFrequency}
             >
               <LabeledSelect.Option value="all">
-                All updates
+                {frequencyOptions.all}
               </LabeledSelect.Option>
               <LabeledSelect.Option value="weekly">
-                Weekly digest
+                {frequencyOptions.weekly}
               </LabeledSelect.Option>
               <LabeledSelect.Option value="monthly">
-                Monthly highlights
+                {frequencyOptions.monthly}
               </LabeledSelect.Option>
             </LabeledSelect>
           </div>
@@ -1700,13 +1819,13 @@ const EmailPreferencesSection = ({
         {snoozed ? (
           <BusyButton
             busy={update.isPending}
-            busyLabel="Resuming…"
+            busyLabel={t("actionResuming")}
             className="shrink-0 justify-center max-sm:h-11 max-sm:w-full max-sm:text-base pointer-coarse:h-11"
             onClick={resumeSnooze}
             type="button"
             variant="secondary"
           >
-            Resume emails
+            {t("actionResumeEmails")}
           </BusyButton>
         ) : null}
       </div>
@@ -1752,6 +1871,7 @@ const TrackingConsentSection = ({
   readonly contact: Contact;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
   const headingId = useId();
   const opensId = useId();
   const clicksId = useId();
@@ -1765,13 +1885,13 @@ const TrackingConsentSection = ({
 
   const defaultLabel =
     organization.trackingPrivacyProfile === "strict_default_off"
-      ? "Org default (Off)"
-      : "Org default (On)";
+      ? t("contactDetailTrackingDefaultOff")
+      : t("contactDetailTrackingDefaultOn");
 
   const options = {
     inherit: defaultLabel,
-    opt_in: "Opted in",
-    opt_out: "Opted out",
+    opt_in: t("contactDetailTrackingOptedIn"),
+    opt_out: t("contactDetailTrackingOptedOut"),
   };
 
   const saveOverride = (
@@ -1821,11 +1941,10 @@ const TrackingConsentSection = ({
           className="font-display text-display-xs font-semibold text-kumo-strong"
           id={headingId}
         >
-          Tracking consent
+          {t("contactDetailTrackingHeading")}
         </h2>
         <p className="mt-0.5 text-sm text-kumo-subtle">
-          Override open-pixel and click-link measurement for this contact. Unset
-          inherits your organization profile.
+          {t("contactDetailTrackingDesc")}
         </p>
       </div>
 
@@ -1835,7 +1954,7 @@ const TrackingConsentSection = ({
             className="shrink-0 text-sm font-medium whitespace-nowrap text-kumo-subtle"
             htmlFor={opensId}
           >
-            Opens
+            {t("contactDetailTrackingOpens")}
           </label>
           <div className="min-w-[172px] flex-1 sm:flex-initial">
             <LabeledSelect
@@ -1855,10 +1974,10 @@ const TrackingConsentSection = ({
                 {defaultLabel}
               </LabeledSelect.Option>
               <LabeledSelect.Option value="opt_in">
-                Opted in
+                {options.opt_in}
               </LabeledSelect.Option>
               <LabeledSelect.Option value="opt_out">
-                Opted out
+                {options.opt_out}
               </LabeledSelect.Option>
             </LabeledSelect>
           </div>
@@ -1869,7 +1988,7 @@ const TrackingConsentSection = ({
             className="shrink-0 text-sm font-medium whitespace-nowrap text-kumo-subtle"
             htmlFor={clicksId}
           >
-            Clicks
+            {t("contactDetailTrackingClicks")}
           </label>
           <div className="min-w-[172px] flex-1 sm:flex-initial">
             <LabeledSelect
@@ -1889,10 +2008,10 @@ const TrackingConsentSection = ({
                 {defaultLabel}
               </LabeledSelect.Option>
               <LabeledSelect.Option value="opt_in">
-                Opted in
+                {options.opt_in}
               </LabeledSelect.Option>
               <LabeledSelect.Option value="opt_out">
-                Opted out
+                {options.opt_out}
               </LabeledSelect.Option>
             </LabeledSelect>
           </div>
@@ -1968,6 +2087,9 @@ const ContactDetailContent = ({
   organization: Organization;
   tags: readonly Tag[];
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const navigate = useNavigate();
   const tabsId = useId();
   const [activeTab, setActiveTab] = useState<ContactDetailTab>("overview");
@@ -2070,7 +2192,7 @@ const ContactDetailContent = ({
 
   const tabs = [
     {
-      label: "Overview",
+      label: t("contactDetailTabOverview"),
       render: (props: React.ComponentPropsWithoutRef<"button">) => (
         <button
           {...props}
@@ -2084,7 +2206,7 @@ const ContactDetailContent = ({
       value: "overview",
     },
     {
-      label: "Activity",
+      label: t("contactDetailTabActivity"),
       render: (props: React.ComponentPropsWithoutRef<"button">) => (
         <button
           {...props}
@@ -2100,12 +2222,12 @@ const ContactDetailContent = ({
     {
       label: (
         <span className="inline-flex items-center gap-1.5">
-          Custom fields
+          {t("contactDetailTabCustomFields")}
           <span className="text-kumo-subtle tabular-nums">
-            {formatCount(customFields.length)}
+            {formatCount(customFields.length, locale)}
           </span>
           {hasUnsavedFields ? (
-            <SquareChip tone="warn">Unsaved</SquareChip>
+            <SquareChip tone="warn">{t("badgeUnsaved")}</SquareChip>
           ) : null}
         </span>
       ),
@@ -2122,7 +2244,7 @@ const ContactDetailContent = ({
       value: "fields",
     },
     {
-      label: "Events",
+      label: t("contactDetailTabEvents"),
       render: (props: React.ComponentPropsWithoutRef<"button">) => (
         <button
           {...props}
@@ -2138,9 +2260,9 @@ const ContactDetailContent = ({
     {
       label: (
         <span className="inline-flex items-center gap-1.5">
-          Consent
+          {t("contactDetailTabConsent")}
           <span className="text-kumo-subtle tabular-nums">
-            {formatCount(consentEvents.length)}
+            {formatCount(consentEvents.length, locale)}
           </span>
         </span>
       ),
@@ -2212,15 +2334,17 @@ const ContactDetailContent = ({
     );
   }
 
-  const deliverabilityNote = deliverabilitySubline(contact);
-  const engagementNote = engagementDetail(contact);
+  const deliverabilityNote = deliverabilitySubline(contact, t, locale);
+  const engagementNote = engagementDetail(contact, locale);
 
   return (
     <PageFrame>
       <div className="mq-capped">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <Breadcrumbs className="mq-crumbs -mb-1 w-full" size="sm">
-            <Breadcrumbs.Link href="/contacts">Contacts</Breadcrumbs.Link>
+            <Breadcrumbs.Link href="/contacts">
+              {t("contactsTitle")}
+            </Breadcrumbs.Link>
             <Breadcrumbs.Separator />
             <Breadcrumbs.Current>{contact.email}</Breadcrumbs.Current>
           </Breadcrumbs>
@@ -2230,23 +2354,27 @@ const ContactDetailContent = ({
             </h1>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <p className="text-base text-pretty text-(--mq-body)">
-                {headerStatusSentence(contact, now)} Added{" "}
-                {formatDay(contact.createdAt)}.
+                {headerStatusSentence(contact, now, t)}{" "}
+                {t("contactDetailAddedOn", {
+                  date: formatDay(contact.createdAt, locale),
+                })}
                 {contact.addressVerifiedAt === null
                   ? ""
-                  : ` Verified ${formatDay(contact.addressVerifiedAt)} via address verifier.`}
+                  : ` ${t("contactDetailVerifiedVia", { date: formatDay(contact.addressVerifiedAt, locale) })}`}
               </p>
               <InlineCopyText
                 className="flex-row-reverse gap-1.5 rounded-md bg-kumo-tint px-2 py-1 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
                 labels={{
-                  copied: "Copied",
-                  copyAction: `Copy ${contact.email}`,
+                  copied: tCommon("copied"),
+                  copyAction: t("contactDetailCopyEmailAria", {
+                    email: contact.email,
+                  }),
                 }}
                 size="xs"
                 value={contact.email}
                 variant="secondary"
               >
-                Copy
+                {tCommon("copy")}
               </InlineCopyText>
             </div>
           </div>
@@ -2256,7 +2384,7 @@ const ContactDetailContent = ({
               ref={editEmailButton}
               variant="secondary"
             >
-              Edit email
+              {t("actionEditEmail")}
             </Button>
             {hasSubscriptions && hasLists ? (
               <Button
@@ -2265,7 +2393,7 @@ const ContactDetailContent = ({
                 ref={headerAddToListButton}
                 variant="primary"
               >
-                Add to list
+                {t("actionAddToList")}
               </Button>
             ) : null}
             <DropdownMenu>
@@ -2273,7 +2401,10 @@ const ContactDetailContent = ({
                 className="mq-press inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-kumo-base text-kumo-strong shadow-xs ring ring-kumo-line hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint max-sm:flex-none"
                 ref={moreActionsButton}
                 render={
-                  <button aria-label="More contact actions" type="button" />
+                  <button
+                    aria-label={t("contactsMoreActionsAria")}
+                    type="button"
+                  />
                 }
               >
                 <DotsThreeIcon
@@ -2289,7 +2420,7 @@ const ContactDetailContent = ({
                     void contactExport.exportJson();
                   }}
                 >
-                  Export data (JSON)
+                  {t("actionExportDataJson")}
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item
@@ -2297,7 +2428,7 @@ const ContactDetailContent = ({
                   onClick={() => deleting.setOpen(true)}
                   variant="danger"
                 >
-                  Delete contact
+                  {t("actionDeleteContact")}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu>
@@ -2310,15 +2441,19 @@ const ContactDetailContent = ({
           <div className="mb-4 flex flex-col gap-3">
             {contact.optedOutAt === null ? null : (
               <Banner
-                description="Campaigns skip this contact. Only they can lift this opt-out from their preferences link."
-                title={`Opted out of all marketing email on ${formatDay(contact.optedOutAt)}`}
+                description={t("contactDetailOptedOutBannerDesc")}
+                title={t("contactDetailOptedOutBannerTitle", {
+                  date: formatDay(contact.optedOutAt, locale),
+                })}
                 variant="alert"
               />
             )}
             {isContactSnoozed(contact, now) && contact.snoozedUntil !== null ? (
               <Banner
-                description="Marketing campaigns and automations skip this contact while paused. List subscriptions and transactional messages are unaffected."
-                title={`Marketing emails snoozed until ${formatDay(contact.snoozedUntil)}`}
+                description={t("contactDetailSnoozedBannerDesc")}
+                title={t("contactDetailSnoozedBannerTitle", {
+                  date: formatDay(contact.snoozedUntil, locale),
+                })}
                 variant="alert"
               />
             ) : null}
@@ -2326,18 +2461,21 @@ const ContactDetailContent = ({
               <Banner
                 description={
                   <>
-                    {suppressionImpactSentence(contact.suppression.reason)}{" "}
-                    {suppressionRemovableSentence(contact.suppression.reason)}{" "}
+                    {suppressionImpactSentence(contact.suppression.reason, t)}{" "}
+                    {suppressionRemovableSentence(
+                      contact.suppression.reason,
+                      t
+                    )}{" "}
                     <Link
                       className="font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                       search={{ search: contact.email }}
                       to="/suppressions"
                     >
-                      View in Suppressions
+                      {t("contactDetailViewInSuppressions")}
                     </Link>
                   </>
                 }
-                title={suppressionBannerTitle(contact.suppression)}
+                title={suppressionBannerTitle(contact.suppression, t, locale)}
                 variant="error"
               />
             )}
@@ -2346,12 +2484,14 @@ const ContactDetailContent = ({
 
         <dl className="mq-meta-row mb-5">
           <div className="mq-meta-item">
-            <dt className="text-sm text-kumo-subtle">Deliverability</dt>
+            <dt className="text-sm text-kumo-subtle">
+              {t("contactDetailDeliverability")}
+            </dt>
             <dd className="flex items-start gap-2 text-base font-semibold text-kumo-strong tabular-nums">
               <span className="flex h-lh shrink-0 items-center">
                 <QuiltStatusBlock tone={deliverabilityTone(contact, now)} />
               </span>
-              <span>{deliverabilityValue(contact, now)}</span>
+              <span>{deliverabilityValue(contact, now, t)}</span>
             </dd>
             {deliverabilityNote === null ? null : (
               <dd className="text-sm text-kumo-subtle tabular-nums">
@@ -2360,15 +2500,19 @@ const ContactDetailContent = ({
             )}
           </div>
           <div className="mq-meta-item">
-            <dt className="text-sm text-kumo-subtle">Subscriptions</dt>
+            <dt className="text-sm text-kumo-subtle">
+              {t("contactDetailSubscriptions")}
+            </dt>
             <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-              {subscriptionsSummary(contact.subscriptions, now)}
+              {subscriptionsSummary(contact.subscriptions, now, t, locale)}
             </dd>
           </div>
           <div className="mq-meta-item">
-            <dt className="text-sm text-kumo-subtle">Engagement</dt>
+            <dt className="text-sm text-kumo-subtle">
+              {t("contactDetailEngagement")}
+            </dt>
             <dd className="text-base font-semibold text-kumo-strong tabular-nums">
-              {engagementSummary(contact)}
+              {engagementSummary(contact, t, locale)}
             </dd>
             {engagementNote === null ? null : (
               <dd className="text-sm text-kumo-subtle tabular-nums">
@@ -2377,7 +2521,9 @@ const ContactDetailContent = ({
             )}
           </div>
           <div className="mq-meta-item">
-            <dt className="text-sm text-kumo-subtle">Suppression</dt>
+            <dt className="text-sm text-kumo-subtle">
+              {t("contactDetailSuppression")}
+            </dt>
             <dd
               className={
                 contact.suppression === null
@@ -2386,11 +2532,11 @@ const ContactDetailContent = ({
               }
             >
               {contact.suppression === null
-                ? "None"
-                : SUPPRESSION_REASON_LABELS[contact.suppression.reason]}
+                ? tCommon("none")
+                : suppressionReasonLabel(t, contact.suppression.reason)}
             </dd>
             <dd className="text-sm text-kumo-subtle tabular-nums">
-              {issuesSummary(contact)}
+              {issuesSummary(contact, t, locale)}
             </dd>
           </div>
         </dl>
@@ -2486,6 +2632,7 @@ export const ContactDetailPage = ({
   contactId: ContactId;
   organization: Organization;
 }) => {
+  const t = useT("audience");
   const contactQuery = useContact(organization.id, contactId);
   const consentQuery = useContactConsentEvents(organization.id, contactId);
   const listsQuery = useLists(organization.id);
@@ -2501,7 +2648,7 @@ export const ContactDetailPage = ({
   ] as const;
 
   if (queries.some(loadingFirstTime)) {
-    return <PageAreaLoading label="Loading contact" />;
+    return <PageAreaLoading label={t("contactDetailLoading")} />;
   }
 
   if (contactQuery.data === undefined) {
@@ -2517,7 +2664,7 @@ export const ContactDetailPage = ({
             }
           }}
           retrying={contactQuery.isFetching}
-          title="Contact didn’t load"
+          title={t("contactDetailLoadFailed")}
         />
       </PageFrame>
     );
@@ -2529,13 +2676,13 @@ export const ContactDetailPage = ({
         <EmptyState
           actions={
             <LinkButton href="/contacts" variant="primary">
-              Back to contacts
+              {t("actionBackToContacts")}
             </LinkButton>
           }
-          description="It may have been deleted, or it belongs to another organization."
+          description={t("contactDetailNotFoundDesc")}
           headingLevel="h1"
           icon="slot"
-          title="That contact doesn’t exist"
+          title={t("contactDetailNotFoundTitle")}
         />
       </PageFrame>
     );
@@ -2559,7 +2706,7 @@ export const ContactDetailPage = ({
             }
           }}
           retrying={queries.some((query) => query.isFetching)}
-          title="Contact details didn’t load"
+          title={t("contactDetailDetailsLoadFailed")}
         />
       </PageFrame>
     );

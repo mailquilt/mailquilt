@@ -11,6 +11,7 @@ import type {
 } from "@repo/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useI18n, useT } from "../../../i18n/i18n-context.tsx";
 import { PlusIcon } from "../../../icons/icons.tsx";
 import { useDialog } from "../../../layout/action-dialog.tsx";
 import { BusyButton } from "../../../layout/busy-button.tsx";
@@ -212,6 +213,8 @@ export const StepMapping = ({
   readonly onStartingChange: (starting: boolean) => void;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const start = useStartContactImport(organization.id);
 
   useEffect(() => {
@@ -388,25 +391,25 @@ export const StepMapping = ({
       {
         detail: "Required",
         id: EMAIL_TARGET,
-        label: "Email (required)",
+        label: t("importsColEmailRequired"),
         searchText: "email required",
       },
       {
         detail: "BCP-47",
         id: LOCALE_TARGET,
-        label: "Preferred language",
+        label: t("importsColPreferredLanguage"),
         searchText: "locale language lang preferred bcp-47",
       },
       {
         detail: "CASL / GDPR",
         id: LEGAL_BASIS_TARGET,
-        label: "Legal basis",
+        label: t("importsColLegalBasis"),
         searchText: "legal basis casl consent express implied purchase inquiry",
       },
       {
         detail: "ISO date",
         id: CONSENT_EXPIRES_AT_TARGET,
-        label: "Consent expires at",
+        label: t("importsColConsentExpires"),
         searchText: "consent expires expiry date casl implied",
       },
     ];
@@ -422,7 +425,7 @@ export const StepMapping = ({
       specialOptions.push({
         detail: "Organization tags",
         id: TAGS_TARGET,
-        label: "Import as Tags",
+        label: t("importsColTags"),
         searchText: "tags labels lists mailchimp kit klaviyo beehiiv brevo",
       });
     }
@@ -431,7 +434,7 @@ export const StepMapping = ({
       specialOptions.push({
         detail: "JSON object",
         id: ATTRIBUTES_TARGET,
-        label: "Map JSON attributes",
+        label: t("importsColMapAttributes"),
         searchText: "attributes json listmonk custom fields",
       });
     }
@@ -442,7 +445,7 @@ export const StepMapping = ({
           {
             detail: "New field",
             id: CREATE_FIELD_TARGET,
-            label: "+ Add custom field",
+            label: t("importsColCreateField"),
             searchText: "create add new custom field",
           },
         ];
@@ -458,7 +461,7 @@ export const StepMapping = ({
       ...createOption,
       {
         id: SKIP_COLUMN,
-        label: "Skip column",
+        label: t("importsColSkip"),
         searchText: "skip ignore none",
       },
     ];
@@ -467,6 +470,7 @@ export const StepMapping = ({
     atFieldLimit,
     job.previewSummary.detectedTagCount,
     job.sourcePlatform,
+    t,
   ]);
 
   const statusMappingOptions = useMemo<readonly SearchablePickerOption[]>(
@@ -476,12 +480,12 @@ export const StepMapping = ({
           ? {
               detail: "Auto-detected",
               id: SKIP_COLUMN,
-              label: "Mapped as status",
+              label: t("importsColMappedAsStatus"),
               searchText: "mapped status auto detected skip ignore none",
             }
           : option
       ),
-    [mappingOptions]
+    [mappingOptions, t]
   );
 
   const targetLabels = useMemo(
@@ -617,8 +621,10 @@ export const StepMapping = ({
 
   const listSectionAbout =
     lists.length > MAX_CSV_IMPORT_LISTS
-      ? `Opted-out, unsubscribed, and suppressed addresses are never re-subscribed. Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
-      : "Opted-out, unsubscribed, and suppressed addresses are never re-subscribed.";
+      ? t("importsListsAboutLimit", {
+          max: formatCount(MAX_CSV_IMPORT_LISTS, locale),
+        })
+      : t("importsListsAbout");
 
   return (
     <>
@@ -658,15 +664,17 @@ export const StepMapping = ({
         ) : null}
 
         <ImportSection
-          about="Email is required. Unmapped columns are ignored and never stored."
+          about={t("importsColumnsAbout")}
           headingRef={hasPlatformFidelityCard ? undefined : headingRef}
           meta={
             <p className="mt-2 text-sm text-kumo-subtle tabular-nums">
-              {formatCount(matchedColumnCount)} of{" "}
-              {formatCount(job.headers.length)} mapped
+              {t("importsColumnsMappedCount", {
+                mapped: formatCount(matchedColumnCount, locale),
+                total: formatCount(job.headers.length, locale),
+              })}
             </p>
           }
-          title="Columns"
+          title={t("importsColumnsTitle")}
         >
           <div className="flex flex-col gap-4">
             {job.headers.map((header, index) => {
@@ -680,7 +688,7 @@ export const StepMapping = ({
                   job.previewSummary.sampleTags
                 );
               } else if (currentTarget === ATTRIBUTES_TARGET) {
-                helperText = "Parsed into matching organization custom fields";
+                helperText = t("importsColAttrHelper");
               } else {
                 helperText = sampleValuesFor(job.sampleRows, index);
               }
@@ -688,8 +696,8 @@ export const StepMapping = ({
               const isStatusColumn = statusColumns.has(index);
 
               const emptyTargetLabel = isStatusColumn
-                ? "Mapped as status"
-                : "Skip column";
+                ? t("importsColMappedAsStatus")
+                : t("importsColSkip");
 
               const triggerLabel =
                 currentTarget === SKIP_COLUMN
@@ -738,8 +746,7 @@ export const StepMapping = ({
           <div className="flex flex-col items-start gap-2">
             {allCustomFields.length === 0 ? (
               <p className="text-sm text-kumo-subtle">
-                No custom fields defined yet. Create one right here to map extra
-                columns without leaving this import.
+                {t("importsColumnsNoFieldsHint")}
               </p>
             ) : null}
             <Button
@@ -752,7 +759,7 @@ export const StepMapping = ({
               type="button"
               variant="secondary"
             >
-              Add custom field
+              {t("actionAddCustomField")}
             </Button>
           </div>
         </ImportSection>
@@ -762,39 +769,43 @@ export const StepMapping = ({
           meta={
             selectedLists.length > 0 ? (
               <p className="mt-2 text-sm text-kumo-subtle tabular-nums">
-                {formatCount(selectedLists.length)} selected
+                {t("importsListsSelectedCount", {
+                  count: formatCount(selectedLists.length, locale),
+                })}
               </p>
             ) : null
           }
-          title="Subscribe to lists"
+          title={t("importsListsTitle")}
         >
           {lists.length === 0 ? (
-            <p className="text-sm text-kumo-subtle">
-              No lists in this organization yet. Rows will be imported without
-              list subscriptions.
-            </p>
+            <p className="text-sm text-kumo-subtle">{t("importsListsEmpty")}</p>
           ) : (
             <div className="mq-pick">
               <div className="p-3">
                 <SearchablePickerList
-                  emptyMessage="No matching lists"
+                  emptyMessage={t("contactsFilterListNoMatches")}
                   inputRef={listSearchInputRef}
                   itemPlural="lists"
                   itemSingular="list"
-                  label="Lists"
+                  label={t("listsTitle")}
                   maxHeight={220}
                   mode="multiple"
                   onSelect={toggleList}
                   options={listOptions}
-                  searchPlaceholder="Search lists"
+                  searchPlaceholder={t("listsSearchPlaceholder")}
                   values={selectedLists}
                 />
               </div>
               {selectedLists.length === 0 ? null : (
                 <div className="flex items-center justify-between border-t border-kumo-hairline px-3 py-2 text-xs text-kumo-subtle">
                   <span className="tabular-nums">
-                    {formatCount(selectedLists.length)}{" "}
-                    {selectedLists.length === 1 ? "list" : "lists"} selected
+                    {selectedLists.length === 1
+                      ? t("importsListsSelectedOne", {
+                          count: formatCount(selectedLists.length, locale),
+                        })
+                      : t("importsListsSelectedMany", {
+                          count: formatCount(selectedLists.length, locale),
+                        })}
                   </span>
                   <button
                     className="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
@@ -805,7 +816,7 @@ export const StepMapping = ({
                     }}
                     type="button"
                   >
-                    Clear selection
+                    {t("actionClearSelection")}
                   </button>
                 </div>
               )}
@@ -830,10 +841,7 @@ export const StepMapping = ({
         <div className="mx-auto grid w-full max-w-(--mq-form-width) grid-cols-1 gap-x-12 gap-y-2 pb-2 lg:grid-cols-[16rem_minmax(0,35rem)]">
           <div aria-hidden="true" className="hidden lg:block" />
           <div className="flex min-w-0 flex-col gap-3">
-            <p className="text-sm text-kumo-subtle">
-              Runs in background batches of 2,000 rows. You can leave this page
-              once started.
-            </p>
+            <p className="text-sm text-kumo-subtle">{t("importsBgNote")}</p>
             <div className="mq-form-end">
               <Button
                 className="mr-auto text-kumo-danger max-sm:mr-0"
@@ -847,7 +855,7 @@ export const StepMapping = ({
                 type="button"
                 variant="ghost"
               >
-                Discard import
+                {t("actionDiscardImport")}
               </Button>
               <Button
                 disabled={start.isPending}
@@ -859,16 +867,18 @@ export const StepMapping = ({
                 type="button"
                 variant="secondary"
               >
-                Finish later
+                {t("actionFinishLater")}
               </Button>
               <BusyButton
                 busy={start.isPending}
-                busyLabel="Starting import…"
+                busyLabel={t("importsStartingImport")}
                 disabled={verificationBlocked}
                 type="submit"
                 variant="primary"
               >
-                Start import ({formatRows(job.totalRows)})
+                {t("importsStartImport", {
+                  rows: formatRows(job.totalRows, locale),
+                })}
               </BusyButton>
             </div>
           </div>

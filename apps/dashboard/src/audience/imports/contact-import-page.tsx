@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { isApiErrorTag } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
 import { EmptyState, LoadFailed } from "../../layout/empty-state.tsx";
 import { PageFrame } from "../../layout/page-frame.tsx";
 import { PageHeader } from "../../layout/page-header.tsx";
@@ -140,6 +141,8 @@ export const ContactImportPage = ({
   readonly onImportIdChange?: (importId: ContactImportId | undefined) => void;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const listsQuery = useLists(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
 
@@ -231,63 +234,82 @@ export const ContactImportPage = ({
   const titleFor = () => {
     if (currentStep === "mapping" && job !== undefined) {
       return job.sourcePlatform === "csv"
-        ? "Review CSV import"
-        : `Review ${activePlatform.name} import`;
+        ? t("importsTitleReviewCsv")
+        : t("importsTitleReviewPlatform", { platform: activePlatform.name });
     }
 
     if (currentStep === "progress" && job !== undefined) {
       if (job.status === "completed") {
         return job.sourcePlatform === "csv"
-          ? "Import complete"
-          : `${activePlatform.name} import complete`;
+          ? t("importsTitleComplete")
+          : t("importsTitleCompletePlatform", {
+              platform: activePlatform.name,
+            });
       }
 
       if (job.status === "failed") {
-        return "Import failed";
+        return t("importsTitleFailed");
       }
 
       return job.sourcePlatform === "csv"
-        ? "Importing contacts"
-        : `Importing ${activePlatform.name} contacts`;
+        ? t("importsTitleImporting")
+        : t("importsTitleImportingPlatform", {
+            platform: activePlatform.name,
+          });
     }
 
-    return "Import contacts";
+    return t("importsTitleUpload");
   };
 
   const descriptionFor = () => {
     if (currentStep === "upload") {
-      return "Bring contacts from another email platform or upload a standard CSV.";
+      return t("importsDescUpload");
     }
 
     if (currentStep === "mapping" && job !== undefined) {
-      const name = job.filename ?? "Uploaded file";
+      const filename = job.filename ?? t("importsUploadedFileFallback");
+      const rows = formatRows(job.totalRows, locale);
 
       if (job.sourceFiles.length > 0) {
-        const fileWord = job.sourceFiles.length === 1 ? "file" : "files";
-
-        return `${name} (${formatRows(job.totalRows)} across ${formatCount(job.sourceFiles.length)} matched ${fileWord})`;
+        return job.sourceFiles.length === 1
+          ? t("importsDescMappingFilesOne", {
+              count: formatCount(job.sourceFiles.length, locale),
+              filename,
+              rows,
+            })
+          : t("importsDescMappingFilesMany", {
+              count: formatCount(job.sourceFiles.length, locale),
+              filename,
+              rows,
+            });
       }
 
-      return `${name} (${formatRows(job.totalRows)} detected)`;
+      return t("importsDescMappingRows", { filename, rows });
     }
 
     if (job?.status === "completed") {
       if (singleTargetList !== undefined) {
-        return `Imported into ${singleTargetList.name}.`;
+        return t("importsDescCompletedList", { name: singleTargetList.name });
       }
 
       if (job.listIds.length > 1) {
-        return `Imported into ${formatCount(job.listIds.length)} lists.`;
+        return t("importsDescCompletedLists", {
+          count: formatCount(job.listIds.length, locale),
+        });
       }
 
-      return `Finished importing ${job.filename ?? "uploaded file"}.`;
+      return t("importsDescCompletedFile", {
+        filename: job.filename ?? "uploaded file",
+      });
     }
 
     if (job?.status === "failed") {
-      return `Import stopped before finishing ${job.filename ?? "uploaded file"}.`;
+      return t("importsDescFailed", {
+        filename: job.filename ?? "uploaded file",
+      });
     }
 
-    return "Processing rows in background batches of 2,000. You can leave this page safely.";
+    return t("importsDescInProgress");
   };
 
   const headerActions = () => {
@@ -299,7 +321,7 @@ export const ContactImportPage = ({
           type="button"
           variant="secondary"
         >
-          Change file
+          {t("actionChangeFile")}
         </Button>
       );
     }
@@ -312,7 +334,7 @@ export const ContactImportPage = ({
       return (
         <>
           <Button onClick={clearImport} type="button" variant="secondary">
-            Import another file
+            {t("actionImportAnotherFile")}
           </Button>
           <LinkButton
             className="max-w-full min-w-0"
@@ -325,8 +347,8 @@ export const ContactImportPage = ({
           >
             <span className="truncate">
               {singleTargetList === undefined
-                ? "View contacts"
-                : `View ${singleTargetList.name}`}
+                ? t("actionViewContacts")
+                : t("actionViewTarget", { name: singleTargetList.name })}
             </span>
           </LinkButton>
         </>
@@ -379,11 +401,11 @@ export const ContactImportPage = ({
           <EmptyState
             actions={
               <Button onClick={clearImport} variant="secondary">
-                Start a new import
+                {t("actionStartNewImport")}
               </Button>
             }
-            description="It may have expired or belong to another organization."
-            title="That import wasn’t found"
+            description={t("importsNotFoundDesc")}
+            title={t("importsNotFoundTitle")}
           />
         );
       }
@@ -392,14 +414,14 @@ export const ContactImportPage = ({
         <LoadFailed
           onRetry={() => activeImportQuery.refetch()}
           retrying={activeImportQuery.isFetching}
-          title="This import didn’t load"
+          title={t("importsLoadFailed")}
         />
       );
     }
 
     if (job.status === "pending_mapping") {
       if (loadingFirstTime(listsQuery) || loadingFirstTime(customFieldsQuery)) {
-        return <PageAreaLoading label="Loading import options" />;
+        return <PageAreaLoading label={t("importsOptionsLoading")} />;
       }
 
       if (
@@ -410,7 +432,7 @@ export const ContactImportPage = ({
           <LoadFailed
             onRetry={retryMappingDependencies}
             retrying={listsQuery.isFetching || customFieldsQuery.isFetching}
-            title="Import options didn’t load"
+            title={t("importsOptionsLoadFailed")}
           />
         );
       }
@@ -446,7 +468,7 @@ export const ContactImportPage = ({
     job === undefined &&
     loadingFirstTime(activeImportQuery)
   ) {
-    return <PageAreaLoading label="Loading import" />;
+    return <PageAreaLoading label={t("importsLoading")} />;
   }
 
   const effectiveImportMode = isLiveImportPlatform(selectedPlatform)
@@ -478,7 +500,7 @@ export const ContactImportPage = ({
       <div className="mq-capped">
         <PageHeader
           actions={headerActions()}
-          crumbs={[{ href: "/contacts", label: "Contacts" }]}
+          crumbs={[{ href: "/contacts", label: t("contactsTitle") }]}
           description={descriptionFor()}
           title={titleFor()}
           titleRunsToActions

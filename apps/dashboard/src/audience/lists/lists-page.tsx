@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../../api.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
 import {
   CopyIcon,
   DotsThreeIcon,
@@ -29,7 +30,10 @@ import {
 } from "../../layout/virtual-list.tsx";
 import { useLists } from "../audience-api.ts";
 import { formatCount, formatDay, sentenceEnd } from "../format.ts";
-import { STATUS_LABELS, StatusBlock } from "../subscription-status.tsx";
+import {
+  StatusBlock,
+  subscriptionStatusLabel,
+} from "../subscription-status.tsx";
 import { copySignupLink } from "./copy-signup-link.ts";
 import { DeleteListDialog } from "./delete-list-dialog.tsx";
 import { NewListDialog } from "./new-list-dialog.tsx";
@@ -78,6 +82,7 @@ const ListRowActions = ({
   onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
   onRename: (list: List, trigger: HTMLButtonElement | null) => void;
 }) => {
+  const t = useT("audience");
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -86,19 +91,24 @@ const ListRowActions = ({
         <DropdownMenu.Trigger
           className="mq-press pointer-events-auto flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
           ref={triggerRef}
-          render={<button aria-label={`More for ${list.name}`} type="button" />}
+          render={
+            <button
+              aria-label={t("listsMoreForAria", { name: list.name })}
+              type="button"
+            />
+          }
         >
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
           <DropdownMenu.Item href={`/lists/${list.id}`} icon={EyeIcon}>
-            View list
+            {t("actionViewList")}
           </DropdownMenu.Item>
           <DropdownMenu.Item
             icon={PencilSimpleIcon}
             onClick={() => onRename(list, triggerRef.current)}
           >
-            Rename list
+            {t("actionRenameList")}
           </DropdownMenu.Item>
           {list.signupFormUrl === null ? null : (
             <DropdownMenu.Item
@@ -109,7 +119,7 @@ const ListRowActions = ({
                 }
               }}
             >
-              Copy signup link
+              {t("actionCopySignupLink")}
             </DropdownMenu.Item>
           )}
           <DropdownMenu.Separator />
@@ -118,7 +128,7 @@ const ListRowActions = ({
             onClick={() => onDelete(list, triggerRef.current)}
             variant="danger"
           >
-            Delete list
+            {t("actionDeleteList")}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu>
@@ -143,6 +153,8 @@ const ListVirtualRow = ({
   onRename: (list: List, trigger: HTMLButtonElement | null) => void;
   rowIndex: number;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const { pending, subscribed, unsubscribed } = list.subscriptions;
 
   return (
@@ -174,19 +186,22 @@ const ListVirtualRow = ({
           <span className="text-sm text-kumo-subtle tabular-nums">
             <span className="whitespace-nowrap">
               <span className="font-medium text-kumo-strong">
-                {formatCount(subscribed)}
+                {formatCount(subscribed, locale)}
               </span>
-              {"\u00A0"}subscribed
+              {"\u00A0"}
+              {t("statusSubscribed").toLowerCase()}
             </span>
             ,{" "}
             <span className="whitespace-nowrap">
-              {formatCount(pending)}
-              {"\u00A0"}pending
+              {formatCount(pending, locale)}
+              {"\u00A0"}
+              {t("statusPending").toLowerCase()}
             </span>
             ,{" "}
             <span className="whitespace-nowrap">
-              {formatCount(unsubscribed)}
-              {"\u00A0"}unsubscribed
+              {formatCount(unsubscribed, locale)}
+              {"\u00A0"}
+              {t("statusUnsubscribed").toLowerCase()}
             </span>
           </span>
         </div>
@@ -200,28 +215,28 @@ const ListVirtualRow = ({
         className="hidden text-right font-medium text-kumo-strong tabular-nums sm:block"
         role="cell"
       >
-        {formatCount(subscribed)}
+        {formatCount(subscribed, locale)}
       </div>
 
       <div
         className="hidden text-right text-kumo-subtle tabular-nums sm:block"
         role="cell"
       >
-        {formatCount(pending)}
+        {formatCount(pending, locale)}
       </div>
 
       <div
         className="hidden text-right text-kumo-subtle tabular-nums sm:block"
         role="cell"
       >
-        {formatCount(unsubscribed)}
+        {formatCount(unsubscribed, locale)}
       </div>
 
       <div
         className="hidden text-sm whitespace-nowrap text-kumo-subtle tabular-nums xl:block"
         role="cell"
       >
-        {formatDay(list.createdAt)}
+        {formatDay(list.createdAt, locale)}
       </div>
 
       <div className="flex justify-end max-sm:self-start" role="cell">
@@ -249,6 +264,7 @@ const ListsTable = ({
   onDelete: (list: List, trigger: HTMLButtonElement | null) => void;
   onRename: (list: List, trigger: HTMLButtonElement | null) => void;
 }) => {
+  const t = useT("audience");
   const isDesktop = useMediaQuery(MIN_SM_QUERY);
   const isWide = useMediaQuery(MIN_XL_QUERY);
 
@@ -262,7 +278,7 @@ const ListsTable = ({
 
   return (
     <VirtualList
-      aria-label="Lists"
+      aria-label={t("listsTitle")}
       aria-rowcount={lists.length + 1}
       estimateSize={estimateSize}
       getItemKey={(list) => list.id}
@@ -272,24 +288,24 @@ const ListsTable = ({
           role="rowgroup"
         >
           <div className="contents" role="row">
-            <div role="columnheader">Name</div>
+            <div role="columnheader">{t("colName")}</div>
             <div className="hidden xl:block" role="columnheader">
-              <span className="sr-only">Make-up</span>
+              <span className="sr-only">{t("colMakeUp")}</span>
             </div>
             <div className="text-right" role="columnheader">
-              Subscribed
+              {t("statusSubscribed")}
             </div>
             <div className="text-right" role="columnheader">
-              Pending
+              {t("statusPending")}
             </div>
             <div className="text-right" role="columnheader">
-              Unsubscribed
+              {t("statusUnsubscribed")}
             </div>
             <div className="hidden xl:block" role="columnheader">
-              Created
+              {t("colCreated")}
             </div>
             <div role="columnheader">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("colActions")}</span>
             </div>
           </div>
         </div>
@@ -321,6 +337,8 @@ const LEGEND = ["subscribed", "pending", "unsubscribed"] as const;
  * quick actions (`View list`, `Rename list`, conditional `Copy signup link`, and `Delete list`).
  */
 export const ListsPage = ({ organization }: { organization: Organization }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const lists = useLists(organization.id);
   const toasts = useConfirmationToast();
   const creating = useDialog();
@@ -382,7 +400,7 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
   );
 
   if (loadingFirstTime(lists)) {
-    return <PageAreaLoading label="Loading lists" />;
+    return <PageAreaLoading label={t("listsLoading")} />;
   }
 
   const newList = (
@@ -392,18 +410,18 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
       ref={newListButton}
       variant="primary"
     >
-      New list
+      {t("actionNewList")}
     </Button>
   );
 
   const body = () => {
     if (lists.data === undefined) {
       return (
-        <TableRegion bordered label="Lists">
+        <TableRegion bordered label={t("listsTitle")}>
           <LoadFailed
             onRetry={() => lists.refetch()}
             retrying={lists.isFetching}
-            title="Your lists didn’t load"
+            title={t("listsLoadFailed")}
           />
         </TableRegion>
       );
@@ -411,7 +429,7 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
 
     if (lists.data.length === 0) {
       return (
-        <TableRegion bordered label="Lists">
+        <TableRegion bordered label={t("listsTitle")}>
           <EmptyState
             actions={
               <Button
@@ -420,11 +438,11 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
                 ref={newListButton}
                 variant="primary"
               >
-                New list
+                {t("actionNewList")}
               </Button>
             }
-            description="Make one for each thing people can sign up for, such as a weekly newsletter or product updates."
-            title="No lists yet"
+            description={t("listsEmptyDesc")}
+            title={t("listsEmptyTitle")}
           />
         </TableRegion>
       );
@@ -440,17 +458,17 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
               />
               <Input
-                aria-label="Search lists"
+                aria-label={t("listsSearchPlaceholder")}
                 className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search lists"
+                placeholder={t("listsSearchPlaceholder")}
                 ref={searchInputRef}
                 type="search"
                 value={search}
               />
               {search === "" ? null : (
                 <button
-                  aria-label="Clear list search"
+                  aria-label={t("listsClearSearchAria")}
                   className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
                   onClick={() => {
                     setSearch("");
@@ -470,12 +488,12 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
             {LEGEND.map((status) => (
               <li className="inline-flex items-center gap-2" key={status}>
                 <StatusBlock status={status} />
-                {STATUS_LABELS[status]}
+                {subscriptionStatusLabel(t, status)}
               </li>
             ))}
           </ul>
         </Toolbar>
-        <TableRegion bordered label="Lists">
+        <TableRegion bordered label={t("listsTitle")}>
           {filteredLists.length === 0 ? (
             <EmptyState
               actions={
@@ -486,11 +504,11 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
                   }}
                   variant="secondary"
                 >
-                  Clear search
+                  {t("actionClearSearch")}
                 </Button>
               }
-              description="Try a different search term or clear the filter."
-              title="No matching lists"
+              description={t("listsEmptyMatchDesc")}
+              title={t("listsEmptyMatchTitle")}
             />
           ) : (
             <ListsTable
@@ -513,12 +531,14 @@ export const ListsPage = ({ organization }: { organization: Organization }) => {
           ? undefined
           : newList
       }
-      description={`What people agreed to receive from ${sentenceEnd(organization.name)} A campaign goes to the contacts subscribed to its lists.`}
-      title="Lists"
+      description={t("listsDescription", {
+        organization: sentenceEnd(organization.name),
+      })}
+      title={t("listsTitle")}
       titleDetail={
         lists.data === undefined || lists.data.length === 0
           ? undefined
-          : formatCount(lists.data.length)
+          : formatCount(lists.data.length, locale)
       }
     >
       {body()}

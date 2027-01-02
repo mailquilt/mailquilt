@@ -2,6 +2,7 @@ import { Input } from "@cloudflare/kumo";
 import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
 import { useEffect, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { MagnifyingGlassIcon, XIcon } from "../icons/icons.tsx";
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -21,7 +22,7 @@ const normalizeEmailSearch = (raw: string) => {
  * search param. Shared by the Contacts page and the List detail page.
  */
 export const EmailSearchInput = ({
-  ariaLabel = "Search contacts",
+  ariaLabel,
   onApply,
   value,
 }: {
@@ -29,6 +30,8 @@ export const EmailSearchInput = ({
   onApply: (next: string | undefined) => void;
   value: string | undefined;
 }) => {
+  const t = useT("audience");
+  const resolvedAriaLabel = ariaLabel ?? t("emailSearchAria");
   const [draft, setDraft] = useState(value ?? "");
   const [syncedValue, setSyncedValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,18 +75,18 @@ export const EmailSearchInput = ({
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
         />
         <Input
-          aria-label={ariaLabel}
+          aria-label={resolvedAriaLabel}
           className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
           maxLength={MAX_CONTACT_SEARCH_LENGTH}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Search by email"
+          placeholder={t("emailSearchPlaceholder")}
           ref={inputRef}
           type="search"
           value={draft}
         />
         {draft === "" ? null : (
           <button
-            aria-label="Clear search"
+            aria-label={t("emailSearchClearAria")}
             className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               setDraft("");

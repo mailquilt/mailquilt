@@ -40,6 +40,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { SquareChip } from "../../brand/quilt-block.tsx";
 import { useCampaignPickerPages } from "../../campaigns/campaigns-api.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
 import {
   ALL_RECIPIENT_LOCALE_OPTIONS,
   BdiLocaleName,
@@ -115,11 +116,6 @@ import type {
   SegmentContextData,
 } from "./segment-summary.ts";
 import { useHydratedSegmentCampaigns } from "./use-hydrated-segment-campaigns.ts";
-
-const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
-
-const BUILDER_SUBTITLE =
-  "Evaluated live whenever you browse this segment or start a campaign.";
 
 const PREVIEW_DEBOUNCE_MS = 250;
 
@@ -267,22 +263,6 @@ const saveSegmentFailureMessage = (error: Error) =>
     },
   });
 
-const triggerLabelFor = (
-  selected: SegmentContextData["campaigns"][number] | undefined,
-  value: string,
-  isKnownDeleted: boolean
-) => {
-  if (selected !== undefined) {
-    return selected.subject;
-  }
-
-  if (isKnownDeleted) {
-    return "Deleted campaign";
-  }
-
-  return value === "" ? "Choose campaign" : value;
-};
-
 const CampaignRuleValuePicker = ({
   ariaDescribedBy,
   context,
@@ -296,6 +276,10 @@ const CampaignRuleValuePicker = ({
   onChange: (value: string) => void;
   value: string;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
+
   const campaignOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
       context.campaigns
@@ -337,7 +321,7 @@ const CampaignRuleValuePicker = ({
           onMouseDown={(event) => event.preventDefault()}
           type="button"
         >
-          Try again
+          {tCommon("tryAgain")}
         </button>
       </div>
     );
@@ -351,8 +335,8 @@ const CampaignRuleValuePicker = ({
     pickerFooter = (
       <div className="flex items-center justify-between gap-2 text-xs text-kumo-subtle">
         <span className="tabular-nums">
-          Showing {formatCount(pager.loadedCount)} of{" "}
-          {formatCount(pager.totalCount)} campaigns
+          Showing {formatCount(pager.loadedCount, locale)} of{" "}
+          {formatCount(pager.totalCount, locale)} campaigns
         </span>
         <button
           className="mq-press shrink-0 cursor-pointer rounded px-2 py-1 font-medium text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
@@ -385,7 +369,17 @@ const CampaignRuleValuePicker = ({
       searchPlaceholder="Search campaigns…"
       triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[18rem] sm:flex-1 text-base"
       triggerDataEmpty={selected === undefined}
-      triggerValue={triggerLabelFor(selected, value, isKnownDeleted)}
+      triggerValue={(() => {
+        if (selected !== undefined) {
+          return selected.subject;
+        }
+
+        if (isKnownDeleted) {
+          return t("segmentBuilderDeletedCampaign");
+        }
+
+        return value === "" ? t("segmentBuilderChooseCampaign") : value;
+      })()}
       value={value === "" ? undefined : value}
     />
   );
@@ -523,26 +517,28 @@ const PickerRuleValueControl = ({
   onChange: (value: string) => void;
   value: string;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const ariaDescribedBy = invalid ? errorId : undefined;
 
   const listOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
       context.lists.map((list) => ({
-        detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+        detail: `${formatCount(list.subscriptions.subscribed, locale)} ${t("statusSubscribed").toLowerCase()}`,
         id: list.id,
         label: list.name,
       })),
-    [context.lists]
+    [context.lists, locale, t]
   );
 
   const tagOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
       context.tags.map((tag) => ({
-        detail: `${formatCount(tag.contactCount)}`,
+        detail: `${formatCount(tag.contactCount, locale)}`,
         id: tag.id,
         label: tag.name,
       })),
-    [context.tags]
+    [context.tags, locale]
   );
 
   if (kind === "campaign") {
@@ -563,18 +559,18 @@ const PickerRuleValueControl = ({
     return (
       <SearchablePicker
         aria-describedby={ariaDescribedBy}
-        emptyMessage="No matching lists"
+        emptyMessage={t("contactsFilterListNoMatches")}
         invalid={invalid}
         itemPlural="lists"
         itemSingular="list"
-        label="List"
+        label={t("contactsFilterListLabel")}
         mode="single"
         onSelect={onChange}
         options={listOptions}
         searchPlaceholder="Search lists…"
         triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-base"
         triggerDataEmpty={selected === undefined}
-        triggerValue={selected?.name ?? "Choose list"}
+        triggerValue={selected?.name ?? t("segmentBuilderChooseList")}
         value={value === "" ? undefined : value}
       />
     );
@@ -586,18 +582,18 @@ const PickerRuleValueControl = ({
     return (
       <SearchablePicker
         aria-describedby={ariaDescribedBy}
-        emptyMessage="No matching tags"
+        emptyMessage={t("contactsFilterTagNoMatches")}
         invalid={invalid}
         itemPlural="tags"
         itemSingular="tag"
-        label="Tag"
+        label={t("contactsFilterTagLabel")}
         mode="single"
         onSelect={onChange}
         options={tagOptions}
         searchPlaceholder="Search tags…"
         triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-base"
         triggerDataEmpty={selected === undefined}
-        triggerValue={selected?.name ?? "Choose tag"}
+        triggerValue={selected?.name ?? t("segmentBuilderChooseTag")}
         value={value === "" ? undefined : value}
       />
     );
@@ -1084,6 +1080,7 @@ const RuleValueControl = ({
   onChange: (value: string) => void;
   rule: DraftRule;
 }) => {
+  const t = useT("audience");
   const kind = valueInputKind(rule.attribute, rule.operator, context.fields);
 
   if (kind === "none" || kind === "event") {
@@ -1131,7 +1128,7 @@ const RuleValueControl = ({
         <Input
           aria-describedby={ariaDescribedBy}
           aria-invalid={ariaInvalid}
-          aria-label="Days"
+          aria-label={t("segmentBuilderDaysLabel")}
           className={`h-9 w-24 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
           max={MAX_SEGMENT_RELATIVE_DAYS}
           min={1}
@@ -1141,7 +1138,9 @@ const RuleValueControl = ({
           value={rule.value}
         />
         <span className="text-sm text-kumo-subtle">
-          {rule.operator === "more_than_days_ago" ? "days ago" : "days"}
+          {rule.operator === "more_than_days_ago"
+            ? t("segmentBuilderDaysAgo")
+            : t("segmentBuilderDaysSuffix")}
         </span>
       </div>
     );
@@ -1152,7 +1151,7 @@ const RuleValueControl = ({
       <Input
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
-        aria-label="Value"
+        aria-label={t("segmentBuilderValueLabel")}
         className={`h-9 w-28 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         min={kind === "count" ? 0 : undefined}
         onChange={(event) => onChange(event.target.value)}
@@ -1169,7 +1168,7 @@ const RuleValueControl = ({
       <Input
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
-        aria-label="Date"
+        aria-label={t("segmentBuilderDateLabel")}
         className={`h-9 w-40 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         onChange={(event) => onChange(event.target.value)}
         type="date"
@@ -1182,7 +1181,7 @@ const RuleValueControl = ({
     <Input
       aria-describedby={ariaDescribedBy}
       aria-invalid={ariaInvalid}
-      aria-label="Value"
+      aria-label={t("segmentBuilderValueLabel")}
       className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
       onChange={(event) => onChange(event.target.value)}
       placeholder={rule.attribute === "email" ? "@example.com" : "Enter value"}
@@ -1220,6 +1219,8 @@ const EventPropertyFilterRow = ({
   propertyValueErrorId: string;
   rule: DraftRule;
 }) => {
+  const t = useT("audience");
+
   const propertyType: EventPropertyValueType =
     rule.eventPropertyType ?? "string";
 
@@ -1346,14 +1347,14 @@ const EventPropertyFilterRow = ({
       <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
         <div className="flex items-center justify-between gap-2 sm:contents">
           <span className="text-xs font-medium text-kumo-subtle sm:text-sm sm:font-normal">
-            Property
+            {t("segmentBuilderPropertyLabel")}
           </span>
           <button
             className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
             onClick={onRemove}
             type="button"
           >
-            Remove property
+            {t("segmentBuilderRemoveProperty")}
           </button>
         </div>
         <Input
@@ -1361,7 +1362,7 @@ const EventPropertyFilterRow = ({
             propertyKeyError === undefined ? undefined : propertyKeyErrorId
           }
           aria-invalid={propertyKeyError !== undefined || undefined}
-          aria-label="Property name"
+          aria-label={t("segmentBuilderPropertyNameLabel")}
           autoCapitalize="none"
           autoCorrect="off"
           className={`h-9 w-full text-base max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
@@ -1369,13 +1370,15 @@ const EventPropertyFilterRow = ({
           onChange={(event) =>
             onChange({ ...rule, eventPropertyKey: event.target.value })
           }
-          placeholder="Property name"
+          placeholder={t("segmentBuilderPropertyNameLabel")}
           ref={propertyKeyRef}
           spellCheck={false}
           type="text"
           value={rule.eventPropertyKey ?? ""}
         />
-        <span className="text-sm text-kumo-subtle">equals</span>
+        <span className="text-sm text-kumo-subtle">
+          {t("segmentBuilderEquals")}
+        </span>
         <SearchablePicker
           label="Property value type"
           mode="single"
@@ -1433,6 +1436,8 @@ const EventRuleRefinements = ({
   propertyValueErrorId: string;
   rule: DraftRule;
 }) => {
+  const t = useT("audience");
+
   const windowMode =
     rule.eventWindow === "within_last" ? "within_last" : "any_time";
 
@@ -1513,7 +1518,7 @@ const EventRuleRefinements = ({
                 daysError === undefined ? undefined : daysErrorId
               }
               aria-invalid={daysError !== undefined || undefined}
-              aria-label="Days"
+              aria-label={t("segmentBuilderDaysLabel")}
               className={`h-9 w-20 text-base tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg${daysError === undefined ? "" : " !ring-kumo-danger"}`}
               max={MAX_SEGMENT_RELATIVE_DAYS}
               min={1}
@@ -1525,7 +1530,9 @@ const EventRuleRefinements = ({
               type="number"
               value={rule.eventDays ?? "30"}
             />
-            <span className="text-sm text-kumo-subtle">days</span>
+            <span className="text-sm text-kumo-subtle">
+              {t("segmentBuilderDaysSuffix")}
+            </span>
           </div>
         ) : null}
 
@@ -1537,7 +1544,7 @@ const EventRuleRefinements = ({
             type="button"
           >
             <PlusIcon aria-hidden="true" className="size-3.5" />
-            <span>Filter by property</span>
+            <span>{t("segmentBuilderFilterByProperty")}</span>
           </button>
         )}
       </div>
@@ -1581,35 +1588,39 @@ const EventNameInput = ({
   readonly onChange: (value: string) => void;
   readonly suggestions: readonly string[];
   readonly value: string;
-}) => (
-  <>
-    <Input
-      aria-describedby={error === undefined ? undefined : errorId}
-      aria-invalid={error !== undefined || undefined}
-      aria-label="Event name"
-      autoCapitalize="none"
-      autoCorrect="off"
-      className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${error === undefined ? "" : " !ring-kumo-danger"}`}
-      list={suggestions.length > 0 ? listId : undefined}
-      maxLength={64}
-      onBlur={onBlur}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder="e.g. order_placed"
-      spellCheck={false}
-      type="text"
-      value={value}
-    />
-    {suggestions.length > 0 ? (
-      <datalist id={listId}>
-        {suggestions.map((eventName) => (
-          <option key={eventName} value={eventName}>
-            {eventName}
-          </option>
-        ))}
-      </datalist>
-    ) : null}
-  </>
-);
+}) => {
+  const t = useT("audience");
+
+  return (
+    <>
+      <Input
+        aria-describedby={error === undefined ? undefined : errorId}
+        aria-invalid={error !== undefined || undefined}
+        aria-label={t("segmentBuilderEventNameLabel")}
+        autoCapitalize="none"
+        autoCorrect="off"
+        className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${error === undefined ? "" : " !ring-kumo-danger"}`}
+        list={suggestions.length > 0 ? listId : undefined}
+        maxLength={64}
+        onBlur={onBlur}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="e.g. order_placed"
+        spellCheck={false}
+        type="text"
+        value={value}
+      />
+      {suggestions.length > 0 ? (
+        <datalist id={listId}>
+          {suggestions.map((eventName) => (
+            <option key={eventName} value={eventName}>
+              {eventName}
+            </option>
+          ))}
+        </datalist>
+      ) : null}
+    </>
+  );
+};
 
 const EventRuleRow = ({
   attributeOptions,
@@ -1638,6 +1649,7 @@ const EventRuleRow = ({
   rule: DraftRule;
   showValidation: boolean;
 }) => {
+  const t = useT("audience");
   const baseId = useId();
   const [touched, setTouched] = useState<EventTouchedState>({});
   const errors = validateEventRule(rule);
@@ -1701,7 +1713,7 @@ const EventRuleRow = ({
             emptyMessage="No matching attributes"
             itemPlural="attributes"
             itemSingular="attribute"
-            label="Attribute"
+            label={t("segmentBuilderAttributeLabel")}
             mode="single"
             onSelect={onAttributeChange}
             options={attributeOptions}
@@ -1715,7 +1727,7 @@ const EventRuleRow = ({
             emptyMessage="No matching operators"
             itemPlural="operators"
             itemSingular="operator"
-            label="Operator"
+            label={t("segmentBuilderOperatorLabel")}
             mode="single"
             onSelect={onOperatorChange}
             options={operatorOptions}
@@ -1736,7 +1748,7 @@ const EventRuleRow = ({
           />
 
           <button
-            aria-label="Remove condition"
+            aria-label={t("segmentBuilderRemoveConditionAria")}
             className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 max-sm:size-11.5 sm:ml-auto"
             disabled={!canRemove}
             onClick={onRemove}
@@ -1793,6 +1805,7 @@ const RuleRow = ({
   rule: DraftRule;
   showValidation: boolean;
 }) => {
+  const t = useT("audience");
   const ruleErrorId = useId();
 
   const attributeOptions = useMemo(
@@ -1923,7 +1936,7 @@ const RuleRow = ({
           invalid={attributeInvalid}
           itemPlural="attributes"
           itemSingular="attribute"
-          label="Attribute"
+          label={t("segmentBuilderAttributeLabel")}
           mode="single"
           onSelect={handleAttributeChange}
           options={attributeOptions}
@@ -1937,7 +1950,7 @@ const RuleRow = ({
           emptyMessage="No matching operators"
           itemPlural="operators"
           itemSingular="operator"
-          label="Operator"
+          label={t("segmentBuilderOperatorLabel")}
           mode="single"
           onSelect={handleOperatorChange}
           options={operatorOptions}
@@ -1960,7 +1973,7 @@ const RuleRow = ({
         />
 
         <button
-          aria-label="Remove condition"
+          aria-label={t("segmentBuilderRemoveConditionAria")}
           className="mq-press flex size-9.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 max-sm:size-11.5 sm:ml-auto"
           disabled={!canRemove}
           onClick={onRemove}
@@ -2014,66 +2027,72 @@ const SubGroupCard = ({
   removeGroupButtonRef?: React.Ref<HTMLButtonElement>;
   rootMatch: SegmentMatchMode;
   showValidation: boolean;
-}) => (
-  <div className="flex flex-col gap-2.5 rounded-md border-l-2 border-l-kumo-line bg-kumo-elevated/35 px-3 py-2.5">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-medium text-kumo-subtle">
-          {rootMatch === "all" ? "And match" : "Or match"}
-        </span>
-        <Tabs
-          onValueChange={(value) =>
-            onChangeMatch(value === "any" ? "any" : "all")
-          }
-          size="sm"
-          tabs={[
-            { label: "All", value: "all" },
-            { label: "Any", value: "any" },
-          ]}
-          value={group.match}
-        />
-      </div>
-      <div className="flex items-center gap-1.5">
-        <Button
-          disabled={!canAddMore}
-          icon={PlusIcon}
-          onClick={onAddRule}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          Condition
-        </Button>
-        <button
-          aria-label="Remove group"
-          className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!canRemoveGroup}
-          onClick={onRemoveGroup}
-          ref={removeGroupButtonRef}
-          type="button"
-        >
-          <XIcon aria-hidden="true" className="size-4" />
-        </button>
-      </div>
-    </div>
+}) => {
+  const t = useT("audience");
 
-    <div className="flex flex-col gap-2">
-      {group.rules.map((rule) => (
-        <RuleRow
-          canRemove={canRemoveLeaf}
-          context={context}
-          eventNameSuggestions={eventNameSuggestions}
-          key={rule.id}
-          onChange={(next) => onChangeRule(rule.id, next)}
-          onRemove={() => onRemoveRule(rule.id)}
-          removeButtonRef={(node) => registerRemoveRuleRef(rule.id, node)}
-          rule={rule}
-          showValidation={showValidation}
-        />
-      ))}
+  return (
+    <div className="flex flex-col gap-2.5 rounded-md border-l-2 border-l-kumo-line bg-kumo-elevated/35 px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-kumo-subtle">
+            {rootMatch === "all"
+              ? t("segmentBuilderAndMatch")
+              : t("segmentBuilderOrMatch")}
+          </span>
+          <Tabs
+            onValueChange={(value) =>
+              onChangeMatch(value === "any" ? "any" : "all")
+            }
+            size="sm"
+            tabs={[
+              { label: t("segmentBuilderMatchAll"), value: "all" },
+              { label: t("segmentBuilderMatchAny"), value: "any" },
+            ]}
+            value={group.match}
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            disabled={!canAddMore}
+            icon={PlusIcon}
+            onClick={onAddRule}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("segmentBuilderCondition")}
+          </Button>
+          <button
+            aria-label={t("segmentBuilderRemoveGroupAria")}
+            className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!canRemoveGroup}
+            onClick={onRemoveGroup}
+            ref={removeGroupButtonRef}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {group.rules.map((rule) => (
+          <RuleRow
+            canRemove={canRemoveLeaf}
+            context={context}
+            eventNameSuggestions={eventNameSuggestions}
+            key={rule.id}
+            onChange={(next) => onChangeRule(rule.id, next)}
+            onRemove={() => onRemoveRule(rule.id)}
+            removeButtonRef={(node) => registerRemoveRuleRef(rule.id, node)}
+            rule={rule}
+            showValidation={showValidation}
+          />
+        ))}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 const contactListSummary = (
   contact: Contact,
@@ -2100,6 +2119,9 @@ const MatchingContactsCard = ({
   lists: readonly List[];
   organizationId: Organization["id"];
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
   const [cursor, setCursor] = useState<{
     readonly after?: ContactId;
     readonly before?: ContactId;
@@ -2178,21 +2200,25 @@ const MatchingContactsCard = ({
   const countLabel =
     preview.data === undefined ? null : (
       <span className="font-normal text-kumo-subtle tabular-nums">
-        {formatCappedCount(preview.data.total, preview.data.totalCapped)}
+        {formatCappedCount(
+          preview.data.total,
+          preview.data.totalCapped,
+          locale
+        )}
       </span>
     );
 
   let subtitle: React.ReactNode = null;
 
   if (!compiled.ok) {
-    subtitle = "Finish the rules above to preview";
+    subtitle = t("segmentBuilderFinishRulesHint");
   } else if (preview.isFetching && preview.data === undefined) {
-    subtitle = "Evaluating…";
+    subtitle = t("segmentBuilderEvaluating");
   } else if (preview.data !== undefined) {
     subtitle =
       preview.data.totalCapped === true
-        ? `${formatCount(preview.data.emailable)}${preview.data.emailable >= preview.data.total ? "+" : ""} emailable in newest ${formatCount(preview.data.total)} (subscribed to at least one list; excludes suppressed and opted-out)`
-        : `${formatCount(preview.data.emailable)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
+        ? `${formatCount(preview.data.emailable, locale)}${preview.data.emailable >= preview.data.total ? "+" : ""} emailable in newest ${formatCount(preview.data.total, locale)} (subscribed to at least one list; excludes suppressed and opted-out)`
+        : `${formatCount(preview.data.emailable, locale)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
   }
 
   const body = () => {
@@ -2209,7 +2235,7 @@ const MatchingContactsCard = ({
         <LoadFailed
           onRetry={() => preview.refetch()}
           retrying={preview.isFetching}
-          title="Matching contacts didn’t load"
+          title={t("segmentBuilderMatchingLoadFailed")}
         />
       );
     }
@@ -2218,7 +2244,7 @@ const MatchingContactsCard = ({
       return (
         <div className="flex flex-col items-center justify-center py-8">
           <PatchLoader />
-          <span className="sr-only">Evaluating matching contacts…</span>
+          <span className="sr-only">{t("segmentBuilderEvaluatingSr")}</span>
         </div>
       );
     }
@@ -2226,8 +2252,8 @@ const MatchingContactsCard = ({
     if (preview.data.contacts.length === 0) {
       return (
         <EmptyState
-          description="Adjust or broaden the rules above to match contacts."
-          title="No contacts match these rules right now"
+          description={t("segmentBuilderMatchingEmptyDesc")}
+          title={t("segmentBuilderMatchingEmptyTitle")}
         />
       );
     }
@@ -2239,22 +2265,22 @@ const MatchingContactsCard = ({
             <thead className="max-sm:hidden">
               <tr className="border-b border-kumo-hairline bg-kumo-elevated text-sm font-medium text-kumo-subtle">
                 <th className="px-4 py-2.5 font-medium" scope="col">
-                  Email
+                  {t("colEmail")}
                 </th>
                 <th
                   className="hidden px-4 py-2.5 font-medium sm:table-cell"
                   scope="col"
                 >
-                  Locale
+                  {t("colLocale")}
                 </th>
                 <th
                   className="hidden px-4 py-2.5 font-medium sm:table-cell"
                   scope="col"
                 >
-                  Lists
+                  {t("colLists")}
                 </th>
                 <th className="px-4 py-2.5 text-right font-medium" scope="col">
-                  Last opened
+                  {t("colLastOpened")}
                 </th>
               </tr>
             </thead>
@@ -2279,7 +2305,9 @@ const MatchingContactsCard = ({
                     </td>
                     <td className="hidden px-4 py-2.5 whitespace-nowrap sm:table-cell">
                       {contact.locale === null ? (
-                        <span className="text-kumo-subtle">Unset</span>
+                        <span className="text-kumo-subtle">
+                          {t("segmentBuilderUnset")}
+                        </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 text-kumo-strong">
                           <SquareChip>
@@ -2296,10 +2324,12 @@ const MatchingContactsCard = ({
                       {listsText}
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap text-kumo-subtle tabular-nums max-sm:block max-sm:p-0 max-sm:text-left max-sm:text-xs max-sm:whitespace-normal">
-                      <span className="sm:hidden">Last opened </span>
+                      <span className="sm:hidden">
+                        {t("segmentBuilderLastOpenedMobile")}{" "}
+                      </span>
                       {contact.engagement.lastOpenedAt === null
-                        ? "Never"
-                        : formatDay(contact.engagement.lastOpenedAt)}
+                        ? t("segmentBuilderNever")
+                        : formatDay(contact.engagement.lastOpenedAt, locale)}
                     </td>
                   </tr>
                 );
@@ -2310,7 +2340,7 @@ const MatchingContactsCard = ({
         {preview.data.previous !== null || preview.data.next !== null ? (
           <div className="border-t border-kumo-hairline px-4 py-2.5">
             <CursorPager
-              label="Pages of matching contacts"
+              label={t("segmentBuilderMatchingPagerLabel")}
               loading={preview.isPlaceholderData}
               next={preview.data.next}
               onPage={handlePage}
@@ -2330,7 +2360,7 @@ const MatchingContactsCard = ({
     <LayerCard>
       <LayerCard.Secondary className="flex-wrap justify-between gap-2">
         <span className="inline-flex items-center gap-2 text-sm font-medium text-kumo-strong">
-          <span>Matching contacts</span>
+          <span>{t("segmentBuilderMatchingContacts")}</span>
           {countLabel}
         </span>
         {subtitle === null ? null : (
@@ -2426,6 +2456,9 @@ const SegmentBuilderView = ({
   organization: Organization;
   segment?: Segment;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const create = useCreateSegment(organization.id);
@@ -2841,7 +2874,9 @@ const SegmentBuilderView = ({
   };
 
   const headingTitle =
-    name.trim() === "" ? (segment?.name ?? "New segment") : name.trim();
+    name.trim() === ""
+      ? (segment?.name ?? t("segmentBuilderNewTitle"))
+      : name.trim();
 
   const errorBanner =
     validationError ??
@@ -2850,12 +2885,12 @@ const SegmentBuilderView = ({
   const saveButton = (
     <BusyButton
       busy={busy}
-      busyLabel="Saving…"
+      busyLabel={t("actionSaving")}
       form={formId}
       type="submit"
       variant="primary"
     >
-      Save segment
+      {t("actionSaveSegment")}
     </BusyButton>
   );
 
@@ -2866,7 +2901,7 @@ const SegmentBuilderView = ({
           href={`/campaigns/new?segmentId=${segment.id}`}
           variant="secondary"
         >
-          Use in campaign
+          {t("actionUseInCampaign")}
         </LinkButton>
         <Button
           onClick={() => deleting.setOpen(true)}
@@ -2874,7 +2909,7 @@ const SegmentBuilderView = ({
           type="button"
           variant="secondary"
         >
-          Delete
+          {tCommon("delete")}
         </Button>
       </>
     );
@@ -2884,8 +2919,8 @@ const SegmentBuilderView = ({
       <div className="mq-capped flex flex-col gap-5">
         <PageHeader
           actions={headerActions}
-          crumbs={CRUMBS}
-          description={BUILDER_SUBTITLE}
+          crumbs={[{ href: "/segments", label: t("segmentsTitle") }]}
+          description={t("segmentBuilderSubtitle")}
           title={headingTitle}
           titleRunsToActions
         />
@@ -2914,13 +2949,13 @@ const SegmentBuilderView = ({
               action={
                 <BusyButton
                   busy={campaignHydrationWarning.retrying}
-                  busyLabel="Retrying…"
+                  busyLabel={t("actionRetrying")}
                   onClick={() => campaignHydrationWarning.onRetry()}
                   size="sm"
                   type="button"
                   variant="secondary"
                 >
-                  Try again
+                  {tCommon("tryAgain")}
                 </BusyButton>
               }
               className="[&>div]:flex-wrap"
@@ -2928,7 +2963,7 @@ const SegmentBuilderView = ({
               title={
                 campaignHydrationWarning.count === 1
                   ? "Couldn’t load 1 referenced campaign. Its ID is shown until it loads."
-                  : `Couldn’t load ${formatCount(campaignHydrationWarning.count)} referenced campaigns. Their IDs are shown until they load.`
+                  : `Couldn’t load ${formatCount(campaignHydrationWarning.count, locale)} referenced campaigns. Their IDs are shown until they load.`
               }
               variant="alert"
             />
@@ -2942,7 +2977,7 @@ const SegmentBuilderView = ({
                   htmlFor={nameInputId}
                   id={`${nameInputId}-label`}
                 >
-                  Name
+                  {t("segmentBuilderNameLabel")}
                 </label>
                 <Input
                   aria-describedby={
@@ -2968,7 +3003,9 @@ const SegmentBuilderView = ({
                 />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm text-kumo-subtle">Match</span>
+                <span className="text-sm text-kumo-subtle">
+                  {t("segmentBuilderMatchLabel")}
+                </span>
                 <Tabs
                   onValueChange={(value) => {
                     clearSaveErrors();
@@ -2978,8 +3015,8 @@ const SegmentBuilderView = ({
                     }));
                   }}
                   tabs={[
-                    { label: "All rules", value: "all" },
-                    { label: "Any rule", value: "any" },
+                    { label: t("segmentBuilderMatchAllRules"), value: "all" },
+                    { label: t("segmentBuilderMatchAnyRule"), value: "any" },
                   ]}
                   value={draft.match}
                 />
@@ -3047,7 +3084,7 @@ const SegmentBuilderView = ({
                     type="button"
                     variant="secondary"
                   >
-                    Add condition
+                    {t("segmentBuilderAddCondition")}
                   </Button>
                   <Button
                     className="h-7"
@@ -3058,11 +3095,14 @@ const SegmentBuilderView = ({
                     type="button"
                     variant="ghost"
                   >
-                    Add group
+                    {t("segmentBuilderAddGroup")}
                   </Button>
                 </div>
                 <span className="text-xs text-kumo-subtle tabular-nums">
-                  {totalRules} of {MAX_SEGMENT_PREDICATES} rules
+                  {t("segmentBuilderRulesCount", {
+                    count: totalRules,
+                    max: MAX_SEGMENT_PREDICATES,
+                  })}
                 </span>
               </div>
             </LayerCard.Primary>
@@ -3260,24 +3300,28 @@ const ContextLoadFailed = ({
   readonly onRetry: () => void;
   readonly retrying: boolean;
   readonly title: string;
-}) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <PageHeader
-        crumbs={CRUMBS}
-        description={BUILDER_SUBTITLE}
-        title={title}
-      />
-      <TableRegion bordered label="Segment">
-        <LoadFailed
-          onRetry={onRetry}
-          retrying={retrying}
-          title={`Couldn’t load ${missingNames.join(", ")}`}
+}) => {
+  const t = useT("audience");
+
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          crumbs={[{ href: "/segments", label: t("segmentsTitle") }]}
+          description={t("segmentBuilderSubtitle")}
+          title={title}
         />
-      </TableRegion>
-    </div>
-  </PageFrame>
-);
+        <TableRegion bordered label={t("segmentBuilderTitleFallback")}>
+          <LoadFailed
+            onRetry={onRetry}
+            retrying={retrying}
+            title={`Couldn’t load ${missingNames.join(", ")}`}
+          />
+        </TableRegion>
+      </div>
+    </PageFrame>
+  );
+};
 
 /** Creates a new Segment with live rule preview. */
 export const NewSegmentPage = ({
@@ -3285,6 +3329,8 @@ export const NewSegmentPage = ({
 }: {
   organization: Organization;
 }) => {
+  const t = useT("audience");
+
   const {
     context,
     eventNameSuggestions,
@@ -3296,7 +3342,7 @@ export const NewSegmentPage = ({
   } = useSegmentBuilderContext(organization);
 
   if (loading) {
-    return <PageAreaLoading label="Loading segment builder" />;
+    return <PageAreaLoading label={t("segmentBuilderLoadingBuilder")} />;
   }
 
   if (context === undefined) {
@@ -3305,7 +3351,7 @@ export const NewSegmentPage = ({
         missingNames={missingNames}
         onRetry={retryFailed}
         retrying={retrying}
-        title="New segment"
+        title={t("segmentBuilderNewTitle")}
       />
     );
   }
@@ -3328,6 +3374,7 @@ export const SegmentDetailPage = ({
   organization: Organization;
   segmentId: SegmentId;
 }) => {
+  const t = useT("audience");
   const segment = useSegment(organization.id, segmentId);
 
   const {
@@ -3342,7 +3389,7 @@ export const SegmentDetailPage = ({
   } = useSegmentBuilderContext(organization, segment.data ?? undefined);
 
   if (loadingFirstTime(segment) || contextLoading) {
-    return <PageAreaLoading label="Loading segment" />;
+    return <PageAreaLoading label={t("segmentBuilderLoadingSegment")} />;
   }
 
   if (segment.data === null) {
@@ -3350,19 +3397,21 @@ export const SegmentDetailPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            crumbs={CRUMBS}
-            description={BUILDER_SUBTITLE}
-            title="Segment"
+            crumbs={[{ href: "/segments", label: t("segmentsTitle") }]}
+            description={t("segmentBuilderSubtitle")}
+            title={t("segmentBuilderTitleFallback")}
           />
-          <TableRegion bordered label="Segment">
+          <TableRegion bordered label={t("segmentBuilderTitleFallback")}>
             <EmptyState
               actions={
                 <LinkButton href="/segments" variant="primary">
-                  Go to Segments
+                  {t("actionGoToSegments")}
                 </LinkButton>
               }
-              description={`${organization.name} has no such segment. It may have been deleted, or the link is out of date.`}
-              title="This segment isn’t here"
+              description={t("segmentBuilderNotFoundDesc", {
+                organization: organization.name,
+              })}
+              title={t("segmentBuilderNotFoundTitle")}
             />
           </TableRegion>
         </div>
@@ -3375,15 +3424,15 @@ export const SegmentDetailPage = ({
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            crumbs={CRUMBS}
-            description={BUILDER_SUBTITLE}
-            title="Segment"
+            crumbs={[{ href: "/segments", label: t("segmentsTitle") }]}
+            description={t("segmentBuilderSubtitle")}
+            title={t("segmentBuilderTitleFallback")}
           />
-          <TableRegion bordered label="Segment">
+          <TableRegion bordered label={t("segmentBuilderTitleFallback")}>
             <LoadFailed
               onRetry={() => segment.refetch()}
               retrying={segment.isFetching}
-              title="This segment didn’t load"
+              title={t("segmentBuilderLoadFailed")}
             />
           </TableRegion>
         </div>

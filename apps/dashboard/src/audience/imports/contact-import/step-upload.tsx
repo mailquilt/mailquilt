@@ -9,6 +9,8 @@ import type {
 import { useId, useRef, useState } from "react";
 
 import { failedWithoutRealData } from "../../../api.ts";
+import { useI18n, useT } from "../../../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../../../i18n/namespaces.ts";
 import { FileArrowUpIcon } from "../../../icons/icons.tsx";
 import { useDialog } from "../../../layout/action-dialog.tsx";
 import { CursorPager } from "../../../layout/cursor-pager.tsx";
@@ -38,57 +40,64 @@ import {
   validateFile,
 } from "./shared.tsx";
 
-const recentImportRowSummary = (item: {
-  readonly createdCount: number;
-  readonly pendingCount: number;
-  readonly processedRows: number;
-  readonly skippedCount: number;
-  readonly status: ContactImport["status"];
-  readonly totalRows: number;
-  readonly updatedCount: number;
-}) => {
+const recentImportRowSummary = (
+  item: {
+    readonly createdCount: number;
+    readonly pendingCount: number;
+    readonly processedRows: number;
+    readonly skippedCount: number;
+    readonly status: ContactImport["status"];
+    readonly totalRows: number;
+    readonly updatedCount: number;
+  },
+  locale: ReturnType<typeof useI18n>["locale"]
+) => {
   if (item.status === "completed" || item.status === "failed") {
     const parts = [
-      formatRows(item.totalRows),
-      `${formatCount(item.createdCount)} created`,
-      `${formatCount(item.updatedCount)} updated`,
+      formatRows(item.totalRows, locale),
+      `${formatCount(item.createdCount, locale)} created`,
+      `${formatCount(item.updatedCount, locale)} updated`,
     ];
 
     if (item.pendingCount > 0) {
-      parts.push(`${formatCount(item.pendingCount)} pending confirmation`);
+      parts.push(
+        `${formatCount(item.pendingCount, locale)} pending confirmation`
+      );
     }
 
     if (item.skippedCount > 0) {
-      parts.push(`${formatCount(item.skippedCount)} skipped`);
+      parts.push(`${formatCount(item.skippedCount, locale)} skipped`);
     }
 
     return parts.join(", ");
   }
 
   if (item.status === "pending_mapping") {
-    return formatRows(item.totalRows);
+    return formatRows(item.totalRows, locale);
   }
 
-  return `${formatCount(item.processedRows)} of ${formatRows(item.totalRows)}`;
+  return `${formatCount(item.processedRows, locale)} of ${formatRows(item.totalRows, locale)}`;
 };
 
 const uploadHeadingFor = (
   mode: "file" | "api",
-  platform: ReturnType<typeof platformOptionFor>
+  platform: ReturnType<typeof platformOptionFor>,
+  t: NamespaceTranslator<"audience">
 ) => {
   if (mode === "api") {
-    return `2. Pull from ${platform.name}`;
+    return t("importsUploadApiHeading", { platform: platform.name });
   }
 
   return platform.id === "csv"
-    ? "2. Upload CSV file"
-    : `2. Upload ${platform.name} file`;
+    ? t("importsUploadCsvHeading")
+    : t("importsUploadPlatformHeading", { platform: platform.name });
 };
 
-const uploadAboutFor = (mode: "file" | "api") =>
-  mode === "api"
-    ? "Used once to fetch contacts. Credentials are never stored."
-    : "Up to 10 MB, 100,000 rows.";
+const uploadAboutFor = (
+  mode: "file" | "api",
+  t: NamespaceTranslator<"audience">
+) =>
+  mode === "api" ? t("importsUploadApiAbout") : t("importsUploadFileAbout");
 
 const ImportModeTabs = ({
   busy,
@@ -98,48 +107,54 @@ const ImportModeTabs = ({
   readonly busy: boolean;
   readonly onChange: (next: "file" | "api") => void;
   readonly value: "file" | "api";
-}) => (
-  <div
-    aria-disabled={busy || undefined}
-    className="-m-px w-fit max-w-[calc(100%+2px)] overflow-x-auto p-px"
-  >
-    <Tabs
-      className={busy ? "pointer-events-none opacity-50" : undefined}
-      onValueChange={(next) => {
-        if (!busy && (next === "file" || next === "api")) {
-          onChange(next);
-        }
-      }}
-      tabs={[
-        {
-          label: "Upload file",
-          render: busy ? (
-            <button
-              aria-disabled="true"
-              aria-label="Upload file"
-              disabled
-              type="button"
-            />
-          ) : undefined,
-          value: "file",
-        },
-        {
-          label: "Pull from API",
-          render: busy ? (
-            <button
-              aria-disabled="true"
-              aria-label="Pull from API"
-              disabled
-              type="button"
-            />
-          ) : undefined,
-          value: "api",
-        },
-      ]}
-      value={value}
-    />
-  </div>
-);
+}) => {
+  const t = useT("audience");
+  const uploadLabel = t("importsModeUploadFile");
+  const pullLabel = t("importsModePullApi");
+
+  return (
+    <div
+      aria-disabled={busy || undefined}
+      className="-m-px w-fit max-w-[calc(100%+2px)] overflow-x-auto p-px"
+    >
+      <Tabs
+        className={busy ? "pointer-events-none opacity-50" : undefined}
+        onValueChange={(next) => {
+          if (!busy && (next === "file" || next === "api")) {
+            onChange(next);
+          }
+        }}
+        tabs={[
+          {
+            label: uploadLabel,
+            render: busy ? (
+              <button
+                aria-disabled="true"
+                aria-label={uploadLabel}
+                disabled
+                type="button"
+              />
+            ) : undefined,
+            value: "file",
+          },
+          {
+            label: pullLabel,
+            render: busy ? (
+              <button
+                aria-disabled="true"
+                aria-label={pullLabel}
+                disabled
+                type="button"
+              />
+            ) : undefined,
+            value: "api",
+          },
+        ]}
+        value={value}
+      />
+    </div>
+  );
+};
 
 export const StepUpload = ({
   headingRef,
@@ -158,6 +173,7 @@ export const StepUpload = ({
   readonly organization: Organization;
   readonly selectedPlatform: ContactImportSourcePlatform;
 }) => {
+  const t = useT("audience");
   const upload = useUploadContactImport(organization.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadingRef = useRef(false);
@@ -213,23 +229,25 @@ export const StepUpload = ({
     }
   };
 
-  const uploadHeading = uploadHeadingFor(effectiveMode, platform);
-  const uploadAbout = uploadAboutFor(effectiveMode);
+  const uploadHeading = uploadHeadingFor(effectiveMode, platform, t);
+  const uploadAbout = uploadAboutFor(effectiveMode, t);
 
   const chooseLabel = platform.acceptsZip
-    ? "Choose ZIP or CSV file"
-    : "Choose CSV file";
+    ? t("importsDropzoneChooseZipOrCsv")
+    : t("importsDropzoneChooseCsv");
 
   const acceptAttr = platform.acceptsZip
     ? ".zip,.csv,text/csv,application/zip,application/x-zip-compressed"
     : ".csv,text/csv";
 
+  const extLabel = platform.acceptsZip ? ".zip or .csv" : ".csv";
+
   return (
     <div className="flex flex-col">
       <ImportSection
-        about="Preserves subscriptions, tags, unsubscribes, and bounces."
+        about={t("importsSourceAbout")}
         headingRef={headingRef}
-        title="1. Choose export source"
+        title={t("importsSourceHeading")}
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {PLATFORMS.map((item, index) => {
@@ -341,21 +359,23 @@ export const StepUpload = ({
               />
               <p className="pointer-events-none mt-2 text-sm font-semibold text-kumo-strong">
                 <span className="max-sm:hidden">
-                  Drop {platform.name}{" "}
-                  {platform.acceptsZip ? ".zip or .csv" : ".csv"} here, or click
-                  to choose
+                  {t("importsDropzoneDesktopPrompt", {
+                    ext: extLabel,
+                    platform: platform.name,
+                  })}
                 </span>
                 <span className="sm:hidden">
-                  Tap to choose a {platform.name}{" "}
-                  {platform.acceptsZip ? ".zip or .csv" : ".csv"} file
+                  {t("importsDropzoneMobilePrompt", {
+                    ext: extLabel,
+                    platform: platform.name,
+                  })}
                 </span>
               </p>
               <p
                 className="pointer-events-none text-sm text-kumo-subtle"
                 id={hintId}
               >
-                Mailquilt checks file contents and previews every column before
-                importing anything.
+                {t("importsDropzoneHint")}
               </p>
 
               <span
@@ -365,7 +385,7 @@ export const StepUpload = ({
                 {upload.isPending ? (
                   <>
                     <PatchLoader size="sm" />
-                    Uploading…
+                    {t("importsDropzoneUploading")}
                   </>
                 ) : (
                   chooseLabel
@@ -376,7 +396,9 @@ export const StepUpload = ({
                 aria-busy={upload.isPending}
                 aria-describedby={hintId}
                 aria-disabled={upload.isPending || undefined}
-                aria-label={upload.isPending ? "Uploading…" : chooseLabel}
+                aria-label={
+                  upload.isPending ? t("importsDropzoneUploading") : chooseLabel
+                }
                 className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus aria-disabled:cursor-default"
                 onClick={openPicker}
                 type="button"
@@ -384,7 +406,7 @@ export const StepUpload = ({
 
               <input
                 accept={acceptAttr}
-                aria-label="Import file"
+                aria-label={t("importsDropzoneFileInputAria")}
                 className="sr-only"
                 onChange={(event) => {
                   handleFile(event.target.files?.[0]);
@@ -409,6 +431,9 @@ export const RecentImportsCard = ({
   readonly onOpenImport: (importId: ContactImportId) => void;
   readonly organization: Organization;
 }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
   const [cursor, setCursor] = useState<{
     readonly after?: ContactImportId;
     readonly before?: ContactImportId;
@@ -432,7 +457,7 @@ export const RecentImportsCard = ({
   const countBadge =
     data === undefined || data.total === 0 ? null : (
       <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-        {formatCappedCount(data.total, data.totalCapped)}
+        {formatCappedCount(data.total, data.totalCapped, locale)}
       </span>
     );
 
@@ -441,7 +466,7 @@ export const RecentImportsCard = ({
       <LoadFailed
         onRetry={() => importsQuery.refetch()}
         retrying={importsQuery.isFetching}
-        title="Recent imports didn’t load"
+        title={t("importsRecentLoadFailed")}
       />
     ) : (
       <>
@@ -449,10 +474,10 @@ export const RecentImportsCard = ({
           className={`divide-y divide-kumo-hairline ${importsQuery.isPlaceholderData ? "opacity-60" : ""}`}
         >
           {data.imports.map((item) => {
-            const chip = importStatusChipFor(item.status);
+            const chip = importStatusChipFor(item.status, t);
             const platform = platformOptionFor(item.sourcePlatform);
-            const name = item.filename ?? "Uploaded file";
-            const rowSummary = recentImportRowSummary(item);
+            const name = item.filename ?? t("importsUploadedFileFallback");
+            const rowSummary = recentImportRowSummary(item, locale);
 
             return (
               <li
@@ -467,13 +492,14 @@ export const RecentImportsCard = ({
                     <StatusChip label={chip.label} tone={chip.tone} />
                   </div>
                   <p className="mt-0.5 text-xs text-kumo-subtle tabular-nums">
-                    {platform.name}, {formatDay(item.createdAt)}, {rowSummary}
+                    {platform.name}, {formatDay(item.createdAt, locale)},{" "}
+                    {rowSummary}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {item.status === "pending_mapping" ? (
                     <Button
-                      aria-label={`Discard ${name}`}
+                      aria-label={t("importsRecentDiscardAria", { name })}
                       onClick={(event) => {
                         discardTriggerRef.current = event.currentTarget;
                         setDiscardTargetId(item.id);
@@ -483,7 +509,7 @@ export const RecentImportsCard = ({
                       type="button"
                       variant="secondary"
                     >
-                      Discard
+                      {t("actionDiscard")}
                     </Button>
                   ) : null}
                   <Button
@@ -492,7 +518,7 @@ export const RecentImportsCard = ({
                     type="button"
                     variant="secondary"
                   >
-                    {importActionLabelFor(item.status)}
+                    {importActionLabelFor(item.status, t)}
                   </Button>
                 </div>
               </li>
@@ -502,7 +528,7 @@ export const RecentImportsCard = ({
         {data.next !== null || data.previous !== null ? (
           <div className="border-t border-kumo-hairline px-4 py-2">
             <CursorPager
-              label="Pages of recent imports"
+              label={t("importsRecentPagerLabel")}
               loading={importsQuery.isPlaceholderData}
               next={data.next}
               onPage={setCursor}
@@ -522,7 +548,7 @@ export const RecentImportsCard = ({
       <LayerCard>
         <LayerCard.Secondary className="flex-wrap justify-between gap-2">
           <h2 className="text-sm font-semibold text-kumo-strong">
-            Recent imports
+            {t("importsRecentHeading")}
           </h2>
           {countBadge}
         </LayerCard.Secondary>

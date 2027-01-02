@@ -6,6 +6,12 @@ import type {
 
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
+import { useI18n, useT } from "../i18n/i18n-context.tsx";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../i18n/namespaces.ts";
+import { formatCount } from "./format.ts";
 
 /** What each Subscription status is called, wherever it appears. */
 export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
@@ -13,6 +19,21 @@ export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
   subscribed: "Subscribed",
   unsubscribed: "Unsubscribed",
 };
+
+const STATUS_LABEL_KEYS: Record<
+  SubscriptionStatus,
+  PlainMessageKey<"audience">
+> = {
+  pending: "statusPending",
+  subscribed: "statusSubscribed",
+  unsubscribed: "statusUnsubscribed",
+};
+
+/** Translates a Subscription status using the active dashboard UI locale. */
+export const subscriptionStatusLabel = (
+  t: NamespaceTranslator<"audience">,
+  status: SubscriptionStatus
+) => t(STATUS_LABEL_KEYS[status]);
 
 /** What each Suppression reason is called, wherever it appears. */
 export const SUPPRESSION_REASON_LABELS: Record<SuppressionReason, string> = {
@@ -22,6 +43,23 @@ export const SUPPRESSION_REASON_LABELS: Record<SuppressionReason, string> = {
   "soft-bounce": "Soft bounces",
   unsubscribed: "Unsubscribed",
 };
+
+const SUPPRESSION_REASON_KEYS: Record<
+  SuppressionReason,
+  PlainMessageKey<"audience">
+> = {
+  complaint: "reasonComplaint",
+  "hard-bounce": "reasonHardBounce",
+  manual: "reasonManual",
+  "soft-bounce": "reasonSoftBounce",
+  unsubscribed: "reasonUnsubscribed",
+};
+
+/** Translates a Suppression reason using the active dashboard UI locale. */
+export const suppressionReasonLabel = (
+  t: NamespaceTranslator<"audience">,
+  reason: SuppressionReason
+) => t(SUPPRESSION_REASON_KEYS[reason]);
 
 const STATUS_TONE: Record<SubscriptionStatus, QuiltStatusTone> = {
   pending: "slot",
@@ -35,6 +73,9 @@ const STATUS_TONE: Record<SubscriptionStatus, QuiltStatusTone> = {
  * Renders nothing for active, clean Contacts.
  */
 export const ContactStatusBadges = ({ contact }: { contact: Contact }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
+
   if (
     contact.optedOutAt === null &&
     contact.suppression === null &&
@@ -47,24 +88,29 @@ export const ContactStatusBadges = ({ contact }: { contact: Contact }) => {
 
   const flagTitle =
     flagCount === 1
-      ? `1 address flag (${contact.addressFlags[0]})`
-      : `${flagCount} address flags (${contact.addressFlags.join(", ")})`;
+      ? t("addressFlagBadgeOne", { flag: contact.addressFlags[0] ?? "" })
+      : t("addressFlagBadgeMany", {
+          count: formatCount(flagCount, locale),
+          flags: contact.addressFlags.join(", "),
+        });
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {contact.suppression === null ? null : (
         <span
-          title={`Suppressed: ${SUPPRESSION_REASON_LABELS[contact.suppression.reason]}`}
+          title={t("badgeSuppressedTitle", {
+            reason: suppressionReasonLabel(t, contact.suppression.reason),
+          })}
         >
-          <SquareChip tone="danger">Suppressed</SquareChip>
+          <SquareChip tone="danger">{t("badgeSuppressed")}</SquareChip>
         </span>
       )}
       {contact.optedOutAt === null ? null : (
-        <SquareChip tone="warn">Opted out</SquareChip>
+        <SquareChip tone="warn">{t("badgeOptedOut")}</SquareChip>
       )}
       {flagCount === 0 ? null : (
         <span title={flagTitle}>
-          <SquareChip>Flagged</SquareChip>
+          <SquareChip>{t("badgeFlagged")}</SquareChip>
         </span>
       )}
     </span>
@@ -85,14 +131,18 @@ export const SubscriptionStatusLabel = ({
   status,
 }: {
   status: SubscriptionStatus;
-}) => (
-  <span
-    className={`inline-flex items-center gap-2 text-sm ${status === "subscribed" ? "text-kumo-strong" : "text-kumo-subtle"}`}
-  >
-    <StatusBlock status={status} />
-    {STATUS_LABELS[status]}
-  </span>
-);
+}) => {
+  const t = useT("audience");
+
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-sm ${status === "subscribed" ? "text-kumo-strong" : "text-kumo-subtle"}`}
+    >
+      <StatusBlock status={status} />
+      {subscriptionStatusLabel(t, status)}
+    </span>
+  );
+};
 
 /**
  * A List a Contact is on, marked with their status on it. An unsubscribed

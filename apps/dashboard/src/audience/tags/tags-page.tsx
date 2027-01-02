@@ -16,6 +16,8 @@ import { isApiErrorTag, matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
 import { FormField } from "../../forms/form-field.tsx";
 import { submitForm } from "../../forms/submit-form.ts";
+import { useI18n, useT } from "../../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../../i18n/namespaces.ts";
 import {
   DotsThreeIcon,
   MagnifyingGlassIcon,
@@ -54,9 +56,9 @@ type TagSort = "name" | "count";
 
 const TAG_SORT_OPTIONS: readonly TagSort[] = ["name", "count"];
 
-const TAG_SORT_LABELS: Record<TagSort, string> = {
-  count: "Most contacts",
-  name: "Name (A–Z)",
+const TAG_SORT_LABEL_KEYS: Record<TagSort, PlainMessageKey<"audience">> = {
+  count: "tagsSortCount",
+  name: "tagsSortName",
 };
 
 const compareTags = (left: Tag, right: Tag, sort: TagSort) => {
@@ -163,6 +165,7 @@ const NewTagDialog = ({
   open: boolean;
   organization: Organization;
 }) => {
+  const t = useT("audience");
   const create = useCreateTag(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -217,16 +220,16 @@ const NewTagDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Create tag"
+      actionLabel={t("actionCreateTag")}
       busy={create.isPending}
-      description="Group contacts by what you know about them. Tags don’t affect list subscriptions."
+      description={t("tagsDescription")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={nameField}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="New tag"
+      title={t("actionNewTag")}
     >
       <form
         className="flex flex-col gap-4"
@@ -251,9 +254,9 @@ const NewTagDialog = ({
             <FormField
               autoComplete="off"
               className="w-full"
-              description="Up to 64 characters. Tag names are case-insensitive."
+              description={t("tagsFieldDesc")}
               field={field}
-              label="Tag name"
+              label={t("tagsFieldNameLabel")}
               placeholder="VIP customer"
               ref={nameField}
               size="base"
@@ -280,6 +283,7 @@ const RenameTagDialog = ({
   organization: Organization;
   tag: Tag | undefined;
 }) => {
+  const t = useT("audience");
   const update = useUpdateTag(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -334,16 +338,16 @@ const RenameTagDialog = ({
 
   return (
     <ActionDialog
-      actionLabel="Save name"
+      actionLabel={t("actionSaveName")}
       busy={update.isPending}
-      description="Existing contacts keep this tag under its new name."
+      description={t("tagsRenameDesc")}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={nameField}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Rename tag"
+      title={t("actionRenameTag")}
     >
       <form
         className="flex flex-col gap-4"
@@ -368,9 +372,9 @@ const RenameTagDialog = ({
             <FormField
               autoComplete="off"
               className="w-full"
-              description="Up to 64 characters. Tag names are case-insensitive."
+              description={t("tagsFieldDesc")}
               field={field}
-              label="Tag name"
+              label={t("tagsFieldNameLabel")}
               ref={nameField}
               size="base"
             />
@@ -410,6 +414,8 @@ const DeleteTagDialog = ({
   segmentsQuery: ReturnType<typeof useSegments>;
   tag: Tag | undefined;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
   const remove = useDeleteTag(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
@@ -469,12 +475,14 @@ const DeleteTagDialog = ({
 
   const title = (() => {
     if (tag === undefined) {
-      return isBlocked ? "Can’t delete this tag yet" : "Delete tag?";
+      return isBlocked
+        ? t("tagsDeleteBlockedTitleGeneric")
+        : t("tagsDeleteTitleGeneric");
     }
 
     return isBlocked
-      ? `Can’t delete “${tag.name}” yet`
-      : `Delete “${tag.name}”?`;
+      ? t("tagsDeleteBlockedTitle", { name: tag.name })
+      : t("tagsDeleteTitle", { name: tag.name });
   })();
 
   const renderTagBlockers = (blockers: TagBlockers) =>
@@ -536,11 +544,11 @@ const DeleteTagDialog = ({
 
   return (
     <ActionDialog
-      actionLabel={isBlocked ? undefined : "Delete tag"}
+      actionLabel={isBlocked ? undefined : t("actionDeleteTag")}
       busy={remove.isPending}
       description={description}
       destructive={!isBlocked}
-      dismissLabel={isBlocked ? "Close" : "Cancel"}
+      dismissLabel={isBlocked ? tCommon("close") : tCommon("cancel")}
       finalFocus={finalFocus}
       formId={isBlocked ? undefined : formId}
       keepRootMounted
@@ -617,6 +625,9 @@ const TagRow = ({
   onRename: (tag: Tag, trigger: HTMLButtonElement) => void;
   tag: Tag;
 }) => {
+  const t = useT("audience");
+  const tCommon = useT("common");
+  const { locale } = useI18n();
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -636,7 +647,7 @@ const TagRow = ({
           {tag.name}
         </Link>
         <span className="mt-0.5 block text-sm text-kumo-subtle sm:hidden">
-          Created {formatDay(tag.createdAt)}
+          {t("tagsCreatedDate", { date: formatDay(tag.createdAt, locale) })}
         </span>
       </div>
 
@@ -644,14 +655,14 @@ const TagRow = ({
         className="text-right font-medium text-kumo-strong tabular-nums max-sm:text-sm"
         role="cell"
       >
-        {formatCount(tag.contactCount)}
+        {formatCount(tag.contactCount, locale)}
       </div>
 
       <div
         className="hidden text-sm text-kumo-subtle tabular-nums sm:block"
         role="cell"
       >
-        {formatDay(tag.createdAt)}
+        {formatDay(tag.createdAt, locale)}
       </div>
 
       <div className="flex justify-end" role="cell">
@@ -660,7 +671,10 @@ const TagRow = ({
             className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
             ref={menuTriggerRef}
             render={
-              <button aria-label={`More for ${tag.name}`} type="button" />
+              <button
+                aria-label={t("tagsMoreForAria", { name: tag.name })}
+                type="button"
+              />
             }
           >
             <DotsThreeIcon
@@ -678,7 +692,7 @@ const TagRow = ({
                 }
               }}
             >
-              Rename
+              {t("actionRename")}
             </DropdownMenu.Item>
             <DropdownMenu.Separator />
             <DropdownMenu.Item
@@ -690,7 +704,7 @@ const TagRow = ({
               }}
               variant="danger"
             >
-              Delete
+              {tCommon("delete")}
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu>
@@ -708,11 +722,12 @@ const TagsVirtualTable = ({
   onRename: (tag: Tag, trigger: HTMLButtonElement) => void;
   tags: readonly Tag[];
 }) => {
+  const t = useT("audience");
   const isDesktop = useMediaQuery(MIN_SM_QUERY);
 
   return (
     <VirtualList
-      aria-label="Tags"
+      aria-label={t("tagsTitle")}
       aria-rowcount={tags.length + 1}
       estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
       getItemKey={(tag) => tag.id}
@@ -722,13 +737,13 @@ const TagsVirtualTable = ({
           role="rowgroup"
         >
           <div className="contents" role="row">
-            <div role="columnheader">Name</div>
+            <div role="columnheader">{t("colName")}</div>
             <div className="text-right" role="columnheader">
-              Contacts
+              {t("colContacts")}
             </div>
-            <div role="columnheader">Created</div>
+            <div role="columnheader">{t("colCreated")}</div>
             <div role="columnheader">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("colActions")}</span>
             </div>
           </div>
         </div>
@@ -755,6 +770,8 @@ const TagsVirtualTable = ({
  * filtered to that Tag.
  */
 export const TagsPage = ({ organization }: { organization: Organization }) => {
+  const t = useT("audience");
+  const { locale } = useI18n();
   const tags = useTags(organization.id);
   const segmentsQuery = useSegments(organization.id);
   const creating = useDialog();
@@ -799,7 +816,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
   }, [normalizedSearch, sort, tags.data, unusedOnly]);
 
   if (loadingFirstTime(tags)) {
-    return <PageAreaLoading label="Loading tags" />;
+    return <PageAreaLoading label={t("tagsLoading")} />;
   }
 
   const startCreating = () => creating.setOpen(true);
@@ -823,18 +840,18 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
       ref={newTagButton}
       variant="primary"
     >
-      New tag
+      {t("actionNewTag")}
     </Button>
   );
 
   const body = () => {
     if (tags.data === undefined) {
       return (
-        <TableRegion bordered label="Tags">
+        <TableRegion bordered label={t("tagsTitle")}>
           <LoadFailed
             onRetry={() => tags.refetch()}
             retrying={tags.isFetching}
-            title="Your tags didn’t load"
+            title={t("tagsLoadFailed")}
           />
         </TableRegion>
       );
@@ -842,7 +859,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
 
     if (tags.data.length === 0) {
       return (
-        <TableRegion bordered label="Tags">
+        <TableRegion bordered label={t("tagsTitle")}>
           <EmptyState
             actions={
               <Button
@@ -851,11 +868,11 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
                 ref={newTagButton}
                 variant="primary"
               >
-                New tag
+                {t("actionNewTag")}
               </Button>
             }
-            description="Group contacts by what you know about them. Tags don’t affect list subscriptions."
-            title="No tags yet"
+            description={t("tagsEmptyDesc")}
+            title={t("tagsEmptyTitle")}
           />
         </TableRegion>
       );
@@ -863,10 +880,10 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
 
     const clearFiltersLabel = () => {
       if (unusedOnly && normalizedSearch !== "") {
-        return "Clear filters";
+        return t("actionClearFilters");
       }
 
-      return unusedOnly ? "Show all tags" : "Clear search";
+      return unusedOnly ? t("actionShowAllTags") : t("actionClearSearch");
     };
 
     const clearFilters = () => {
@@ -885,17 +902,17 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
               />
               <Input
-                aria-label="Search tags"
+                aria-label={t("tagsSearchPlaceholder")}
                 className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search tags"
+                placeholder={t("tagsSearchPlaceholder")}
                 ref={searchInputRef}
                 type="search"
                 value={search}
               />
               {search === "" ? null : (
                 <button
-                  aria-label="Clear tag search"
+                  aria-label={t("tagsClearSearchAria")}
                   className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
                   onClick={() => {
                     setSearch("");
@@ -909,7 +926,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
             </div>
           </search>
           <LabeledSelect
-            aria-label="Sort tags"
+            aria-label={t("tagsSortAria")}
             className="max-sm:w-full sm:min-w-44"
             onValueChange={(value) => {
               const nextSort = TAG_SORT_OPTIONS.find((item) => item === value);
@@ -920,15 +937,15 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
             }}
             renderValue={() => (
               <span>
-                <span className="text-kumo-subtle">Sort </span>
-                {TAG_SORT_LABELS[sort]}
+                <span className="text-kumo-subtle">{t("tagsSortPrefix")} </span>
+                {t(TAG_SORT_LABEL_KEYS[sort])}
               </span>
             )}
             value={sort}
           >
             {TAG_SORT_OPTIONS.map((option) => (
               <LabeledSelect.Option key={option} value={option}>
-                {TAG_SORT_LABELS[option]}
+                {t(TAG_SORT_LABEL_KEYS[option])}
               </LabeledSelect.Option>
             ))}
           </LabeledSelect>
@@ -939,10 +956,10 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
             type="button"
             variant={unusedOnly ? "primary" : "secondary"}
           >
-            Unused ({formatCount(unusedCount)})
+            {t("tagsUnusedFilter", { count: formatCount(unusedCount, locale) })}
           </Button>
         </Toolbar>
-        <TableRegion bordered label="Tags">
+        <TableRegion bordered label={t("tagsTitle")}>
           {filteredTags.length === 0 ? (
             <EmptyState
               actions={
@@ -954,10 +971,10 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
               }
               description={
                 unusedOnly && normalizedSearch === ""
-                  ? "Every tag is currently used by at least one contact."
-                  : "Try a different search term or clear the filter."
+                  ? t("tagsEmptyUnusedDesc")
+                  : t("tagsEmptyMatchDesc")
               }
-              title="No matching tags"
+              title={t("tagsEmptyMatchTitle")}
             />
           ) : (
             <TagsVirtualTable
@@ -978,14 +995,17 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
       }
       description={
         tags.data === undefined
-          ? "Group contacts by what you know about them. Tags don’t affect list subscriptions."
-          : `Group contacts by what you know about them. Tags don’t affect list subscriptions. ${formatCount(tags.data.length)} of ${formatCount(MAX_TAGS_PER_ORGANIZATION)} used.`
+          ? t("tagsDescription")
+          : t("tagsDescriptionWithUsage", {
+              max: formatCount(MAX_TAGS_PER_ORGANIZATION, locale),
+              used: formatCount(tags.data.length, locale),
+            })
       }
-      title="Tags"
+      title={t("tagsTitle")}
       titleDetail={
         tags.data === undefined || tags.data.length === 0
           ? undefined
-          : formatCount(tags.data.length)
+          : formatCount(tags.data.length, locale)
       }
     >
       {body()}
