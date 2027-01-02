@@ -7,6 +7,13 @@
       "source": "yourcodebuddy-in/skills",
       "sourceType": "github"
     },
+    "database-deslop": {
+      "commit": "d79d5ceb0a00e710ef14632f2f11011355267879",
+      "computedHash": "b3813e4864d63ca92e9ccf12f29f50b79faf8f9707d6d34277d7bc22188208a8",
+      "skillPath": "skills/database-deslop/SKILL.md",
+      "source": "reylosql/database-deslop",
+      "sourceType": "github"
+    },
     "domain-modeling": {
       "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
       "computedHash": "e528181cc3ef908ba6267c47ec9877d4ac904fa5e74e7fdd106d4b067a687116",

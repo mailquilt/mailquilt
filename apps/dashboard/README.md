@@ -9,7 +9,7 @@ bun run --filter server dev     # API on http://localhost:3000
 bun run --filter dashboard dev  # Dashboard on http://localhost:3001
 ```
 
-`vite dev` forwards `/api/*`, `/health`, `/images/*`, `/mcp`, `/.well-known/*`, and server-rendered public pages (`/abuse`, `/archive`, `/confirm`, `/legal/*`, `/onboarding-unsubscribe`, `/preferences`, `/public-signup-altcha.*`, `/public-signup-typo.*`, `/subscribe`, `/t/*`, `/unsubscribe`) to `http://localhost:3000` (`server.proxy` in `vite.config.ts`). Port `3001` is fixed: if taken, `vite dev` exits instead of picking another.
+`vite dev` forwards API, MCP, `.well-known`, image, and server-rendered public routes to `http://localhost:3000` (see `server.proxy` in `vite.config.ts`). Port `3001` is fixed: if taken, `vite dev` exits instead of picking another.
 
 ## Architecture & Shared Primitives
 

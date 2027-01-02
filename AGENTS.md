@@ -20,6 +20,7 @@ Invoke the matching skill **first** (both when creating/editing and when reviewi
 | **Any UI, UX, frontend, or animation work** (`apps/dashboard` or `apps/docs`) | `frontend-receipts` (`inspect`, `lint`, `verify`, UX/a11y/motion) + `kumo-design` (dashboard) + `dashboard-screens` (dashboard captures/Review Studios) | `docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md` |
 | **Code / PR / diff review** | `review-receipts` | `docs/agents/review.md`, `docs/agents/decisions.md` |
 | **Whole-repo or subsystem release audit** | `audit-receipts` | `docs/agents/review.md`, `docs/agents/decisions.md`, `docs/security.md` |
+| **SQL schemas, Drizzle migrations, Postgres queries, transactions, or PgBouncer** (`packages/db`, `packages/core`, `packages/runtime-node`) | `database-deslop` _(packs: `postgres`, `drizzle`, `pgbouncer`, `pg`; Mailquilt ADRs e.g. ADR 0006 TypeIDs win)_ | `docs/agents/decisions.md`, `docs/agents/review.md`, `docs/adr/` |
 | **React component APIs / refactoring** (`apps/dashboard`) | `vercel-composition-patterns` | `docs/agents/design-decisions.md`, `apps/dashboard/README.md` |
 | **Unit, API, and dashboard tests** | `vitest` (and `tdd` for test-first loops) | `docs/agents/testing.md` |
 | **Playwright E2E / smoke tests** (`e2e/`) | `playwright-best-practices` | `docs/agents/testing.md` |
