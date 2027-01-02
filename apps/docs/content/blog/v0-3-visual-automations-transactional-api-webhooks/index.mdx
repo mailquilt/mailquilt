@@ -65,7 +65,9 @@ Password resets, receipts, and security alerts have different failure modes from
 Here is a verified request and response against the OpenAPI contract (using `transactional:send` scope):
 
 ```bash
-curl -X POST "https://api.mailquilt.example/api/organizations/org_01h455vb4pex5vsknk084sn02q/transactional/send" \
+MQ_ORG="org_01h455vb4pex5vsknk084sn02q"
+curl -X POST \
+  "https://api.mailquilt.example/api/organizations/$MQ_ORG/transactional/send" \
   -H "Authorization: Bearer $MQ_API_KEY" \
   -H "Idempotency-Key: reset-user-8421-20261219" \
   -H "Content-Type: application/json" \

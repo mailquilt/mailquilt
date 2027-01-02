@@ -110,19 +110,21 @@ Each API key only accesses operations whose required scopes it holds. Operations
 
 The following 157 dashboard operations require a signed-in browser session (`cookieAuth`, not `bearerAuth`) and reject API keys with `401 SignInRequired`:
 
-- **Account**: Reading step-up re-authentication methods, confirming password step-up re-authentication, reading or updating hosted onboarding email preferences, and reading or updating the dashboard interface language (`account.getUiLocale`, `account.updateUiLocale`).
-- **Contacts and Campaigns**: Bulk CSV Contact exports (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
-- **Organizations**: Listing, creating, reading, and deleting Organizations, reading sidebar counts (`organizations.sidebarCounts`), updating Organization name (`organizations.updateName`), onboarding goal (`organizations.updateOnboardingGoal`), postal address, Preference Center settings (`organizations.updatePreferenceCenterSettings`), tracking privacy profile (`organizations.updateTrackingPrivacyProfile`), 2FA security policy (`organizations.getTwoFactorPolicy`, `organizations.updateTwoFactorPolicy`), Consent Manager webhook signing secrets (`organizations.getConsentManagerSecret`, `organizations.rotateConsentManagerSecret`), Tracking Domain (`organizations.updateTrackingDomain`, `organizations.verifyTrackingDomain`, `organizations.publishTrackingDomainCloudflareDns`), or custom Public Pages Domain (`organizations.getPublicPagesDomain`, `organizations.updatePublicPagesDomain`, `organizations.removePublicPagesDomain`, `organizations.verifyPublicPagesDomain`, `organizations.publishPublicPagesDomainCloudflareDns`), reading or updating built-in address check settings, and initiating, previewing, cancelling, or accepting hosted Organization ownership transfers (`organizationTransfers.{getPending,create,cancel,preview,accept}`).
-- **Cross-Organization Cloning**: Cloning Templates (`templates.clone`), Segments (`segments.clone`), and Automations (`automations.clone`) into another Organization where the caller is an admin or owner.
-- **Billing**: Reading Organization billing status and monthly usage (`billing.get`), inspecting multi-Organization deliverability health (`billing.organizationsHealth`), setting optional per-Organization monthly send quotas (`billing.setOrganizationQuota`), submitting hosted workspace feedback (`billing.submitFeedback`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, requesting `>10M/month` high-volume verification, and claiming a one-time 7-day trial extension (`billing.extendTrial`).
-- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST .../provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
-- **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification).
-- **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, listing captured samples, and listing delivery diagnostic logs (`incomingWebhooks.listDeliveries`) for Incoming Webhooks.
-- **Operations (admin/owner UI only)**: Listing and retrying Incoming Provider Webhook deliveries (`operations.listIncomingWebhooks`, `operations.retryIncomingWebhook`), and listing and safely retrying failed or paused Organization jobs (`operations.listFailedJobs`, `operations.retryFailedJob`). These `operations.*` endpoints are session-only for signed-in human admins and owners and reject API keys with `401 SignInRequired`.
-- **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
-- **Members and Invitations**: Listing Members, changing roles, leaving an Organization (`members.leave`), removing Members, and listing, creating, resending, revoking, or accepting invitations as a signed-in user (`invitations.accept`, `invitations.listPending`, `invitations.acceptPending`).
-- **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
-- **Instance Administration**: Viewing and updating instance settings, sign-up policy, System Mailer, telemetry, update checks, listing, suspending, or unsuspending Organizations, and listing hosted Billing Accounts or toggling `beta` and `>10M/month` high-volume verification.
+| Area | Session-only operations |
+| --- | --- |
+| **Account** | Reading step-up re-authentication methods, confirming password step-up re-authentication, reading or updating hosted onboarding email preferences, and reading or updating the dashboard interface language (`account.getUiLocale`, `account.updateUiLocale`). |
+| **Contacts and Campaigns** | Bulk CSV Contact exports (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`). |
+| **Organizations** | Listing, creating, reading, and deleting Organizations, reading sidebar counts (`organizations.sidebarCounts`), updating Organization name (`organizations.updateName`), onboarding goal (`organizations.updateOnboardingGoal`), postal address, Preference Center settings (`organizations.updatePreferenceCenterSettings`), tracking privacy profile (`organizations.updateTrackingPrivacyProfile`), 2FA security policy (`organizations.getTwoFactorPolicy`, `organizations.updateTwoFactorPolicy`), Consent Manager webhook signing secrets (`organizations.getConsentManagerSecret`, `organizations.rotateConsentManagerSecret`), Tracking Domain (`organizations.updateTrackingDomain`, `organizations.verifyTrackingDomain`, `organizations.publishTrackingDomainCloudflareDns`), or custom Public Pages Domain (`organizations.getPublicPagesDomain`, `organizations.updatePublicPagesDomain`, `organizations.removePublicPagesDomain`, `organizations.verifyPublicPagesDomain`, `organizations.publishPublicPagesDomainCloudflareDns`), reading or updating built-in address check settings, and initiating, previewing, cancelling, or accepting hosted Organization ownership transfers (`organizationTransfers.{getPending,create,cancel,preview,accept}`). |
+| **Cross-Organization Cloning** | Cloning Templates (`templates.clone`), Segments (`segments.clone`), and Automations (`automations.clone`) into another Organization where the caller is an admin or owner. |
+| **Billing** | Reading Organization billing status and monthly usage (`billing.get`), inspecting multi-Organization deliverability health (`billing.organizationsHealth`), setting optional per-Organization monthly send quotas (`billing.setOrganizationQuota`), submitting hosted workspace feedback (`billing.submitFeedback`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, requesting `>10M/month` high-volume verification, and claiming a one-time 7-day trial extension (`billing.extendTrial`). |
+| **Provider Connections** | Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST .../provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails. |
+| **Integrations** | Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification). |
+| **Incoming Webhooks** | Listing, reading, creating, updating, rotating signing secrets for, deleting, listing captured samples, and listing delivery diagnostic logs (`incomingWebhooks.listDeliveries`) for Incoming Webhooks. |
+| **Operations (admin/owner UI only)** | Listing and retrying Incoming Provider Webhook deliveries (`operations.listIncomingWebhooks`, `operations.retryIncomingWebhook`), and listing and safely retrying failed or paused Organization jobs (`operations.listFailedJobs`, `operations.retryFailedJob`). These `operations.*` endpoints are session-only for signed-in human admins and owners and reject API keys with `401 SignInRequired`. |
+| **Sending Domains** | Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains. |
+| **Members and Invitations** | Listing Members, changing roles, leaving an Organization (`members.leave`), removing Members, and listing, creating, resending, revoking, or accepting invitations as a signed-in user (`invitations.accept`, `invitations.listPending`, `invitations.acceptPending`). |
+| **API Keys and Security Events** | Listing, creating, and revoking API keys, and viewing Organization security events. |
+| **Instance Administration** | Viewing and updating instance settings, sign-up policy, System Mailer, telemetry, update checks, listing, suspending, or unsuspending Organizations, and listing hosted Billing Accounts or toggling `beta` and `>10M/month` high-volume verification. |
 
 ### Public (unauthenticated) endpoints
 
@@ -216,18 +218,30 @@ Mailquilt supports **24-hour per-Organization replay deduplication** on its two 
 | `POST /api/organizations/:organizationId/events` | `idempotencyKey` JSON body field | 1–255 chars (no NUL bytes); 24-hour per-Organization deduplication |
 
 ```bash
+export MQ_BASE="https://mail.example.com/api/organizations/org_..."
+
 # Transactional send: pass Idempotency-Key as an HTTP header
-curl -X POST "https://mail.example.com/api/organizations/org_.../transactional/send" \
+curl -X POST "$MQ_BASE/transactional/send" \
   -H "Authorization: Bearer mq_..." \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: invoice-2026-04-001" \
-  -d '{"to":"alex@example.com","fromEmail":"billing@yourdomain.com","subject":"Invoice ready","html":"<p>Your invoice is ready.</p>"}'
+  -d '{
+    "to": "alex@example.com",
+    "fromEmail": "billing@yourdomain.com",
+    "subject": "Invoice ready",
+    "html": "<p>Your invoice is ready.</p>"
+  }'
 
 # Events API: pass idempotencyKey in the JSON request body
-curl -X POST "https://mail.example.com/api/organizations/org_.../events" \
+curl -X POST "$MQ_BASE/events" \
   -H "Authorization: Bearer mq_..." \
   -H "Content-Type: application/json" \
-  -d '{"email":"alex@example.com","name":"order_paid","idempotencyKey":"order_98421","properties":{"total":49}}'
+  -d '{
+    "email": "alex@example.com",
+    "name": "order_paid",
+    "idempotencyKey": "order_98421",
+    "properties": { "total": 49 }
+  }'
 ```
 
 ### Request size limits

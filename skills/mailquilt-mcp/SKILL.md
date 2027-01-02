@@ -16,8 +16,8 @@ Use this skill when interacting with Mailquilt through its built-in stateless St
   - Interactive consent: `GET /oauth/authorize` (PKCE `S256` required)
   - Token & revocation: `POST /api/oauth/token`, `POST /api/oauth/revoke`
 - **Scopes:**
-  - `mcp:read` (**default** when scope is omitted) — read-only discovery, diagnostics, preflight, automation inspection, and approval status checks.
-  - `mcp:write` (explicit opt-in) — draft-only Template/Campaign edits and creating pending human approval requests.
+  - `mcp:read` (**default** when scope is omitted): read-only discovery, diagnostics, preflight, automation inspection, and approval status checks.
+  - `mcp:write` (explicit opt-in): draft-only Template/Campaign edits and creating pending human approval requests.
   - `mcp:approve` is **permanently refused** (`invalid_scope`); OAuth tokens and API keys can never approve or reject approval requests (`403 McpHumanApprovalRequired`).
 - **Headless fallback:** Non-browser scripts may send `Authorization: Bearer $MAILQUILT_API_KEY` (with no `Origin` header). Tool visibility follows the API key's granted scopes, and non-bypassable human approval gates still apply identically.
 
@@ -25,18 +25,18 @@ Use this skill when interacting with Mailquilt through its built-in stateless St
 
 ### Read-Only Tools (`mcp:read`)
 
-1. `discover_capabilities` — compact workspace overview of connected providers, sending domains, available composite tools, and REST/CLI pointers. Call this first when entering a workspace.
-2. `inspect_workspace_health` — composite health snapshot across Sending Domains, Provider Connections, active/paused Campaigns, recent failed Transactional sends, and Suppressions.
-3. `diagnose_delivery` — cross-correlates Contact status, Suppression records, recent Transactional sends (`trx_...`), Campaign delivery issues (`cmp_...`), and domain/provider health into one root-cause report.
-4. `preflight_campaign` — validates DKIM/DMARC/SPF domain readiness, provider feedback/Broadcast readiness, postal address, recipient count, Liquid syntax, Gmail `102 KiB` clip size, and Apple Intelligence opening lint.
-5. `inspect_automation_run` — inspects an Automation (`aut_...`), its step graph, recent runs (`aur_...`), failure reasons, wait timers, and optional Contact eligibility.
-6. `get_approval_status` — checks whether a human approval request (`mpa_...`) is `pending`, `approved`, `rejected`, or `expired`.
+1. `discover_capabilities`: compact workspace overview of connected providers, sending domains, available composite tools, and REST/CLI pointers. Call this first when entering a workspace.
+2. `inspect_workspace_health`: composite health snapshot across Sending Domains, Provider Connections, active/paused Campaigns, recent failed Transactional sends, and Suppressions.
+3. `diagnose_delivery`: cross-correlates Contact status, Suppression records, recent Transactional sends (`trx_...`), Campaign delivery issues (`cmp_...`), and domain/provider health into one root-cause report.
+4. `preflight_campaign`: validates DKIM/DMARC/SPF domain readiness, provider feedback/Broadcast readiness, postal address, recipient count, Liquid syntax, Gmail `102 KiB` clip size, and Apple Intelligence opening lint.
+5. `inspect_automation_run`: inspects an Automation (`aut_...`), its step graph, recent runs (`aur_...`), failure reasons, wait timers, and optional Contact eligibility.
+6. `get_approval_status`: checks whether a human approval request (`mpa_...`) is `pending`, `approved`, `rejected`, or `expired`.
 
 ### Draft & Approval-Request Tools (`mcp:write`)
 
-7. `draft_campaign_or_template` — creates or updates a **draft** Template (`tpl_...`) or **draft** Campaign (`cmp_...`). Never sends bulk email or publishes live Template versions.
-8. `request_campaign_start_approval` — runs full preflight validation and creates a 24-hour pending Human Approval Request (`mpa_...`) for starting or scheduling a Campaign.
-9. `request_automation_activation_approval` — validates an Automation draft and creates a 24-hour pending Human Approval Request (`mpa_...`) for activating a live Automation.
+7. `draft_campaign_or_template`: creates or updates a **draft** Template (`tpl_...`) or **draft** Campaign (`cmp_...`). Never sends bulk email or publishes live Template versions.
+8. `request_campaign_start_approval`: runs full preflight validation and creates a 24-hour pending Human Approval Request (`mpa_...`) for starting or scheduling a Campaign.
+9. `request_automation_activation_approval`: validates an Automation draft and creates a 24-hour pending Human Approval Request (`mpa_...`) for activating a live Automation.
 
 ## Read-Only Resources (2)
 

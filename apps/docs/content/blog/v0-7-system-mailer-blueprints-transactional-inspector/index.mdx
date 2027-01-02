@@ -67,7 +67,7 @@ The builder also gains step reordering, run filters by version and step with fai
 
 ## Top-level transactional inspector and billing routes
 
-Transactional sends and billing controls move out of settings panels to top-level routes in `v0.7.0` (later expanded with attachments, scheduling, and redaction in [v0.10 transactional parity](/blog/v0-10-mcp-server-cli-lettermint-transactional)).
+Before `v0.7.0`, API-send logs and billing controls sat buried inside Settings panels. They now live on dedicated top-level routes (later expanded with attachments, scheduling, and redaction in [v0.10 transactional parity](/blog/v0-10-mcp-server-cli-lettermint-transactional)).
 
 <figure>
   <img
@@ -93,7 +93,7 @@ Under Audience and Webhooks, `v0.7.0` adds `incoming_webhook_deliveries` (`GET .
 
 ## Hosted 14-day trials with honest metering
 
-Hosted sign-ups now start their 14-day free trial when the user creates their first Organization. No card is required. Each trial covers up to `10,000` emails and `2` Organizations, plus a one-time `7`-day extension available before the first send (`POST /organizations/:organizationId/billing/extend-trial`, tracked via `billing_accounts.trial_extended_at` and `billing_accounts.first_send_at`).
+Creating your first Organization on Mailquilt Cloud starts a 14-day clock with no card on file. Each trial covers up to `10,000` emails and `2` Organizations, plus a one-time `7`-day extension available before the first send (`POST /organizations/:organizationId/billing/extend-trial`, tracked via `billing_accounts.trial_extended_at` and `billing_accounts.first_send_at`).
 
 One database detail mattered here. Migration `20261223091749_onboarding_foundations` dropped the foreign key from `billing_usage_periods` to `organizations`. A user on a `read_only` account can now delete an excess Organization without erasing the send-cap counter tied to their billing account.
 

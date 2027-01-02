@@ -64,16 +64,16 @@ curl -X POST "$MAILQUILT_URL/api/organizations/$MAILQUILT_ORG_ID/transactional/s
 
 ## Segment-Compatible `/identify` & `/track` and Events
 
-- `POST /api/organizations/{organizationId}/identify` — Segment-compatible Contact upsert and trait sync (`contacts:write`).
-- `POST /api/organizations/{organizationId}/track` — Segment-compatible Event ingestion with 24-hour `messageId` deduplication (`events:write`).
-- `POST /api/organizations/{organizationId}/events` — native Mailquilt Event ingestion with 24-hour `idempotencyKey` deduplication (`events:write`).
+- `POST /api/organizations/{organizationId}/identify`: Segment-compatible Contact upsert and trait sync (`contacts:write`).
+- `POST /api/organizations/{organizationId}/track`: Segment-compatible Event ingestion with 24-hour `messageId` deduplication (`events:write`).
+- `POST /api/organizations/{organizationId}/events`: native Mailquilt Event ingestion with 24-hour `idempotencyKey` deduplication (`events:write`).
 
 ## Binary Upload Routes (Non-JSON Bodies)
 
 Two bearer-authenticated endpoints accept raw binary request bodies (never `JSON.stringify` their payload):
 
-- `POST /api/organizations/{organizationId}/contact-imports` (`contacts:write`) — accepts `text/csv`, `text/plain`, `application/zip`, `application/x-zip-compressed`, or `application/octet-stream` with optional `?filename=` and `?sourcePlatform=` query params.
-- `POST /api/organizations/{organizationId}/images` (`campaigns:write`) — accepts `image/png`, `image/jpeg`, `image/gif`, `image/webp`, or `application/octet-stream` (up to 5 MiB, magic-byte validated; SVG rejected) with optional `?filename=`.
+- `POST /api/organizations/{organizationId}/contact-imports` (`contacts:write`): accepts `text/csv`, `text/plain`, `application/zip`, `application/x-zip-compressed`, or `application/octet-stream` with optional `?filename=` and `?sourcePlatform=` query params.
+- `POST /api/organizations/{organizationId}/images` (`campaigns:write`): accepts `image/png`, `image/jpeg`, `image/gif`, `image/webp`, or `application/octet-stream` (up to 5 MiB, magic-byte validated; SVG rejected) with optional `?filename=`.
 
 ## Providers, Deliverability Guardrails, and Compliance
 

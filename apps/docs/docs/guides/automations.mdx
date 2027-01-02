@@ -45,7 +45,7 @@ Inside **Send → Automations**, Mailquilt includes built-in authoring and verif
 
 ### Unified Link Triggers & Welcome Resources
 
-Link Triggers live directly inside Automations rather than as a separate standalone subsystem:
+Link-click actions run inside standard Automations rather than a separate subsystem with duplicated logs:
 
 - **UTM-safe canonical URL matching:** Both `link_clicked` Triggers and `clicked_step` waits/branches canonicalize the configured URL and the clicked URL by stripping all `utm_*` query parameters (case-insensitively), removing `#fragment` hashes, and sorting remaining query parameters deterministically. Enabling Auto UTM tagging on a Campaign or Automation never breaks link-trigger matching, and matching still requires a verified human click (ADR 0034).
 - **Email editor Link Trigger picker:** In Campaign Studio and Automation Send Email editors, click **Insert link trigger** to browse active `link_clicked` Automations and insert their target URL directly into your email. The popover warns inline if click tracking is turned off on that send so you never ship an untracked trigger link by mistake.
@@ -119,7 +119,7 @@ Attach an optional `goal` to any Automation definition to stop active or waiting
 
 ## Example: create a welcome Automation via API
 
-Create a draft welcome Automation with [POST /organizations/:organizationId/automations](/reference/automations/automations-create) and then publish it with `POST .../automations/:automationId/publish`:
+Send a `POST` to [organizations/:organizationId/automations](/reference/automations/automations-create) to save a draft, then call `POST .../automations/:automationId/publish` to go live:
 
 ```bash
 curl -X POST https://mail.example.com/api/organizations/org_.../automations \

@@ -321,8 +321,16 @@ import { CONTACT_EMAIL, GITHUB_REPO_URL, PRICING } from "../src/facts.ts";
                 Self-hosted zero-cookie ALTCHA, hCaptcha, or Turnstile on public
                 signup forms, per-contact default-off tracking (Quebec/CNIL),
                 CASL implied-consent expiry, immutable SHA-256{" "}
-                <code>consent_artifacts</code>, GDPR keyed-hash suppressions
-                (ADR 0049), 365-day default security/consent logs (DPDPA), and{" "}
+                <code>consent_artifacts</code>, GDPR keyed-hash suppressions (
+                <a
+                  class="inline-link"
+                  href="https://github.com/mailquilt/mailquilt/blob/main/docs/adr/0049-keyed-hash-suppressions.md"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  ADR 0049
+                </a>
+                ), 365-day default security/consent logs (DPDPA), and{" "}
                 {PRICING.rawEventRetentionMonths}-month raw event retention on
                 Cloud.
               </td>

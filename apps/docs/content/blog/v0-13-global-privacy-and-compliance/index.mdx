@@ -31,8 +31,16 @@ Migration `20270101113714_casl_consent_expiry` adds `legal_basis` (`express`, `i
 
 ```sql
 -- Database-enforced CASL consent-basis and expiry invariants
-CHECK (legal_basis IN ('express', 'implied_purchase', 'implied_inquiry', 'legitimate_interest'))
-CHECK (consent_expires_at IS NULL OR legal_basis IN ('implied_purchase', 'implied_inquiry'))
+CHECK (legal_basis IN (
+  'express',
+  'implied_purchase',
+  'implied_inquiry',
+  'legitimate_interest'
+))
+CHECK (
+  consent_expires_at IS NULL
+  OR legal_basis IN ('implied_purchase', 'implied_inquiry')
+)
 ```
 
 - **Monotonic imports & automatic exclusion:** CSV imports default `implied_purchase` to +24 months and `implied_inquiry` to +6 months without downgrading an existing `express` subscription. Expired implied subscriptions drop out of Campaign recipient counts, snapshots, batch claims, Automations, and Growth Analytics automatically while Transactional Messages stay unaffected.

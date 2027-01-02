@@ -23,11 +23,11 @@ Settings resolve in strict order:
 
 Commands:
 
-- `mailquilt config show --json` — print resolved settings with API keys always redacted.
-- `mailquilt config set --url <url> --org <org_...> --api-key "$MAILQUILT_API_KEY"` — save credentials locally.
-- `mailquilt config unset <url|api-key|org>` — remove a stored setting.
-- `mailquilt status --json` — check `/health` and optional API key access.
-- `mailquilt whoami --json` — verify API key + Organization access and report Template/List counts.
+- `mailquilt config show --json`: print resolved settings with API keys always redacted.
+- `mailquilt config set --url <url> --org <org_...> --api-key "$MAILQUILT_API_KEY"`: save credentials locally.
+- `mailquilt config unset <url|api-key|org>`: remove a stored setting.
+- `mailquilt status --json`: check `/health` and optional API key access.
+- `mailquilt whoami --json`: verify API key + Organization access and report Template/List counts.
 
 ## GitOps Template Sync (All 4 Formats)
 
@@ -35,10 +35,10 @@ Mailquilt Templates support four authoring formats: **`visual`**, **`mjml`**, **
 
 Required scopes: `templates:read` (or `campaigns:read`) for list/pull; `templates:write` (or `campaigns:write`) for push/publish.
 
-- `mailquilt templates list --json` — list Templates with format (`visual`, `mjml`, `html`, `markdown`), revision, and published version state.
-- `mailquilt templates pull --dir ./mailquilt/templates --json` — pull Templates into Git-diffable folders plus `mailquilt-templates.lock.json` (pass `--id tpl_...` to refresh one Template).
-- `mailquilt templates push --dir ./mailquilt/templates --dry-run --json` — preview creates, updates, and publishes without mutating remote state.
-- `mailquilt templates push --dir ./mailquilt/templates --publish --note "Release copy" --json` — push edits with optimistic `expectedRevision` locking and optionally freeze a new immutable published version.
+- `mailquilt templates list --json`: list Templates with format (`visual`, `mjml`, `html`, `markdown`), revision, and published version state.
+- `mailquilt templates pull --dir ./mailquilt/templates --json`: pull Templates into Git-diffable folders plus `mailquilt-templates.lock.json` (pass `--id tpl_...` to refresh one Template).
+- `mailquilt templates push --dir ./mailquilt/templates --dry-run --json`: preview creates, updates, and publishes without mutating remote state.
+- `mailquilt templates push --dir ./mailquilt/templates --publish --note "Release copy" --json`: push edits with optimistic `expectedRevision` locking and optionally freeze a new immutable published version.
 
 ### Safety Rules for `templates push`
 
