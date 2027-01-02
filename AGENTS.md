@@ -43,7 +43,6 @@ Before designing or changing any screen, read `docs/agents/design.md`, `docs/age
 
 1. **Mailquilt docs** (`docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md`) — always win. Never revert a settled visual or UX decision recorded in `docs/agents/design-decisions.md` without checking why it exists and getting maintainer approval.
 2. **`kumo-design` skill** — component system rules, minus Mailquilt's documented exceptions (16px touch inputs, lightweight `<pre>` over Shiki, `QuiltStatusBlock`/`SquareChip` instead of Kumo `Badge`).
-3. **General craft skills** (`frontend-design`, `emil-design-eng`) — fill gaps only; never override Mailquilt's two-tone Space Grotesk titles, quilt grammar, or established layouts.
 
 Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
@@ -53,7 +52,7 @@ Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
 ### Editorial, copy, docs, and SEO
 
-Before writing or changing **any** public writing (`apps/docs/pages/`, `/blog/*`, `/compare/*`, `/tools/*`, `/changelog`, `/docs/*`, `README.md`, or SEO/AI-discovery files `schema.ts`, `blume.config.ts`, `public/*.md`) or user-facing dashboard microcopy (empty states, error messages, destructive dialogs, onboarding/lifecycle emails), read `docs/agents/editorial.md` (plus `.agents/product-marketing.md`, `.agents/voc-ledger.md`, and `GLOSSARY.md` for public copy). Follow the surface playbook and skill order in `docs/agents/editorial.md`, require a 5-line Single-Page Job Map (and a first-party Raw Evidence Packet before any blog post), verify every new or edited competitor claim against live external vendor docs, keep hero `<p class="lede">` (`<= 35` words) and narrow receipt/card lines tight (spread the 100-word Entity Summary across kicker + H1 + lede + opening section, never crammed into one paragraph), keep facts synchronized across `facts.ts`, `schema.ts`, `llms.txt`, `public/*.md`, and comparison/docs pages, and verify with `bun run --filter docs test && bun run --filter docs check-types && bun run --filter docs build && bun run --filter docs doctor`.
+Before writing or changing **any** public writing (`apps/docs/pages/`, `/blog/*`, `/compare/*`, `/tools/*`, `/changelog`, `/docs/*`, `README.md`, or SEO/AI-discovery files `schema.ts`, `blume.config.ts`, `public/*.md`) or user-facing dashboard microcopy (empty states, error messages, destructive dialogs, onboarding/lifecycle emails), read `docs/agents/editorial.md` (plus `.agents/product-marketing.md`, `.agents/voc-ledger.md`, and `GLOSSARY.md` for public copy). Follow the surface playbook and editing passes in `docs/agents/editorial.md`, require a 5-line Single-Page Job Map (and a first-party Raw Evidence Packet before any blog post), verify every new or edited competitor claim against live external vendor docs, keep hero `<p class="lede">` (`<= 35` words) and narrow receipt/card lines tight (spread the 100-word Entity Summary across kicker + H1 + lede + opening section, never crammed into one paragraph), keep facts synchronized across `facts.ts`, `schema.ts`, `llms.txt`, `public/*.md`, and comparison/docs pages, and verify with `bun run --filter docs test && bun run --filter docs check-types && bun run --filter docs build && bun run --filter docs doctor`.
 
 ### Running commands
 

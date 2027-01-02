@@ -9,21 +9,20 @@ Product facts, positioning, voice samples, pricing numbers, and audience context
 When guidelines disagree, resolve conflicts in this order:
 
 1. **Mailquilt docs** (`docs/agents/editorial.md`, `.agents/product-marketing.md`, `docs/agents/design-decisions.md`, `docs/product.md`, `GLOSSARY.md`, `apps/docs/src/facts.ts`) always win.
-2. **Domain skills** (`content-strategy`, `copywriting`, `copy-editing`, `cro`, `seo-audit`, `ai-seo`, `docs-seo`, `schema`) set topic selection, page structure, conversion logic, editing passes, metadata, and extractability.
-3. **Final scrub** (`unslop` and `.agents/skills/copywriting/references/ai-tells.md`) removes machine-written patterns before shipping.
+2. **Pass 1 & Pass 2 editorial checks** (below) scrub AI-written patterns, verify factual provenance, and enforce container fit before shipping.
 
-## Skill chain by content type
+## Workflow by content type
 
-Follow the matching chain in order. Do not skip the pre-draft brief, evidence packet, or final editorial passes.
+Follow the matching passes in order. Do not skip the pre-draft brief, evidence packet, or final editorial passes.
 
-| Content type | Required inputs before drafting | Ordered skill chain | Automated checks |
+| Content type | Required inputs before drafting | Ordered editorial passes | Automated checks |
 | --- | --- | --- | --- |
-| **Marketing, landing & pricing pages** (`apps/docs/pages/*.astro`) | 5-line **Single-Page Job Map**, target buyer, one primary CTA, verified facts from `.agents/product-marketing.md` and `apps/docs/src/facts.ts`. Write copy before styling layout. | `copywriting` -> `cro` + `ai-seo` + `schema` -> `copy-editing` -> `unslop` -> `frontend-design` (preserving Mailquilt's Post Office visual grammar) | `bun run check`, `bun run --filter docs test` (incl. `copy-guardrails.test.ts`), `docs check-types`, `docs build`, `docs doctor` |
-| **Blog posts & technical research** (`/blog/*`) | Mandatory **Raw Evidence Packet** + **Single-Page Job Map** (below). Never draft a post from a bare title or keyword alone. | `content-strategy` (topic/archetype selection) -> `copywriting` (Situation B: real voice and facts present) -> `seo-audit` + `ai-seo` -> `copy-editing` -> `unslop` | Same docs checks (`posts.test.ts` + `copy-guardrails.test.ts`) + fresh independent Pass 2 critic |
-| **Comparison & migration pages** (`/compare/*`, `/docs/migrating/*`) | Live-verified facts from external vendor docs, per-tool `checkedDate`, dated pricing for the other product, plus exact Mailquilt shipped vs. planned status. | `copywriting` -> `ai-seo` + `docs-seo` -> `copy-editing` -> `unslop` | `compare/data.test.ts` + `copy-guardrails.test.ts` + `geo-docs-parity.test.ts` + full docs checks |
-| **Technical docs & API guides** (`/docs/*`, `README.md`) | Verified routes, scopes, error tags, and env vars from `@repo/contract`, `@repo/domain`, and `packages/runtime-node`, structured by Diátaxis (Tutorial, How-to, Reference, Explanation). | `docs-seo` -> `unslop` | `docs-parity.test.ts` + `copy-guardrails.test.ts` + `openapi.test.ts` + full docs checks |
-| **Free interactive utilities** (`/tools/*`, `/templates`) | Real domain logic (`@repo/domain`, `@mailquilt/templates`, or DNS checks), zero email wall, transparent formulas, rate limits on server endpoints. | `copywriting` + `docs/agents/design.md` -> `unslop` | Full docs checks + responsive light/dark visual check |
-| **Dashboard UI microcopy & lifecycle emails** (`apps/dashboard`, `packages/core`) | Screen job, exact system state (empty, loading, error, destructive), `GLOSSARY.md` nouns, and Tone Red Zone check (below). | `docs/agents/design.md` + Surface 5 rules below -> `copy-editing` | `bun run verify:pr` + design review |
+| **Marketing, landing & pricing pages** (`apps/docs/pages/*.astro`) | 5-line **Single-Page Job Map**, target buyer, one primary CTA, verified facts from `.agents/product-marketing.md` and `apps/docs/src/facts.ts`. Write copy before styling layout. | Surfaces 1–3 playbook -> `schema.ts` & metadata parity -> Pass 1 anti-slop -> Pass 2 6-pass edit (preserving Mailquilt's Post Office visual grammar) | `bun run check`, `bun run --filter docs test` (incl. `copy-guardrails.test.ts`), `docs check-types`, `docs build`, `docs doctor` |
+| **Blog posts & technical research** (`/blog/*`) | Mandatory **Raw Evidence Packet** + **Single-Page Job Map** (below). Never draft a post from a bare title or keyword alone. | Blog Archetype Matrix -> Structural craft -> Pass 1 anti-slop -> Pass 2 6-pass edit | Same docs checks (`posts.test.ts` + `copy-guardrails.test.ts`) + fresh independent Pass 2 critic |
+| **Comparison & migration pages** (`/compare/*`, `/docs/migrating/*`) | Live-verified facts from external vendor docs, per-tool `checkedDate`, dated pricing for the other product, plus exact Mailquilt shipped vs. planned status. | Surface 4 playbook -> Rival Engineer live verification -> Pass 1 anti-slop -> Pass 2 6-pass edit | `compare/data.test.ts` + `copy-guardrails.test.ts` + `geo-docs-parity.test.ts` + full docs checks |
+| **Technical docs & API guides** (`/docs/*`, `README.md`) | Verified routes, scopes, error tags, and env vars from `@repo/contract`, `@repo/domain`, and `packages/runtime-node`, structured by Diátaxis (Tutorial, How-to, Reference, Explanation). | Surface 5 docs rules -> Pass 1 anti-slop -> link/canonical check | `docs-parity.test.ts` + `copy-guardrails.test.ts` + `openapi.test.ts` + full docs checks |
+| **Free interactive utilities** (`/tools/*`, `/templates`) | Real domain logic (`@repo/domain`, `@mailquilt/templates`, or DNS checks), zero email wall, transparent formulas, rate limits on server endpoints. | Surface 1–2 copy + `docs/agents/design.md` -> Pass 1 anti-slop | Full docs checks + responsive light/dark visual check |
+| **Dashboard UI microcopy & lifecycle emails** (`apps/dashboard`, `packages/core`) | Screen job, exact system state (empty, loading, error, destructive), `GLOSSARY.md` nouns, and Tone Red Zone check (below). | `docs/agents/design.md` + Surface 5 rules -> Pass 1 anti-slop | `bun run verify:pr` + design review |
 
 ## Pre-draft brief: Job Map, Awareness Matrix & Evidence Packet
 

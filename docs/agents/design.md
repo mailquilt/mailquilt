@@ -10,7 +10,6 @@ When design skills or defaults disagree, resolve conflicts in this order:
 
 1. **Mailquilt docs** (`docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md`) — always win.
 2. **`kumo-design` skill** — component defaults and styling rules, except Mailquilt's documented overrides (`16px` touch inputs, lightweight `<pre>` over Shiki, `QuiltStatusBlock`/`SquareChip` instead of Kumo `Badge`).
-3. **General craft skills** (`frontend-design`, `emil-design-eng`) — use for layout, copy, and interaction craft, never to override Mailquilt's two-tone Space Grotesk titles, quilt grammar, or settled layouts.
 
 ## The bar
 
@@ -54,7 +53,7 @@ When design skills or defaults disagree, resolve conflicts in this order:
 
    The `dashboard-screens` skill makes all of these. Tests passing is not evidence of design, and neither are screenshots alone: on the redesign (#69) several bugs passed in screenshots and showed only in the working build.
 
-8. **Get a fresh design review.** Give a reviewer agent that hasn't seen your work this page, `docs/agents/design-decisions.md`, the brand docs, the `kumo-design` and `frontend-design` skills, the code and the evidence, but not your conclusions. Explicitly ask the reviewer to inspect **visual symmetry across sibling elements on the same screen and adjacent screens** (e.g., stacked chart headers, tab hairline clearance, header buttons vs. `⋯` menu duplicates, `Save changes` label parity, inline banners vs. `useProblemToast`) — not only the PR's bullet list. Fix each finding or say why it stays. On #6 this found seven defects the author's own review had passed.
+8. **Get a fresh design review.** Give a reviewer agent that hasn't seen your work this page, `docs/agents/design-decisions.md`, the brand docs, the `kumo-design` skill, the code and the evidence, but not your conclusions. Explicitly ask the reviewer to inspect **visual symmetry across sibling elements on the same screen and adjacent screens** (e.g., stacked chart headers, tab hairline clearance, header buttons vs. `⋯` menu duplicates, `Save changes` label parity, inline banners vs. `useProblemToast`) — not only the PR's bullet list. Fix each finding or say why it stays. On #6 this found seven defects the author's own review had passed.
 9. **Sync the active spec and report what was checked — and what was NOT verified — in the pull request:** update `docs/agents/design-decisions.md` **in place** (editing or replacing superseded rules rather than appending conflicting history) so the active spec stays concise, list each checklist item with what showed it, what the design review found, what changed, and an explicit **"Not Verified / Blind Spots"** list (any unseeded state, browser not run, or fix not re-photographed). Images go in only when a human reviewer needs to see a visual change, such as a before and after; attach them by hand. The value is in making and inspecting them, not in attaching them.
 
 ## Mailquilt anti-slop rubric
