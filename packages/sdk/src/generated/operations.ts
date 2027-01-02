@@ -1591,6 +1591,62 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     responseKind: "json",
     tag: "segments",
   },
+  "sunsetPolicies.createWinBackAutomation": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "createWinBackAutomation",
+    operationId: "sunsetPolicies.createWinBackAutomation",
+    path: "/api/organizations/{organizationId}/sunset-policy/win-back-automation",
+    pathParamNames: ["organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "json",
+    tag: "sunsetPolicies",
+  },
+  "sunsetPolicies.get": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "GET",
+    methodName: "get",
+    operationId: "sunsetPolicies.get",
+    path: "/api/organizations/{organizationId}/sunset-policy",
+    pathParamNames: ["organizationId"],
+    queryParamNames: [],
+    requestContentTypes: [],
+    requestKind: "none",
+    responseKind: "json",
+    tag: "sunsetPolicies",
+  },
+  "sunsetPolicies.preview": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "POST",
+    methodName: "preview",
+    operationId: "sunsetPolicies.preview",
+    path: "/api/organizations/{organizationId}/sunset-policy/preview",
+    pathParamNames: ["organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "sunsetPolicies",
+  },
+  "sunsetPolicies.update": {
+    hasOrganizationIdPathParam: true,
+    headerParamNames: [],
+    method: "PUT",
+    methodName: "update",
+    operationId: "sunsetPolicies.update",
+    path: "/api/organizations/{organizationId}/sunset-policy",
+    pathParamNames: ["organizationId"],
+    queryParamNames: [],
+    requestContentTypes: ["application/json"],
+    requestKind: "json",
+    responseKind: "json",
+    tag: "sunsetPolicies",
+  },
   "suppressions.add": {
     hasOrganizationIdPathParam: true,
     headerParamNames: [],
@@ -2193,6 +2249,12 @@ export const TAG_OPERATIONS = {
     remove: "segments.remove",
     update: "segments.update",
   },
+  sunsetPolicies: {
+    createWinBackAutomation: "sunsetPolicies.createWinBackAutomation",
+    get: "sunsetPolicies.get",
+    preview: "sunsetPolicies.preview",
+    update: "sunsetPolicies.update",
+  },
   suppressions: {
     add: "suppressions.add",
     export: "suppressions.export",
@@ -2242,7 +2304,7 @@ export type OperationMethod<TId extends MailquiltOperationId, TOptions> =
     ? (params: MailquiltOperations[TId]["params"], options?: TOptions) => Promise<MailquiltOperations[TId]["response"]>
     : (params?: MailquiltOperations[TId]["params"], options?: TOptions) => Promise<MailquiltOperations[TId]["response"]>;
 
-/** Typed resource namespaces covering all 16 bearer-authenticated OpenAPI tag groups. @public */
+/** Typed resource namespaces covering all 17 bearer-authenticated OpenAPI tag groups. @public */
 export interface MailquiltResources<TOptions> {
   readonly analytics: {
     /** Get audience growth and engagement analytics */
@@ -2491,6 +2553,16 @@ export interface MailquiltResources<TOptions> {
     readonly remove: OperationMethod<"segments.remove", TOptions>;
     /** Update a Segment */
     readonly update: OperationMethod<"segments.update", TOptions>;
+  };
+  readonly sunsetPolicies: {
+    /** Create starter sunset win-back Automation */
+    readonly createWinBackAutomation: OperationMethod<"sunsetPolicies.createWinBackAutomation", TOptions>;
+    /** Get Sunset Policy and recent runs */
+    readonly get: OperationMethod<"sunsetPolicies.get", TOptions>;
+    /** Preview Sunset Policy impact */
+    readonly preview: OperationMethod<"sunsetPolicies.preview", TOptions>;
+    /** Update Sunset Policy */
+    readonly update: OperationMethod<"sunsetPolicies.update", TOptions>;
   };
   readonly suppressions: {
     /** Add manual Suppressions */

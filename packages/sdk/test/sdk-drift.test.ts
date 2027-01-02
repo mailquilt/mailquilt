@@ -54,6 +54,7 @@ const EXPECTED_BEARER_TAGS = [
   "lists",
   "outboundWebhooks",
   "segments",
+  "sunsetPolicies",
   "suppressions",
   "tags",
   "templates",
@@ -154,12 +155,12 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       tagCount: regenerated.tagNames.length,
       tagNames: regenerated.tagNames,
     }).toStrictEqual({
-      descriptorCount: 145,
+      descriptorCount: 149,
       leakedCookieIds: [],
       missingBearerIds: [],
-      operationCount: 145,
-      schemaCount: 314,
-      tagCount: 16,
+      operationCount: 149,
+      schemaCount: 327,
+      tagCount: 17,
       tagNames: [...EXPECTED_BEARER_TAGS],
     });
   });
@@ -227,7 +228,7 @@ describe("@mailquilt/sdk OpenAPI drift, bearerAuth scope, and packaging", () => 
       leakedCookieNamespaces: [],
       mismatchedDescriptors: [],
       missingMethods: [],
-      uniqueMethodCount: 145,
+      uniqueMethodCount: 149,
     });
   });
 

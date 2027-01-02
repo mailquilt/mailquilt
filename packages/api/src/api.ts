@@ -68,6 +68,7 @@ import {
   DefaultSignupPageCacheMiddleware,
   SignupRoutes,
 } from "./signup/routes.ts";
+import { SunsetPoliciesHandlers } from "./sunset-policies.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
 import { SystemHandlers } from "./system.ts";
 import { TagsHandlers } from "./tags.ts";
@@ -543,6 +544,7 @@ export const ApiLive = Layer.mergeAll(
           SecurityEventsHandlers,
           SegmentsHandlers,
           SendingDomainsHandlers,
+          SunsetPoliciesHandlers,
           SuppressionsHandlers,
           SystemHandlers,
           TagsHandlers,

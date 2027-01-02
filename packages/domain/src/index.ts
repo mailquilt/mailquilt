@@ -2183,3 +2183,34 @@ export {
 
 /** @public */
 export type { DashboardUiLocale } from "./i18n/dashboard-locales.ts";
+
+export {
+  computeSunsetBlastRadius,
+  CreatedSunsetWinBackAutomation,
+  DEFAULT_SUNSET_INACTIVITY_DAYS,
+  DEFAULT_SUNSET_MIN_EMAILS_DELIVERED,
+  defaultSunsetPolicy,
+  SUNSET_MIN_EMAILS_DELIVERED_MAX,
+  SUNSET_MIN_EMAILS_DELIVERED_MIN,
+  SUNSET_WARNING_EVENT_NAME,
+  SunsetDryRunPreview,
+  SunsetExcludedListIds,
+  SunsetPolicy,
+  SunsetPolicyConfigInput,
+  SunsetPolicyRun,
+  SunsetPolicyState,
+  UpdateSunsetPolicyInput,
+} from "./sunset/sunset-policy.ts";
+
+export type {
+  EngagementBasis,
+  SunsetAction,
+  SunsetPolicyConfigInputValue,
+  SunsetPolicyRunStatus,
+  UpdateSunsetPolicyInputValue,
+} from "./sunset/sunset-policy.ts";
+
+export {
+  SunsetBlastRadiusConfirmationRequired,
+  SunsetTagRequired,
+} from "./sunset/sunset-errors.ts";

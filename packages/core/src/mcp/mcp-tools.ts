@@ -64,6 +64,7 @@ import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
 import { listProviderConnections } from "../providers/provider-connections.ts";
 import { listSendingDomains } from "../sending-domains/sending-domains.ts";
+import { SunsetPolicies } from "../sunset/sunset-policies.ts";
 import {
   createTemplate,
   getTemplate,
@@ -1310,6 +1311,8 @@ const runDiscoverCapabilities = (caller: AuthenticatedMcpCaller) =>
 
 const runInspectWorkspaceHealth = Effect.gen(
   function* inspectWorkspaceHealth() {
+    const sunsetPoliciesOpt = yield* Effect.serviceOption(SunsetPolicies);
+
     const [
       domains,
       providers,
@@ -1317,6 +1320,7 @@ const runInspectWorkspaceHealth = Effect.gen(
       scannedCampaigns,
       failedTransactional,
       suppressions,
+      sunsetState,
     ] = yield* Effect.all([
       listSendingDomains,
       listProviderConnections,
@@ -1324,7 +1328,12 @@ const runInspectWorkspaceHealth = Effect.gen(
       collectActiveAndPausedCampaigns,
       listTransactionalMessages({ status: "failed" }),
       listSuppressions({}),
+      Option.isSome(sunsetPoliciesOpt)
+        ? sunsetPoliciesOpt.value.getState()
+        : Effect.succeed(null),
     ]);
+
+    const latestSunsetRun = sunsetState?.recentRuns[0] ?? null;
 
     return toJsonObject({
       campaigns: {
@@ -1366,6 +1375,38 @@ const runInspectWorkspaceHealth = Effect.gen(
         spfStatus: d.check?.spf.status ?? "unchecked",
         status: d.check?.status ?? "unchecked",
       })),
+      sunsetPolicy:
+        sunsetState === null
+          ? null
+          : {
+              action: sunsetState.policy.action,
+              enabled: sunsetState.policy.enabled,
+              engagementBasis: sunsetState.policy.engagementBasis,
+              inactivityDays: sunsetState.policy.inactivityDays,
+              lastRunAt:
+                sunsetState.policy.lastRunAt === null
+                  ? null
+                  : DateTime.formatIso(sunsetState.policy.lastRunAt),
+              latestRun:
+                latestSunsetRun === null
+                  ? null
+                  : {
+                      errorDetail: latestSunsetRun.errorDetail,
+                      evaluatedCount: latestSunsetRun.evaluatedCount,
+                      finishedAt:
+                        latestSunsetRun.finishedAt === null
+                          ? null
+                          : DateTime.formatIso(latestSunsetRun.finishedAt),
+                      id: latestSunsetRun.id,
+                      skippedSnoozedCount: latestSunsetRun.skippedSnoozedCount,
+                      startedAt: DateTime.formatIso(latestSunsetRun.startedAt),
+                      status: latestSunsetRun.status,
+                      sunsettedCount: latestSunsetRun.sunsettedCount,
+                      warnedCount: latestSunsetRun.warnedCount,
+                    },
+              minEmailsDelivered: sunsetState.policy.minEmailsDelivered,
+              warningDaysBefore: sunsetState.policy.warningDaysBefore,
+            },
       suppressions: {
         recentSample: suppressions.suppressions.slice(0, 10).map((s) => ({
           email: s.email,

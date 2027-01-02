@@ -28,6 +28,7 @@ import { ProviderConnectionsApi } from "./provider-connections.ts";
 import { SecurityEventsApi } from "./security-events.ts";
 import { SegmentsApi } from "./segments.ts";
 import { SendingDomainsApi } from "./sending-domains.ts";
+import { SunsetPoliciesApi } from "./sunset-policies.ts";
 import { SuppressionsApi } from "./suppressions.ts";
 import { SystemApi } from "./system.ts";
 import { TagsApi } from "./tags.ts";
@@ -59,6 +60,7 @@ type ApiGroupUnderPrefix =
   | typeof OperationsApi
   | typeof SecurityEventsApi
   | typeof SendingDomainsApi
+  | typeof SunsetPoliciesApi
   | typeof CampaignsApi
   | typeof AutomationsApi
   | typeof TransactionalApi
@@ -102,6 +104,7 @@ export const MailquiltApi: HttpApi.HttpApi<"mailquilt", MailquiltApiGroups> =
     .add(OperationsApi)
     .add(SecurityEventsApi)
     .add(SendingDomainsApi)
+    .add(SunsetPoliciesApi)
     .add(CampaignsApi)
     .add(AutomationsApi)
     .add(TransactionalApi)

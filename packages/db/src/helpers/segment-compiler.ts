@@ -72,6 +72,8 @@ const ENGAGEMENT_COUNT_COLUMNS = {
 
 const ENGAGEMENT_TIMESTAMP_COLUMNS = {
   last_clicked_at: sql.raw("last_clicked_at"),
+  last_human_clicked_at: sql.raw("last_human_clicked_at"),
+  last_human_opened_at: sql.raw("last_human_opened_at"),
   last_opened_at: sql.raw("last_opened_at"),
   last_sent_at: sql.raw("last_sent_at"),
 } as const;
@@ -469,7 +471,12 @@ const compileEngagementTimestampCondition = (
     SegmentPredicate,
     {
       readonly kind: "engagement";
-      readonly metric: "last_clicked_at" | "last_opened_at" | "last_sent_at";
+      readonly metric:
+        | "last_clicked_at"
+        | "last_human_clicked_at"
+        | "last_human_opened_at"
+        | "last_opened_at"
+        | "last_sent_at";
     }
   >,
   column: SQL

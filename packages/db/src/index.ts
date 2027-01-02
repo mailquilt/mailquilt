@@ -45,6 +45,7 @@ import { SegmentsLive } from "./repositories/segments.ts";
 import { SendingDomainsLive } from "./repositories/sending-domains.ts";
 import { SignupFormsLive } from "./repositories/signup-forms.ts";
 import { SmtpBounceMailboxesLive } from "./repositories/smtp-bounce-mailboxes.ts";
+import { SunsetPoliciesLive } from "./repositories/sunset-policies.ts";
 import { SuppressionsLive } from "./repositories/suppressions.ts";
 import { TagsLive } from "./repositories/tags.ts";
 import { TelemetrySnapshotLive } from "./repositories/telemetry.ts";
@@ -127,6 +128,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   SendingDomainsLive,
   SignupFormsLive,
   SmtpBounceMailboxesLive,
+  SunsetPoliciesLive,
   SuppressionsLive,
   TagsLive,
   TemplatesLive,

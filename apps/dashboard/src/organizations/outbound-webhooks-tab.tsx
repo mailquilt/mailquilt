@@ -105,6 +105,7 @@ const EVENT_GROUPS: readonly {
       { event: "contact.created", label: "Contact created" },
       { event: "contact.unsubscribed", label: "Contact unsubscribed" },
       { event: "contact.opted_out", label: "Contact opted out" },
+      { event: "contact.sunsetted", label: "Contact sunsetted" },
     ],
     title: "Contacts",
   },

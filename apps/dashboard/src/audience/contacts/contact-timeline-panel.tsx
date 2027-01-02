@@ -59,6 +59,7 @@ const CONSENT_SOURCE_LABELS: Record<ConsentEventSource, string> = {
   preferences: "Preferences page",
   "reconfirm-link": "Re-confirmation link",
   "signup-form": "Signup form",
+  sunset: "Automated sunset",
   system: "Automatic expiry",
   "unsubscribe-link": "Unsubscribe link",
 };
@@ -126,7 +127,9 @@ export const timelineItemTone = (item: ContactTimelineItem) => {
   if (item.kind === "consent_event") {
     return item.action === "unsubscribed" ||
       item.action === "opted_out" ||
-      item.action === "consent_expired"
+      item.action === "consent_expired" ||
+      item.action === "sunset_warned" ||
+      item.action === "sunset_tagged"
       ? ("warn" as const)
       : ("ok" as const);
   }
