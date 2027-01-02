@@ -1,14 +1,13 @@
 # Web, mobile, and desktop UI
 
-- **States:** are loading, empty, partial, error, read-only, and success each handled where the user can see them?
-- **Stale data:** can a slow older response overwrite a newer one? Can duplicated state, navigation, or remounting show the wrong truth?
-- **Premature success:** does the UI close, redirect, or clear input before the operation has succeeded? Is the user's input kept on failure?
-- **Repeat actions:** can a double tap or double submit run the action twice?
-- **Lifecycle leaks:** are listeners, subscriptions, timers, and observers removed? Does a closure hold a screen or controller alive, such as a strong self capture in a repeating timer?
-- **Threading:** is UI touched only from the UI thread, and is slow work kept off it?
-- **Rendering cost:** is expensive work repeated on every render or frame? Does a lookup inside a list turn linear into quadratic at the real list size?
-- **Identity:** do list keys come from stable identity, so items don't lose state on reorder?
-- **Trust:** can user or server content inject markup or script? Are permission checks enforced on the server rather than only hidden in the UI? Are secrets shipped in the client?
-- **Platform:** what happens across rotation, backgrounding, process death, offline use, permission denial, and older supported OS versions?
-- **Accessibility:** can each main workflow be used by keyboard and screen reader? Report this only when it blocks the workflow.
-- **Sibling screens:** does one screen handle a state, permission or failure that a similar screen misses?
+Use `Find` to trigger investigation and `Clear` to avoid false alarms.
+
+- **Stale async responses & race conditions:** *Find:* search, filter, tab switch, or form fetch writing response into state without `AbortController`, request sequence token, or query-cache cancellation (older slow response overwrites newer state). *Clear:* cancelled in effect cleanup or guarded by latest-request ID / TanStack Query / SWR key.
+- **Premature success & lost user input:** *Find:* dialog closes, route redirects, or form clears before the server mutation confirms success, or error path wipes user-typed input. *Clear:* closes/clears only in confirmed success handler (or rolls back optimistic update visibly).
+- **Double submit & missing states:** *Find:* submit/pay/delete button not disabled/in-flight guarded against double-tap; missing user-visible loading, empty, or error states on async flows. *Clear:* idempotent/in-flight lock plus explicit error/empty rendering.
+- **Lifecycle & memory leaks:** *Find:* `addEventListener`, WebSocket, `setInterval`, `MutationObserver`, or mobile strong-`self` closure registered without teardown on unmount/backgrounding. *Clear:* paired cleanup in unmount/disposer or weak reference.
+- **XSS, open redirects & client-side-only auth:** *Find:* untrusted content in `dangerouslySetInnerHTML`/`v-html`/`innerHTML`, unvalidated `javascript:` URLs in `href`/`window.location`, secrets bundled in client env (`NEXT_PUBLIC_`/`VITE_`), or admin actions hidden only in UI without server authz. *Clear:* strict sanitizer (DOMPurify/allowlisted URL scheme) and verified server-side authorization.
+- **Rendering & list identity cliffs:** *Find:* unstable array-index React/Vue `key` on reorderable/editable lists (state/input jumps to wrong row); O(N²) lookup (`array.find` inside `.map`) or expensive computation/clone on every render/scroll/frame. *Clear:* stable unique ID key, pre-indexed `Map`/memoization, or small static list (<50 items).
+- **UI-thread blocking & platform lifecycle:** *Find:* heavy JSON/crypto/layout work on main UI thread; mobile/desktop state lost or crashing across rotation, process death, offline transitions, or denied OS permissions. *Clear:* offloaded to worker/background thread and persisted/guarded cleanly.
+- **Workflow-blocking accessibility:** *Find:* clickable `<div>`/`<span>` without keyboard activation or focus management breaking core keyboard/screen-reader flows; modal trap losing focus on close. *Clear:* native `<button>`/`<a>`/`<dialog>` or tested ARIA keyboard pattern (do not report minor visual taste).
+- **Sibling screen parity:** *Find:* a new view/modal omitting confirmation, optimistic rollback, validation, or error banner present on neighboring screens in the same app. *Clear:* intentional UX divergence documented in spec/design.

@@ -5,11 +5,13 @@ resolved), without running or building anything. Other languages get a GAP line 
 """
 
 import json
+import math
 import posixpath
 import re
 from collections import Counter, defaultdict, deque
 
-from shared import read_text, slice_order
+from _polyglot_core import build_polyglot_edges
+from shared import git, read_text, slice_order
 
 JS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte", ".astro")
 JS_SOURCE_FOR = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
@@ -34,10 +36,12 @@ JS_TOKEN = re.compile(
 )
 PY_COMMENT = re.compile(r"(?m)#[^\n]*")
 
+POLYGLOT_CODE = frozenset({
+    ".rs", ".java", ".kt", ".kts", ".rb", ".php", ".cs", ".c", ".h", ".cc", ".cpp", ".hpp", ".hh", ".hxx",
+})
 OTHER_CODE = {
-    ".rs": "Rust", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin", ".scala": "Scala", ".rb": "Ruby",
-    ".php": "PHP", ".cs": "C#", ".fs": "F#", ".swift": "Swift", ".m": "Objective-C", ".c": "C", ".h": "C",
-    ".cc": "C++", ".cpp": "C++", ".hpp": "C++", ".ex": "Elixir", ".exs": "Elixir", ".erl": "Erlang",
+    ".scala": "Scala", ".fs": "F#", ".swift": "Swift", ".m": "Objective-C",
+    ".ex": "Elixir", ".exs": "Elixir", ".erl": "Erlang",
     ".dart": "Dart", ".lua": "Lua", ".zig": "Zig", ".clj": "Clojure", ".hs": "Haskell",
 }
 
@@ -87,10 +91,17 @@ def import_graph(root, paths, listed):
             runtime[path] = python_runtime_imports(path, text, files, modules)
         elif extension == ".go":
             edges[path] = go_imports(path, strip_js_comments_preserve_lines(read_text(root / path)), files, go_modules, go_packages)
+        elif extension in POLYGLOT_CODE:
+            edges.setdefault(path, set())
         elif extension in OTHER_CODE:
             unread[OTHER_CODE[extension]] += 1
+    poly_paths = [p for p in paths if posixpath.splitext(p)[1] in POLYGLOT_CODE]
+    if poly_paths:
+        poly_edges, _ = build_polyglot_edges(root, paths, safe_read=lambda rel: read_text(root / rel))
+        for src, tgts in poly_edges.items():
+            edges.setdefault(src, set()).update(t for t in tgts if t in files)
     gaps = [
-        f"GAP links for {count} {language} files: scope reads imports only in JS, TS, Python and Go, so links.tsv lists none for them"
+        f"GAP links for {count} {language} files: scope reads imports in JS, TS, Python, Go, Rust, Java/Kotlin, C#, Ruby, C/C++ and PHP, so links.tsv lists none for them"
         for language, count in sorted(unread.items())
     ]
     return edges, runtime_cycles(runtime), gaps
@@ -216,7 +227,24 @@ def resolve_package(spec, packages, files):
     exports = data.get("exports")
     wanted = []
     if isinstance(exports, dict) and any(k.startswith(".") for k in exports):
-        wanted.append(export_target(exports.get(f"./{sub}" if sub else ".")))
+        key = f"./{sub}" if sub else "."
+        if key in exports:
+            wanted.append(export_target(exports.get(key)))
+        elif sub:
+            # Support Node exports wildcard subpaths like `"./*": "./dist/*.js"` (longest prefix wins)
+            wildcards = []
+            for ek, ev in exports.items():
+                if "*" in ek and ek.startswith("./"):
+                    pre, suf = ek[2:].split("*", 1)
+                    if len(sub) >= len(pre) + len(suf) and sub.startswith(pre) and sub.endswith(suf):
+                        wildcards.append((len(pre), len(suf), pre, suf, ev))
+            if wildcards:
+                wildcards.sort(key=lambda w: (-w[0], -w[1]))
+                _, _, pre, suf, ev = wildcards[0]
+                mid = sub[len(pre): len(sub) - len(suf) if suf else len(sub)]
+                tgt = export_target(ev)
+                if isinstance(tgt, str):
+                    wanted.append(tgt.replace("*", mid))
     elif exports is not None and not sub:
         wanted.append(export_target(exports))
     wanted += [sub] if sub else [data.get(k) for k in ("source", "module", "main", "types")]
@@ -442,3 +470,198 @@ def write_cycles(out, commit, slices, cycles):
 def slice_names(slices):
     """Each file's slice name: S1 for the first slice, and so on."""
     return {p: f"S{n}" for n, members in enumerate(slices, 1) for p, _ in members}
+
+
+def _pkg_of(path):
+    parts = path.split("/")
+    if len(parts) >= 3 and parts[0] in ("packages", "apps", "services", "libs", "crates"):
+        return f"{parts[0]}/{parts[1]}"
+    return parts[0] if len(parts) >= 2 else "."
+
+
+def _ccd_balanced_tree(k):
+    if k <= 1:
+        return k
+    left = (k - 1) // 2
+    right = k - 1 - left
+    return k + _ccd_balanced_tree(left) + _ccd_balanced_tree(right)
+
+
+def _bitset_nccd(adj):
+    """Isolated-file-excluded Lakos NCCD and Propagation Cost using Python int bitsets on the condensation DAG."""
+    active = sorted({u for u, tgts in adj.items() if tgts} | {v for tgts in adj.values() for v in tgts})
+    n = len(active)
+    if n <= 1:
+        return n, 0.0, 0.0
+    sub = {u: sorted(v for v in adj.get(u, ()) if v in active) for u in active}
+    sccs = import_groups(sub)
+    node_to_cid = {}
+    comp_sizes = []
+    for cid, grp in enumerate(sccs):
+        comp_sizes.append(len(grp))
+        for u in grp:
+            node_to_cid[u] = cid
+    for u in active:
+        if u not in node_to_cid:
+            node_to_cid[u] = len(comp_sizes)
+            comp_sizes.append(1)
+    m = len(comp_sizes)
+    dag = [set() for _ in range(m)]
+    indeg = [0] * m
+    for u, tgts in sub.items():
+        cu = node_to_cid[u]
+        for v in tgts:
+            cv = node_to_cid[v]
+            if cu != cv and cv not in dag[cu]:
+                dag[cu].add(cv)
+                indeg[cv] += 1
+    order = []
+    q = deque(i for i in range(m) if indeg[i] == 0)
+    while q:
+        c = q.popleft()
+        order.append(c)
+        for nxt in dag[c]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                q.append(nxt)
+    reach = [1 << i for i in range(m)]
+    for c in reversed(order):
+        mask = reach[c]
+        for nxt in dag[c]:
+            mask |= reach[nxt]
+        reach[c] = mask
+    ccd = 0
+    for c in range(m):
+        # Sum sizes of all components reachable from c, multiplied by comp_sizes[c]
+        r = reach[c]
+        tot = 0
+        for j in range(m):
+            if (r >> j) & 1:
+                tot += comp_sizes[j]
+        ccd += comp_sizes[c] * tot
+    nccd = round(ccd / max(1, _ccd_balanced_tree(n)), 2)
+    pc = round(100.0 * ccd / (n * n), 1)
+    return n, nccd, pc
+
+
+def _temporal_modularity_violations(root, edges, valid_files=None):
+    """Git temporal modularity violations (180d, >=5 shared commits, >=30% coupling, no static edge; N/A if <30 commits)."""
+    out = git("log", "--since=180.days", "--no-merges", "--format=COMMIT:%an", "--name-only", cwd=root)
+    if not out:
+        return None, Counter()
+    commits = []
+    file_revs = Counter()
+    cur = []
+    for line in out.splitlines():
+        if line.startswith("COMMIT:"):
+            if 2 <= len(cur) <= 30:
+                commits.append(set(cur))
+            cur = []
+        elif line.strip():
+            f = line.strip()
+            if valid_files is not None and f not in valid_files:
+                continue
+            cur.append(f)
+            file_revs[f] += 1
+    if 2 <= len(cur) <= 30:
+        commits.append(set(cur))
+    if len(commits) < 30:
+        return None, file_revs
+    pair_shared = Counter()
+    for fset in commits:
+        ordered = sorted(fset)
+        for i in range(len(ordered)):
+            for j in range(i + 1, len(ordered)):
+                if _pkg_of(ordered[i]) != _pkg_of(ordered[j]):
+                    pair_shared[(ordered[i], ordered[j])] += 1
+    viols = Counter()
+    for (a, b), shared in pair_shared.items():
+        if shared < 5:
+            continue
+        deg = shared / max(1.0, (file_revs[a] + file_revs[b]) / 2.0)
+        if deg >= 0.30 and b not in edges.get(a, ()) and a not in edges.get(b, ()):
+            viols[_pkg_of(a)] += 1
+            viols[_pkg_of(b)] += 1
+    return viols, file_revs
+
+
+def write_arch_metrics(out, commit, root, slices, edges, listed):
+    """Write deterministic arch_metrics.tsv and pkg_metrics.tsv (RC, NCCD, Arcan Hubs, boundary leaks, DoUD, temporal coupling)."""
+    files = [p for members in slices for p, _ in members]
+    loc_by_file = {p: n for members in slices for p, n in members}
+    file_set = set(files)
+    clean_edges = {u: {v for v in edges.get(u, ()) if v in file_set and v != u} for u in files}
+    in_deg = Counter()
+    out_deg = Counter()
+    for u, tgts in clean_edges.items():
+        out_deg[u] = len(tgts)
+        for v in tgts:
+            in_deg[v] += 1
+    # Arcan Hub-like Dependencies (excluding pure index/barrel files)
+    ca_vals = sorted(in_deg.get(f, 0) for f in files)
+    ce_vals = sorted(out_deg.get(f, 0) for f in files)
+    med_ca = ca_vals[len(ca_vals) // 2] if ca_vals else 0
+    med_ce = ce_vals[len(ce_vals) // 2] if ce_vals else 0
+    hubs = {
+        f for f in files
+        if not posixpath.basename(f).startswith("index.")
+        and in_deg[f] > max(med_ca, 3)
+        and out_deg[f] > max(med_ce, 3)
+        and abs(in_deg[f] - out_deg[f]) < 0.25 * (in_deg[f] + out_deg[f])
+    }
+
+    sccs = import_groups({u: sorted(v) for u, v in clean_edges.items()})
+    max_scc = max((len(g) for g in sccs), default=1)
+    rc_file = round(100.0 * math.sqrt(sum(len(g) ** 2 for g in sccs)) / max(1, len(files)), 1)
+    n_active, nccd, pc = _bitset_nccd(clean_edges)
+
+    # Package-level graph & metrics
+    by_pkg = defaultdict(list)
+    for f in files:
+        by_pkg[_pkg_of(f)].append(f)
+    pkg_edges = defaultdict(set)
+    pkg_in = defaultdict(set)
+    pkg_out = defaultdict(set)
+    for u, tgts in clean_edges.items():
+        pu = _pkg_of(u)
+        for v in tgts:
+            pv = _pkg_of(v)
+            if pu != pv:
+                pkg_edges[pu].add(pv)
+                pkg_out[pu].add(pv)
+                pkg_in[pv].add(pu)
+    pkg_sccs = import_groups({p: sorted(pkg_edges.get(p, ())) for p in by_pkg})
+    in_pkg_cycle = {p for grp in pkg_sccs for p in grp}
+    rc_pkg = round(100.0 * math.sqrt(sum(len(g) ** 2 for g in pkg_sccs)) / max(1, len(by_pkg)), 1)
+
+    instability = {}
+    for p in by_pkg:
+        ca, ce = len(pkg_in[p]), len(pkg_out[p])
+        instability[p] = round(ce / (ca + ce), 2) if (ca + ce) else 0.0
+
+    viols, file_revs = _temporal_modularity_violations(root, clean_edges, valid_files=set(files))
+
+    with open(out / "arch_metrics.tsv", "w", encoding="utf-8") as handle:
+        handle.write(f"# commit {commit}\n")
+        handle.write("n_files\tn_active\tmax_file_scc\tfile_rc_pct\tpkg_rc_pct\tnccd_excl_isolated\tpc_excl_isolated_pct\tarcan_hubs\n")
+        handle.write(f"{len(files)}\t{n_active}\t{max_scc}\t{rc_file}\t{rc_pkg}\t{nccd}\t{pc}\t{len(hubs)}\n")
+
+    with open(out / "pkg_metrics.tsv", "w", encoding="utf-8") as handle:
+        handle.write(f"# commit {commit}\n")
+        handle.write("pkg\tfiles\tloc\tpkg_ca\tpkg_ce\tinstability\tdoud_ratio\tin_pkg_cycle\tinternal_max_scc\tarcan_hubs\tmod_violations\tcommits_180d\n")
+        for p in sorted(by_pkg):
+            members = by_pkg[p]
+            mset = set(members)
+            sub_g = {u: sorted(v for v in clean_edges.get(u, ()) if v in mset) for u in members}
+            sub_sccs = import_groups(sub_g)
+            imax = max((len(g) for g in sub_sccs), default=1)
+            out_deps = pkg_out[p]
+            doud = round(sum(1 for d in out_deps if instability[d] > instability[p] + 0.05) / len(out_deps), 2) if out_deps else 0.0
+            mv = str(viols[p]) if viols is not None else "N/A"
+            c180 = sum(file_revs.get(f, 0) for f in members)
+            handle.write(
+                f"{p}\t{len(members)}\t{sum(loc_by_file.get(f, 0) for f in members)}\t{len(pkg_in[p])}\t{len(pkg_out[p])}\t"
+                f"{instability[p]}\t{doud}\t{'yes' if p in in_pkg_cycle else 'no'}\t{imax}\t"
+                f"{sum(1 for f in members if f in hubs)}\t{mv}\t{c180}\n"
+            )
+    return len(hubs), nccd

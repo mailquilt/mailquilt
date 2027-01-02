@@ -1,16 +1,26 @@
-# Databases, migrations, data pipelines, ML
+# Databases, migrations, data pipelines, and ML
 
-- **Migration on real data:** does it work on a table with existing rows, duplicates, and nulls? For example, a new required column with no default fails.
-- **Locks and size:** will it block writes or time out at production size? Check the stated scale.
-- **Deploy order:** can old code run against the new schema, and new code against the old, during rollout and rollback?
-- **One source of truth:** what representation is canonical after this change? Do old fields, readers, or writers stay alive with no current need?
-- **Backfill:** how does existing data reach the new form, and is that repeatable if it fails midway?
-- **Invariants:** does the database enforce what callers rely on, such as uniqueness or foreign keys, when callers can race?
-- **Atomicity:** are related writes in one transaction when they must be? Are affected-row counts and conflicts checked?
-- **Queries:** do the actual filters and sort order have an index at this data size? Is ordering stable enough for pagination?
-- **Joins and grouping:** can a join multiply rows and inflate a sum or count? Do inner joins silently drop rows? Do nulls change a result?
-- **Reruns:** is a pipeline safe to rerun and to backfill? Does it handle late, duplicate, or out-of-order data?
-- **Time and units:** are time zones, day boundaries, currency, and precision handled consistently? Does a float hold money?
-- **Schema drift:** what happens when an upstream column changes or goes missing?
-- **ML leakage:** does test or future data influence training, preprocessing, or feature creation? Fit transforms on the training split only.
-- **ML evaluation:** is the split right for the data, such as by time or by user? Does training and serving preprocessing match? Are seeds, versions, and metrics recorded?
+Use `Find` to trigger investigation and `Clear` to avoid false alarms. Flag broad legacy-table schema redesigns only in full-codebase audits or when a diff directly introduces or worsens them.
+
+## Queries, ORM & indexing
+
+- **Missing FK / composite index & wrong column order:** *Find:* frequent `WHERE`/`JOIN`/`ORDER BY` or foreign-key columns without an index matching the leading equality-then-range prefix. *Clear:* small lookup table (<1k rows) or intentional sequential batch scan.
+- **Non-sargable predicates:** *Find:* functions/casts on indexed columns (`WHERE LOWER(email) = ...`, `YEAR(created_at) = ...`, string-vs-int implicit casts) defeating B-tree indexes. *Clear:* matching expression/functional index exists in schema.
+- **N+1 queries & fat `SELECT *`:** *Find:* ORM lazy-load or DB query inside a loop over query results; `SELECT *` loading large JSONB/TEXT/BLOB columns in list endpoints. *Clear:* eager `JOIN`/preload, batched `IN (...)` / `DataLoader`, or explicit column projection.
+- **Unbounded pagination & unstable ordering:** *Find:* deep `OFFSET` pagination on growing tables, `SELECT` without `LIMIT` on user-facing endpoints, or `LIMIT` without a deterministic `ORDER BY` tie-breaker (`id`). *Clear:* keyset/cursor pagination or capped internal query.
+- **SQL `NULL` traps (`UNIQUE` & `NOT IN`):** *Find:* nullable columns in `UNIQUE` constraints assuming only one `NULL` is allowed (`NULL != NULL` in SQL unless `NULLS NOT DISTINCT`/partial index); `NOT IN (SELECT nullable_col ...)` silently returning 0 rows if any row is `NULL`. *Clear:* `NOT NULL` constraint, `NOT EXISTS`, or `NULLS NOT DISTINCT`.
+- **Joins & aggregation fan-out:** *Find:* multi-table `JOIN` multiplying rows before `SUM`/`COUNT` without deduplication; `INNER JOIN` silently dropping optional rows; `AVG`/`COUNT(col)` skewed by `NULL`. *Clear:* pre-aggregated subquery/CTE or verified 1:1 key.
+
+## Concurrency, transactions & connections
+
+- **Check-then-act / lost update:** *Find:* app-level `SELECT` check followed by `INSERT`/`UPDATE` without a DB `UNIQUE` constraint + `ON CONFLICT`, `SELECT ... FOR UPDATE`, or optimistic `version` check. *Clear:* enforced by DB constraint or single-writer serialized worker.
+- **Locks held across external I/O:** *Find:* open DB transaction wrapping outbound HTTP, webhook, queue, or LLM calls (exhausts pool and holds row locks). *Clear:* transactional outbox pattern or external call moved outside the transaction.
+- **Connection pool & missing timeouts:** *Find:* per-request client creation instead of shared pool, or missing statement/lock/idle-in-transaction timeouts on web paths. *Clear:* pooled client with explicit timeouts configured.
+- **Unsafe bulk writes:** *Find:* unbounded `DELETE`/`UPDATE` locking huge tables in one transaction, or multi-tenant `UPDATE`/`DELETE` omitting `tenant_id` in `WHERE`. *Clear:* batched chunked writes with explicit tenant predicate.
+
+## Migrations, money, time & pipelines
+
+- **Lock-blocking DDL & deploy order:** *Find:* `CREATE INDEX` without `CONCURRENTLY`, `ADD CONSTRAINT` without `NOT VALID`, `ALTER COLUMN TYPE`, or non-null column without default breaking zero-downtime rolling deploys (old code vs. new schema). *Clear:* empty/new table, offline maintenance window, or expand-and-contract migration.
+- **Non-idempotent backfills & pipelines:** *Find:* backfill/ETL jobs that corrupt or duplicate data on rerun, fail on late/out-of-order events, or silently drop columns on upstream schema drift. *Clear:* idempotent upsert with checkpointing and schema validation.
+- **Money & time representation:** *Find:* binary `FLOAT`/`DOUBLE` storing currency/money; naive timestamps (`TIMESTAMP` without TZ) mixed across timezones or DST boundaries. *Clear:* integer minor units / `NUMERIC`/`DECIMAL` and UTC `TIMESTAMPTZ`.
+- **ML leakage & split mismatch:** *Find:* scalers/encoders/imputers fit on full dataset before train/test split, random splits on time-series/per-user data, or training-vs-serving preprocessing drift. *Clear:* pipeline fit strictly on training fold with matched serving transform.

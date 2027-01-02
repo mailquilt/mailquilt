@@ -17,7 +17,8 @@ from pathlib import Path
 
 from inventory import write_inventory
 from ledger import build, final_severity, read_scope, refuted
-from links import JS_EXTENSIONS, import_graph, strip_js_comments_preserve_lines, write_cycles, write_links
+from links import JS_EXTENSIONS, import_graph, strip_js_comments_preserve_lines, write_arch_metrics, write_cycles, write_links
+from prescan import find_git_root_safe, scan_repo
 from shared import finding_order, git, glob_matches, read_text
 
 DEFAULT_MAX_LINES = 4000
@@ -101,6 +102,9 @@ COST_CIRCUIT_BREAKER = 30
 
 def scope(args):
     """Lists and slices the files to audit, pins the commit and repo root, and writes starter files."""
+    pre = scan_repo(find_git_root_safe(Path.cwd()))
+    if not pre["git_safe_to_invoke"]:
+        raise SystemExit("PRESCAN BLOCKED: hostile .git/config or repo structure detected — do NOT invoke git")
     top = git("rev-parse", "--show-toplevel")
     if top is None:
         raise SystemExit("audit.py scope must be run inside a git repository")
@@ -110,8 +114,8 @@ def scope(args):
         raise SystemExit("audit.py scope requires at least one git commit (HEAD is unborn)")
     commit = raw_head.strip()
     dirty = bool((git("status", "--porcelain", cwd=root) or "").strip())
-    everything = (git("-c", "core.quotepath=false", "ls-files", cwd=root) or "").splitlines()
-    listed = (git("-c", "core.quotepath=false", "ls-files", "--", *(args.paths or ["."]), cwd=root) or "").splitlines()
+    everything = (git("ls-files", cwd=root) or "").splitlines()
+    listed = (git("ls-files", "--", *(args.paths or ["."]), cwd=root) or "").splitlines()
 
     runtime_only = getattr(args, "runtime_only", False)
     max_lines = args.max_lines if args.max_lines is not None else (RUNTIME_ONLY_MAX_LINES if runtime_only else DEFAULT_MAX_LINES)
@@ -133,7 +137,7 @@ def scope(args):
         cycles = [c for c in cycles if any(step[0] in changed for step in c)]
 
     changes = churn(args.months, root)
-    hot = hotspots(included, changes)
+    hot = hotspots(included, changes, root=root, edges=edges)
     if sum(n for _, n in included) > max_lines * 2:
         hot_files = sorted(f for f in included if f[0] in hot)
         cold_code = sorted(f for f in included if f[0] not in hot and not TEST_FILE.search(f[0]))
@@ -149,9 +153,14 @@ def scope(args):
     out = Path(args.out)
     (out / "notes").mkdir(parents=True, exist_ok=True)
     (out / "verify").mkdir(parents=True, exist_ok=True)
+    if pre["git_hazards"] or pre["concealment"] or pre["fs_hazards"] or pre["auto_exec"]:
+        (out / "prescan.json").write_text(json.dumps(pre, indent=2) + "\n", encoding="utf-8")
     write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded)
     imports, crossing = write_links(out, commit, slices, edges, gaps)
     write_cycles(out, commit, slices, cycles)
+    write_arch_metrics(out, commit, root, slices, edges, everything)
+    write_history_seeds(out, root, commit)
+    write_risk_sites(out, root, slices)
     inventory = write_inventory(out, commit, root, [p for p, _ in included], everything, edges, test_paths=skipped_tests)
 
     total = sum(n for _, n in included)
@@ -175,7 +184,8 @@ def scope(args):
     print(f"wrote {out / 'scope.tsv'}, {out / 'links.tsv'}, {out / 'cycles.tsv'} and {out / 'inventory.md'}")
     if args.since:
         count = write_prior(Path(args.since), out)
-        print(f"wrote {out / 'prior.tsv'}: {count} earlier findings to recheck, one PRIOR line each")
+        impact_count = write_since_impact(out, root, [p for p, _ in included], edges)
+        print(f"wrote {out / 'prior.tsv'}: {count} earlier findings to recheck, one PRIOR line each (plus {impact_count} bounded 1-hop callers in impact.json)")
     return 0
 
 
@@ -348,16 +358,35 @@ def churn(months, cwd):
     return Counter(row for row in output.splitlines() if row)
 
 
-def hotspots(included, changes):
-    """Top tenth of runtime source files by churn * log2(size) * risk_weight, stratified across packages on multi-package repos."""
+def _indent_std(path):
+    """Parser-free structural complexity proxy (standard deviation of indentation depth)."""
+    try:
+        indents = [len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip(" ")) for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+    except OSError:
+        return 0.0
+    if len(indents) < 2:
+        return 0.0
+    mean = sum(indents) / len(indents)
+    return math.sqrt(sum((x - mean) ** 2 for x in indents) / len(indents))
+
+
+def hotspots(included, changes, root=None, edges=None):
+    """Top tenth of runtime source files by two-axis calibrated defect propensity * blast-radius, stratified per package."""
     pool = [f for f in included if not NON_HOTSPOT.search(f[0])] or included
     if not pool:
         return set()
+    in_deg = Counter()
+    if edges:
+        for tgts in edges.values():
+            for t in tgts:
+                in_deg[t] += 1
 
     def score(item):
         path, lines = item
         weight = 1.5 if RISK_PATH.search(path) else 1.0
-        return changes[path] * math.log2(lines + 2) * weight
+        blast = 1.0 + 0.15 * math.log2(in_deg.get(path, 0) + 1)
+        cmp_bonus = 1.0 + (0.05 * min(8.0, _indent_std(root / path)) if root is not None else 0.0)
+        return changes[path] * math.log2(lines + 2) * weight * blast * cmp_bonus
 
     eligible = [item for item in pool if changes[item[0]] > 0]
     if not eligible:
@@ -538,6 +567,65 @@ def changed_since(old, root, included):
     kept = [(p, n) for p, n in included if p in changed]
     left = [(p, f"unchanged: since {old_commit[:12]}") for p, _ in included if p not in changed]
     return old_commit, kept, left, changed
+
+
+SITE_CLASSES = (
+    ("sink", re.compile(r"(?:\b(?:execSync|exec|spawn|eval|pickle\.loads|yaml\.load|dangerouslySetInnerHTML)\b|\$(?:queryRaw|executeRaw)\b)")),
+    ("auth", re.compile(r"\b(?:auth|permission|rbac|tenant|session|jwt|verify|authorize|allowAnonymous|skip_before_action)\b", re.I)),
+    ("state_write", re.compile(r"(?:\.(?:delete|update|insert|create)\s*\(|\b(?:UPDATE\s+\w+|DELETE\s+FROM|INSERT\s+INTO)\b)")),
+    ("error_catch", re.compile(r"(?:\bcatch\s*\(|\bexcept\b|\.catch\s*\()")),
+    ("concurrency", re.compile(r"(?:\b(?:mutex|RLock|Promise\.all|asyncio\.gather)\b|\block\s*\(|\bSELECT\b[^\n]*\bFOR\s+UPDATE\b|\$transaction\b|@Transactional\b)", re.I)),
+    ("money_bounds", re.compile(r"(?:\b(?:amount|price|cents|balance|refund|invoice|fee|currency)\b|\bround\s*\()", re.I)),
+)
+
+
+def write_history_seeds(out, root, commit):
+    """Extract top recent bug/security-fix commit subjects into HISTORY_SEEDS.md for Phase-0 invariant seeding."""
+    raw = git("log", "-n", "120", "--no-merges", "--format=%h %s", cwd=root) or ""
+    fix_re = re.compile(r"\b(?:fix|fixes|fixed|bug|bugfix|hotfix|regression|revert|security|cve|race|leak|bypass)\b", re.I)
+    seeds = [line.strip() for line in raw.splitlines() if line.strip() and fix_re.search(line)][:12]
+    if not seeds:
+        return
+    lines = [f"# Recent fix history seeds at `{commit[:12]}`\n", "Past failure archetypes to check during Turn 2 falsification:\n"]
+    lines.extend(f"- {s}" for s in seeds)
+    (out / "HISTORY_SEEDS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_risk_sites(out, root, slices):
+    """Write withheld-line integer risk-site counts (sites_counts.tsv) and orchestrator-only sites_truth.json."""
+    truth = {}
+    rows = ["slice\tpath\tsink\tauth\tstate_write\terror_catch\tconcurrency\tmoney_bounds\ttotal"]
+    for number, members in enumerate(slices, 1):
+        sname = f"S{number}"
+        for path, _ in members:
+            txt = read_text(root / path)
+            per_cat = {}
+            counts = []
+            for cname, pat in SITE_CLASSES:
+                lines_hit = sorted({txt.count("\n", 0, m.start()) + 1 for m in pat.finditer(txt)})
+                per_cat[cname] = lines_hit
+                counts.append(len(lines_hit))
+            total = sum(counts)
+            if total:
+                truth[path] = per_cat
+                rows.append(f"{sname}\t{path}\t" + "\t".join(str(c) for c in counts) + f"\t{total}")
+    (out / "sites_counts.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    (out / "sites_truth.json").write_text(json.dumps(truth, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_since_impact(out, root, changed_paths, edges):
+    """Write bounded 1-hop caller manifest (`impact.json`) for --since follow-up audits."""
+    changed_set = set(changed_paths)
+    callers = defaultdict(list)
+    for src, tgts in edges.items():
+        if src in changed_set:
+            continue
+        for t in tgts:
+            if t in changed_set and len(callers[t]) < 15:
+                callers[t].append(src)
+    payload = {"changed": sorted(changed_set), "one_hop_callers": {k: sorted(v) for k, v in sorted(callers.items())}}
+    (out / "impact.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return sum(len(v) for v in callers.values())
 
 
 def write_prior(old, out):

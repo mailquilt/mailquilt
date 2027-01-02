@@ -1,0 +1,4 @@
+interface:
+  display_name: "Audit Receipts"
+  short_description: "Codebase audit that proves every finding against the code"
+  default_prompt: "Use $audit-receipts to audit this repository against a release bar. Prove every finding against the code and don't change any code."

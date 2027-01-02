@@ -19,18 +19,20 @@ Uses only the Python standard library.
 """
 
 import argparse
+import hashlib
 import json
+import math
 import posixpath
 import re
-import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
 
-try:
-    import tomllib
-except ImportError:  # Python < 3.11
-    tomllib = None
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _polyglot_core import build_polyglot_edges, extract_contract_seams, load_toml
+from prescan import find_git_root_safe, is_safe_ref, safe_git, scan_repo, strip_untrusted_markup
 
 SKIPPED_FILES = re.compile(
     r"(^|/)(vendor|vendored|third_party|node_modules|dist|build|out|coverage|__snapshots__)/"
@@ -106,10 +108,31 @@ CHECK_SCRIPT_KEYS = ("typecheck", "check-types", "type-check", "lint", "check", 
 MAX_CALLSITE_SYMBOLS = 12
 MAX_CALLSITES_PER_SYMBOL = 5
 
+RISK_PATH_RE = re.compile(
+    r"(?:auth|perm|rbac|acl|crypto|token|jwt|session|oauth|saml|payment|billing|invoice|ledger|money|sql|migrat|lock|mutex|cache|webhook|queue|worker|sandbox|config|secret)",
+    re.IGNORECASE,
+)
+SANDBOX_CMD_RE = re.compile(r"\b(?:eslint|prettier|knip|vite|vitest|jest|pytest|cargo|make|go\s+test|go\s+vet)\b", re.IGNORECASE)
+SUPPRESSION_ADD_RE = re.compile(
+    r"(?:eslint-disable|#\s*(?:noqa|type:\s*ignore|nosec|pylint:\s*disable|pyright:\s*ignore)\b|@ts-ignore|@ts-expect-error|@ts-nocheck|//\s*nolint\b|#\[allow\(|#\[ignore\]|\.(?:skip|only)\s*\(|pytest\.mark\.skip|unittest\.skip|t\.Skip\s*\(|sys\.exit\s*\(\s*0\s*\))",
+    re.IGNORECASE,
+)
+DEFENSIVE_GUARD_RE = re.compile(
+    r"\b(?:if|assert|raise|throw|lock|mutex|auth|perm|valid|sanitiz|timeout|retry|try|catch|defer|tenant|owner)\b|err\s*!=\s*nil",
+    re.IGNORECASE,
+)
+ENV_KEY_RE = re.compile(
+    r"""(?:process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.(?:getenv|environ\.get)\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.environ\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.Getenv\(\s*"([A-Z][A-Z0-9_]{2,})"|std::env::var\(\s*"([A-Z][A-Z0-9_]{2,})")"""
+)
+ENV_STOP_KEYS = frozenset({"PATH", "HOME", "USER", "PWD", "SHELL", "TERM", "LANG", "TZ", "CI", "NODE_ENV", "DEBUG", "PORT", "HOST", "NAME", "TYPE", "TMPDIR"})
+CONTRACT_PATH_RE = re.compile(
+    r"(?:^|/)(?:\.env[^/]*|docker-compose[^/]*\.ya?ml|compose[^/]*\.ya?ml|Dockerfile[^/]*|[^/]*openapi[^/]*\.(?:ya?ml|json)|[^/]*swagger[^/]*\.(?:ya?ml|json)|schema\.prisma)$|\.(?:sql|graphql|gql|proto|tf)$|(?:^|/)\.github/workflows/[^/]+\.ya?ml$",
+    re.IGNORECASE,
+)
+
 
 def git(*args, cwd=None):
-    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", check=False)
-    return result.stdout if result.returncode == 0 else None
+    return safe_git(*args, cwd=cwd)
 
 
 def safe_repo_file(root, rel):
@@ -187,14 +210,14 @@ def is_skipped(path, skill_prefixes=()):
 
 
 def changed_files(base, cwd, skill_prefixes=()):
-    if git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=cwd) is None:
-        print(f"error: base ref '{base}' not found in git history", file=sys.stderr)
+    if not is_safe_ref(base) or git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=cwd) is None:
+        print(f"error: base ref '{base}' not found or unsafe", file=sys.stderr)
         sys.exit(2)
     listings = (
-        ("-c", "core.quotepath=false", "diff", "--name-only", f"{base}..."),
-        ("-c", "core.quotepath=false", "diff", "--name-only"),
-        ("-c", "core.quotepath=false", "diff", "--name-only", "--cached"),
-        ("-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"),
+        ("diff", "--no-ext-diff", "--no-textconv", "--name-only", f"{base}..."),
+        ("diff", "--no-ext-diff", "--no-textconv", "--name-only"),
+        ("diff", "--no-ext-diff", "--no-textconv", "--name-only", "--cached"),
+        ("ls-files", "--others", "--exclude-standard"),
     )
     names = set()
     for args in listings:
@@ -383,7 +406,10 @@ def build_import_graph(root, files):
     aliases = tsconfig_aliases(root, files)
     go_modules = {}
     for mod in (p for p in files if posixpath.basename(p) == "go.mod"):
-        found = GO_MODULE.search(read_text(root / mod))
+        full_mod = safe_repo_file(root, mod)
+        if not full_mod:
+            continue
+        found = GO_MODULE.search(read_text(full_mod))
         if found:
             go_modules[found.group(1)] = posixpath.dirname(mod) or "."
     go_packages = defaultdict(list)
@@ -429,6 +455,17 @@ def build_import_graph(root, files):
                 if target != path:
                     edges[path].add(target)
                     importers[target].add(path)
+
+    # Merge polyglot static edges (Rust, Java/Kotlin, C#, Ruby, C/C++, PHP)
+    def _safe_read(rel):
+        full = safe_repo_file(root, rel)
+        return read_text(full) if full else ""
+
+    poly_edges, poly_importers = build_polyglot_edges(root, files, safe_read=_safe_read)
+    for src, tgts in poly_edges.items():
+        edges[src].update(tgts)
+    for tgt, srcs in poly_importers.items():
+        importers[tgt].update(srcs)
     return edges, importers
 
 
@@ -559,7 +596,7 @@ def _read_base_or_repo(root, rel, base):
 
 
 def project_check_commands(root, all_files, base=None):
-    """Fast static/unit check commands declared in base (not untrusted PR edits), so Step 1 can run safe checks first."""
+    """Fast static/unit check commands declared in base (not untrusted PR edits), tagging code-executing tools [sandbox-required]."""
     cmds = []
     pkg_raw = _read_base_or_repo(root, "package.json", base)
     if pkg_raw:
@@ -573,20 +610,264 @@ def project_check_commands(root, all_files, base=None):
             for key in CHECK_SCRIPT_KEYS:
                 val = scripts.get(key)
                 if isinstance(val, str) and val.strip():
-                    clean_val = " ".join(val.split())[:100]
-                    cmds.append(f"{runner} {key}  # {clean_val}")
+                    clean_val = strip_untrusted_markup(" ".join(val.split()))[:100]
+                    tag = " [sandbox-required]" if SANDBOX_CMD_RE.search(clean_val) else ""
+                    cmds.append(f"{runner} {key}  # {clean_val}{tag}")
     py_raw = _read_base_or_repo(root, "pyproject.toml", base)
     if py_raw:
         if "pytest" in py_raw:
-            cmds.append("pytest -q")
+            cmds.append("pytest -q [sandbox-required]")
         if "ruff" in py_raw:
-            cmds.append("ruff check .")
+            cmds.append("ruff check --no-fix .")
         if "mypy" in py_raw:
             cmds.append("mypy .")
     if _read_base_or_repo(root, "go.mod", base):
-        cmds.append("go vet ./...")
-        cmds.append("go test ./...")
+        cmds.append("CGO_ENABLED=0 GOPROXY=off go vet ./... [sandbox-required]")
+        cmds.append("CGO_ENABLED=0 GOPROXY=off go test ./... [sandbox-required]")
+    if _read_base_or_repo(root, "Cargo.toml", base):
+        cmds.append("CARGO_NET_OFFLINE=true cargo check --locked [sandbox-required]")
     return cmds[:6]
+
+
+def detect_pinned_runtimes(root):
+    """Detect repo-local runtimes for fail-closed verification probes."""
+    found = []
+    for rel in (".venv/bin/python", "venv/bin/python"):
+        if (root / rel).is_file():
+            found.append(f"python={rel}")
+            break
+    if (root / "node_modules" / ".bin").is_dir():
+        found.append("node=node_modules/.bin")
+    if (root / "go.mod").is_file():
+        found.append("go=go.mod")
+    if (root / "Cargo.toml").is_file():
+        found.append("rust=Cargo.toml")
+    return found
+
+
+def scan_diff_signals(base, changed, root, all_files):
+    """Single diff pass for risk triage, suppression/test-cheat alerts, moved blocks, and touched env keys."""
+    if not changed:
+        return {"churn": {}, "suppressions": [], "dropped_guards": [], "env_keys": set(), "moved_blocks": []}
+    if not base:
+        # Explicit-file review (no --base): treat every line of each passed file as changed
+        churn = {}
+        for p in changed:
+            full = safe_repo_file(root, p)
+            if full:
+                try:
+                    churn[p] = sum(1 for _ in open(full, encoding="utf-8", errors="replace"))
+                except OSError:
+                    churn[p] = 0
+        return {"churn": churn, "suppressions": [], "dropped_guards": [], "env_keys": set(), "moved_blocks": []}
+    common = ("diff", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "-U0")
+    chunks = []
+    for i in range(0, len(changed), 100):
+        batch = changed[i:i + 100]
+        chunks.extend(
+            filter(
+                None,
+                (
+                    git(*common, f"{base}...", "--", *batch, cwd=root),
+                    git(*common, "--", *batch, cwd=root),
+                    git(*common, "--cached", "--", *batch, cwd=root),
+                ),
+            )
+        )
+    raw = "\n".join(chunks)
+    churn = defaultdict(int)
+    suppressions = []
+    dropped_guards = []
+    env_keys = set()
+    added_runs = defaultdict(list)
+    removed_runs = defaultdict(list)
+    cur = None
+    prev_old = None
+    cur_line = 0
+    for line in raw.splitlines():
+        if line.startswith("diff --git "):
+            cur = None
+            prev_old = None
+            continue
+        if line.startswith("--- a/"):
+            prev_old = line[6:]
+            continue
+        if line.startswith("+++ b/"):
+            cur = line[6:]
+            continue
+        if line.startswith("+++ /dev/null"):
+            cur = prev_old
+            continue
+        if line.startswith("@@ "):
+            m = re.search(r"\+(\d+)", line)
+            cur_line = int(m.group(1)) if m else 0
+            continue
+        if not cur:
+            continue
+        if line.startswith("+") and not line.startswith("+++"):
+            body = line[1:]
+            churn[cur] += 1
+            if SUPPRESSION_ADD_RE.search(body):
+                suppressions.append(f"{cur}:{cur_line}: {strip_untrusted_markup(body.strip())[:80]}")
+            for em in ENV_KEY_RE.finditer(body):
+                key = next((g for g in em.groups() if g), None)
+                if key and key not in ENV_STOP_KEYS:
+                    env_keys.add((cur, cur_line, key))
+            norm = " ".join(body.split())
+            if len(norm) >= 12:
+                added_runs[cur].append((cur_line, norm))
+            cur_line += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            body = line[1:]
+            churn[cur] += 1
+            if not TEST_FILE.search(cur) and DEFENSIVE_GUARD_RE.search(body):
+                dropped_guards.append(f"{cur}: removed guard `{strip_untrusted_markup(body.strip())[:70]}`")
+            norm = " ".join(body.split())
+            if len(norm) >= 12:
+                removed_runs[cur].append(norm)
+
+    # Detect >=3-line exact moved blocks across files
+    rem_hashes = {}
+    for fpath, rlines in removed_runs.items():
+        for i in range(0, max(0, len(rlines) - 2)):
+            h = hashlib.sha256("\n".join(rlines[i:i + 3]).encode()).hexdigest()[:12]
+            rem_hashes.setdefault(h, fpath)
+    moved_blocks = []
+    seen_moves = set()
+    for fpath, alines in added_runs.items():
+        for i in range(0, max(0, len(alines) - 2)):
+            h = hashlib.sha256("\n".join(x[1] for x in alines[i:i + 3]).encode()).hexdigest()[:12]
+            src = rem_hashes.get(h)
+            if src and src != fpath and (src, fpath) not in seen_moves:
+                seen_moves.add((src, fpath))
+                moved_blocks.append(f"{src} -> {fpath}:{alines[i][0]} (>=3 unchanged lines)")
+
+    # Snapshot churn check: .snap/.golden touched without non-snapshot test assertions
+    raw_names = (git("diff", "--name-only", f"{base}...", cwd=root) or "").splitlines()
+    snaps = [p for p in raw_names if p.endswith((".snap", ".ambr", ".golden"))]
+    if snaps and not any(TEST_FILE.search(p) for p in changed):
+        suppressions.append(f"snapshot-only test churn ({len(snaps)} file(s): {', '.join(snaps[:3])}) with 0 test files edited")
+
+    return {
+        "churn": dict(churn),
+        "suppressions": suppressions[:12],
+        "dropped_guards": dropped_guards[:8],
+        "env_keys": env_keys,
+        "moved_blocks": moved_blocks[:8],
+    }
+
+
+def cross_boundary_contracts(root, env_keys, all_files, changed_set):
+    """Map touched env keys against repo contract files and list cross-language seams touching changed files."""
+    out = []
+    contract_files = [p for p in all_files if CONTRACT_PATH_RE.search(p)]
+    if env_keys and contract_files:
+        contract_texts = {}
+        for cf in contract_files[:80]:
+            full = safe_repo_file(root, cf)
+            if full:
+                contract_texts[cf] = read_text(full)
+        seen_keys = set()
+        for src, line, key in sorted(env_keys):
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            hits = [cf for cf, txt in contract_texts.items() if re.search(rf"\b{re.escape(key)}\b", txt)]
+            if hits:
+                out.append(f"ENV {key} ({src}:{line}) -> declared in {', '.join(hits[:4])}")
+            else:
+                out.append(f"ENV {key} ({src}:{line}) -> [observational: absent from .env/compose/CI files]")
+    def _safe_read_contract(rel):
+        full = safe_repo_file(root, rel)
+        return read_text(full) if full else ""
+
+    seams = extract_contract_seams(root, all_files, safe_read=_safe_read_contract)
+    for anchor, paths in sorted(seams.items()):
+        if paths & changed_set and len(paths - changed_set) > 0:
+            partners = sorted(paths - changed_set)[:4]
+            out.append(f"SEAM {anchor} -> partner(s): {', '.join(partners)}")
+            if len(out) >= 14:
+                break
+    return out[:14]
+
+
+def cochange_partners(root, changed_set, importers):
+    """Temporal-decayed, hub-dampened git co-change partners (skips shallow clones and >30-file commits)."""
+    if (git("rev-parse", "--is-shallow-repository", cwd=root) or "").strip() == "true":
+        return []
+    out = git("log", "--no-merges", "--no-renames", "--first-parent", "--since=180 days ago", "-n", "400", "--format=C %ct", "--name-only", cwd=root)
+    if not out:
+        return []
+    commits = []
+    cur_ts, cur_files = 0, []
+    for line in out.splitlines():
+        if line.startswith("C "):
+            if 2 <= len(cur_files) <= 30:
+                commits.append((cur_ts, set(cur_files)))
+            parts = line.split()
+            cur_ts = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+            cur_files = []
+        elif line.strip() and not is_skipped(line.strip()):
+            cur_files.append(line.strip())
+    if 2 <= len(cur_files) <= 30:
+        commits.append((cur_ts, set(cur_files)))
+    if not commits:
+        return []
+    now_ts = max(ts for ts, _ in commits) or 1
+    file_freq = defaultdict(int)
+    for _, fset in commits:
+        for f in fset:
+            file_freq[f] += 1
+    direct_importers = set()
+    for p in changed_set:
+        direct_importers.update(importers.get(p, ()))
+    scores = defaultdict(float)
+    co_counts = defaultdict(int)
+    for ts, fset in commits:
+        touched = fset & changed_set
+        if not touched:
+            continue
+        days = max(0.0, (now_ts - ts) / 86400.0)
+        w = math.exp(-math.log(2.0) * days / 90.0) / math.log2(1.0 + len(fset))
+        for partner in fset - changed_set:
+            if partner in direct_importers or TEST_FILE.search(partner):
+                continue
+            co_counts[partner] += 1
+            scores[partner] += w
+    changed_commits = sum(1 for _, fset in commits if fset & changed_set)
+    ranked = []
+    for partner, cnt in co_counts.items():
+        if cnt < 3:
+            continue
+        jacc = cnt / max(1, file_freq[partner] + changed_commits - cnt)
+        if jacc >= 0.35 or (cnt >= 4 and scores[partner] >= 0.6):
+            ranked.append((scores[partner], cnt, jacc, partner))
+    ranked.sort(reverse=True)
+    return [f"{p} (co-changed {cnt}x, jaccard={j:.2f})" for _, cnt, j, p in ranked[:5]]
+
+
+def classify_risk(changed, churn, importers, signals):
+    """Deterministic risk triage: EARLY_EXIT | CHEAP_LOCALIZED | FRONTIER_MANDATORY + functional clustering hint."""
+    prod = [p for p in changed if not TEST_FILE.search(p) and not DOC_OR_CONFIG.search(p)]
+    prod_churn = sum(churn.get(p, 0) for p in prod)
+    reasons = []
+    if not prod:
+        return "EARLY_EXIT", 0, ["docs/config/tests only"]
+    for p in prod:
+        if RISK_PATH_RE.search(p):
+            reasons.append(f"sensitive path ({p})")
+        ext_imp = len([i for i in importers.get(p, ()) if i not in changed])
+        if ext_imp >= 5:
+            reasons.append(f"hub file ({p}, {ext_imp} external importers)")
+    if signals["dropped_guards"]:
+        reasons.append(f"{len(signals['dropped_guards'])} removed guard line(s)")
+    if signals["suppressions"]:
+        reasons.append(f"{len(signals['suppressions'])} suppression/test-cheat addition(s)")
+    if prod_churn > 150:
+        reasons.append(f"large diff ({prod_churn} prod lines — split into 2–4 functional clusters)")
+    if reasons or prod_churn > 50:
+        return "FRONTIER_MANDATORY", prod_churn, reasons[:4] or [f"{prod_churn} prod lines changed"]
+    return "CHEAP_LOCALIZED", prod_churn, [f"localized {prod_churn} prod lines, no high-risk triggers"]
 
 
 def find_cycles_touching(edges, targets):
@@ -615,44 +896,46 @@ def find_cycles_touching(edges, targets):
 
 
 def _pyproject_deps(raw):
-    """Extract normalized dependency names from pyproject.toml text (PEP 621 & Poetry)."""
+    """Extract normalized dependency names from pyproject.toml text (PEP 621 & Poetry, Python 3.9+ safe)."""
     if not raw:
         return set()
     names = set()
-    if tomllib is not None:
-        try:
-            data = tomllib.loads(raw)
-        except ValueError:
-            return set()
-        proj = data.get("project") if isinstance(data, dict) else None
-        if isinstance(proj, dict):
-            deps = proj.get("dependencies")
-            if isinstance(deps, list):
-                for item in deps:
-                    if isinstance(item, str):
-                        m = re.match(r"^\s*([A-Za-z0-9._-]+)", item)
-                        if m:
-                            names.add(m.group(1).lower())
-            opt = proj.get("optional-dependencies")
-            if isinstance(opt, dict):
-                for group in opt.values():
-                    if isinstance(group, list):
-                        for item in group:
-                            if isinstance(item, str):
-                                m = re.match(r"^\s*([A-Za-z0-9._-]+)", item)
-                                if m:
-                                    names.add(m.group(1).lower())
-        tool = data.get("tool") if isinstance(data, dict) else None
-        poetry = tool.get("poetry") if isinstance(tool, dict) else None
-        pdeps = poetry.get("dependencies") if isinstance(poetry, dict) else None
-        if isinstance(pdeps, dict):
-            for key in pdeps:
-                if isinstance(key, str) and key.lower() != "python":
-                    names.add(key.lower())
-        return names
-    for block in re.findall(r"dependencies\s*=\s*\[([^\]]*)\]", raw, re.DOTALL):
-        for item in re.findall(r'["\']([A-Za-z0-9._-]+)', block):
-            names.add(item.lower())
+    data = load_toml(raw)
+    proj = data.get("project") if isinstance(data, dict) else None
+    if isinstance(proj, dict):
+        deps = proj.get("dependencies")
+        if isinstance(deps, list):
+            for item in deps:
+                if isinstance(item, str):
+                    m = re.match(r"^\s*([A-Za-z0-9._-]+)", item)
+                    if m:
+                        names.add(m.group(1).lower())
+        opt = proj.get("optional-dependencies")
+        if isinstance(opt, dict):
+            for group in opt.values():
+                if isinstance(group, list):
+                    for item in group:
+                        if isinstance(item, str):
+                            m = re.match(r"^\s*([A-Za-z0-9._-]+)", item)
+                            if m:
+                                names.add(m.group(1).lower())
+    tool = data.get("tool") if isinstance(data, dict) else None
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    pdeps = poetry.get("dependencies") if isinstance(poetry, dict) else None
+    if isinstance(pdeps, dict):
+        for key in pdeps:
+            if isinstance(key, str) and key.lower() != "python":
+                names.add(key.lower())
+    return names
+
+
+def _cargo_deps(raw):
+    data = load_toml(raw) if raw else {}
+    names = set()
+    for sec in ("dependencies", "dev-dependencies", "build-dependencies"):
+        block = data.get(sec) if isinstance(data, dict) else None
+        if isinstance(block, dict):
+            names.update(k.lower() for k in block if isinstance(k, str))
     return names
 
 
@@ -691,6 +974,12 @@ def added_dependencies(base, changed, root):
             new_raw = read_text(full) if full else ""
             for dep in sorted(_pyproject_deps(new_raw) - _pyproject_deps(old_raw)):
                 added.append((path, dep))
+        elif base_name == "Cargo.toml":
+            old_raw = git("show", f"{base}:{path}", cwd=root) or ""
+            full = safe_repo_file(root, path)
+            new_raw = read_text(full) if full else ""
+            for dep in sorted(_cargo_deps(new_raw) - _cargo_deps(old_raw)):
+                added.append((path, dep))
     return added
 
 
@@ -712,13 +1001,31 @@ def normalize_explicit_files(root, raw_files):
 def main():
     parser = argparse.ArgumentParser(description="Print pre-diff blast-radius and context for a code review.")
     parser.add_argument("--base", help="base git ref (omit when passing explicit files)")
+    parser.add_argument("--order", choices=("normal", "reverse"), default="normal", help="file ordering (use reverse for Pass B shuffled-hunk scenario tracing)")
+    parser.add_argument("--skip-prescan", action="store_true", help="skip pre-Git security/concealment scan")
     parser.add_argument("files", nargs="*", help="explicit files to review when there is no base")
     args = parser.parse_args()
 
+    cwd = Path.cwd()
+    if not args.skip_prescan:
+        pre = scan_repo(find_git_root_safe(cwd))
+        if not pre["git_safe_to_invoke"]:
+            print("PRESCAN BLOCKED: hostile .git/config or repo structure detected — do NOT invoke git!", file=sys.stderr)
+            for h in pre["git_hazards"][:10]:
+                print(f"  [{h['severity']}] {h['code']} {h.get('path', '')} {h.get('key', '')}", file=sys.stderr)
+            return 2
+        if pre["concealment"] or pre["fs_hazards"]:
+            print(f"Prescan security alerts ({len(pre['concealment'])} concealment, {len(pre['fs_hazards'])} fs hazards):")
+            for item in (pre["concealment"] + pre["fs_hazards"])[:8]:
+                print(f"  [{item.get('severity', 'HIGH')}] {item['code']} {item.get('path', '')} {item.get('detail', '')}".rstrip())
+            print()
+
     top = git("rev-parse", "--show-toplevel")
-    root = Path(top.strip()) if top else Path.cwd()
+    root = Path(top.strip()) if top else cwd
     all_files, skill_prefixes = tracked_files(root) if top else ([], ())
     changed = changed_files(args.base, root, skill_prefixes) if args.base else normalize_explicit_files(root, args.files)
+    if args.order == "reverse":
+        changed = list(reversed(changed))
     changed_set = set(changed)
 
     print(f"Changed files ({len(changed)}):")
@@ -775,6 +1082,38 @@ def main():
         if history:
             print(f"\nRecent commits on changed files ({args.base}):")
             for row in history:
+                print(f"  {strip_untrusted_markup(row)}")
+
+        # Risk triage, suppressions/test-cheats, moved blocks, cross-boundary contracts, co-change partners
+        signals = scan_diff_signals(args.base, changed, root, all_files)
+        risk_tier, prod_churn, risk_reasons = classify_risk(changed, signals["churn"], importers, signals)
+        print(f"\nRisk triage: {risk_tier} ({prod_churn} prod changed lines)")
+        if risk_reasons:
+            print("  " + "; ".join(risk_reasons))
+        runtimes = detect_pinned_runtimes(root)
+        if runtimes:
+            print(f"  Pinned runtimes: {', '.join(runtimes)}")
+        if signals["suppressions"]:
+            print("\nSuppression / test-cheat alerts in diff (+ lines):")
+            for row in signals["suppressions"]:
+                print(f"  {row}")
+        if signals["dropped_guards"]:
+            print("\nRemoved defensive guard lines (- lines):")
+            for row in signals["dropped_guards"]:
+                print(f"  {row}")
+        if signals["moved_blocks"]:
+            print("\nMoved code blocks (unchanged >=3-line spans):")
+            for row in signals["moved_blocks"]:
+                print(f"  [MOVED] {row}")
+        contracts = cross_boundary_contracts(root, signals["env_keys"], all_files, changed_set)
+        if contracts:
+            print("\nCross-boundary contracts & polyglot seams:")
+            for row in contracts:
+                print(f"  {row}")
+        cochanges = cochange_partners(root, changed_set, importers)
+        if cochanges:
+            print("\nHistorical co-change partners missing from diff:")
+            for row in cochanges:
                 print(f"  {row}")
 
         # Sibling files in the same folders

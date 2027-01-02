@@ -21,14 +21,30 @@ AREA_GATES = {"ready", "blocked"}
 AREA_HEALTH = {"strong", "solid", "debt", "risky"}
 
 ID = r"[A-Z][A-Z0-9]*-\d+"
-FINDING_ID_SHAPE = re.compile(r"^(?:S\d+[A-Z]?|F\d+|P\d*|SYS|LEAD|T)-\d+$")
+FINDING_ID_SHAPE = re.compile(r"^(?:S\d+[A-Z]?|F\d+|PEER\d*|P\d*|SYS|LEAD|T)-\d+$")
 LOC = r"(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?"
 LIB = r"(?:(?P<pkg>(?:@[\w.-]+/)?[\w.-]+)@(?P<ver>\d[\w.+-]*)\s+)?"
+CAUSE_MECHS = frozenset({
+    "MISSING_GUARD", "VACUOUS_OR_WRONG_OBJECT_CHECK", "UNVALIDATED_BOUNDARY_INPUT",
+    "UNBOUNDED_SINK_INTERPOLATION", "STATE_ORDERING_OR_TOCTOU",
+    "MISSING_ERROR_OR_REJECTION_EXIT", "UNSAFE_DEFAULT_OR_ESCAPE_HATCH",
+})
 PATTERNS = {
     "FILE": re.compile(r"^FILE\s+(?P<path>[^:\n]+?)(?:\s+\([^)]*\))?:\s*(?P<note>.*)$"),
+    "SITE": re.compile(rf"^SITE\s+{LOC}(?::\s*(?P<status_colon>.+)|\s+(?P<cat>[a-z0-9_]+)\s+(?P<status>.+))$"),
+    "ASSUME": re.compile(rf"^ASSUME\s+(?:(?P<aid>A\d+)\s+)?{LOC}:?\s+(?P<text>.+)$"),
+    "ASSUME_FIND": re.compile(rf"^ASSUME_FIND\s+(?P<id>{ID})\s+(?P<aid>A\d+):\s*(?P<text>.+)$"),
     "FIND": re.compile(rf"^FIND\s+(?P<id>{ID})\s+{LOC}\s+(?P<sev>[a-z]+)\s+(?P<cat>[a-z0-9-]+):\s*(?P<claim>.+)$"),
     "CITE": re.compile(rf"^CITE\s+(?P<id>{ID})\s+{LIB}{LOC}:\s?(?P<quote>.*)$"),
     "FIX": re.compile(rf"^FIX\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
+    "FIXLONG": re.compile(rf"^FIXLONG\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
+    "META": re.compile(rf"^META\s+(?P<id>{ID})\s+(?P<kv>.+)$"),
+    "INVARIANT": re.compile(rf"^INVARIANT\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
+    "SIBLINGS": re.compile(rf"^SIBLINGS\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
+    "GUARD": re.compile(rf"^GUARD\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
+    "DEPENDS": re.compile(rf"^DEPENDS\s+(?P<id>{ID}):\s*(?P<deps>{ID}(?:[\s,]+{ID})*)$"),
+    "CAUSE": re.compile(rf"^CAUSE\s+(?P<id>{ID})\s+(?P<fields>[^|]+?)(?:\s*\|\s*(?P<inv>.+))?$"),
+    "CLUSTER": re.compile(rf"^CLUSTER\s+(?P<cid>C-\d+)\s+(?P<ids>{ID}(?:[\s,]+{ID})*):\s*(?P<text>.+)$"),
     "VERDICT": re.compile(rf"^VERDICT\s+(?P<id>{ID})\s+(?P<verdict>[A-Z][a-z]+):?\s*(?P<text>.*)$"),
     "SEVERITY": re.compile(rf"^SEVERITY\s+(?P<id>{ID})\s+(?P<sev>[a-z]+):?\s*(?P<text>.+)$"),
     "REFUTE": re.compile(rf"^REFUTE\s+(?P<id>{ID})\s+{LIB}{LOC}:\s?(?P<quote>.*)$"),
@@ -47,7 +63,7 @@ PATTERNS = {
     "BARPOINT": re.compile(rf"^BARPOINT\s+(?P<id>{ID})\s+(?P<point>B-\d+):\s*(?P<text>.+)$"),
     "LESSON": re.compile(
         r"^LESSON\s+(?P<id>L-\d+):\s*(?P<pattern>.+?);\s*findings\s+(?P<ids>.+?);\s*existing rule\s+(?P<rule>.+?);"
-        r"\s*guard\s+(?P<guard>check|pattern|rule):\s*(?P<change>.+)$"
+        r"\s*guard\s+(?P<guard>check|pattern|rule|type|fitness|config|lint|mutation):\s*(?P<change>.+)$"
     ),
     "PRIOR": re.compile(rf"^PRIOR\s+(?P<id>{ID}):\s*(?P<status>fixed|partly|still):\s*(?P<text>.+)$"),
     "LIKE": re.compile(rf"^LIKE\s+(?P<id>{ID})\s+(?:of\s+)?(?P<of>{ID})\b"),
@@ -58,7 +74,7 @@ PATTERNS = {
 OWNER = re.compile(r"^(?P<owner>[A-Z][A-Z0-9]*?)(?:-[A-Za-z0-9]+)?$")
 FLOW = re.compile(r"^F\d+$")
 RECHECK = re.compile(r"^recheck-(\d+)$")
-RECHECKED = ("VERDICT", "SEVERITY", "PROOF", "REFUTE", "BARPOINT")
+RECHECKED = ("VERDICT", "SEVERITY", "PROOF", "REFUTE", "BARPOINT", "CAUSE")
 MAP_FLOW = re.compile(r"^\s*[-*]\s+\**(F\d+)\.", re.MULTILINE)
 
 
@@ -194,9 +210,20 @@ def empty_ledger(commit, rows, returned, flows, prior_ids=()):
         "flows": flows,
         "prior_ids": list(prior_ids),
         "notes": {},
+        "sites": defaultdict(list),
+        "assumptions": defaultdict(list),
+        "assume_finds": defaultdict(list),
         "finds": {},
         "cites": defaultdict(list),
         "fixes": {},
+        "fixlongs": {},
+        "meta": defaultdict(dict),
+        "invariants": {},
+        "siblings": {},
+        "guards": {},
+        "depends": defaultdict(list),
+        "causes": {},
+        "clusters": {},
         "verdicts": {},
         "severity": {},
         "refutes": defaultdict(list),
@@ -229,6 +256,14 @@ def record(ledger, problems, kind, m, where):
         ledger["touched"][who].add(m["path"])
     if kind == "FILE":
         ledger["notes"].setdefault(m["path"], []).append((m["note"].strip(), where))
+    elif kind == "SITE":
+        cat = m["cat"] or "site"
+        status = (m["status"] or m["status_colon"] or "").strip()
+        ledger["sites"][m["path"]].append((int(m["line"]), cat, status, where))
+    elif kind == "ASSUME":
+        ledger["assumptions"][m["path"]].append((int(m["line"]), m["text"].strip(), where))
+    elif kind == "ASSUME_FIND":
+        ledger["assume_finds"][m["id"]].append((m["aid"], m["text"].strip(), where))
     elif kind == "FIND":
         if m["id"] in ledger["finds"]:
             problems.append(f"DUPLICATE ID {m['id']}: raised at {ledger['finds'][m['id']]['where']} and {where}; give each finding its own ID")
@@ -239,6 +274,32 @@ def record(ledger, problems, kind, m, where):
         ledger["cites"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end))
     elif kind == "FIX":
         ledger["fixes"][m["id"]] = m["text"].strip()
+    elif kind == "FIXLONG":
+        ledger["fixlongs"][m["id"]] = m["text"].strip()
+    elif kind == "META":
+        for tok in m["kv"].split():
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                ledger["meta"][m["id"]][k.strip().lower()] = v.strip()
+    elif kind == "INVARIANT":
+        ledger["invariants"][m["id"]] = m["text"].strip()
+    elif kind == "SIBLINGS":
+        ledger["siblings"][m["id"]] = m["text"].strip()
+    elif kind == "GUARD":
+        ledger["guards"][m["id"]] = m["text"].strip()
+    elif kind == "DEPENDS":
+        ledger["depends"][m["id"]].extend(re.findall(ID, m["deps"]))
+    elif kind == "CAUSE":
+        parsed = {}
+        for tok in m["fields"].split():
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                parsed[k.strip().lower()] = v.strip()
+        parsed["invariant"] = (m["inv"] or "").strip()
+        parsed["where"] = where
+        ledger["causes"][m["id"]] = parsed
+    elif kind == "CLUSTER":
+        ledger["clusters"][m["cid"]] = {"ids": re.findall(ID, m["ids"]), "text": m["text"].strip(), "where": where}
     elif kind == "VERDICT":
         ledger["verdicts"][m["id"]] = (m["verdict"], m["text"].strip(), where)
     elif kind == "SEVERITY":
@@ -308,7 +369,7 @@ def record(ledger, problems, kind, m, where):
 
 
 def forget_verdict(ledger, fid):
-    for key in ("verdicts", "severity", "proofs", "refutes", "barpoints"):
+    for key in ("verdicts", "severity", "proofs", "refutes", "barpoints", "causes"):
         ledger[key].pop(fid, None)
 
 

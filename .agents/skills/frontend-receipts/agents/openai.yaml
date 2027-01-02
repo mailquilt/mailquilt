@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frontend Receipts"
+  short_description: "Build, extend, redesign, test, or audit web UI/UX and frontend code with deterministic receipts"
+  default_prompt: "Use $frontend-receipts to build, extend, or audit this web UI with verified design-system discovery, static checks, and browser receipts."

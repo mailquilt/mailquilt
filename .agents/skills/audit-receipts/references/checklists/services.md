@@ -1,15 +1,16 @@
-# Servers, APIs, auth, jobs, queues, caches
+# Servers, APIs, auth, jobs, queues, and caches
 
-- **Authorization:** is permission checked for this exact tenant, object, field, and action, not just "is signed in"? Compare with neighboring endpoints.
-- **Trust boundary:** where is outside input validated, and can it reach a query, command, path, redirect, template, or deserializer unsafely?
-- **Limits:** are input size, page size, fan-out, recursion, and expensive parsing bounded?
-- **Leaks:** can secrets, personal data, or internal errors escape through responses, logs, analytics, or caches?
-- **Idempotency:** what happens when a request or job runs twice, arrives out of order, or resumes after partial success?
-- **Check then act:** can two callers both pass a check before either writes? Is there an atomic operation, lock, or constraint?
-- **Retries:** are they bounded, and safe for an operation that may already have succeeded? Does a timeout mean failure, or unknown?
-- **External effects:** can a local transaction make an email, payment, or remote call atomic? What happens if the second step fails?
-- **Failure handling:** is each failure handled once at the right level, or swallowed, turned into a magic value, or reported as success? Can a side effect such as telemetry redefine the main operation's success?
-- **Caches:** does the key include everything that varies, such as tenant, user, permissions, and locale? How is it invalidated?
-- **Timeouts:** does every remote call have one, and does cancellation leave state recoverable and resources released?
-- **Contracts:** do producer, validator, consumer, and stored form agree on required fields, nullability, defaults, and error meaning?
-- **Scale:** is any remote call, query, or scan inside a loop? Does an essential request load far more than it needs?
+Use `Find` to trigger investigation and `Clear` to avoid false alarms.
+
+- **Missing object/tenant authorization (BOLA/IDOR):** *Find:* route, RPC, or worker loading/mutating a record by client-supplied ID while checking only authentication ("signed in") instead of tenant/owner/role — compare against sibling routes. *Clear:* query scopes by `session.tenantId`/`ownerId` or verified policy middleware enforces per-object access.
+- **Broken function/field auth (BFLA/mass assignment):** *Find:* request body spread directly into ORM `create`/`update` letting callers set `role`, `isAdmin`, `tenantId`, or `status`; admin endpoint missing role guard. *Clear:* strict allowlist schema/DTO strips unpermitted fields.
+- **Injection & SSRF at trust boundaries:** *Find:* untrusted input reaching SQL, shell, template/HTML, file path (`path.join` without canonical prefix check), redirect URL, deserializer, or outbound `fetch`/webhook URL (including redirect-to-metadata IP `169.254.169.254`). *Clear:* parameterized sink, canonical root containment check, or validated allowlist + redirect-checked IP filter.
+- **Unbounded input & parser DoS:** *Find:* missing body-size/page-size/depth/fan-out caps, nested-quantifier regex on untrusted strings (ReDoS), or zip/XML bomb expansion. *Clear:* explicit byte/item/depth limits enforced before parsing.
+- **Data & secret leaks:** *Find:* stack traces, SQL errors, PII, tokens, or extra DB columns serialized in API responses, logs, analytics, or shared caches. *Clear:* explicit response DTO and log redaction.
+- **Idempotency & duplicate delivery:** *Find:* payment, email, webhook, or queue handler that double-executes or corrupts state when delivered twice, concurrently, or out of order. *Clear:* idempotency key persisted atomically with the state change.
+- **Check-then-act & partial external effects:** *Find:* read-check-write race without atomic lock/constraint; DB transaction wrapping or preceding an irreversible email/charge without outbox/compensation on partial failure. *Clear:* atomic CAS/DB constraint or outbox/reconciliation path.
+- **Retries, timeouts & cancellation:** *Find:* outbound HTTP/RPC calls with no timeout; blind retries on non-idempotent mutations or 4xx errors without backoff/jitter/cap; leaked locks/streams on abort. *Clear:* explicit timeout, bounded jittered retry on idempotent ops only, and `finally`/cleanup release.
+- **Swallowed errors & inverted success:** *Find:* broad `catch` turning failures into `200 OK`/magic values, or non-critical side effects (telemetry/analytics) failing or redefining the main operation's result. *Clear:* errors handled once at the boundary; side effects isolated.
+- **Cache key & invalidation bugs:** *Find:* shared cache key omitting `tenantId`, `userId`, role, locale, or schema version (cross-tenant bleed); stale cache after write with no TTL or invalidation. *Clear:* key includes full variance tuple and explicit invalidation/TTL.
+- **Cross-service & env contracts:** *Find:* producer/consumer mismatch on required fields, nullability, status codes, or `process.env`/`os.environ` keys missing defaults or fail-fast startup validation. *Clear:* shared validated schema and startup config check.
+- **Async event-loop & hot-path blocking:** *Find:* sync file/crypto/compression I/O (`readFileSync`, `bcrypt.hashSync`, `time.sleep`) or remote calls inside a loop on request-handling threads. *Clear:* async non-blocking API or worker thread/process pool; batched calls.
