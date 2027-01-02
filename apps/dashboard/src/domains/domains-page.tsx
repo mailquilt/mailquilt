@@ -14,6 +14,8 @@ import { loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatDay } from "../audience/format.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { PlainMessageKey } from "../i18n/namespaces.ts";
 import { PlusIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -33,9 +35,6 @@ import { useSendingDomains } from "./domains-api.ts";
 import { EditDomainDialog } from "./edit-domain-dialog.tsx";
 import { DomainMenu, RemoveDomainDialog } from "./remove-domain-dialog.tsx";
 
-const DOMAINS_ABOUT =
-  "Campaigns are sent only from addresses at a domain here whose DKIM and DMARC records pass. Mailquilt checks again just before each send.";
-
 const ON_OR_AT = /^(?:at|on) /u;
 
 const sentenceCase = (words: string) =>
@@ -43,11 +42,52 @@ const sentenceCase = (words: string) =>
 
 const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
-const AddButton = () => (
-  <LinkButton href="/domains/new" icon={PlusIcon} variant="primary">
-    Add a domain
-  </LinkButton>
-);
+const AddButton = () => {
+  const t = useT("settings");
+
+  return (
+    <LinkButton href="/domains/new" icon={PlusIcon} variant="primary">
+      {t("domainsAddAction")}
+    </LinkButton>
+  );
+};
+
+const ColumnHeaderLabel = ({
+  messageKey,
+}: {
+  readonly messageKey: PlainMessageKey<"settings">;
+}) => {
+  const t = useT("settings");
+
+  return <>{t(messageKey)}</>;
+};
+
+const ActionsHeaderLabel = () => {
+  const t = useT("settings");
+
+  return <span className="sr-only">{t("domainsColActions")}</span>;
+};
+
+const LastCheckedCell = ({
+  check,
+}: {
+  readonly check: SendingDomain["check"];
+}) => {
+  const t = useT("settings");
+
+  return (
+    <span className="text-kumo-default tabular-nums">
+      {check === null
+        ? t("domainsNeverChecked")
+        : sentenceCase(
+            checkedWhen(check.checkedAt, DateTime.nowUnsafe()).replace(
+              ON_OR_AT,
+              ""
+            )
+          )}
+    </span>
+  );
+};
 
 const features = tableFeatures({});
 
@@ -119,7 +159,7 @@ const COLUMNS = helper.columns([
         </span>
       </span>
     ),
-    header: "Domain",
+    header: () => <ColumnHeaderLabel messageKey="domainsColDomain" />,
     id: "domain",
   }),
   helper.accessor((row) => row.domain, {
@@ -139,32 +179,17 @@ const COLUMNS = helper.columns([
         </span>
       );
     },
-    header: "Status",
+    header: () => <ColumnHeaderLabel messageKey="domainsColStatus" />,
     id: "status",
   }),
   helper.accessor((row) => row.domain.check, {
-    cell: ({ getValue }) => {
-      const check = getValue();
-
-      return (
-        <span className="text-kumo-default tabular-nums">
-          {check === null
-            ? "Never"
-            : sentenceCase(
-                checkedWhen(check.checkedAt, DateTime.nowUnsafe()).replace(
-                  ON_OR_AT,
-                  ""
-                )
-              )}
-        </span>
-      );
-    },
-    header: "Last checked",
+    cell: ({ getValue }) => <LastCheckedCell check={getValue()} />,
+    header: () => <ColumnHeaderLabel messageKey="domainsColLastChecked" />,
     id: "checked",
   }),
   helper.display({
     cell: ({ row: { original } }) => <RowActions {...original} />,
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <ActionsHeaderLabel />,
     id: "actions",
   }),
 ]);
@@ -192,6 +217,8 @@ const DomainsTable = ({
   onRemoved: (domain: string) => void;
   organization: Organization;
 }) => {
+  const t = useT("settings");
+
   const table = useTable({
     columns: COLUMNS,
     data: domains.map((domain) => ({ domain, onRemoved, organization })),
@@ -203,7 +230,7 @@ const DomainsTable = ({
     <DataTable
       areas={AREAS}
       columnClassNames={COLUMN_CLASSES}
-      label="Domains"
+      label={t("domainsPageTitle")}
       table={table}
     />
   );
@@ -217,6 +244,7 @@ export const DomainsPage = ({
   organization: Organization;
   returnToCampaign?: CampaignId;
 }) => {
+  const t = useT("settings");
   const domains = useSendingDomains(organization.id);
 
   const [lastRemoved, setLastRemoved] = useState<{
@@ -241,7 +269,7 @@ export const DomainsPage = ({
     setLastRemoved((last) => ({ count: (last?.count ?? 0) + 1, domain }));
 
   if (loadingFirstTime(domains)) {
-    return <PageAreaLoading label="Loading the domains" />;
+    return <PageAreaLoading label={t("domainsLoading")} />;
   }
 
   const empty = domains.data?.length === 0;
@@ -254,7 +282,7 @@ export const DomainsPage = ({
         <LoadFailed
           onRetry={() => domains.refetch()}
           retrying={domains.isFetching}
-          title="The domains didn’t load"
+          title={t("domainsLoadFailed")}
         />
       );
     }
@@ -265,10 +293,10 @@ export const DomainsPage = ({
           actions={canManage ? <AddButton /> : undefined}
           description={
             canManage
-              ? "Add the domain your Campaigns are sent from, such as the one in news@yourbrand.com. Mailquilt shows the DNS records it needs and checks them."
-              : "Ask an organization admin or owner to add the domain your Campaigns are sent from."
+              ? t("domainsEmptyDescriptionAdmin")
+              : t("domainsEmptyDescriptionMember")
           }
-          title="No domains yet"
+          title={t("domainsEmptyTitle")}
         />
       );
     }
@@ -293,21 +321,21 @@ export const DomainsPage = ({
                 href={`/campaigns/${returnToCampaign}`}
                 variant="secondary"
               >
-                Back to campaign
+                {t("orgBackToCampaign")}
               </LinkButton>
             )}
             {canManage && loaded && !empty ? <AddButton /> : null}
           </>
         )
       }
-      description={DOMAINS_ABOUT}
-      title="Domains"
+      description={t("domainsPageDescription")}
+      title={t("domainsPageTitle")}
       titleDetail={
         loaded && !empty ? `${domains.data?.length ?? 0}` : undefined
       }
     >
       {removedNote}
-      <TableRegion bordered label="Domains">
+      <TableRegion bordered label={t("domainsPageTitle")}>
         {body()}
       </TableRegion>
     </TablePage>

@@ -43,6 +43,7 @@ import {
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { ArrowSquareOutIcon, CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -280,6 +281,8 @@ const CnameRecordBlock = ({
     showFullName
   );
 
+  const t = useT("settings");
+
   return (
     <div className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline max-sm:px-3.5 max-sm:py-3">
       {showWrongTargetBanner ? null : (
@@ -307,13 +310,13 @@ const CnameRecordBlock = ({
         </div>
       )}
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
-        <dt className="text-kumo-subtle">Type</dt>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsType")}</dt>
         <dd className="font-medium text-kumo-strong">CNAME</dd>
-        <dt className="text-kumo-subtle">Name</dt>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsName")}</dt>
         <dd className="min-w-0">
           <CopyValue label="CNAME name" text={recordName} />
         </dd>
-        <dt className="text-kumo-subtle">Target</dt>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsTarget")}</dt>
         <dd className="min-w-0">
           {cnameTarget === null ? (
             <span className="text-sm text-kumo-subtle">
@@ -324,8 +327,8 @@ const CnameRecordBlock = ({
             <CopyValue label="CNAME target" text={cnameTarget} />
           )}
         </dd>
-        <dt className="text-kumo-subtle">Proxy status</dt>
-        <dd className="text-kumo-strong">DNS only</dd>
+        <dt className="text-kumo-subtle">{t("trackingDomainDnsProxy")}</dt>
+        <dd className="text-kumo-strong">{t("trackingDomainDnsOnly")}</dd>
       </dl>
     </div>
   );
@@ -352,6 +355,7 @@ const InlineTrackingDomainField = ({
   const errorId = `${inputId}-error`;
   const { message, submissions } = useFieldError(field);
   const invalid = message !== undefined;
+  const t = useT("settings");
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -360,7 +364,7 @@ const InlineTrackingDomainField = ({
         htmlFor={inputId}
         id={labelId}
       >
-        Tracking domain
+        {t("trackingDomainFieldLabel")}
       </label>
       <div className="grid grid-cols-1 gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <Input
@@ -383,7 +387,7 @@ const InlineTrackingDomainField = ({
         />
         <BusyButton
           busy={busy}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           className="shrink-0 max-sm:order-3 max-sm:mt-1.5 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
           form={formId}
           type="submit"
@@ -690,6 +694,8 @@ const VerifiedTrackingDomainCard = ({
       ? null
       : `Checked ${checkedWhen(lastCheck.checkedAt, now)}.`;
 
+  const t = useT("settings");
+
   return (
     <div className="mt-8 flex flex-col gap-5">
       <DomainConnectNotice banner={domainConnectBanner ?? null} />
@@ -712,7 +718,7 @@ const VerifiedTrackingDomainCard = ({
             >
               <CheckIcon className="size-3" weight="bold" />
             </span>
-            <span>Verified</span>
+            <span>{t("orgTrackingVerified")}</span>
           </span>
         </div>
 
@@ -786,12 +792,14 @@ const MemberTrackingDomainView = ({
   readonly trackingDomain: string | null;
   readonly verified: boolean;
 }) => {
+  const t = useT("settings");
+
   if (trackingDomain === null) {
     return (
       <div className="mt-8">
         <div className="rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
           <p className="text-sm font-medium text-kumo-strong">
-            No tracking domain configured
+            {t("trackingDomainNotConfiguredMember")}
           </p>
           <p className="mt-1 text-sm text-pretty text-kumo-subtle">
             Only an organization owner or admin can set up a tracking domain.
@@ -990,6 +998,7 @@ const TrackingDnsHelperCard = ({
   readonly showFullName: boolean;
   readonly startingDomainConnect: boolean;
 }) => {
+  const t = useT("settings");
   const hostMeta = dnsHostMeta(detectedHost);
   const isCloudflare = detectedHost === "cloudflare";
   const showCloudflareAction = allowsCloudflareTokenAction(detectedHost);
@@ -1048,7 +1057,7 @@ const TrackingDnsHelperCard = ({
   });
 
   const cloudflareLabel = hosted
-    ? "Add CNAME to Cloudflare"
+    ? t("trackingDomainAddCloudflare")
     : "Use one-time token";
 
   const cloudflareVariant =
@@ -1145,6 +1154,7 @@ const UnverifiedTrackingDomainSteps = ({
   readonly verifyError: Error | null;
 }) => {
   const [showFullName, setShowFullName] = useState(false);
+  const t = useT("settings");
   const detectedHost = lastCheck?.dnsHost;
   const hostMeta = dnsHostMeta(detectedHost);
   const isWrongTarget = lastCheck?.problem === "wrong-target";
@@ -1160,7 +1170,11 @@ const UnverifiedTrackingDomainSteps = ({
   return (
     <div className="mt-8 flex flex-col gap-6">
       <ol className="flex flex-col">
-        <StepItem number={1} state="done" title="Tracking hostname saved">
+        <StepItem
+          number={1}
+          state="done"
+          title={t("trackingDomainStep1SavedTitle")}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="mq-inline-mono min-w-0 font-medium text-kumo-strong">
               <Breakable value={trackingDomain} />
@@ -1174,7 +1188,7 @@ const UnverifiedTrackingDomainSteps = ({
                 type="button"
                 variant="secondary"
               >
-                Change domain
+                {t("trackingDomainChangeAction")}
               </Button>
               <Button
                 disabled={clearing}
@@ -1184,7 +1198,7 @@ const UnverifiedTrackingDomainSteps = ({
                 type="button"
                 variant="secondary"
               >
-                Clear domain
+                {t("trackingDomainClearAction")}
               </Button>
             </div>
           </div>
@@ -1195,7 +1209,7 @@ const UnverifiedTrackingDomainSteps = ({
           last
           number={2}
           state="next"
-          title="Point your CNAME record"
+          title={t("trackingDomainStep2Title")}
         >
           <p className="text-sm text-pretty text-kumo-subtle">
             Add this CNAME record at your DNS host so Mailquilt can route
@@ -1252,13 +1266,13 @@ const UnverifiedTrackingDomainSteps = ({
             </p>
             <BusyButton
               busy={checking}
-              busyLabel="Checking…"
+              busyLabel={t("domainsChecking")}
               onClick={onCheckNow}
               size="sm"
               type="button"
               variant={checkNowPrimary ? "primary" : "secondary"}
             >
-              Check now
+              {t("domainsCheckNow")}
             </BusyButton>
           </div>
         </StepItem>
@@ -1683,28 +1697,35 @@ const TrackingDomainLoadFailed = ({
 }: {
   readonly onRetry: () => void;
   readonly retrying: boolean;
-}) => (
-  <PageFrame>
-    <div className="mq-capped">
-      <PageHeader
-        description="Tracked links and open pixels use this domain instead of the app’s own address."
-        title="Tracking domain"
-      />
-      <div className="mt-6">
-        <TableRegion label="Tracking domain">
-          <LoadFailed
-            onRetry={onRetry}
-            retrying={retrying}
-            title="Tracking domain settings didn’t load"
-          />
-        </TableRegion>
-      </div>
-    </div>
-  </PageFrame>
-);
+}) => {
+  const t = useT("settings");
 
-const headerTitleFor = (trackingDomain: string | null, editing: boolean) =>
-  trackingDomain !== null && !editing ? trackingDomain : "Tracking domain";
+  return (
+    <PageFrame>
+      <div className="mq-capped">
+        <PageHeader
+          description="Tracked links and open pixels use this domain instead of the app’s own address."
+          title={t("trackingDomainPageTitle")}
+        />
+        <div className="mt-6">
+          <TableRegion label={t("trackingDomainPageTitle")}>
+            <LoadFailed
+              onRetry={onRetry}
+              retrying={retrying}
+              title={t("trackingDomainLoadFailed")}
+            />
+          </TableRegion>
+        </div>
+      </div>
+    </PageFrame>
+  );
+};
+
+const headerTitleFor = (
+  trackingDomain: string | null,
+  editing: boolean,
+  defaultTitle: string
+) => (trackingDomain !== null && !editing ? trackingDomain : defaultTitle);
 
 const TrackingDomainHeaderActions = ({
   returnToCampaign,
@@ -1712,15 +1733,18 @@ const TrackingDomainHeaderActions = ({
 }: {
   readonly returnToCampaign: CampaignId | undefined;
   readonly verified: boolean;
-}) =>
-  returnToCampaign === undefined ? null : (
+}) => {
+  const t = useT("settings");
+
+  return returnToCampaign === undefined ? null : (
     <LinkButton
       href={`/campaigns/${returnToCampaign}`}
       variant={verified ? "primary" : "secondary"}
     >
-      Back to campaign
+      {t("orgBackToCampaign")}
     </LinkButton>
   );
+};
 
 const resolveCloudflareFinalFocusTarget = ({
   detectedHost,
@@ -1768,6 +1792,8 @@ export const TrackingDomainPage = ({
   readonly returnToCampaign?: CampaignId;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
+  const tCommon = useT("common");
   const instanceStatus = useInstanceStatus();
   const hosted = instanceStatus.data?.hosted === true;
 
@@ -1859,7 +1885,7 @@ export const TrackingDomainPage = ({
   });
 
   if (waitingForInstance) {
-    return <PageAreaLoading label="Loading tracking domain settings" />;
+    return <PageAreaLoading label={t("trackingDomainLoading")} />;
   }
 
   if (instanceFailed) {
@@ -1951,7 +1977,11 @@ export const TrackingDomainPage = ({
     verifyError: verify.error,
   });
 
-  const headerTitle = headerTitleFor(trackingDomain, editing);
+  const headerTitle = headerTitleFor(
+    trackingDomain,
+    editing,
+    t("trackingDomainPageTitle")
+  );
 
   const headerDescription = headerDescriptionFor({
     canManage,
@@ -1975,9 +2005,17 @@ export const TrackingDomainPage = ({
       return (
         <div className="mt-8">
           <DomainEntryForm
-            actionLabel={verified ? "Save & reset verification" : "Save domain"}
+            actionLabel={
+              verified
+                ? t("trackingDomainSaveResetAction")
+                : t("trackingDomainSaveAction")
+            }
             busy={saving}
-            cancelLabel={verified ? "Keep current domain" : "Cancel"}
+            cancelLabel={
+              verified
+                ? t("trackingDomainKeepCurrentAction")
+                : tCommon("cancel")
+            }
             cnameTarget={cnameTarget}
             defaultValue={trackingDomain}
             error={saveError}
@@ -2000,13 +2038,17 @@ export const TrackingDomainPage = ({
       return (
         <div className="mt-8 flex flex-col gap-8">
           <ol className="flex flex-col">
-            <StepItem number={1} state="next" title="Choose a tracking domain">
+            <StepItem
+              number={1}
+              state="next"
+              title={t("trackingDomainStep1Title")}
+            >
               <p className="text-sm text-pretty text-kumo-subtle">
                 Use a dedicated subdomain of your brand domain so links match
                 who sent the email.
               </p>
               <DomainEntryForm
-                actionLabel="Save domain"
+                actionLabel={t("trackingDomainSaveAction")}
                 busy={saving}
                 cnameTarget={cnameTarget}
                 defaultValue=""
@@ -2027,7 +2069,7 @@ export const TrackingDomainPage = ({
               mutedTitle
               number={2}
               state="later"
-              title="Point your CNAME record"
+              title={t("trackingDomainStep2Title")}
             >
               <p className="text-sm text-pretty text-kumo-subtle">
                 After you save a hostname, Mailquilt gives you the CNAME record
@@ -2046,13 +2088,13 @@ export const TrackingDomainPage = ({
             <>
               <BusyButton
                 busy={checking}
-                busyLabel="Checking…"
+                busyLabel={t("domainsChecking")}
                 onClick={checkNowWithToast}
                 size="sm"
                 type="button"
                 variant="secondary"
               >
-                Check now
+                {t("domainsCheckNow")}
               </BusyButton>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -2063,7 +2105,7 @@ export const TrackingDomainPage = ({
                   type="button"
                   variant="secondary"
                 >
-                  Change domain
+                  {t("trackingDomainChangeAction")}
                 </Button>
                 <Button
                   disabled={clearing}
@@ -2073,7 +2115,7 @@ export const TrackingDomainPage = ({
                   type="button"
                   variant="secondary"
                 >
-                  Clear domain
+                  {t("trackingDomainClearAction")}
                 </Button>
               </div>
             </>
@@ -2144,7 +2186,7 @@ export const TrackingDomainPage = ({
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                Read the guide
+                {t("domainsReadGuide")}
                 <ArrowSquareOutIcon
                   aria-hidden="true"
                   className="size-3.5 shrink-0"

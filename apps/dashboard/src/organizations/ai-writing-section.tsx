@@ -21,6 +21,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CaretDownIcon,
   CaretRightIcon,
@@ -600,16 +601,15 @@ const MemberAiWritingSection = ({
 }: {
   readonly status: AiWritingIntegrationStatus;
 }) => {
+  const t = useT("settings");
+
   if (!status.configured || status.provider === null || status.model === null) {
     return (
-      <SettingsSection
-        about="Optional writing help inside visual editors using your organization’s own API key."
-        title="AI writing assistant"
-      >
+      <SettingsSection about={t("aiWritingAbout")} title={t("aiWritingTitle")}>
         <div className="flex flex-col gap-2">
           <span className="inline-flex items-center gap-2 text-sm font-medium text-kumo-strong">
             <QuiltStatusBlock tone="grey" />
-            <span>Not configured</span>
+            <span>{t("orgTrackingNotConfigured")}</span>
           </span>
           <p className="text-sm text-kumo-subtle">
             Only organization owners and admins can connect or manage an AI
@@ -623,10 +623,7 @@ const MemberAiWritingSection = ({
   const info = AI_WRITING_PROVIDER_INFO[status.provider];
 
   return (
-    <SettingsSection
-      about="Optional writing help inside visual editors using your organization’s own API key."
-      title="AI writing assistant"
-    >
+    <SettingsSection about={t("aiWritingAbout")} title={t("aiWritingTitle")}>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-2 text-sm font-medium text-kumo-strong">
@@ -1476,6 +1473,7 @@ export const AiWritingSection = ({
   readonly organization: Organization;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
   const statusQuery = useAiWritingIntegration(organization.id);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const removeButtonRef = useRef<HTMLButtonElement>(null);
@@ -1505,7 +1503,7 @@ export const AiWritingSection = ({
     return (
       <SettingsSection
         about="Connect an OpenRouter, OpenAI, Anthropic, Gemini, or OpenAI-compatible API key for optional writing help in visual editors."
-        title="AI writing assistant"
+        title={t("aiWritingTitle")}
       >
         <div className="flex justify-center py-6">
           <output aria-label="Loading AI writing settings">
@@ -1520,9 +1518,9 @@ export const AiWritingSection = ({
     return (
       <SettingsSection
         about="Connect an OpenRouter, OpenAI, Anthropic, Gemini, or OpenAI-compatible API key for optional writing help in visual editors."
-        title="AI writing assistant"
+        title={t("aiWritingTitle")}
       >
-        <TableRegion label="AI writing assistant">
+        <TableRegion label={t("aiWritingTitle")}>
           <LoadFailed
             onRetry={() => {
               void statusQuery.refetch();

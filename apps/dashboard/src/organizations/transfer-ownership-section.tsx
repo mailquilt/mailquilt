@@ -24,6 +24,7 @@ import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -348,6 +349,7 @@ export const TransferOwnershipSection = ({
   readonly hosted: boolean;
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
   const account = useOptionalAccount();
 
   const canTransfer =
@@ -381,7 +383,7 @@ export const TransferOwnershipSection = ({
 
   if (loadingFirstTime(pendingQuery)) {
     return (
-      <SettingsSection about={sectionAbout} title="Transfer ownership">
+      <SettingsSection about={sectionAbout} title={t("transferTitle")}>
         <div className="flex justify-center py-6">
           <output aria-label="Loading ownership transfer status">
             <PatchLoader />
@@ -393,7 +395,7 @@ export const TransferOwnershipSection = ({
 
   if (failedWithoutRealData(pendingQuery) || pendingQuery.data === undefined) {
     return (
-      <SettingsSection about={sectionAbout} title="Transfer ownership">
+      <SettingsSection about={sectionAbout} title={t("transferTitle")}>
         <div className="rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline">
           <LoadFailed
             onRetry={() => {
@@ -421,7 +423,7 @@ export const TransferOwnershipSection = ({
 
   return (
     <>
-      <SettingsSection about={sectionAbout} title="Transfer ownership">
+      <SettingsSection about={sectionAbout} title={t("transferTitle")}>
         <div className="flex min-w-0 flex-col gap-4">
           {pendingTransfer === null ? (
             <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline sm:flex-row sm:items-center sm:justify-between">
@@ -447,7 +449,7 @@ export const TransferOwnershipSection = ({
                 type="button"
                 variant="secondary"
               >
-                Transfer ownership
+                {t("transferAction")}
               </Button>
             </div>
           ) : (
@@ -462,23 +464,27 @@ export const TransferOwnershipSection = ({
                     type="button"
                     variant="secondary"
                   >
-                    Cancel transfer
+                    {t("transferCancelAction")}
                   </Button>
                 }
                 description={`Expires ${formatExpiryDate(pendingTransfer.expiresAt)}. Cancel anytime before the receiving owner accepts.`}
-                title="Ownership transfer pending"
+                title={t("transferPendingTitle")}
                 variant="alert"
               />
               <dl className="m-0 divide-y divide-kumo-hairline border-t border-kumo-hairline text-sm">
                 <div className="flex flex-col gap-0.5 py-2.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt className="text-kumo-subtle">Status</dt>
+                  <dt className="text-kumo-subtle">
+                    {t("transferStatusLabel")}
+                  </dt>
                   <dd className="inline-flex items-center gap-2 font-medium text-kumo-strong">
                     <QuiltStatusBlock tone="slot-warn" />
-                    <span>Awaiting acceptance</span>
+                    <span>{t("transferAwaitingAcceptance")}</span>
                   </dd>
                 </div>
                 <div className="flex flex-col gap-0.5 py-2.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                  <dt className="text-kumo-subtle">Receiving owner</dt>
+                  <dt className="text-kumo-subtle">
+                    {t("transferReceivingOwnerLabel")}
+                  </dt>
                   <dd className="font-medium wrap-anywhere text-kumo-strong">
                     {pendingTransfer.targetOwnerEmail}
                   </dd>

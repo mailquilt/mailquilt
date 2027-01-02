@@ -21,6 +21,7 @@ import {
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -692,6 +693,7 @@ const BillingAccountRow = ({
  * verified` toggles, and flush inline hairline beta editors.
  */
 export const InstanceBillingAccountsSection = () => {
+  const t = useT("settings");
   const accountsQuery = useInstanceBillingAccounts(true);
 
   const [search, setSearch] = useState("");
@@ -1027,15 +1029,15 @@ export const InstanceBillingAccountsSection = () => {
 
   return (
     <SettingsSection
-      about="Hosted billing accounts on this install. Grant comped beta access, set beta send limits, or approve volume past 10M emails/month."
+      about={t("instanceBillingAccountsAbout")}
       title={
         accountsQuery.data ? (
           <>
-            Billing accounts{" "}
+            {t("instanceBillingAccountsTitle")}{" "}
             <span className="mq-tone">{formatCount(accounts.length)}</span>
           </>
         ) : (
-          "Billing accounts"
+          t("instanceBillingAccountsTitle")
         )
       }
     >

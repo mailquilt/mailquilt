@@ -6,6 +6,7 @@ import { isApiErrorTag } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import { MagnifyingGlassIcon, XIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -321,6 +322,7 @@ export const OrganizationsHealthTab = ({
 }: {
   readonly organizationId: OrganizationId;
 }) => {
+  const t = useT("settings");
   const health = useBillingOrganizationsHealth(organizationId);
   const orgState = useContext(OrganizationsContext);
   const [filter, setFilter] = useState<HealthFilter>("all");
@@ -364,9 +366,9 @@ export const OrganizationsHealthTab = ({
   if (health.isPending) {
     return (
       <div className="mt-6">
-        <TableRegion bordered label="Organizations health">
+        <TableRegion bordered label={t("billingHealthRegionLabel")}>
           <div className="flex justify-center py-14">
-            <output aria-label="Loading organizations health">
+            <output aria-label={t("billingHealthLoading")}>
               <PatchLoader />
             </output>
           </div>
@@ -382,7 +384,7 @@ export const OrganizationsHealthTab = ({
     ) {
       return (
         <div className="mt-6">
-          <TableRegion bordered label="Organizations health">
+          <TableRegion bordered label={t("billingHealthRegionLabel")}>
             <BillingTwoFactorRequiredState error={health.error} />
           </TableRegion>
         </div>
@@ -391,13 +393,13 @@ export const OrganizationsHealthTab = ({
 
     return (
       <div className="mt-6">
-        <TableRegion bordered label="Organizations health">
+        <TableRegion bordered label={t("billingHealthRegionLabel")}>
           <LoadFailed
             onRetry={() => {
               void health.refetch();
             }}
             retrying={health.isFetching}
-            title="Organizations health didn’t load"
+            title={t("billingHealthLoadFailed")}
           />
         </TableRegion>
       </div>

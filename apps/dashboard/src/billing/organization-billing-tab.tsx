@@ -25,6 +25,7 @@ import { isApiErrorTag } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   ArrowSquareOutIcon,
   DownloadSimpleIcon,
@@ -162,56 +163,60 @@ const PaymentAndInvoicesSection = ({
   readonly onOpenPortal: () => void;
   readonly portalBusy: boolean;
   readonly portalError: string | null;
-}) => (
-  <SettingsSection
-    about="Payment methods, tax details, and PDF receipts are managed by Creem, our merchant of record."
-    title="Payment & invoices"
-  >
-    <div className="flex flex-col gap-4">
-      {hasProviderCustomer ? (
-        <>
-          <p className="text-base text-pretty text-kumo-subtle">
-            Update your payment method, billing email, tax details, cancel your
-            plan, or download past receipts in the Creem billing portal.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <BusyButton
-              busy={portalBusy}
-              busyLabel="Opening billing portal…"
-              className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-              disabled={!billingConfigured}
-              onClick={onOpenPortal}
-              type="button"
-              variant="secondary"
-            >
-              Open billing portal
-              <ArrowSquareOutIcon aria-hidden="true" className="size-4" />
-            </BusyButton>
-          </div>
-          {billingConfigured ? null : (
-            <p className="text-xs text-pretty text-kumo-subtle">
-              The billing portal is disabled until an administrator configures
-              the billing provider on this install.
+}) => {
+  const t = useT("settings");
+
+  return (
+    <SettingsSection
+      about={t("billingPaymentInvoicesAbout")}
+      title={t("billingPaymentInvoicesTitle")}
+    >
+      <div className="flex flex-col gap-4">
+        {hasProviderCustomer ? (
+          <>
+            <p className="text-base text-pretty text-kumo-subtle">
+              Update your payment method, billing email, tax details, cancel
+              your plan, or download past receipts in the Creem billing portal.
             </p>
-          )}
-        </>
-      ) : (
-        <p className="text-base text-pretty text-kumo-subtle">
-          Your billing portal and invoice history become available after you
-          complete checkout.
-        </p>
-      )}
-      {portalError === null ? null : (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={portalError}
-          variant="error"
-        />
-      )}
-    </div>
-  </SettingsSection>
-);
+            <div className="flex flex-wrap items-center gap-2">
+              <BusyButton
+                busy={portalBusy}
+                busyLabel={t("billingOpeningPortal")}
+                className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+                disabled={!billingConfigured}
+                onClick={onOpenPortal}
+                type="button"
+                variant="secondary"
+              >
+                {t("billingOpenPortalAction")}
+                <ArrowSquareOutIcon aria-hidden="true" className="size-4" />
+              </BusyButton>
+            </div>
+            {billingConfigured ? null : (
+              <p className="text-xs text-pretty text-kumo-subtle">
+                The billing portal is disabled until an administrator configures
+                the billing provider on this install.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-base text-pretty text-kumo-subtle">
+            Your billing portal and invoice history become available after you
+            complete checkout.
+          </p>
+        )}
+        {portalError === null ? null : (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={portalError}
+            variant="error"
+          />
+        )}
+      </div>
+    </SettingsSection>
+  );
+};
 
 const UsageAlertBanner = ({
   account,
@@ -425,6 +430,7 @@ const TrialingBillingView = ({
   );
 
   const [urlError, setUrlError] = useState<string | null>(null);
+  const t = useT("settings");
 
   const trialDaysLeft =
     account.trialEndsAt === null
@@ -515,28 +521,30 @@ const TrialingBillingView = ({
 
       <div className="mq-trial-sections">
         <SettingsSection
-          about="Your cardless 14-day hosted trial. Every core feature is included while you evaluate Mailquilt."
-          title="Plan"
+          about={t("billingPlanAboutTrial")}
+          title={t("billingPlanTitle")}
         >
           <div className="flex flex-col gap-3">
             <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-              <DetailRow label="Plan">
+              <DetailRow label={t("billingRowPlan")}>
                 <span className="font-medium text-kumo-strong">
-                  14-day free trial
+                  {t("billingTrialPlanName")}
                 </span>
               </DetailRow>
               {trialEndLabel === null ? null : (
-                <DetailRow label="Trial ends">
+                <DetailRow label={t("billingRowTrialEnds")}>
                   {trialEndLabel}
                   {trialEndDetail === null ? null : (
                     <span className="text-kumo-subtle"> {trialEndDetail}</span>
                   )}
                 </DetailRow>
               )}
-              <DetailRow label="Send allowance">
+              <DetailRow label={t("billingRowSendAllowance")}>
                 {formatSendAllowance(account)}
               </DetailRow>
-              <DetailRow label="Payment">No card on file</DetailRow>
+              <DetailRow label={t("billingRowPayment")}>
+                {t("billingNoCardOnFile")}
+              </DetailRow>
             </dl>
             <ExtendTrialStrip account={account} organization={organization} />
             {isOwner ? null : (
@@ -559,16 +567,16 @@ const TrialingBillingView = ({
             footer={
               <BusyButton
                 busy={checkout.isPending}
-                busyLabel="Starting checkout…"
+                busyLabel={t("billingStartingCheckout")}
                 disabled={!billingConfigured}
                 onClick={handleCheckout}
                 type="button"
                 variant="primary"
               >
-                Continue to checkout
+                {t("billingContinueCheckoutAction")}
               </BusyButton>
             }
-            title="Choose a plan"
+            title={t("billingChoosePlanTitle")}
           >
             <div
               className="flex flex-col gap-3 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
@@ -585,7 +593,7 @@ const TrialingBillingView = ({
               <PlanChooser
                 disabled={checkout.isPending || !billingConfigured}
                 interval={selectedInterval}
-                legend="Choose a plan"
+                legend={t("billingChoosePlanTitle")}
                 onIntervalChange={(next) => {
                   setSelectedInterval(next);
                   setUrlError(null);
@@ -613,7 +621,7 @@ const TrialingBillingView = ({
 
         <SettingsSection
           about="Nothing is charged automatically when your 14-day trial finishes."
-          title="When the trial ends"
+          title={t("billingWhenTrialEndsTitle")}
         >
           <p className="text-base leading-6 text-pretty text-kumo-subtle">
             {trialEndLabel === null
@@ -646,6 +654,7 @@ const BetaBillingView = ({
   readonly usage: OrganizationBillingUsage | null;
 }) => {
   const changePlanDialog = useDialog();
+  const t = useT("settings");
   const triggerRef = useRef<HTMLElement | null>(null);
   const usageAlert = resolveUsageAlert(account, usage);
 
@@ -704,25 +713,25 @@ const BetaBillingView = ({
 
       <div>
         <SettingsSection
-          about="This billing account has comped beta access managed by the Mailquilt team."
-          title="Plan"
+          about={t("billingPlanAboutBeta")}
+          title={t("billingPlanTitle")}
         >
           <div className="flex flex-col gap-4">
             <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-              <DetailRow label="Plan">
+              <DetailRow label={t("billingRowPlan")}>
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span className="font-medium text-kumo-strong">
-                    Beta (comped)
+                    {t("billingBetaPlanName")}
                   </span>
                   <SquareChip>Beta</SquareChip>
                 </span>
               </DetailRow>
-              <DetailRow label="Send allowance">
+              <DetailRow label={t("billingRowSendAllowance")}>
                 {formatSendAllowance(account)}
               </DetailRow>
               {account.organizationLimit > 1 ||
               account.organizationCount > 1 ? (
-                <DetailRow label="Organizations">
+                <DetailRow label={t("billingRowOrganizations")}>
                   {formatOrganizationsIncluded(account)}
                 </DetailRow>
               ) : null}
@@ -814,6 +823,7 @@ const ReadOnlyExportSection = ({
   readonly organizationCount: number;
   readonly organizationName: string;
 }) => {
+  const t = useT("settings");
   const isSharedAccount = organizationCount > 1;
 
   const deletionTarget = isSharedAccount
@@ -823,7 +833,7 @@ const ReadOnlyExportSection = ({
   return (
     <SettingsSection
       about="Download your contacts, suppression list, and campaign reports before permanent deletion."
-      title="Export your data"
+      title={t("billingExportDataTitle")}
     >
       <div className="flex flex-col gap-4">
         <p className="text-base leading-6 text-pretty text-kumo-subtle">
@@ -838,21 +848,21 @@ const ReadOnlyExportSection = ({
             variant="secondary"
           >
             <DownloadSimpleIcon aria-hidden="true" className="size-4" />
-            Export contacts
+            {t("billingExportContactsAction")}
           </LinkButton>
           <LinkButton
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
             href="/suppressions"
             variant="secondary"
           >
-            View suppressions
+            {t("billingViewSuppressionsAction")}
           </LinkButton>
           <LinkButton
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
             href="/campaigns"
             variant="secondary"
           >
-            View campaign reports
+            {t("billingViewCampaignReportsAction")}
           </LinkButton>
         </div>
       </div>
@@ -900,6 +910,7 @@ const ReadOnlyReactivateSection = ({
   );
 
   const [urlError, setUrlError] = useState<string | null>(null);
+  const t = useT("settings");
 
   const checkoutPrice = formatPlanPrice(
     effectiveSelectedPlan,
@@ -973,29 +984,29 @@ const ReadOnlyReactivateSection = ({
           {account.hasProviderCustomer ? (
             <BusyButton
               busy={portalBusy}
-              busyLabel="Opening billing portal…"
+              busyLabel={t("billingOpeningPortal")}
               disabled={!billingConfigured}
               onClick={onOpenPortal}
               type="button"
               variant="secondary"
             >
-              View past invoices
+              {t("billingViewPastInvoicesAction")}
               <ArrowSquareOutIcon aria-hidden="true" className="size-4" />
             </BusyButton>
           ) : null}
           <BusyButton
             busy={checkout.isPending}
-            busyLabel="Starting checkout…"
+            busyLabel={t("billingStartingCheckout")}
             disabled={!billingConfigured}
             onClick={handleReactivate}
             type="button"
             variant="primary"
           >
-            Reactivate plan
+            {t("billingReactivateAction")}
           </BusyButton>
         </>
       }
-      title="Reactivate"
+      title={t("billingReactivateTitle")}
     >
       <div
         className="flex flex-col gap-4 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
@@ -1122,6 +1133,8 @@ const ReadOnlyBillingView = ({
       ? null
       : formatBillingDate(account.readOnlySince);
 
+  const t = useT("settings");
+
   const daysRemaining =
     account.deleteAfter === null
       ? null
@@ -1168,18 +1181,20 @@ const ReadOnlyBillingView = ({
               ? `Your hosted plan is inactive and sending is paused across all ${formatCount(account.organizationCount)} organizations on this billing account until a plan is reactivated.`
               : "Your hosted plan is inactive and sending is paused until a plan is reactivated."
           }
-          title="Plan"
+          title={t("billingPlanTitle")}
         >
           <div className="flex flex-col gap-4">
             <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
-              <DetailRow label="Plan">
+              <DetailRow label={t("billingRowPlan")}>
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span className="font-medium text-kumo-strong">
                     {isTrialEndedReadOnly(account)
                       ? "14-day free trial (ended)"
                       : `${def.name} (cancelled)`}
                   </span>
-                  <SquareChip tone="danger">Read-only</SquareChip>
+                  <SquareChip tone="danger">
+                    {t("billingStatusReadOnly")}
+                  </SquareChip>
                 </span>
               </DetailRow>
               {readOnlyDate === null ? null : (
@@ -1632,8 +1647,13 @@ const AddOnsSection = ({
     !supportsVolumeBlocks &&
     (nextBurstRequiresVerification || isVerificationPending);
 
+  const t = useT("settings");
+
   return (
-    <SettingsSection about={addOnsSectionAbout(account.plan)} title="Add-ons">
+    <SettingsSection
+      about={addOnsSectionAbout(account.plan)}
+      title={t("billingAddOnsTitle")}
+    >
       <div className="divide-y divide-kumo-hairline">
         {supportsOrgs ? (
           <ExtraOrganizationsAddOnRow
@@ -1711,6 +1731,7 @@ const ActivePlanDetailsSection = ({
   readonly onSwitchToAnnual: (trigger: HTMLButtonElement) => void;
   readonly organizationName: string;
 }) => {
+  const t = useT("settings");
   const def = planDefinition(account.plan);
   const total = billingTotalBreakdown(account);
   const isSharedAccount = account.organizationCount > 1;
@@ -1721,18 +1742,18 @@ const ActivePlanDetailsSection = ({
 
   const planAbout =
     account.plan === "agency" || isSharedAccount
-      ? "Your hosted plan and billing cycle across every organization in this billing account."
-      : "Your hosted plan and billing cycle for this organization.";
+      ? t("billingPlanAboutShared")
+      : t("billingPlanAboutSingle");
 
   const cancellationScope = isSharedAccount
     ? `all ${formatCount(account.organizationCount)} organizations on this billing account enter`
     : `${organizationName} enters`;
 
   return (
-    <SettingsSection about={planAbout} title="Plan">
+    <SettingsSection about={planAbout} title={t("billingPlanTitle")}>
       <div className="flex flex-col gap-4">
         <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-          <DetailRow label="Plan">
+          <DetailRow label={t("billingRowPlan")}>
             <span className="inline-flex flex-wrap items-center gap-2">
               <span>
                 <span className="font-medium text-kumo-strong">{def.name}</span>
@@ -1741,11 +1762,13 @@ const ActivePlanDetailsSection = ({
                 </span>
               </span>
               {isPastDue ? (
-                <SquareChip tone="danger">Past due</SquareChip>
+                <SquareChip tone="danger">
+                  {t("billingStatusPastDue")}
+                </SquareChip>
               ) : null}
             </span>
           </DetailRow>
-          <DetailRow label="Total">
+          <DetailRow label={t("billingRowTotal")}>
             <span className="font-medium text-kumo-strong tabular-nums">
               {total.formattedTotal}
             </span>
@@ -1753,16 +1776,16 @@ const ActivePlanDetailsSection = ({
               <span className="text-kumo-subtle"> ({total.breakdown})</span>
             )}
           </DetailRow>
-          <DetailRow label="Send allowance">
+          <DetailRow label={t("billingRowSendAllowance")}>
             {formatSendAllowance(account)}
           </DetailRow>
           {showOrganizationsRow ? (
-            <DetailRow label="Organizations">
+            <DetailRow label={t("billingRowOrganizations")}>
               {formatOrganizationsIncluded(account)}
             </DetailRow>
           ) : null}
           {isPastDue && graceLongDate !== null ? (
-            <DetailRow label="Grace period">
+            <DetailRow label={t("billingRowGracePeriod")}>
               Ends {graceLongDate}
               {graceDaysLeft === null ? null : (
                 <span className="text-kumo-subtle">
@@ -1784,7 +1807,7 @@ const ActivePlanDetailsSection = ({
                 onClick={(event) => onRequestCancel(event.currentTarget)}
                 type="button"
               >
-                Cancel subscription
+                {t("billingCancelSubscriptionAction")}
               </button>
               )
             </>
@@ -1803,7 +1826,7 @@ const ActivePlanDetailsSection = ({
               type="button"
               variant="secondary"
             >
-              Change plan
+              {t("billingChangePlanAction")}
             </Button>
             {account.billingInterval === "monthly" ? (
               <Button
@@ -1813,7 +1836,7 @@ const ActivePlanDetailsSection = ({
                 type="button"
                 variant="secondary"
               >
-                Switch to annual (2 months free)
+                {t("billingSwitchAnnualAction")}
               </Button>
             ) : null}
           </div>
@@ -2541,6 +2564,8 @@ export const OrganizationBillingTab = ({
   readonly onCheckoutConfirmed?: () => void;
   readonly organization: Organization;
 }) => {
+  const t = useT("settings");
+
   const { billingQuery, checkoutTimedOut } = useCheckoutConfirmation({
     checkoutConfirming,
     onCheckoutConfirmed,
@@ -2592,13 +2617,13 @@ export const OrganizationBillingTab = ({
     return (
       <>
         {confirmingBanner}
-        <TableRegion label="Billing">
+        <TableRegion label={t("billingRegionLabel")}>
           <LoadFailed
             onRetry={() => {
               void billingQuery.refetch();
             }}
             retrying={billingQuery.isFetching}
-            title="Billing details didn’t load"
+            title={t("billingLoadFailed")}
           />
         </TableRegion>
       </>
@@ -2612,10 +2637,10 @@ export const OrganizationBillingTab = ({
     return (
       <>
         {confirmingBanner}
-        <TableRegion label="Billing">
+        <TableRegion label={t("billingRegionLabel")}>
           <EmptyState
-            description="This organization isn’t linked to a hosted billing account."
-            title="No billing account"
+            description={t("billingEmptyDescription")}
+            title={t("billingEmptyTitle")}
           />
         </TableRegion>
       </>

@@ -4,6 +4,7 @@ import type { AgencyOrganizationUsage } from "@repo/domain";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CaretLeftIcon, CaretRightIcon } from "../icons/icons.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { Table } from "../layout/table.tsx";
@@ -26,6 +27,7 @@ export const AgencyUsageBreakdownSection = ({
   readonly breakdown: readonly AgencyOrganizationUsage[] | null;
   readonly perOrganizationAllowance: number | null;
 }) => {
+  const t = useT("settings");
   const [page, setPage] = useState(0);
   const pagerRef = useRef<HTMLDivElement>(null);
   const pagerPressedRef = useRef(false);
@@ -71,22 +73,24 @@ export const AgencyUsageBreakdownSection = ({
       : `Each organization keeps its own ${formatCount(perOrganizationAllowance)} monthly cap and stays isolated from the others.`;
 
   const shareColumnLabel =
-    perOrganizationAllowance === null ? "Pool share" : "Per-org share";
+    perOrganizationAllowance === null
+      ? t("billingColPoolShare")
+      : t("billingColPerOrgShare");
 
   return (
-    <SettingsSection about={aboutText} title="Usage by organization">
+    <SettingsSection about={aboutText} title={t("billingUsageByOrgTitle")}>
       <LayerCard className="overflow-hidden">
         <Table
-          aria-label="Usage by organization"
+          aria-label={t("billingUsageByOrgTitle")}
           className="mq-usage-table w-full border-collapse text-base"
         >
           <Table.Header>
             <Table.Row className="border-b border-kumo-hairline bg-kumo-elevated text-sm font-medium text-kumo-subtle">
               <Table.Head className="px-4 py-2.5 text-left">
-                Organization
+                {t("billingColOrganization")}
               </Table.Head>
               <Table.Head className="px-4 py-2.5 text-right">
-                Sent this period
+                {t("billingColSentThisPeriod")}
               </Table.Head>
               <Table.Head className="px-4 py-2.5 text-right">
                 {shareColumnLabel}

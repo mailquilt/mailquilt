@@ -51,6 +51,7 @@ import {
 } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -115,6 +116,8 @@ const SignUpSection = ({
 }) => {
   const update = useUpdateSignUp();
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const [edited, setEdited] = useState<SignUpPolicy | null>(null);
   const chosen = edited ?? current;
   const unchanged = edited === null || edited === current;
@@ -122,20 +125,20 @@ const SignUpSection = ({
 
   return (
     <SettingsSection
-      about="Anyone can sign in once they have an account. This decides who can make one."
+      about={t("instanceSignUpAbout")}
       footer={
         <BusyButton
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           disabled={unchanged && !update.isPending}
           form={formId}
           type="submit"
           variant={unchanged && !update.isPending ? "secondary" : "primary"}
         >
-          Save changes
+          {tCommon("saveChanges")}
         </BusyButton>
       }
-      title="Who can sign up"
+      title={t("instanceSignUpTitle")}
     >
       <form
         className="flex flex-col gap-5"
@@ -163,15 +166,19 @@ const SignUpSection = ({
           }}
           value={chosen}
         >
-          <Radio.Legend className="sr-only">Who can sign up</Radio.Legend>
+          <Radio.Legend className="sr-only">
+            {t("instanceSignUpTitle")}
+          </Radio.Legend>
           <Radio.Item
-            description="Only people invited by an organization owner can make an account."
-            label="Invite only"
+            description={t("instanceSignUpInviteOnlyDesc")}
+            label={t("instanceSignUpInviteOnly")}
             value="invite-only"
           />
           <Radio.Item
-            description={`Anyone who can open ${window.location.host} can make an account and their own organizations.`}
-            label="Anyone with the address"
+            description={t("instanceSignUpOpenDesc", {
+              host: window.location.host,
+            })}
+            label={t("instanceSignUpOpen")}
             value="open"
           />
         </CardRadioGroup>
@@ -613,6 +620,8 @@ const SystemMailerSection = ({
 }) => {
   const update = useUpdateSystemMailer();
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const account = useContext(AccountContext);
   const testDialog = useDialog();
   const testButtonRef = useRef<HTMLButtonElement>(null);
@@ -653,7 +662,7 @@ const SystemMailerSection = ({
 
   if (mailer !== null && mailer.source === "environment") {
     return (
-      <SettingsSection about={about} title="Account emails">
+      <SettingsSection about={about} title={t("instanceAccountEmailsTitle")}>
         <SetByEnvironment mailer={mailer} />
         <div className="flex justify-start">
           <Button
@@ -662,7 +671,7 @@ const SystemMailerSection = ({
             type="button"
             variant="secondary"
           >
-            Send test email
+            {t("instanceSendTestEmail")}
           </Button>
         </div>
         {testDialogNode}
@@ -671,7 +680,7 @@ const SystemMailerSection = ({
   }
 
   return (
-    <SettingsSection about={about} title="Account emails">
+    <SettingsSection about={about} title={t("instanceAccountEmailsTitle")}>
       {mailer === null ? (
         <Banner
           description="Team invitations, password resets, and sign-up confirmations can’t be sent until you configure a provider."
@@ -693,14 +702,14 @@ const SystemMailerSection = ({
             type="button"
             variant="secondary"
           >
-            Send test email
+            {t("instanceSendTestEmail")}
           </Button>
         </div>
       )}
       <div ref={formContainerRef}>
         <ConnectionForm
           busy={update.isPending}
-          busyLabel="Saving…"
+          busyLabel={t("orgSaving")}
           chooseProvider
           connection={mailer ?? undefined}
           failureMessage={(provider) =>
@@ -734,7 +743,9 @@ const SystemMailerSection = ({
           }}
           senderDescription={(provider) => SENDER_DESCRIPTION[provider]}
           senderExample={{ email: "accounts@example.com", name: "Acme" }}
-          submitLabel={mailer === null ? "Save provider" : "Save changes"}
+          submitLabel={
+            mailer === null ? t("instanceSaveProvider") : tCommon("saveChanges")
+          }
         />
       </div>
       {testDialogNode}
@@ -941,6 +952,7 @@ const InstanceOrganizationsSection = () => {
   const orgsQuery = useInstanceOrganizations();
   const unsuspend = useUnsuspendOrganization();
   const toasts = useConfirmationToast();
+  const t = useT("settings");
   const unsuspendProblem = useProblemToast("instance-unsuspend-organization");
   const [search, setSearch] = useState("");
 
@@ -1090,13 +1102,13 @@ const InstanceOrganizationsSection = () => {
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
             />
             <Input
-              aria-label="Search organizations"
+              aria-label={t("instanceOrgsSearchLabel")}
               className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);
               }}
-              placeholder="Search by name, org_ ID, or tracking domain"
+              placeholder={t("instanceOrgsSearchPlaceholder")}
               ref={searchInputRef}
               type="search"
               value={search}
@@ -1118,7 +1130,7 @@ const InstanceOrganizationsSection = () => {
           </search>
           <div className="w-full shrink-0 sm:w-44">
             <LabeledSelect
-              aria-label="Filter organizations by status"
+              aria-label={t("instanceOrgsFilterStatusLabel")}
               className="w-full"
               items={ORGANIZATION_STATUS_FILTER_ITEMS}
               onValueChange={(next) => {
@@ -1138,7 +1150,7 @@ const InstanceOrganizationsSection = () => {
           </div>
         </div>
         {filtered.length === 0 ? (
-          <TableRegion bordered label="Organizations">
+          <TableRegion bordered label={t("instanceOrgsTitle")}>
             <EmptyState
               actions={
                 <Button
@@ -1151,11 +1163,11 @@ const InstanceOrganizationsSection = () => {
                   type="button"
                   variant="secondary"
                 >
-                  Clear filters
+                  {t("instanceOrgsClearFilters")}
                 </Button>
               }
-              description="No organizations match your search or status filter."
-              title="No matching organizations"
+              description={t("instanceOrgsNoMatchesDescription")}
+              title={t("instanceOrgsNoMatchesTitle")}
             />
           </TableRegion>
         ) : (
@@ -1184,7 +1196,9 @@ const InstanceOrganizationsSection = () => {
                           {org.name}
                         </span>
                         {suspended ? (
-                          <SquareChip tone="danger">Suspended</SquareChip>
+                          <SquareChip tone="danger">
+                            {t("instanceOrgsSuspendedChip")}
+                          </SquareChip>
                         ) : null}
                       </div>
                       <span className="text-xs break-words text-kumo-subtle">
@@ -1199,7 +1213,7 @@ const InstanceOrganizationsSection = () => {
                       }
                       aria-label={actionLabel}
                       busy={suspended && unsuspending}
-                      busyLabel="Unsuspending…"
+                      busyLabel={t("instanceOrgsUnsuspending")}
                       className="max-sm:h-9 max-sm:px-3"
                       onClick={(event) => {
                         if (suspended) {
@@ -1238,7 +1252,9 @@ const InstanceOrganizationsSection = () => {
                       type="button"
                       variant={suspended ? "primary" : "secondary"}
                     >
-                      {suspended ? "Unsuspend" : "Suspend"}
+                      {suspended
+                        ? t("instanceOrgsUnsuspendAction")
+                        : t("instanceOrgsSuspendAction")}
                     </BusyButton>
                   </div>
                 );
@@ -1297,11 +1313,11 @@ const InstanceOrganizationsSection = () => {
       title={
         orgsQuery.data ? (
           <>
-            Organizations{" "}
+            {t("instanceOrgsTitle")}{" "}
             <span className="mq-tone">{formatCount(organizations.length)}</span>
           </>
         ) : (
-          "Organizations"
+          t("instanceOrgsTitle")
         )
       }
     >
@@ -1461,21 +1477,6 @@ const readinessImageStorageDetail = (
   );
 };
 
-const readinessImageStorageChip = (
-  imageStorage: ImageStorageBackend,
-  pendingLocalStorageSync: boolean
-) => {
-  if (imageStorage === "s3" && pendingLocalStorageSync) {
-    return <SquareChip tone="warn">Sync needed</SquareChip>;
-  }
-
-  if (imageStorage === "none") {
-    return <SquareChip>Optional</SquareChip>;
-  }
-
-  return <SquareChip tone="strong">Enabled</SquareChip>;
-};
-
 const readinessImageStorageIcon = (
   imageStorage: ImageStorageBackend,
   pendingLocalStorageSync: boolean
@@ -1500,21 +1501,38 @@ const InstanceReadinessSection = ({
   readonly mailer: SystemMailerSettings | null;
   readonly pendingLocalStorageSync: boolean;
 }) => {
+  const t = useT("settings");
   const mailerDetail = readinessMailerDetail(mailer);
   const showSyncCommand = imageStorage === "s3" && pendingLocalStorageSync;
 
+  let storageChip: React.ReactNode = (
+    <SquareChip tone="strong">{t("instanceReadinessEnabled")}</SquareChip>
+  );
+
+  if (imageStorage === "s3" && pendingLocalStorageSync) {
+    storageChip = (
+      <SquareChip tone="warn">{t("instanceReadinessSyncNeeded")}</SquareChip>
+    );
+  } else if (imageStorage === "none") {
+    storageChip = <SquareChip>{t("instanceReadinessOptional")}</SquareChip>;
+  }
+
   return (
     <SettingsSection
-      about="Operational checks for this self-hosted deployment."
-      title="Instance readiness"
+      about={t("instanceReadinessAbout")}
+      title={t("instanceReadinessTitle")}
     >
       <ul className="divide-y divide-kumo-hairline">
         <ReadinessRow
           chip={
             mailer === null ? (
-              <SquareChip tone="warn">Not set</SquareChip>
+              <SquareChip tone="warn">
+                {t("instanceReadinessNotSet")}
+              </SquareChip>
             ) : (
-              <SquareChip tone="strong">Ready</SquareChip>
+              <SquareChip tone="strong">
+                {t("instanceReadinessReady")}
+              </SquareChip>
             )
           }
           description={
@@ -1534,13 +1552,10 @@ const InstanceReadinessSection = ({
               <ReadinessDoneBlock />
             )
           }
-          title="Account emails"
+          title={t("instanceAccountEmailsTitle")}
         />
         <ReadinessRow
-          chip={readinessImageStorageChip(
-            imageStorage,
-            pendingLocalStorageSync
-          )}
+          chip={storageChip}
           description={readinessImageStorageDetail(
             imageStorage,
             pendingLocalStorageSync
@@ -1560,10 +1575,10 @@ const InstanceReadinessSection = ({
             imageStorage,
             pendingLocalStorageSync
           )}
-          title="Template image uploads"
+          title={t("instanceReadinessTemplateUploads")}
         />
         <ReadinessRow
-          chip={<SquareChip>Reminder</SquareChip>}
+          chip={<SquareChip>{t("instanceReadinessReminder")}</SquareChip>}
           description={
             <>
               Store your <code className="mq-inline-mono">.env</code> alongside
@@ -1609,22 +1624,23 @@ const TelemetrySection = ({
 }) => {
   const update = useUpdateTelemetry();
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
   const [pendingValue, setPendingValue] = useState<boolean | null>(null);
   const checked = pendingValue ?? telemetry.enabled;
   const switchId = useId();
   const labelId = useId();
   const descId = useId();
 
-  const about =
-    "Anonymous server-side counts, feature usage, and provider types help prioritize what Mailquilt builds next.";
+  const about = t("instanceTelemetryAbout");
 
   if (telemetry.source === "environment") {
     return (
-      <SettingsSection about={about} title="Usage telemetry">
+      <SettingsSection about={about} title={t("instanceTelemetryTitle")}>
         <div className="flex flex-col gap-1.5">
           <p className="inline-flex items-center gap-2 text-base font-medium text-kumo-strong">
             <QuiltStatusBlock tone="grey" />
-            <span>Disabled</span>
+            <span>{tCommon("disabled")}</span>
           </p>
           <p className="text-sm leading-5 text-pretty text-kumo-subtle">
             Disabled by{" "}
@@ -1638,7 +1654,7 @@ const TelemetrySection = ({
   }
 
   return (
-    <SettingsSection about={about} title="Usage telemetry">
+    <SettingsSection about={about} title={t("instanceTelemetryTitle")}>
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1">
@@ -1647,7 +1663,7 @@ const TelemetrySection = ({
               htmlFor={switchId}
               id={labelId}
             >
-              Send anonymous usage telemetry
+              {t("instanceTelemetrySwitchLabel")}
             </label>
             <p className="text-sm leading-5 text-pretty text-kumo-subtle">
               <span id={descId}>
@@ -1711,6 +1727,7 @@ const Settings = ({
 }) => {
   const { state } = useLocation();
   const organizationsState = useOptionalOrganizations();
+  const t = useT("settings");
 
   const showSelfHostedExitCard =
     !hosted &&
@@ -1734,7 +1751,7 @@ const Settings = ({
                 className="font-display text-base font-semibold text-kumo-strong"
                 id="self-hosted-ready-heading"
               >
-                Your admin account is ready
+                {t("instanceAdminReadyTitle")}
               </h2>
               <p className="mt-1 text-sm text-pretty text-(--mq-body)">
                 Running solo? Head straight to Home to name your organization.
@@ -1748,7 +1765,7 @@ const Settings = ({
             href="/"
             variant="primary"
           >
-            Continue to Home
+            {t("instanceContinueToHome")}
           </LinkButton>
         </section>
       ) : null}
@@ -1798,6 +1815,7 @@ const Settings = ({
  * finds the page is told it isn't theirs.
  */
 export const InstanceSettingsPage = () => {
+  const t = useT("settings");
   const settings = useInstanceSettings();
   const instanceStatus = useInstanceStatus();
 
@@ -1805,7 +1823,7 @@ export const InstanceSettingsPage = () => {
     loadingFirstTime(settings) ||
     (settings.data !== undefined && loadingFirstTime(instanceStatus))
   ) {
-    return <PageAreaLoading label="Loading instance settings" />;
+    return <PageAreaLoading label={t("instanceLoading")} />;
   }
 
   const notAdmin = isApiErrorTag(settings.error, "InstanceAdminRequired");
@@ -1817,13 +1835,13 @@ export const InstanceSettingsPage = () => {
           <EmptyState
             actions={
               <LinkButton href="/" variant="secondary">
-                Go to Home
+                {t("instanceGoToHome")}
               </LinkButton>
             }
-            description="Only the person who runs this Mailquilt can see or change its settings."
+            description={t("instanceNotAdminDescription")}
             headingLevel="h1"
             icon="slot"
-            title="Instance settings"
+            title={t("instancePageTitle")}
           />
         </div>
       </PageFrame>
@@ -1840,8 +1858,8 @@ export const InstanceSettingsPage = () => {
       <div className="mq-capped">
         {showUpdateBanner ? <UpdateAvailableBanner /> : null}
         <PageHeader
-          description="These apply to everyone on this Mailquilt. Only you can see them, as its admin."
-          title="Instance settings"
+          description={t("instancePageDescription")}
+          title={t("instancePageTitle")}
           titleDetail={
             settings.data ? (
               <Breakable value={window.location.host} />
@@ -1851,7 +1869,7 @@ export const InstanceSettingsPage = () => {
         {failedWithoutRealData(settings) ||
         settings.data === undefined ||
         failedWithoutRealData(instanceStatus) ? (
-          <TableRegion label="Instance settings">
+          <TableRegion label={t("instancePageTitle")}>
             <LoadFailed
               onRetry={() => {
                 if (
@@ -1866,7 +1884,7 @@ export const InstanceSettingsPage = () => {
                 }
               }}
               retrying={settings.isFetching || instanceStatus.isFetching}
-              title="Instance settings didn’t load"
+              title={t("instanceLoadFailed")}
             />
           </TableRegion>
         ) : (

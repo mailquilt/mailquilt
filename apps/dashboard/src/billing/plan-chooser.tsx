@@ -3,6 +3,7 @@ import type { BillingInterval, Plan } from "@repo/domain";
 import { Schema } from "effect";
 import { useId } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { CardRadioGroup, Radio } from "../layout/radio.tsx";
 import {
   formatPlanPrice,
@@ -10,13 +11,13 @@ import {
   planDescription,
 } from "./billing-plans.ts";
 
-const INTERVAL_OPTIONS: readonly {
+const INTERVAL_OPTIONS = [
+  { id: "monthly", labelKey: "billingIntervalMonthly" },
+  { id: "annual", labelKey: "billingIntervalAnnual" },
+] as const satisfies readonly {
   readonly id: BillingInterval;
-  readonly label: string;
-}[] = [
-  { id: "monthly", label: "Monthly" },
-  { id: "annual", label: "Annual (2 months free)" },
-];
+  readonly labelKey: "billingIntervalAnnual" | "billingIntervalMonthly";
+}[];
 
 const BillingIntervalToggle = ({
   disabled = false,
@@ -28,13 +29,14 @@ const BillingIntervalToggle = ({
   readonly value: BillingInterval;
 }) => {
   const groupName = useId();
+  const t = useT("settings");
 
   return (
     <fieldset
       className="m-0 inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-kumo-hairline bg-kumo-recessed p-0.5"
       disabled={disabled}
     >
-      <legend className="sr-only">Billing interval</legend>
+      <legend className="sr-only">{t("billingIntervalLegend")}</legend>
       {INTERVAL_OPTIONS.map((option) => {
         const selected = value === option.id;
 
@@ -59,7 +61,7 @@ const BillingIntervalToggle = ({
               type="radio"
               value={option.id}
             />
-            {option.label}
+            {t(option.labelKey)}
           </label>
         );
       })}

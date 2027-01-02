@@ -37,6 +37,7 @@ import {
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   CaretDownIcon,
   CheckIcon,
@@ -618,6 +619,7 @@ const PendingInvitationsSection = ({
   const invitationsQuery = useInvitations(organization.id, true);
   const revokeInvitation = useRevokeInvitation(organization.id);
   const resendInvitation = useResendInvitation(organization.id);
+  const t = useT("settings");
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const invitations = invitationsQuery.data ?? [];
@@ -626,7 +628,7 @@ const PendingInvitationsSection = ({
 
   const content = (() => {
     if (loadingFirstTime(invitationsQuery)) {
-      return <TabLoading label="Loading invitations" />;
+      return <TabLoading label={t("membersPendingLoading")} />;
     }
 
     if (
@@ -634,13 +636,13 @@ const PendingInvitationsSection = ({
       invitationsQuery.data === undefined
     ) {
       return (
-        <TableRegion label="Pending invitations">
+        <TableRegion label={t("membersPendingHeading")}>
           <LoadFailed
             onRetry={() => {
               void invitationsQuery.refetch();
             }}
             retrying={invitationsQuery.isFetching}
-            title="Pending invitations didn’t load"
+            title={t("membersPendingLoadFailed")}
           />
         </TableRegion>
       );
@@ -648,10 +650,10 @@ const PendingInvitationsSection = ({
 
     if (invitations.length === 0) {
       return (
-        <TableRegion label="Pending invitations">
+        <TableRegion label={t("membersPendingHeading")}>
           <EmptyState
-            description="Invitations you send appear here until they’re accepted or expire."
-            title="No pending invitations"
+            description={t("membersPendingEmptyDescription")}
+            title={t("membersPendingEmptyTitle")}
           />
         </TableRegion>
       );
@@ -1015,29 +1017,35 @@ const shouldShowInlineRoleRecentSignIn = (
 
 const membersTabInitialContent = ({
   isLoading,
+  loadingLabel,
+  loadFailedTitle,
   membersFailed,
   onRetry,
+  regionLabel,
   retrying,
   statusFailed,
 }: {
   readonly isLoading: boolean;
+  readonly loadingLabel: string;
+  readonly loadFailedTitle: string;
   readonly membersFailed: boolean;
   readonly onRetry: () => void;
+  readonly regionLabel: string;
   readonly retrying: boolean;
   readonly statusFailed: boolean;
 }) => {
   if (isLoading) {
-    return <TabLoading label="Loading members" />;
+    return <TabLoading label={loadingLabel} />;
   }
 
   if (membersFailed || statusFailed) {
     return (
       <div className="mt-8">
-        <TableRegion label="Members">
+        <TableRegion label={regionLabel}>
           <LoadFailed
             onRetry={onRetry}
             retrying={retrying}
-            title="Members didn’t load"
+            title={loadFailedTitle}
           />
         </TableRegion>
       </div>
@@ -1057,6 +1065,7 @@ export const MembersTab = ({
   const navigate = useNavigate();
   const instanceStatus = useInstanceStatus();
   const toasts = useConfirmationToast();
+  const t = useT("settings");
 
   const roleProblem = useProblemToast(
     `member-role-action-${organization.id}`,
@@ -1184,6 +1193,8 @@ export const MembersTab = ({
     isLoading:
       loadingFirstTime(membersQuery) ||
       (isOwner && loadingFirstTime(instanceStatus)),
+    loadFailedTitle: t("membersLoadFailed"),
+    loadingLabel: t("membersLoading"),
     membersFailed,
     onRetry: () => {
       if (membersFailed) {
@@ -1194,6 +1205,7 @@ export const MembersTab = ({
         void instanceStatus.refetch();
       }
     },
+    regionLabel: t("orgTabMembers"),
     retrying: membersQuery.isFetching || (isOwner && instanceStatus.isFetching),
     statusFailed,
   });
@@ -1212,7 +1224,7 @@ export const MembersTab = ({
             ref={membersHeadingRef}
             tabIndex={-1}
           >
-            Active members ({members.length})
+            {t("membersActiveHeading", { count: members.length })}
           </h2>
           {isOwner ? (
             <Button
@@ -1221,7 +1233,7 @@ export const MembersTab = ({
               type="button"
               variant="primary"
             >
-              Invite member
+              {t("membersInviteAction")}
             </Button>
           ) : null}
         </div>
@@ -1695,6 +1707,7 @@ export const ApiKeysTab = ({
 }) => {
   const canManage = hasRole(organization.role, "admin");
   const toasts = useConfirmationToast();
+  const t = useT("settings");
   const keysQuery = useApiKeys(organization.id, canManage);
 
   const [revealed, setRevealed] = useState<{
@@ -1739,25 +1752,25 @@ export const ApiKeysTab = ({
 
   if (notAllowed) {
     content = (
-      <TableRegion label="API keys">
+      <TableRegion label={t("orgTabApiKeys")}>
         <EmptyState
-          description="Only organization owners and admins can view or manage API keys."
+          description={t("apiKeysRestrictedDescription")}
           icon="slot"
-          title="API keys are restricted"
+          title={t("apiKeysRestrictedTitle")}
         />
       </TableRegion>
     );
   } else if (loadingFirstTime(keysQuery)) {
-    content = <TabLoading label="Loading API keys" />;
+    content = <TabLoading label={t("apiKeysLoading")} />;
   } else if (failedWithoutRealData(keysQuery) || keysQuery.data === undefined) {
     content = (
-      <TableRegion label="API keys">
+      <TableRegion label={t("orgTabApiKeys")}>
         <LoadFailed
           onRetry={() => {
             void keysQuery.refetch();
           }}
           retrying={keysQuery.isFetching}
-          title="API keys didn’t load"
+          title={t("apiKeysLoadFailed")}
         />
       </TableRegion>
     );
@@ -1765,17 +1778,14 @@ export const ApiKeysTab = ({
     content = (
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-kumo-subtle">
-            Scoped bearer tokens (600 req/min) for syncing contacts, lists, and
-            campaigns. Keys do not expire until revoked.
-          </p>
+          <p className="text-sm text-kumo-subtle">{t("apiKeysAbout")}</p>
           <Button
             onClick={() => createDialog.setOpen(true)}
             ref={createButtonRef}
             type="button"
             variant="primary"
           >
-            Create API key
+            {t("apiKeysCreateAction")}
           </Button>
         </div>
 
@@ -1821,7 +1831,7 @@ export const ApiKeysTab = ({
                       key="copy"
                     />
                   )}
-                  Copy key
+                  {t("apiKeysCopyKeyAction")}
                 </Button>
                 <Button
                   onClick={() => {
@@ -1841,7 +1851,7 @@ export const ApiKeysTab = ({
                   type="button"
                   variant="secondary"
                 >
-                  Dismiss
+                  {t("apiKeysDismissAction")}
                 </Button>
               </div>
             </div>
@@ -1852,13 +1862,13 @@ export const ApiKeysTab = ({
         ) : null}
 
         {activeKeys.length === 0 ? (
-          <TableRegion label="API keys">
+          <TableRegion label={t("orgTabApiKeys")}>
             <EmptyState
-              description="Create a scoped bearer token to integrate Mailquilt with your backend."
+              description={t("apiKeysEmptyDescription")}
               title={
                 revokedKeys.length > 0
-                  ? "No active API keys"
-                  : "No API keys yet"
+                  ? t("apiKeysEmptyActiveTitle")
+                  : t("apiKeysEmptyTitle")
               }
             />
           </TableRegion>
@@ -1883,7 +1893,9 @@ export const ApiKeysTab = ({
         {revokedKeys.length > 0 ? (
           <details className="group rounded-xl border border-kumo-hairline bg-kumo-elevated">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-medium text-kumo-default select-none hover:text-kumo-strong focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus [&::-webkit-details-marker]:hidden">
-              <span>Revoked keys ({revokedKeys.length})</span>
+              <span>
+                {t("apiKeysRevokedSummary", { count: revokedKeys.length })}
+              </span>
               <CaretDownIcon
                 aria-hidden="true"
                 className="size-4 text-kumo-subtle transition-transform group-open:rotate-180 motion-reduce:transition-none"
@@ -2026,6 +2038,7 @@ export const SecurityLogTab = ({
 }) => {
   const isOwner = hasRole(organization.role, "owner");
   const statusQuery = useInstanceStatus();
+  const t = useT("settings");
 
   const retentionDays =
     statusQuery.data?.securityLogRetentionDays ??
@@ -2039,29 +2052,31 @@ export const SecurityLogTab = ({
 
   if (notOwner) {
     return (
-      <TableRegion label="Security log">
+      <TableRegion label={t("securityLogTitle")}>
         <EmptyState
-          description={`Only organization owners can view the ${retentionDays}-day security event log.`}
+          description={t("securityLogRestrictedDescription", {
+            days: retentionDays,
+          })}
           icon="slot"
-          title="Security log is restricted"
+          title={t("securityLogRestrictedTitle")}
         />
       </TableRegion>
     );
   }
 
   if (loadingFirstTime(eventsQuery)) {
-    return <TabLoading label="Loading security log" />;
+    return <TabLoading label={t("securityLogLoading")} />;
   }
 
   if (failedWithoutRealData(eventsQuery) || eventsQuery.data === undefined) {
     return (
-      <TableRegion label="Security log">
+      <TableRegion label={t("securityLogTitle")}>
         <LoadFailed
           onRetry={() => {
             void eventsQuery.refetch();
           }}
           retrying={eventsQuery.isFetching}
-          title="Security log didn’t load"
+          title={t("securityLogLoadFailed")}
         />
       </TableRegion>
     );
@@ -2085,7 +2100,7 @@ export const SecurityLogTab = ({
           }}
         >
           <LabeledSelect
-            aria-label="Filter by event type"
+            aria-label={t("securityLogFilterLabel")}
             className="w-full"
             items={SECURITY_EVENT_KIND_FILTER_ITEMS}
             onValueChange={(next) => {
@@ -2113,7 +2128,7 @@ export const SecurityLogTab = ({
       return (
         <div className="flex flex-col gap-4">
           {filterBar}
-          <TableRegion label="Security log">
+          <TableRegion label={t("securityLogTitle")}>
             <EmptyState
               actions={
                 onKindChange ? (
@@ -2125,12 +2140,12 @@ export const SecurityLogTab = ({
                     type="button"
                     variant="secondary"
                   >
-                    Clear filter
+                    {t("securityLogClearFilter")}
                   </Button>
                 ) : undefined
               }
               description={`No events of this type were recorded in the last ${retentionDays} days.`}
-              title="No matching security events"
+              title={t("securityLogNoMatchesTitle")}
             />
           </TableRegion>
         </div>
@@ -2140,10 +2155,10 @@ export const SecurityLogTab = ({
     return (
       <div className="flex flex-col gap-4">
         {onKindChange ? filterBar : null}
-        <TableRegion label="Security log">
+        <TableRegion label={t("securityLogTitle")}>
           <EmptyState
             description={`Sensitive actions in this organization appear here and are retained for ${retentionDays} days.`}
-            title="No security events yet"
+            title={t("securityLogEmptyTitle")}
           />
         </TableRegion>
       </div>
@@ -2171,7 +2186,7 @@ export const SecurityLogTab = ({
             />
           ) : undefined
         }
-        label="Security log"
+        label={t("securityLogTitle")}
       >
         <div className="divide-y divide-kumo-hairline">
           {page.events.map((event) => (

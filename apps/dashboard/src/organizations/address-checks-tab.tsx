@@ -11,6 +11,7 @@ import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { useSyncedDraft } from "../forms/use-synced-draft.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -141,6 +142,8 @@ export const AddressChecksTab = ({
   const integrationQuery = useAddressVerificationIntegration(organization.id);
   const update = useUpdateAddressCheckSettings(organization.id);
   const toasts = useConfirmationToast();
+  const t = useT("settings");
+  const tCommon = useT("common");
 
   const synced = useSyncedDraft<AddressCheckSettings>(
     settingsQuery.data ?? EMPTY_ADDRESS_CHECK_SETTINGS,
@@ -153,7 +156,7 @@ export const AddressChecksTab = ({
   if (loadingFirstTime(settingsQuery) || loadingFirstTime(integrationQuery)) {
     return (
       <div className="mt-8 flex justify-center py-12">
-        <output aria-label="Loading address checks">
+        <output aria-label={t("addressChecksLoading")}>
           <PatchLoader />
         </output>
       </div>
@@ -165,13 +168,13 @@ export const AddressChecksTab = ({
     settingsQuery.data === undefined
   ) {
     return (
-      <TableRegion label="Built-in address checks">
+      <TableRegion label={t("addressChecksTitle")}>
         <LoadFailed
           onRetry={() => {
             void settingsQuery.refetch();
           }}
           retrying={settingsQuery.isFetching}
-          title="Address check settings didn’t load"
+          title={t("addressChecksLoadFailed")}
         />
       </TableRegion>
     );
@@ -220,7 +223,7 @@ export const AddressChecksTab = ({
   return (
     <div>
       <SettingsSection
-        about="Syntax is always on. Never probes recipient SMTP servers on port 25."
+        about={t("addressChecksAbout")}
         footer={
           canManage ? (
             <>
@@ -229,18 +232,18 @@ export const AddressChecksTab = ({
               </p>
               <BusyButton
                 busy={update.isPending}
-                busyLabel="Saving…"
+                busyLabel={t("orgSaving")}
                 disabled={!isDirty}
                 onClick={handleSave}
                 type="button"
                 variant="primary"
               >
-                Save changes
+                {tCommon("saveChanges")}
               </BusyButton>
             </>
           ) : undefined
         }
-        title="Built-in address checks"
+        title={t("addressChecksTitle")}
       >
         {update.isError ? (
           <Banner

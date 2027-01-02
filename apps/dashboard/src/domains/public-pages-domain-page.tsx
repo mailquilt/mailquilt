@@ -20,6 +20,7 @@ import {
 import type { StepState } from "../brand/quilt-block.tsx";
 import { useFieldError } from "../forms/field-error.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -124,14 +125,23 @@ const statusMetaFor = ({
   readonly verified: boolean;
 }) => {
   if (domain === null) {
-    return { label: "Not configured", tone: "slot" as const };
+    return {
+      labelKey: "publicPagesDomainStatusNotConfigured" as const,
+      tone: "slot" as const,
+    };
   }
 
   if (verified) {
-    return { label: "Verified", tone: "ink" as const };
+    return {
+      labelKey: "publicPagesDomainStatusVerified" as const,
+      tone: "ink" as const,
+    };
   }
 
-  return { label: "Pending verification", tone: "accent" as const };
+  return {
+    labelKey: "publicPagesDomainStatusPending" as const,
+    tone: "accent" as const,
+  };
 };
 
 const PublicPagesHeaderDescription = ({
@@ -141,17 +151,17 @@ const PublicPagesHeaderDescription = ({
   readonly domain: string | null;
   readonly verified: boolean;
 }) => {
+  const t = useT("settings");
   const status = statusMetaFor({ domain, verified });
 
   return (
     <span className="flex flex-col gap-2">
-      <span>
-        Serve signup forms, preference centers, unsubscribe, confirmation,
-        re-confirmation, and web archive pages from your own subdomain.
-      </span>
+      <span>{t("publicPagesDomainDescription")}</span>
       <span className="inline-flex items-center gap-2 text-sm text-kumo-default">
         <QuiltStatusBlock tone={status.tone} />
-        <span className="font-medium text-kumo-strong">{status.label}</span>
+        <span className="font-medium text-kumo-strong">
+          {t(status.labelKey)}
+        </span>
       </span>
     </span>
   );
@@ -233,6 +243,7 @@ const DomainInputField = ({
   const errorId = `${inputId}-error`;
   const { message, submissions } = useFieldError(field);
   const invalid = message !== undefined;
+  const t = useT("settings");
 
   return (
     <div className="flex w-full max-w-lg flex-col gap-1.5">
@@ -241,7 +252,7 @@ const DomainInputField = ({
         htmlFor={inputId}
         id={labelId}
       >
-        Public pages domain
+        {t("publicPagesDomainFieldLabel")}
       </label>
       <div className="grid grid-cols-1 gap-x-2 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <Input
@@ -265,7 +276,7 @@ const DomainInputField = ({
         {onCancel === undefined || cancelLabel === undefined ? (
           <BusyButton
             busy={busy}
-            busyLabel="Saving…"
+            busyLabel={t("orgSaving")}
             className="shrink-0 max-sm:order-3 max-sm:mt-1 max-sm:h-11 max-sm:w-full max-sm:justify-center pointer-coarse:h-11"
             form={formId}
             type="submit"
@@ -302,7 +313,7 @@ const DomainInputField = ({
           </Button>
           <BusyButton
             busy={busy}
-            busyLabel="Saving…"
+            busyLabel={t("orgSaving")}
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
             form={formId}
             type="submit"
@@ -317,13 +328,15 @@ const DomainInputField = ({
 };
 
 const PublicPagesPreviewStrip = ({ domain }: { readonly domain: string }) => {
+  const t = useT("settings");
+
   const previewHost =
     domain.trim() === "" ? "pages.yourdomain.com" : domain.trim().toLowerCase();
 
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
       <p className="text-xs font-medium text-kumo-subtle">
-        Hosted public URLs using this domain
+        {t("publicPagesDomainPreviewHeading")}
       </p>
       <ul className="flex flex-col gap-1 text-sm text-kumo-default">
         {PUBLIC_PAGE_PATH_EXAMPLES.map((examplePath) => (
@@ -628,15 +641,16 @@ const MemberPublicPagesDomainView = ({
   readonly publicPagesDomain: string | null;
   readonly verified: boolean;
 }) => {
+  const t = useT("settings");
+
   if (publicPagesDomain === null) {
     return (
       <div className="mt-6 rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
         <p className="text-sm font-medium text-kumo-strong">
-          No public pages domain configured
+          {t("publicPagesDomainMemberEmpty")}
         </p>
         <p className="mt-1 text-sm text-pretty text-kumo-subtle">
-          Only an organization owner or admin can configure a public pages
-          domain.
+          {t("publicPagesDomainMemberReadOnly")}
         </p>
       </div>
     );
@@ -653,7 +667,11 @@ const MemberPublicPagesDomainView = ({
           </h2>
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
             <QuiltStatusBlock tone={verified ? "ink" : "accent"} />
-            <span>{verified ? "Verified" : "Pending verification"}</span>
+            <span>
+              {verified
+                ? t("publicPagesDomainStatusVerified")
+                : t("publicPagesDomainStatusPending")}
+            </span>
           </span>
         </div>
 
@@ -676,8 +694,7 @@ const MemberPublicPagesDomainView = ({
         )}
 
         <p className="border-t border-kumo-hairline pt-3 text-sm text-kumo-subtle">
-          Only an organization owner or admin can change the public pages
-          domain.
+          {t("publicPagesDomainMemberReadOnly")}
         </p>
       </div>
 
@@ -710,96 +727,100 @@ const VerifiedPublicPagesDomainSection = ({
   readonly removeButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly verifyError: Error | null;
   readonly verifying: boolean;
-}) => (
-  <div className="mt-6 flex flex-col gap-5">
-    <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h2 className="min-w-0 text-base font-medium text-kumo-strong">
-          <span className="mq-inline-mono">
-            <Breakable value={publicPagesDomain} />
-          </span>
-        </h2>
-        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
-          <span
-            aria-hidden="true"
-            className="flex size-4 items-center justify-center rounded-quilt bg-(--mq-block-ink) text-kumo-inverse"
-          >
-            <CheckIcon className="size-3" weight="bold" />
-          </span>
-          <span>Verified</span>
-        </span>
-      </div>
+}) => {
+  const t = useT("settings");
 
-      <div className="flex flex-col gap-1.5">
-        <p className="flex items-start gap-2 text-sm text-kumo-default">
-          <span className="flex h-lh shrink-0 items-center">
-            <QuiltStatusBlock tone="ink" />
+  return (
+    <div className="mt-6 flex flex-col gap-5">
+      <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="min-w-0 text-base font-medium text-kumo-strong">
+            <span className="mq-inline-mono">
+              <Breakable value={publicPagesDomain} />
+            </span>
+          </h2>
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
+            <span
+              aria-hidden="true"
+              className="flex size-4 items-center justify-center rounded-quilt bg-(--mq-block-ink) text-kumo-inverse"
+            >
+              <CheckIcon className="size-3" weight="bold" />
+            </span>
+            <span>{t("publicPagesDomainStatusVerified")}</span>
           </span>
-          <span className="min-w-0">{verifiedHttpsCopy(hosted)}</span>
-        </p>
-        {cnameTarget === null && lastCheck === null ? null : (
-          <p className="text-sm text-kumo-subtle">
-            {cnameTarget === null ? null : (
-              <>
-                CNAME points to{" "}
-                <span className="mq-inline-mono">
-                  <Breakable value={cnameTarget} />
-                </span>
-                .
-              </>
-            )}
-            {lastCheck === null
-              ? null
-              : ` Checked ${checkedWhen(lastCheck.checkedAt, now)}.`}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <p className="flex items-start gap-2 text-sm text-kumo-default">
+            <span className="flex h-lh shrink-0 items-center">
+              <QuiltStatusBlock tone="ink" />
+            </span>
+            <span className="min-w-0">{verifiedHttpsCopy(hosted)}</span>
           </p>
+          {cnameTarget === null && lastCheck === null ? null : (
+            <p className="text-sm text-kumo-subtle">
+              {cnameTarget === null ? null : (
+                <>
+                  CNAME points to{" "}
+                  <span className="mq-inline-mono">
+                    <Breakable value={cnameTarget} />
+                  </span>
+                  .
+                </>
+              )}
+              {lastCheck === null
+                ? null
+                : ` Checked ${checkedWhen(lastCheck.checkedAt, now)}.`}
+            </p>
+          )}
+        </div>
+
+        {verifyError === null ? null : (
+          <Banner
+            description={verifyErrorMessage(verifyError)}
+            role="alert"
+            title="DNS check failed"
+            variant="error"
+          />
         )}
-      </div>
 
-      {verifyError === null ? null : (
-        <Banner
-          description={verifyErrorMessage(verifyError)}
-          role="alert"
-          title="DNS check failed"
-          variant="error"
-        />
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
-        <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
-          <BusyButton
-            busy={verifying}
-            busyLabel="Verifying DNS…"
-            className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            onClick={onVerify}
-            type="button"
-            variant="secondary"
-          >
-            Verify DNS
-          </BusyButton>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
+          <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+            <BusyButton
+              busy={verifying}
+              busyLabel={t("publicPagesDomainVerifying")}
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+              onClick={onVerify}
+              type="button"
+              variant="secondary"
+            >
+              {t("publicPagesDomainVerifyAction")}
+            </BusyButton>
+            <Button
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+              onClick={onChangeDomain}
+              type="button"
+              variant="secondary"
+            >
+              {t("publicPagesDomainChangeDomainAction")}
+            </Button>
+          </div>
           <Button
             className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            onClick={onChangeDomain}
+            onClick={onOpenRemove}
+            ref={removeButtonRef}
             type="button"
-            variant="secondary"
+            variant="ghost"
           >
-            Change domain
+            {t("publicPagesDomainRemoveAction")}
           </Button>
         </div>
-        <Button
-          className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          onClick={onOpenRemove}
-          ref={removeButtonRef}
-          type="button"
-          variant="ghost"
-        >
-          Remove domain
-        </Button>
       </div>
-    </div>
 
-    <PublicPagesPreviewStrip domain={publicPagesDomain} />
-  </div>
-);
+      <PublicPagesPreviewStrip domain={publicPagesDomain} />
+    </div>
+  );
+};
 
 const PublicPagesDnsStepContent = ({
   cloudflareButtonRef,
@@ -830,6 +851,8 @@ const PublicPagesDnsStepContent = ({
   readonly verifyError: Error | null;
   readonly verifying: boolean;
 }) => {
+  const t = useT("settings");
+
   const hostInfo =
     lastCheck?.dnsHost === undefined ? null : dnsHostMeta(lastCheck.dnsHost);
 
@@ -885,7 +908,9 @@ const PublicPagesDnsStepContent = ({
             type="button"
             variant="ghost"
           >
-            {showFullName ? "Show host label only" : "Show full hostname"}
+            {showFullName
+              ? t("publicPagesDomainShowHostOnly")
+              : t("publicPagesDomainShowFullHostname")}
           </Button>
         </div>
       ) : null}
@@ -902,13 +927,13 @@ const PublicPagesDnsStepContent = ({
       <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
         <BusyButton
           busy={verifying}
-          busyLabel="Verifying DNS…"
+          busyLabel={t("publicPagesDomainVerifying")}
           className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
           onClick={onVerify}
           type="button"
           variant="primary"
         >
-          Verify DNS
+          {t("publicPagesDomainVerifyAction")}
         </BusyButton>
         {showCloudflareButton ? (
           <Button
@@ -918,7 +943,7 @@ const PublicPagesDnsStepContent = ({
             type="button"
             variant="secondary"
           >
-            Add CNAME to Cloudflare
+            {t("publicPagesDomainAddCloudflare")}
           </Button>
         ) : null}
       </div>
@@ -984,6 +1009,8 @@ const PublicPagesSetupSteps = ({
   readonly verifyError: Error | null;
   readonly verifying: boolean;
 }) => {
+  const t = useT("settings");
+  const tCommon = useT("common");
   const showForm = publicPagesDomain === null || editing;
   const showCloudflareButton = allowsCloudflareTokenAction(lastCheck?.dnsHost);
 
@@ -992,13 +1019,13 @@ const PublicPagesSetupSteps = ({
       <StepItem
         number={1}
         state={showForm ? "next" : "done"}
-        title="Choose a subdomain"
+        title={t("publicPagesDomainStep1Title")}
       >
         {showForm ? (
           <DomainEntryForm
-            actionLabel="Save domain"
+            actionLabel={t("publicPagesDomainSaveAction")}
             busy={saving}
-            cancelLabel={editing ? "Cancel" : undefined}
+            cancelLabel={editing ? tCommon("cancel") : undefined}
             cnameTarget={cnameTarget}
             defaultValue={publicPagesDomain ?? ""}
             error={saveError}
@@ -1022,7 +1049,7 @@ const PublicPagesSetupSteps = ({
                 type="button"
                 variant="secondary"
               >
-                Change
+                {t("publicPagesDomainChangeAction")}
               </Button>
               <Button
                 className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
@@ -1032,7 +1059,7 @@ const PublicPagesSetupSteps = ({
                 type="button"
                 variant="ghost"
               >
-                Remove domain
+                {t("publicPagesDomainRemoveAction")}
               </Button>
             </div>
           </div>
@@ -1044,12 +1071,11 @@ const PublicPagesSetupSteps = ({
         mutedTitle={showForm}
         number={2}
         state={showForm ? "later" : "next"}
-        title="Add the CNAME record and verify DNS"
+        title={t("publicPagesDomainStep2Title")}
       >
         {showForm ? (
           <p className="text-sm text-kumo-subtle">
-            Save your subdomain in step 1 to get the CNAME record to add at your
-            DNS host.
+            {t("publicPagesDomainStep2WaitHelp")}
           </p>
         ) : (
           <PublicPagesDnsStepContent
@@ -1085,6 +1111,8 @@ export const PublicPagesDomainPage = ({
   readonly organization: Organization;
 }) => {
   const canManage = hasRole(organization.role, "admin");
+  const t = useT("settings");
+  const tCommon = useT("common");
   const statusQuery = useInstanceStatus();
   const updateDomain = useUpdatePublicPagesDomain(organization.id);
   const removeDomain = useRemovePublicPagesDomain(organization.id);
@@ -1122,19 +1150,19 @@ export const PublicPagesDomainPage = ({
           if (updated.publicPagesDomainVerifiedAt !== null) {
             toasts.add({
               description: verifiedHttpsCopy(hosted),
-              title: "Public pages domain verified",
+              title: t("publicPagesDomainVerifiedToast"),
             });
           } else if (manual) {
             toasts.add({
               description:
                 "CNAME record not matched yet. DNS updates can take a few minutes.",
-              title: "DNS not verified yet",
+              title: t("publicPagesDomainNotVerifiedToast"),
             });
           }
         },
       });
     },
-    [hosted, toasts, verifyDomain]
+    [hosted, t, toasts, verifyDomain]
   );
 
   const pollCheck = useCallback(() => {
@@ -1153,7 +1181,7 @@ export const PublicPagesDomainPage = ({
   });
 
   if (loadingFirstTime(statusQuery)) {
-    return <PageAreaLoading label="Loading public pages domain settings" />;
+    return <PageAreaLoading label={t("publicPagesDomainLoading")} />;
   }
 
   if (failedWithoutRealData(statusQuery)) {
@@ -1166,15 +1194,15 @@ export const PublicPagesDomainPage = ({
               verified={verified}
             />
           }
-          title="Public pages domain"
+          title={t("publicPagesDomainPageTitle")}
         />
-        <TableRegion label="Public pages domain">
+        <TableRegion label={t("publicPagesDomainPageTitle")}>
           <LoadFailed
             onRetry={() => {
               void statusQuery.refetch();
             }}
             retrying={statusQuery.isFetching}
-            title="Public pages domain settings didn’t load"
+            title={t("publicPagesDomainLoadFailed")}
           />
         </TableRegion>
       </PageFrame>
@@ -1187,7 +1215,7 @@ export const PublicPagesDomainPage = ({
         setEditing(false);
         toasts.add({
           description: `Saved ${nextDomain}. Add the CNAME record below, then verify DNS.`,
-          title: "Public pages domain saved",
+          title: t("publicPagesDomainSavedToast"),
         });
       },
     });
@@ -1207,7 +1235,7 @@ export const PublicPagesDomainPage = ({
         toasts.add({
           description:
             "Public pages now use Mailquilt’s default public pages URL.",
-          title: "Public pages domain removed",
+          title: t("publicPagesDomainRemovedToast"),
         });
       },
     });
@@ -1299,7 +1327,7 @@ export const PublicPagesDomainPage = ({
             verified={verified}
           />
         }
-        title="Public pages domain"
+        title={t("publicPagesDomainPageTitle")}
       />
 
       <div className="max-w-3xl">{body}</div>
@@ -1318,23 +1346,23 @@ export const PublicPagesDomainPage = ({
       )}
 
       <ActionDialog
-        actionLabel="Remove domain"
+        actionLabel={t("publicPagesDomainRemoveAction")}
         busy={removeDomain.isPending}
-        busyLabel="Removing…"
+        busyLabel={t("publicPagesDomainRemoving")}
         description={
           publicPagesDomain === null
             ? "Remove this custom public pages domain?"
             : `Public pages on ${publicPagesDomain} will stop serving immediately and new emails will use Mailquilt’s default public pages URL.`
         }
         destructive
-        dismissLabel="Cancel"
+        dismissLabel={tCommon("cancel")}
         finalFocus={removeButtonRef}
         formId={removeFormId}
         key={removeDialog.key}
         onExited={removeDialog.handleExited}
         onOpenChange={removeDialog.handleOpenChange}
         open={removeDialog.open}
-        title="Remove public pages domain"
+        title={t("publicPagesDomainRemoveDialogTitle")}
       >
         <form id={removeFormId} noValidate onSubmit={handleRemove}>
           {removeDomain.error === null ? null : (

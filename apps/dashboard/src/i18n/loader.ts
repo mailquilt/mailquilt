@@ -212,12 +212,44 @@ const SENDING_LOADERS: Record<
   },
 };
 
+const SETTINGS_LOADERS: Record<
+  NonEnglishLocale,
+  () => Promise<NamespaceMessagesMap["settings"]>
+> = {
+  de: async () => {
+    const mod = await import("./locales/de/settings.ts");
+
+    return mod.deSettings;
+  },
+  es: async () => {
+    const mod = await import("./locales/es/settings.ts");
+
+    return mod.esSettings;
+  },
+  fr: async () => {
+    const mod = await import("./locales/fr/settings.ts");
+
+    return mod.frSettings;
+  },
+  it: async () => {
+    const mod = await import("./locales/it/settings.ts");
+
+    return mod.itSettings;
+  },
+  pt: async () => {
+    const mod = await import("./locales/pt/settings.ts");
+
+    return mod.ptSettings;
+  },
+};
+
 const NAMESPACE_LOADERS = {
   account: ACCOUNT_LOADERS,
   audience: AUDIENCE_LOADERS,
   common: COMMON_LOADERS,
   homeAuth: HOME_AUTH_LOADERS,
   sending: SENDING_LOADERS,
+  settings: SETTINGS_LOADERS,
   shell: SHELL_LOADERS,
 } as const;
 
