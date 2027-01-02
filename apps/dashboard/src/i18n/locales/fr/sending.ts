@@ -15,7 +15,7 @@ export const frSending = {
   analyticsColOptOut: "Opt-out",
   analyticsColSent: "Envoyés",
   analyticsColSentDate: "Date d’envoi",
-  analyticsColSuppressed: "Supprimés",
+  analyticsColSuppressed: "Bloqués",
   analyticsColUnsub: "Désab.",
   analyticsDateRangeLabel: "Période",
   analyticsEngagementBreakdownDay: "Détail quotidien d’engagement (1 jour)",
@@ -38,7 +38,7 @@ export const frSending = {
   analyticsGrowthChipSuppressed: "Rebonds et plaintes : {count}",
   analyticsGrowthChipUnsubscribed: "Désabonnés : {count}",
   analyticsGrowthDescription:
-    "Nouveaux contacts quotidiens au-dessus de la ligne, et désabonnements, refus et suppressions en dessous.",
+    "Nouveaux contacts quotidiens au-dessus de la ligne, et désabonnements, refus et blocages en dessous.",
   analyticsGrowthEmptyDescExpand:
     "Élargissez la période ou importez des contacts pour suivre la croissance et les départs.",
   analyticsGrowthEmptyDescImport:
@@ -65,7 +65,7 @@ export const frSending = {
   analyticsLoadingLabel: "Chargement des analyses de croissance",
   analyticsNotSent: "Non envoyée",
   analyticsPageDescription:
-    "Croissance des abonnés, désabonnements, suppressions, clics humains vérifiés et performances.",
+    "Croissance des abonnés, désabonnements, blocages, clics humains vérifiés et performances.",
   analyticsPageTitle: "Croissance et engagement",
   analyticsRegionLabel: "Analyses de croissance et d’engagement",
   analyticsRetrying: "Nouvelle tentative…",
@@ -196,7 +196,7 @@ export const frSending = {
     "Flux multi-étapes réagissant à des déclencheurs et envoyant des e-mails via votre fournisseur.",
   automationsPageTitle: "Automatisations",
   automationsPausedNotice:
-    "Aucun nouveau contact n’entre et les contacts en attente restent en pause jusqu’à la reprise.",
+    "Aucun nouveau contact n’entre et les contacts en attente restent en pause jusqu’à la reprise. Les délais écoulés s’exécutent dès la reprise.",
   automationsRenameDialogDescription:
     "Choisissez un nouveau nom pour cette automatisation.",
   automationsRenameDialogTitle: "Renommer l’automatisation",

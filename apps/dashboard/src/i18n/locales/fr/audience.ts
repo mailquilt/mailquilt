@@ -35,7 +35,7 @@ export const frAudience = {
   actionGoToSegments: "Aller aux segments",
   actionImportAnotherFile: "Importer un autre fichier",
   actionImportCsv: "Importer un CSV",
-  actionImportSuppressions: "Importer les suppressions",
+  actionImportSuppressions: "Importer la liste de blocage",
   actionManageCustomFields: "Gérer les champs personnalisés",
   actionNewList: "Nouvelle liste",
   actionNewSegment: "Nouveau segment",
@@ -63,7 +63,7 @@ export const frAudience = {
   actionShowAllTags: "Afficher toutes les étiquettes",
   actionShowEveryoneOnList: "Afficher tout le monde sur {name}",
   actionStartNewImport: "Démarrer un nouvel import",
-  actionSuppressAddresses: "Supprimer des adresses",
+  actionSuppressAddresses: "Bloquer des adresses",
   actionTag: "Étiqueter",
   actionUnsubscribe: "Désinscrire",
   actionUnsubscribeFromList: "Désinscrire de la liste",
@@ -105,8 +105,8 @@ export const frAudience = {
   badgeFlagged: "Signalé",
   badgeKeyedHash: "Empreinte chiffrée",
   badgeOptedOut: "Désabonné",
-  badgeSuppressed: "Supprimé",
-  badgeSuppressedTitle: "Supprimé : {reason}",
+  badgeSuppressed: "Bloqué",
+  badgeSuppressedTitle: "Bloqué : {reason}",
   badgeUnsaved: "Non enregistré",
   colAction: "Action",
   colActions: "Actions",
@@ -127,7 +127,7 @@ export const frAudience = {
   colRecordedProof: "Preuve enregistrée",
   colSegment: "Segment",
   colStatus: "Statut",
-  colSuppressed: "Supprimé le",
+  colSuppressed: "Bloqué le",
   colUpdated: "Mis à jour",
   colWarned: "Avertis",
   colWhen: "Date",
@@ -200,7 +200,7 @@ export const frAudience = {
   contactDetailDeliverabilityNotSubscribed: "Non inscrit",
   contactDetailDeliverabilityOptedOut: "Désabonné",
   contactDetailDeliverabilityReachable: "Joignable",
-  contactDetailDeliverabilitySuppressed: "Supprimé",
+  contactDetailDeliverabilitySuppressed: "Bloqué",
   contactDetailDetailsLoadFailed:
     "Impossible de charger les détails du contact",
   contactDetailEmailPrefsDesc:
@@ -254,8 +254,8 @@ export const frAudience = {
   contactDetailStatusNoLists: "Inscrit à aucune liste pour l’instant.",
   contactDetailStatusNotSubscribed: "Actuellement inscrit à aucune liste.",
   contactDetailStatusOptedOut: "Désabonné des e-mails marketing.",
-  contactDetailStatusOptedOutAndSuppressed: "Désabonné et supprimé.",
-  contactDetailStatusSuppressed: "Adresse supprimée.",
+  contactDetailStatusOptedOutAndSuppressed: "Désabonné et bloqué.",
+  contactDetailStatusSuppressed: "Adresse bloquée.",
   contactDetailSubConfirmedDoi:
     "Double opt-in confirmé le {date}. Sans expiration.",
   contactDetailSubConsentExpiresOne:
@@ -277,29 +277,29 @@ export const frAudience = {
   contactDetailSubscriptionsEmptyTitle: "Inscrit à aucune liste",
   contactDetailSubscriptionsPerList: "Statut du consentement par liste",
   contactDetailSubscriptionsZero: "0 liste",
-  contactDetailSuppression: "Suppression",
+  contactDetailSuppression: "Blocage",
   contactDetailSuppressionBannerComplaint:
-    "Adresse supprimée suite à une plainte pour spam le {date}",
+    "Adresse bloquée suite à une plainte pour spam le {date}",
   contactDetailSuppressionBannerHardBounce:
-    "Adresse supprimée suite à un rebond dur le {date}",
+    "Adresse bloquée suite à un rebond dur le {date}",
   contactDetailSuppressionBannerManual:
-    "Adresse supprimée manuellement le {date}",
+    "Adresse bloquée manuellement le {date}",
   contactDetailSuppressionBannerSoftBounce:
-    "Adresse supprimée suite à des rebonds temporaires répétés le {date}",
+    "Adresse bloquée suite à des rebonds temporaires répétés le {date}",
   contactDetailSuppressionBannerUnsubscribed:
-    "Adresse définitivement supprimée après désinscription le {date}",
+    "Adresse définitivement bloquée après désinscription le {date}",
   contactDetailSuppressionImpactAll:
     "Bloque les campagnes, automatisations et messages transactionnels.",
   contactDetailSuppressionImpactMarketing:
     "Bloque les campagnes et automatisations. Les messages transactionnels restent envoyés.",
   contactDetailSuppressionRemovableBounce:
-    "Les suppressions liées aux rebonds ne peuvent pas être retirées.",
+    "Les blocages liés aux rebonds ne peuvent pas être retirés.",
   contactDetailSuppressionRemovableComplaint:
-    "Les suppressions liées aux plaintes spam ne peuvent pas être retirées.",
+    "Les blocages liés aux plaintes spam ne peuvent pas être retirés.",
   contactDetailSuppressionRemovableManual:
-    "Les suppressions manuelles peuvent être retirées dans Suppressions.",
+    "Les blocages manuels peuvent être retirés depuis la liste de blocage.",
   contactDetailSuppressionRemovableUnsubscribed:
-    "Les suppressions après désinscription ne peuvent pas être retirées.",
+    "Les blocages après désinscription ne peuvent pas être retirés.",
   contactDetailTabActivity: "Activité",
   contactDetailTabConsent: "Consentement",
   contactDetailTabCustomFields: "Champs personnalisés",
@@ -315,7 +315,7 @@ export const frAudience = {
   contactDetailTrackingOptedIn: "Autorisé",
   contactDetailTrackingOptedOut: "Refusé",
   contactDetailVerifiedVia: "Vérifié le {date} via vérificateur d’adresse.",
-  contactDetailViewInSuppressions: "Voir dans Suppressions",
+  contactDetailViewInSuppressions: "Voir dans la liste de blocage",
   contactRowMoreAria: "Plus pour {email}",
   contactTagsAddLabel: "Ajouter",
   contactTagsCountOf: "{count} sur {max}",
@@ -396,8 +396,8 @@ export const frAudience = {
   importsBgNote:
     "Traitement en arrière-plan par lots de 2 000 lignes. Vous pouvez quitter cette page une fois lancé.",
   importsCalloutBody:
-    "Importez d’abord vos désinscriptions et rebonds pour que les contacts désabonnés restent supprimés.",
-  importsCalloutDismissAria: "Fermer le rappel des suppressions",
+    "Importez d’abord vos désinscriptions et rebonds pour que les contacts désabonnés restent bloqués.",
+  importsCalloutDismissAria: "Fermer le rappel sur la liste de blocage",
   importsCalloutLead: "Vous importez un CSV d’abonnés actifs uniquement ?",
   importsColAttrHelper: "Analysé vers les champs personnalisés correspondants",
   importsColConsentExpires: "Expiration du consentement",
@@ -438,9 +438,9 @@ export const frAudience = {
     "Appuyez pour choisir un fichier {platform} {ext}",
   importsDropzoneUploading: "Téléversement…",
   importsListsAbout:
-    "Les adresses désabonnées, désinscrites ou supprimées ne sont jamais réinscrites.",
+    "Les adresses désabonnées, désinscrites ou bloquées ne sont jamais réinscrites.",
   importsListsAboutLimit:
-    "Les adresses désabonnées, désinscrites ou supprimées ne sont jamais réinscrites. Choisissez jusqu’à {max} listes.",
+    "Les adresses désabonnées, désinscrites ou bloquées ne sont jamais réinscrites. Choisissez jusqu’à {max} listes.",
   importsListsEmpty:
     "Aucune liste dans cette organisation. Les contacts seront importés sans abonnement.",
   importsListsSelectedCount: "{count} sélectionnées",
@@ -466,7 +466,7 @@ export const frAudience = {
   importsProgressPendingLabel: "Confirmation en attente",
   importsProgressPendingSub: "En attente de confirmation double opt-in",
   importsProgressProcessed: "{processed} sur {total} lignes traitées",
-  importsProgressSuppressed: "Supprimés",
+  importsProgressSuppressed: "Bloqués",
   importsProgressSuppressedDetail: "Rebond dur et plainte",
   importsProgressTagged: "{count} contacts étiquetés",
   importsProgressUnsubOptOut: "Désinscrits / Désabonnés",
@@ -766,22 +766,22 @@ export const frAudience = {
   suppressionsDescription:
     "Adresses qu’aucune campagne de {organization} ne contactera, quelles que soient leurs listes ou leur statut.",
   suppressionsEmptyAllDesc:
-    "Supprimez une adresse pour la bloquer dans toutes vos campagnes, ou importez la liste de votre ancien outil.",
-  suppressionsEmptyAllTitle: "Aucune adresse supprimée",
+    "Bloquez une adresse pour qu’aucune campagne ne l’atteigne, ou importez la liste de votre ancien outil.",
+  suppressionsEmptyAllTitle: "Aucune adresse bloquée",
   suppressionsEmptyMatchDesc:
-    "Aucune adresse supprimée ne correspond à votre recherche ou filtre de motif.",
-  suppressionsEmptyMatchTitle: "Aucune suppression correspondante",
+    "Aucune adresse bloquée ne correspond à votre recherche ou filtre de motif.",
+  suppressionsEmptyMatchTitle: "Aucun blocage correspondant",
   suppressionsErasedContact: "Contact effacé",
   suppressionsErasedFootnote:
     "Les contacts effacés ne conservent aucune adresse en clair. Les futurs imports, requêtes API et envois vérifient l’empreinte chiffrée et bloquent automatiquement.",
-  suppressionsLoadFailed: "Impossible de charger vos suppressions",
-  suppressionsLoading: "Chargement des suppressions",
-  suppressionsPagerLabel: "Pages des suppressions",
+  suppressionsLoadFailed: "Impossible de charger votre liste de blocage",
+  suppressionsLoading: "Chargement de la liste de blocage",
+  suppressionsPagerLabel: "Pages de la liste de blocage",
   suppressionsReasonAll: "Tous",
   suppressionsReasonLabel: "Motif",
-  suppressionsRemoveSr: "la suppression de {email}",
-  suppressionsSearchAria: "Rechercher des suppressions",
-  suppressionsTitle: "Suppressions",
+  suppressionsRemoveSr: "le blocage de {email}",
+  suppressionsSearchAria: "Rechercher dans la liste de blocage",
+  suppressionsTitle: "Liste de blocage",
   tagsClearSearchAria: "Effacer la recherche d’étiquettes",
   tagsCreatedDate: "Créée le {date}",
   tagsDeleteBlockedTitle: "Impossible de supprimer « {name} »",

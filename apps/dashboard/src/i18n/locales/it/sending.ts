@@ -195,7 +195,7 @@ export const itSending = {
     "Flussi multi-step che reagiscono ai trigger e inviano e-mail tramite il tuo provider.",
   automationsPageTitle: "Automazioni",
   automationsPausedNotice:
-    "Nessun nuovo contatto entrerà e quelli in attesa restano in pausa fino alla ripresa.",
+    "Nessun nuovo contatto entrerà e quelli in attesa restano in pausa fino alla ripresa. Le attese trascorse vengono eseguite alla ripresa.",
   automationsRenameDialogDescription:
     "Scegli un nuovo nome per questa automazione.",
   automationsRenameDialogTitle: "Rinomina automazione",
