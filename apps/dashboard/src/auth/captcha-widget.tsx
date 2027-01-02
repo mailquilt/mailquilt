@@ -2,6 +2,7 @@ import { Button } from "@cloudflare/kumo";
 import type { AuthCaptchaProvider } from "@repo/domain";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { TurnstileWidget } from "./turnstile-widget.tsx";
 
 /** Inline validation message shown when a captcha verification token is required. */
@@ -224,6 +225,8 @@ export const HCaptchaWidget = ({
   readonly resetSignal: number;
   readonly siteKey: string | null | undefined;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
   const fieldsetRef = useRef<HTMLFieldSetElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
@@ -432,7 +435,7 @@ export const HCaptchaWidget = ({
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-line bg-kumo-recessed px-3 py-2.5 text-sm text-kumo-danger"
           role="alert"
         >
-          <span>Human verification failed to load.</span>
+          <span>{t("authCaptchaLoadFailed")}</span>
           <Button
             onClick={() => {
               focusContainerOnRetryRef.current = true;
@@ -442,13 +445,13 @@ export const HCaptchaWidget = ({
             type="button"
             variant="secondary"
           >
-            Try again
+            {tCommon("tryAgain")}
           </Button>
         </div>
       ) : (
         <fieldset
           aria-invalid={error ? true : undefined}
-          aria-label="Human verification"
+          aria-label={t("authCaptchaLabel")}
           className={`min-h-16 outline-none ${
             error ? "rounded-lg border border-kumo-danger p-0" : "border-0 p-0"
           }`}

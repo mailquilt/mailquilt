@@ -2,11 +2,14 @@ import { Pagination } from "@cloudflare/kumo";
 import { useEffect, useRef } from "react";
 
 import { formatCappedCount, formatCount } from "../audience/format.ts";
+import { useT } from "../i18n/i18n-context.tsx";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 
 /** The cursor a page step asks for: the rows after the last one shown, or before the first (ADR 0008). */
 export type PageCursor<Id> = { readonly after: Id } | { readonly before: Id };
 
 const formatPagerInfo = (
+  t: NamespaceTranslator<"homeAuth">,
   start: number,
   shown: number,
   total: number,
@@ -15,10 +18,17 @@ const formatPagerInfo = (
   const formattedTotal = formatCappedCount(total, totalCapped);
 
   if (totalCapped && start >= total) {
-    return `Showing ${formatCount(shown)} of ${formattedTotal}`;
+    return t("layoutPagerShowingCapped", {
+      shown: formatCount(shown),
+      total: formattedTotal,
+    });
   }
 
-  return `${formatCount(start + 1)}–${formatCount(start + shown)} of ${formattedTotal}`;
+  return t("layoutPagerRange", {
+    from: formatCount(start + 1),
+    to: formatCount(start + shown),
+    total: formattedTotal,
+  });
 };
 
 /**
@@ -53,6 +63,7 @@ export const CursorPager = <Id,>({
   /** True when `total` hit the server's 10,000 cap (ADR 0008). */
   totalCapped?: boolean | undefined;
 }) => {
+  const t = useT("homeAuth");
   const current = previous === null ? 1 : 2;
   const pager = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
@@ -99,7 +110,7 @@ export const CursorPager = <Id,>({
         }}
       >
         <Pagination.Info className="tabular-nums">
-          {() => formatPagerInfo(start, shown, total, totalCapped)}
+          {() => formatPagerInfo(t, start, shown, total, totalCapped)}
         </Pagination.Info>
         <Pagination.Controls controls="simple" />
       </Pagination>

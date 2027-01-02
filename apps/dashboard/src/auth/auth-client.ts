@@ -17,6 +17,12 @@ import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
 import { useCallback, useState } from "react";
 
+import { EN_BASE_CATALOGS, interpolateMessage } from "../i18n/namespaces.ts";
+import type {
+  NamespaceTranslator,
+  PlainMessageKey,
+} from "../i18n/namespaces.ts";
+
 /** Fetch options attaching the canonical captcha token header when a token is present. */
 export const turnstileFetchOptions = (token: string | null) =>
   token ? { headers: { [CAPTCHA_TOKEN_HEADER]: token } } : undefined;
@@ -262,121 +268,122 @@ export const SignInCallbackErrorSchema = Schema.Literals([
 
 export type SignInCallbackError = typeof SignInCallbackErrorSchema.Type;
 
-const SIGN_IN_CALLBACK_ERROR_MESSAGES: Record<SignInCallbackError, string> = {
-  [SIGN_UP_CLOSED]:
-    "Sign-up is invite-only on this Mailquilt. Ask the person who runs it to invite you.",
-  EMAIL_NOT_VERIFIED:
-    "Your social provider account must have a verified email address to sign in.",
-  EXPIRED_TOKEN:
-    "That sign-in link has expired. Request a new link to sign in.",
-  INVALID_TOKEN:
-    "That sign-in link is invalid or has already been used. Request a new link to sign in.",
-  access_denied: "Sign-in was cancelled. Try again when you’re ready.",
-  account_already_linked_to_different_user:
-    "That social account is already linked to a different Mailquilt account.",
-  account_not_linked:
-    "Mailquilt couldn’t link that social account. Verify your email address or sign in with email first.",
-  email_does_not_match:
-    "Your social provider email doesn’t match this account.",
-  email_not_found:
-    "Your social provider didn’t share an email address. Try another sign-in method.",
-  email_not_verified:
-    "Your social provider account must have a verified email address to sign in.",
-  failed_to_create_session: "Sign-in couldn’t be completed. Try again.",
-  failed_to_create_user: "Sign-in couldn’t be completed. Try again.",
-  internal_server_error: "Something went wrong during sign-in. Try again.",
-  invalid_callback_request:
-    "Sign-in couldn’t be completed. Try signing in again.",
-  invalid_code: "Sign-in couldn’t be completed. Try signing in again.",
-  new_user_signup_disabled:
-    "Sign-up is invite-only on this Mailquilt. Ask the person who runs it to invite you.",
-  no_code: "Sign-in couldn’t be completed. Try signing in again.",
-  oauth_provider_not_found:
-    "That sign-in provider isn’t available on this Mailquilt.",
-  state_invalid: "Your sign-in session expired. Try signing in again.",
-  state_mismatch: "Your sign-in session expired. Try signing in again.",
-  state_not_found: "Your sign-in session expired. Try signing in again.",
-  unable_to_create_session: "Sign-in couldn’t be completed. Try again.",
-  unable_to_create_user: "Sign-in couldn’t be completed. Try again.",
-  unable_to_get_user_info:
-    "Mailquilt couldn’t read your profile from the social provider. Try again.",
-  unable_to_link_account:
-    "Mailquilt couldn’t link that social account. Try signing in with email instead.",
-  unable_to_update_account: "Sign-in couldn’t be completed. Try again.",
-  user_not_found: "Sign-in couldn’t be completed. Try again.",
+const SIGN_IN_CALLBACK_ERROR_KEYS: Record<
+  SignInCallbackError,
+  PlainMessageKey<"homeAuth">
+> = {
+  [SIGN_UP_CLOSED]: "authCallbackSignUpClosed",
+  EMAIL_NOT_VERIFIED: "authCallbackEmailNotVerified",
+  EXPIRED_TOKEN: "authCallbackExpiredToken",
+  INVALID_TOKEN: "authCallbackInvalidToken",
+  access_denied: "authCallbackAccessDenied",
+  account_already_linked_to_different_user: "authCallbackAccountAlreadyLinked",
+  account_not_linked: "authCallbackAccountNotLinked",
+  email_does_not_match: "authCallbackEmailDoesNotMatch",
+  email_not_found: "authCallbackEmailNotFound",
+  email_not_verified: "authCallbackEmailNotVerified",
+  failed_to_create_session: "authCallbackFailedTryAgain",
+  failed_to_create_user: "authCallbackFailedTryAgain",
+  internal_server_error: "authCallbackInternalError",
+  invalid_callback_request: "authCallbackFailedTrySignInAgain",
+  invalid_code: "authCallbackFailedTrySignInAgain",
+  new_user_signup_disabled: "authCallbackSignUpClosed",
+  no_code: "authCallbackFailedTrySignInAgain",
+  oauth_provider_not_found: "authCallbackProviderNotFound",
+  state_invalid: "authCallbackSessionExpired",
+  state_mismatch: "authCallbackSessionExpired",
+  state_not_found: "authCallbackSessionExpired",
+  unable_to_create_session: "authCallbackFailedTryAgain",
+  unable_to_create_user: "authCallbackFailedTryAgain",
+  unable_to_get_user_info: "authCallbackUnableToGetUserInfo",
+  unable_to_link_account: "authCallbackUnableToLinkAccount",
+  unable_to_update_account: "authCallbackFailedTryAgain",
+  user_not_found: "authCallbackFailedTryAgain",
 };
 
-export const signInCallbackErrorMessage = (code: SignInCallbackError) =>
-  SIGN_IN_CALLBACK_ERROR_MESSAGES[code];
+export const signInCallbackErrorMessage = (
+  code: SignInCallbackError,
+  t?: NamespaceTranslator<"homeAuth">
+) => {
+  const key = SIGN_IN_CALLBACK_ERROR_KEYS[code];
+
+  return t ? t(key) : EN_BASE_CATALOGS.homeAuth[key];
+};
+
+const translatePlain = (
+  key: PlainMessageKey<"homeAuth">,
+  t?: NamespaceTranslator<"homeAuth">
+) => (t ? t(key) : EN_BASE_CATALOGS.homeAuth[key]);
+
+const AUTH_ERROR_PLAIN_KEYS = new Map<string, PlainMessageKey<"homeAuth">>([
+  [CAPTCHA_FAILED, "authErrorCaptchaFailed"],
+  ["EXPIRED_TOKEN", "authErrorExpiredToken"],
+  ["INVALID_BACKUP_CODE", "authErrorInvalidCode"],
+  ["INVALID_CODE", "authErrorInvalidCode"],
+  ["INVALID_EMAIL_OR_PASSWORD", "authErrorInvalidCredentials"],
+  ["INVALID_PASSWORD", "authErrorInvalidPassword"],
+  ["INVALID_TOKEN", "authErrorInvalidToken"],
+  ["INVALID_TWO_FACTOR_COOKIE", "authErrorInvalidTwoFactorCookie"],
+  [PASSWORD_COMPROMISED, "authErrorPasswordCompromised"],
+  ["PASSWORD_NOT_SET", "authErrorPasswordNotSet"],
+  [SIGN_UP_CLOSED, "authErrorSignUpClosed"],
+  ["TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE", "authErrorTooManyInvalidCodes"],
+]);
 
 /**
  * What to tell the person about a failed auth request. Sign-in never says
  * whether the email or the password was wrong.
  */
-export const authErrorMessage = (error: AuthError) => {
+export const authErrorMessage = (
+  error: AuthError,
+  t?: NamespaceTranslator<"homeAuth">
+) => {
   if (error.status === 429) {
-    return "Too many attempts. Try again later.";
-  }
-
-  if (error.code === "INVALID_EMAIL_OR_PASSWORD") {
-    return "The email or password is incorrect.";
-  }
-
-  if (error.code === SIGN_UP_CLOSED) {
-    return "Sign-up has just closed on this Mailquilt. Ask the person who runs it to give you access.";
+    return translatePlain("authErrorRateLimited", t);
   }
 
   if (error.code === "PASSWORD_TOO_SHORT") {
-    return `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`;
+    return t
+      ? t("authErrorPasswordTooShort", { min: MIN_PASSWORD_LENGTH })
+      : interpolateMessage(
+          EN_BASE_CATALOGS.homeAuth.authErrorPasswordTooShort,
+          {
+            min: MIN_PASSWORD_LENGTH,
+          }
+        );
   }
 
   if (error.code === "PASSWORD_TOO_LONG") {
-    return `Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`;
-  }
-
-  if (error.code === "EXPIRED_TOKEN") {
-    return "This link has expired. Request a new link to continue.";
-  }
-
-  if (error.code === "INVALID_TOKEN") {
-    return "This link doesn’t work. Request a new link to continue.";
-  }
-
-  if (error.code === PASSWORD_COMPROMISED) {
-    return PASSWORD_COMPROMISED_MESSAGE;
-  }
-
-  if (error.code === "PASSWORD_NOT_SET") {
-    return "This account doesn’t have a password because it was created with a social provider or magic link. Two-factor authentication currently requires a password-based account.";
-  }
-
-  if (error.code === CAPTCHA_FAILED) {
-    return "Complete the verification challenge and try again.";
+    return t
+      ? t("authErrorPasswordTooLong", { max: MAX_PASSWORD_LENGTH })
+      : interpolateMessage(EN_BASE_CATALOGS.homeAuth.authErrorPasswordTooLong, {
+          max: MAX_PASSWORD_LENGTH,
+        });
   }
 
   if (error.code === RECENT_SIGN_IN_REQUIRED) {
-    return `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Confirm your sign-in to continue.`;
+    return t
+      ? t("authErrorRecentSignInRequired", {
+          minutes: RECENT_SIGN_IN_WINDOW_MINUTES,
+        })
+      : interpolateMessage(
+          EN_BASE_CATALOGS.homeAuth.authErrorRecentSignInRequired,
+          { minutes: RECENT_SIGN_IN_WINDOW_MINUTES }
+        );
   }
 
-  if (error.code === "INVALID_TWO_FACTOR_COOKIE") {
-    return "Your verification window expired. Sign in again to continue.";
-  }
+  const plainKey =
+    error.code === undefined
+      ? undefined
+      : AUTH_ERROR_PLAIN_KEYS.get(error.code);
 
-  if (error.code === "INVALID_CODE" || error.code === "INVALID_BACKUP_CODE") {
-    return "That verification code didn’t match. Check it and try again.";
-  }
-
-  if (error.code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") {
-    return "Too many incorrect codes. Sign in again to request a new one.";
-  }
-
-  if (error.code === "INVALID_PASSWORD") {
-    return "Your password is incorrect.";
+  if (plainKey !== undefined) {
+    return translatePlain(plainKey, t);
   }
 
   if (isAuthSessionExpired(error)) {
-    return "You’ve been signed out. Sign in again to continue.";
+    return translatePlain("authErrorSessionExpired", t);
   }
 
-  return "Something went wrong. Try again.";
+  return translatePlain("authErrorFallback", t);
 };

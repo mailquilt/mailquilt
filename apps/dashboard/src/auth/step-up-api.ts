@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Redacted } from "effect";
 
 import { callApi, retryUnlessSignedOut } from "../api.ts";
+import { EN_BASE_CATALOGS } from "../i18n/namespaces.ts";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import { useOptionalAccount } from "../layout/session-gates.tsx";
 import {
   clearOrganizationForReauth,
@@ -92,16 +94,25 @@ class SignOutAndReturnError extends Error {
 }
 
 /** Maps a sign-out-and-return-here failure to plain-English copy. */
-export const signOutAndReturnErrorMessage = (error: Error) => {
-  if (error instanceof SignOutAndReturnError) {
-    const mapped = authErrorMessage(error.authError);
+export const signOutAndReturnErrorMessage = (
+  error: Error,
+  t?: NamespaceTranslator<"homeAuth">
+) => {
+  const genericFallback = t
+    ? t("authErrorFallback")
+    : EN_BASE_CATALOGS.homeAuth.authErrorFallback;
 
-    if (mapped !== "Something went wrong. Try again.") {
+  if (error instanceof SignOutAndReturnError) {
+    const mapped = authErrorMessage(error.authError, t);
+
+    if (mapped !== genericFallback) {
       return mapped;
     }
   }
 
-  return "Couldn’t sign out. Check your connection, then try again.";
+  return t
+    ? t("authStepUpSignOutError")
+    : EN_BASE_CATALOGS.homeAuth.authStepUpSignOutError;
 };
 
 /**

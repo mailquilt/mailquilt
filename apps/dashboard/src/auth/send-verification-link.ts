@@ -1,17 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 
+import { EN_BASE_CATALOGS } from "../i18n/namespaces.ts";
+import type { NamespaceTranslator } from "../i18n/namespaces.ts";
 import {
   authClient,
   authErrorMessage,
   EMAIL_VERIFIED_PATH,
   turnstileFetchOptions,
 } from "./auth-client.ts";
-
-/** The one name every screen uses for this action. */
-export const SEND_LINK_LABEL = "Send a new link";
-
-export const LINK_SENT_MESSAGE = (email: string) =>
-  `We sent a new link to ${email}.`;
 
 const LINK_NOT_SENT_MESSAGE =
   "The link couldn’t be sent. Wait a minute, then try again.";
@@ -36,16 +32,23 @@ class VerificationLinkError extends Error {
 }
 
 /** Maps a verification-link failure to plain-English copy while preserving known Better Auth codes. */
-export const verificationLinkErrorMessage = (error: Error) => {
-  if (error instanceof VerificationLinkError) {
-    const mapped = authErrorMessage(error.authError);
+export const verificationLinkErrorMessage = (
+  error: Error,
+  t?: NamespaceTranslator<"homeAuth">
+) => {
+  const genericFallback = t
+    ? t("authErrorFallback")
+    : EN_BASE_CATALOGS.homeAuth.authErrorFallback;
 
-    if (mapped !== "Something went wrong. Try again.") {
+  if (error instanceof VerificationLinkError) {
+    const mapped = authErrorMessage(error.authError, t);
+
+    if (mapped !== genericFallback) {
       return mapped;
     }
   }
 
-  return LINK_NOT_SENT_MESSAGE;
+  return t ? t("authSendVerificationLinkError") : LINK_NOT_SENT_MESSAGE;
 };
 
 const sendVerificationLink = async (input: {

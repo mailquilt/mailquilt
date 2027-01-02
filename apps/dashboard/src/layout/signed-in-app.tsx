@@ -21,7 +21,7 @@ import {
   peekSignInReturnPath,
 } from "../auth/next-path.ts";
 import { clearVerificationEmail } from "../auth/verification-email-storage.ts";
-import { useI18n } from "../i18n/i18n-context.tsx";
+import { useI18n, useT } from "../i18n/i18n-context.tsx";
 import {
   clearRemembered,
   OrganizationsContext,
@@ -261,6 +261,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }, [abortBootFetch]);
 
   const { syncAccountLocale } = useI18n();
+  const t = useT("homeAuth");
 
   useEffect(() => {
     if (signedOut) {
@@ -360,10 +361,10 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   if (sessionFailed) {
     return (
       <PageLoadFailed
-        description="Check your connection, then try again. You haven’t been signed out."
+        description={t("layoutSessionCheckFailedDescriptionSignedIn")}
         onRetry={retrySession}
         retrying={sessionRetrying}
-        title="Mailquilt couldn’t check your session"
+        title={t("layoutSessionCheckFailedTitle")}
       />
     );
   }

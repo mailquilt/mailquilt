@@ -6,11 +6,11 @@ import { useCallback, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
+import { CaptchaWidget } from "./captcha-widget.tsx";
 import {
-  SEND_LINK_LABEL,
   useSendVerificationLink,
   verificationLinkErrorMessage,
 } from "./send-verification-link.ts";
@@ -27,6 +27,7 @@ export const SendLinkForm = ({
   readonly onSent: (email: string) => void;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
   const send = useSendVerificationLink({ onSent });
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export const SendLinkForm = ({
       }
 
       if (turnstileSiteKey && !turnstileToken) {
-        setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
+        setTurnstileError(t("authCaptchaRequired"));
 
         return;
       }
@@ -97,7 +98,7 @@ export const SendLinkForm = ({
           <FormField
             autoComplete="email"
             field={field}
-            label="Email"
+            label={t("authEmailLabel")}
             required
             type="email"
           />
@@ -107,7 +108,7 @@ export const SendLinkForm = ({
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
-          title={verificationLinkErrorMessage(send.error)}
+          title={verificationLinkErrorMessage(send.error, t)}
           variant="error"
         />
       ) : null}
@@ -120,12 +121,12 @@ export const SendLinkForm = ({
       />
       <BusyButton
         busy={send.isPending}
-        busyLabel="Sending…"
+        busyLabel={t("authSendingBusy")}
         className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
         type="submit"
         variant="primary"
       >
-        {SEND_LINK_LABEL}
+        {t("authSendVerificationLinkButton")}
       </BusyButton>
     </form>
   );

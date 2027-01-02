@@ -9,6 +9,7 @@ import {
   retryUnlessSignedOut,
   updateQueryData,
 } from "../api.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
@@ -21,6 +22,7 @@ const ONBOARDING_EMAILS_QUERY_KEY = ["account", "onboarding-emails"] as const;
  * Stalled Setup check-ins, and Trial Ending reminders).
  */
 export const OnboardingEmailsSection = () => {
+  const t = useT("homeAuth");
   const queryClient = useQueryClient();
   const toasts = useConfirmationToast();
   const [pendingValue, setPendingValue] = useState<boolean | null>(null);
@@ -49,16 +51,14 @@ export const OnboardingEmailsSection = () => {
       updateQueryData(queryClient, ONBOARDING_EMAILS_QUERY_KEY, () => next);
       toasts.add({
         title: next.enabled
-          ? "Onboarding emails turned on"
-          : "Onboarding emails turned off",
+          ? t("accountOnboardingEmailsTurnedOnToast")
+          : t("accountOnboardingEmailsTurnedOffToast"),
       });
     },
   });
 
-  const title = "Onboarding emails";
-
-  const about =
-    "Choose whether Mailquilt Cloud sends welcome messages, setup check-ins for organization owners and admins, and trial ending reminders. Security alerts and billing notices still arrive.";
+  const title = t("accountOnboardingEmailsTitle");
+  const about = t("accountOnboardingEmailsAbout");
 
   if (loadingFirstTime(preferences)) {
     return (
@@ -76,7 +76,7 @@ export const OnboardingEmailsSection = () => {
             void preferences.refetch();
           }}
           retrying={preferences.isFetching}
-          title="Mailquilt couldn’t load your email preferences"
+          title={t("accountOnboardingEmailsLoadFailed")}
         />
       </SettingsSection>
     );
@@ -98,15 +98,13 @@ export const OnboardingEmailsSection = () => {
               htmlFor={switchId}
               id={labelId}
             >
-              Receive onboarding emails
+              {t("accountOnboardingEmailsToggleLabel")}
             </label>
             <p
               className="text-sm leading-5 text-pretty text-kumo-subtle"
               id={descriptionId}
             >
-              Includes welcome emails, 24–48 hour setup check-ins when a
-              provider or domain isn’t ready yet, and reminders 3–5 days and 1–2
-              days before your trial ends.
+              {t("accountOnboardingEmailsDescription")}
             </p>
           </div>
           <div className="shrink-0 pt-0.5">
@@ -138,7 +136,7 @@ export const OnboardingEmailsSection = () => {
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title="Mailquilt couldn’t save your email preference. Try again."
+            title={t("accountOnboardingEmailsSaveError")}
             variant="error"
           />
         ) : null}

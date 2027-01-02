@@ -1,6 +1,7 @@
 import { Empty, Text } from "@cloudflare/kumo";
 import { useLayoutEffect, useRef } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { BusyButton } from "./busy-button.tsx";
 
 const EmptyArt = () => (
@@ -176,7 +177,7 @@ const resolveRestoreTarget = (
  * to `restoreFocusTo` when provided, or the page area (`#main`) otherwise.
  */
 export const LoadFailed = ({
-  description = "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+  description,
   headingLevel = "h2",
   onRetry,
   restoreFocusTo,
@@ -190,6 +191,12 @@ export const LoadFailed = ({
   retrying: boolean;
   title: string;
 }) => {
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
+
+  const resolvedDescription =
+    description ?? t("layoutLoadFailedDefaultDescription");
+
   const state = useRef<HTMLDivElement>(null);
 
   // WARNING: this runs while the button is still in the page; once React removes it, the browser has already dropped its focus to the body.
@@ -207,12 +214,12 @@ export const LoadFailed = ({
     <div className="mq-state-actions">
       <BusyButton
         busy={retrying}
-        busyLabel="Trying again…"
+        busyLabel={t("layoutTryingAgainBusy")}
         onClick={onRetry}
         type="button"
         variant="secondary"
       >
-        Try again
+        {tCommon("tryAgain")}
       </BusyButton>
     </div>
   );
@@ -220,19 +227,19 @@ export const LoadFailed = ({
   return (
     <div className="mq-state" ref={state}>
       <p className="sr-only" role="alert">
-        {title}. {description}
+        {title}. {resolvedDescription}
       </p>
       {headingLevel === "h1" ? (
         <PageLevelEmpty
           contents={contents}
-          description={description}
+          description={resolvedDescription}
           icon={<SlotArt />}
           title={title}
         />
       ) : (
         <Empty
           contents={contents}
-          description={description}
+          description={resolvedDescription}
           icon={<SlotArt />}
           title={title}
         />

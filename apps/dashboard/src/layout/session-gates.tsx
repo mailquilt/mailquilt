@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useRetryableSession } from "../auth/auth-client.ts";
 import { safeNextPath } from "../auth/next-path.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
-import { useI18n } from "../i18n/i18n-context.tsx";
+import { useI18n, useT } from "../i18n/i18n-context.tsx";
 import { AuthHeading } from "./auth-layout.tsx";
 import { BusyButton } from "./busy-button.tsx";
 import { PatchLoader } from "./empty-state.tsx";
@@ -64,6 +64,8 @@ export const SignedOutOnly = ({
   const [settledSignedOut, setSettledSignedOut] = useState(() => isSignedOut);
   const wasFailedRef = useRef(isFailed);
   const { syncAccountLocale } = useI18n();
+  const tCommon = useT("common");
+  const t = useT("homeAuth");
 
   if (!settledSignedOut && isSignedOut) {
     setSettledSignedOut(true);
@@ -101,7 +103,7 @@ export const SignedOutOnly = ({
     if (isLoadingFirstTime) {
       return (
         <div className="flex justify-center py-12">
-          <output aria-label="Loading">
+          <output aria-label={tCommon("loading")}>
             <PatchLoader />
           </output>
         </div>
@@ -113,19 +115,21 @@ export const SignedOutOnly = ({
         <>
           <QuiltSlot className="mb-7 size-12" />
           <div role="alert">
-            <AuthHeading description="Check your connection, then try again.">
-              Mailquilt couldn’t check your session
+            <AuthHeading
+              description={t("layoutSessionCheckFailedDescriptionSignedOut")}
+            >
+              {t("layoutSessionCheckFailedTitle")}
             </AuthHeading>
           </div>
           <BusyButton
             busy={isRetrying}
-            busyLabel="Trying again…"
+            busyLabel={t("layoutTryingAgainBusy")}
             className="w-full justify-center max-sm:h-11"
             onClick={retry}
             type="button"
             variant="primary"
           >
-            Try again
+            {tCommon("tryAgain")}
           </BusyButton>
         </>
       );

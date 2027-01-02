@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
@@ -16,13 +17,8 @@ import {
   authClient,
   authErrorMessage,
   turnstileFetchOptions,
-  UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
-import {
-  CAPTCHA_REQUIRED_MESSAGE,
-  CaptchaWidget,
-  resolveAuthCaptcha,
-} from "./captcha-widget.tsx";
+import { CaptchaWidget, resolveAuthCaptcha } from "./captcha-widget.tsx";
 import {
   inboxFor,
   RESEND_COOLDOWN_SECONDS,
@@ -31,22 +27,26 @@ import {
 
 const ResetRequest = Schema.Struct({ email: EmailAddress });
 
-const PasswordResetUnavailable = () => (
-  <SignedOutOnly>
-    <AuthHeading description="This Mailquilt doesn’t have Account emails configured yet, so it can’t send password reset emails. Ask your instance admin for help.">
-      Password reset isn’t set up
-    </AuthHeading>
-    <p className="text-base text-kumo-subtle">
-      Remembered your password?{" "}
-      <Link
-        className="inline-flex min-h-6 items-center font-medium"
-        href="/sign-in"
-      >
-        Sign in
-      </Link>
-    </p>
-  </SignedOutOnly>
-);
+const PasswordResetUnavailable = () => {
+  const t = useT("homeAuth");
+
+  return (
+    <SignedOutOnly>
+      <AuthHeading description={t("authForgotPasswordUnavailableDescription")}>
+        {t("authForgotPasswordUnavailableHeading")}
+      </AuthHeading>
+      <p className="text-base text-kumo-subtle">
+        {t("authRememberedPassword")}{" "}
+        <Link
+          className="inline-flex min-h-6 items-center font-medium"
+          href="/sign-in"
+        >
+          {t("authSignInButton")}
+        </Link>
+      </p>
+    </SignedOutOnly>
+  );
+};
 
 const ResetEmailSent = ({
   captchaProvider,
@@ -59,6 +59,7 @@ const ResetEmailSent = ({
   readonly onTryDifferentEmail: () => void;
   readonly turnstileSiteKey: string | null;
 }) => {
+  const t = useT("homeAuth");
   const countdown = useCountdown(RESEND_COOLDOWN_SECONDS);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
@@ -128,7 +129,7 @@ const ResetEmailSent = ({
 
   const resendStatusMessage =
     resend.isSuccess && !resendError && !resend.isPending
-      ? `We sent another link if an account exists for ${email}.`
+      ? t("authForgotPasswordResendStatus", { email })
       : "";
 
   let resendProblem: React.ReactNode = null;
@@ -139,7 +140,7 @@ const ResetEmailSent = ({
         icon={<WarningCircleIcon />}
         key={resend.submittedAt}
         role="alert"
-        title={authErrorMessage(resendError)}
+        title={authErrorMessage(resendError, t)}
         variant="error"
       />
     );
@@ -149,7 +150,7 @@ const ResetEmailSent = ({
         icon={<WarningCircleIcon />}
         key={resend.submittedAt}
         role="alert"
-        title={UNREACHABLE_MESSAGE}
+        title={t("authErrorUnreachable")}
         variant="error"
       />
     );
@@ -160,16 +161,15 @@ const ResetEmailSent = ({
       <AuthHeading
         description={
           <output className="outline-none" ref={sentOutputRef} tabIndex={-1}>
-            If an account exists for{" "}
+            {t("authForgotPasswordSentBeforeEmail")}
             <strong className="font-medium wrap-anywhere text-kumo-strong">
               {email}
             </strong>
-            , we sent a link to reset your password. The link works for one
-            hour.
+            {t("authForgotPasswordSentAfterEmail")}
           </output>
         }
       >
-        Check your email
+        {t("authCheckEmailHeading")}
       </AuthHeading>
       <div className="flex flex-col gap-3">
         {inbox ? (
@@ -180,7 +180,7 @@ const ResetEmailSent = ({
             target="_blank"
             variant="primary"
           >
-            Open {inbox.name}
+            {t("authOpenInbox", { inbox: inbox.name })}
           </LinkButton>
         ) : (
           <LinkButton
@@ -188,7 +188,7 @@ const ResetEmailSent = ({
             href="/sign-in"
             variant="primary"
           >
-            Back to sign in
+            {t("authBackToSignIn")}
           </LinkButton>
         )}
         {resendProblem}
@@ -203,7 +203,7 @@ const ResetEmailSent = ({
         ) : null}
         <BusyButton
           busy={resend.isPending}
-          busyLabel="Sending…"
+          busyLabel={t("authSendingBusy")}
           className="w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           disabled={waiting}
           onClick={() => {
@@ -212,7 +212,7 @@ const ResetEmailSent = ({
             }
 
             if (turnstileSiteKey && !turnstileToken) {
-              setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
+              setTurnstileError(t("authCaptchaRequired"));
 
               return;
             }
@@ -223,8 +223,8 @@ const ResetEmailSent = ({
           variant="secondary"
         >
           {waiting
-            ? `Resend reset link in ${countdown.remaining}s`
-            : "Resend reset link"}
+            ? t("authForgotPasswordResendIn", { seconds: countdown.remaining })
+            : t("authForgotPasswordResend")}
         </BusyButton>
         <output
           className={
@@ -243,11 +243,11 @@ const ResetEmailSent = ({
           type="button"
           variant="secondary"
         >
-          Try a different email
+          {t("authForgotPasswordTryDifferentEmail")}
         </Button>
       </div>
       <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
-        Not there after a minute? Check your spam and promotions folders.
+        {t("authCheckEmailSpamNote")}
         {inbox ? (
           <>
             {" "}
@@ -255,7 +255,7 @@ const ResetEmailSent = ({
               className="inline-flex min-h-6 items-center font-medium"
               href="/sign-in"
             >
-              Back to sign in
+              {t("authBackToSignIn")}
             </Link>
           </>
         ) : null}
@@ -271,6 +271,7 @@ const ForgotPasswordForm = ({
   readonly captchaProvider?: "turnstile" | "hcaptcha" | undefined;
   readonly turnstileSiteKey: string | null;
 }) => {
+  const t = useT("homeAuth");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
@@ -339,7 +340,7 @@ const ForgotPasswordForm = ({
       }
 
       if (turnstileSiteKey && !turnstileToken) {
-        setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
+        setTurnstileError(t("authCaptchaRequired"));
 
         return;
       }
@@ -375,7 +376,7 @@ const ForgotPasswordForm = ({
         icon={<WarningCircleIcon />}
         key={requestReset.submittedAt}
         role="alert"
-        title={authErrorMessage(error)}
+        title={authErrorMessage(error, t)}
         variant="error"
       />
     );
@@ -385,7 +386,7 @@ const ForgotPasswordForm = ({
         icon={<WarningCircleIcon />}
         key={requestReset.submittedAt}
         role="alert"
-        title={UNREACHABLE_MESSAGE}
+        title={t("authErrorUnreachable")}
         variant="error"
       />
     );
@@ -393,8 +394,8 @@ const ForgotPasswordForm = ({
 
   return (
     <>
-      <AuthHeading description="Enter your account email and we’ll send you a link to choose a new password.">
-        Reset your password
+      <AuthHeading description={t("authForgotPasswordDescription")}>
+        {t("authForgotPasswordHeading")}
       </AuthHeading>
       <form
         className="flex flex-col gap-5"
@@ -407,7 +408,7 @@ const ForgotPasswordForm = ({
             <FormField
               autoComplete="email"
               field={field}
-              label="Email"
+              label={t("authEmailLabel")}
               ref={emailInputRef}
               required
               type="email"
@@ -423,12 +424,12 @@ const ForgotPasswordForm = ({
         />
         <BusyButton
           busy={requestReset.isPending}
-          busyLabel="Sending link…"
+          busyLabel={t("authSendLinkBusy")}
           className="mt-1 w-full justify-center max-sm:h-11 pointer-coarse:h-11"
           type="submit"
           variant="primary"
         >
-          Send reset link
+          {t("authForgotPasswordSubmit")}
         </BusyButton>
       </form>
       <p className="mt-6 text-center text-base text-kumo-subtle">
@@ -436,7 +437,7 @@ const ForgotPasswordForm = ({
           className="inline-flex min-h-6 items-center font-medium transition-none"
           href="/sign-in"
         >
-          Back to sign in
+          {t("authBackToSignIn")}
         </Link>
       </p>
     </>

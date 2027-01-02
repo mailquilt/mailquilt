@@ -1,5 +1,6 @@
 import { Link } from "@cloudflare/kumo";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SendLinkForm } from "./send-link-form.tsx";
 
@@ -18,14 +19,21 @@ export const LinkExpired = ({
   readonly onSent: (email: string) => void;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
   const expired = error === "TOKEN_EXPIRED";
 
   return (
     <>
       <AuthHeading
-        description={`${expired ? "Verification links work for one hour." : "It may have been copied only in part."} Enter your email and we’ll send a fresh link.`}
+        description={
+          expired
+            ? t("authLinkExpiredDescription")
+            : t("authLinkDoesNotWorkDescription")
+        }
       >
-        {expired ? "This link has expired" : "This link doesn’t work"}
+        {expired
+          ? t("authLinkExpiredHeading")
+          : t("authLinkDoesNotWorkHeading")}
       </AuthHeading>
       <SendLinkForm
         captchaProvider={captchaProvider}
@@ -33,12 +41,12 @@ export const LinkExpired = ({
         turnstileSiteKey={turnstileSiteKey}
       />
       <p className="mt-6 text-center text-base text-kumo-subtle">
-        Already verified?{" "}
+        {t("authAlreadyVerified")}{" "}
         <Link
           className="inline-flex min-h-6 items-center font-medium"
           href="/sign-in"
         >
-          Sign in
+          {t("authSignInButton")}
         </Link>
       </p>
     </>

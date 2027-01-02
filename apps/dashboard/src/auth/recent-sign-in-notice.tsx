@@ -2,6 +2,7 @@ import { Banner, Button } from "@cloudflare/kumo";
 import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { useOptionalAccount } from "../layout/session-gates.tsx";
@@ -93,6 +94,7 @@ export const RecentSignInDisclosure = ({
   readonly onConfirmed?: () => void;
   readonly showAction?: boolean;
 }) => {
+  const t = useT("homeAuth");
   const account = useOptionalAccount();
   const freshness = useSessionFreshness(account?.signedInAt);
   const dialog = useDialog();
@@ -105,11 +107,16 @@ export const RecentSignInDisclosure = ({
 
   const requirement =
     action === undefined
-      ? `Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`
-      : `${action} requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`;
+      ? t("authRecentSignInRequiredGeneric", {
+          minutes: RECENT_SIGN_IN_WINDOW_MINUTES,
+        })
+      : t("authRecentSignInRequiredWithAction", {
+          action,
+          minutes: RECENT_SIGN_IN_WINDOW_MINUTES,
+        });
 
   const description = isStale
-    ? `Recent sign-in needed. ${requirement}`
+    ? t("authRecentSignInNeededPrefix", { requirement })
     : requirement;
 
   const openStepUp = () => {
@@ -134,7 +141,7 @@ export const RecentSignInDisclosure = ({
                 type="button"
                 variant="secondary"
               >
-                Confirm sign-in
+                {t("authRecentSignInConfirmAction")}
               </Button>
             ) : null}
           </div>
@@ -172,6 +179,7 @@ export const RecentSignInErrorBanner = ({
   readonly message: string;
   readonly onConfirmed?: () => void;
 }) => {
+  const t = useT("homeAuth");
   const account = useOptionalAccount();
   const freshness = useSessionFreshness(account?.signedInAt);
   const dialog = useDialog();
@@ -219,7 +227,7 @@ export const RecentSignInErrorBanner = ({
             ref={confirmedBannerRef}
             tabIndex={-1}
           >
-            Sign-in confirmed. You can retry your action now.
+            {t("authRecentSignInConfirmed")}
           </output>
         </Banner>
       ) : (
@@ -233,7 +241,7 @@ export const RecentSignInErrorBanner = ({
               type="button"
               variant="secondary"
             >
-              Confirm sign-in
+              {t("authRecentSignInConfirmAction")}
             </Button>
           </div>
         </Banner>

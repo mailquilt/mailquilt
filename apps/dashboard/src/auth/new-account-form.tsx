@@ -11,6 +11,7 @@ import { Schema } from "effect";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { useT } from "../i18n/i18n-context.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { PasswordField } from "./password-field.tsx";
@@ -46,6 +47,8 @@ export const NewAccountForm = ({
   problem: string | null;
   submitLabel: string;
 }) => {
+  const t = useT("homeAuth");
+
   const form = useForm({
     defaultValues: { email: "", name: "", password: "" },
     onSubmit: ({ value }) => {
@@ -81,7 +84,7 @@ export const NewAccountForm = ({
             <FormField
               autoComplete="name"
               field={field}
-              label="Your name"
+              label={t("authYourNameLabel")}
               required
             />
           )}
@@ -91,7 +94,7 @@ export const NewAccountForm = ({
             <FormField
               autoComplete="email"
               field={field}
-              label="Email"
+              label={t("authEmailLabel")}
               required
               type="email"
             />
@@ -101,7 +104,10 @@ export const NewAccountForm = ({
           {(field) => (
             <PasswordField
               autoComplete="new-password"
-              description={`${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`}
+              description={t("authPasswordHint", {
+                max: MAX_PASSWORD_LENGTH,
+                min: MIN_PASSWORD_LENGTH,
+              })}
               field={field}
             />
           )}

@@ -1,14 +1,14 @@
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 
+import { useT } from "../i18n/i18n-context.tsx";
 import {
   authClient,
   authErrorMessage,
   EMAIL_VERIFIED_PATH,
   turnstileFetchOptions,
-  UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
-import { CAPTCHA_REQUIRED_MESSAGE, CaptchaWidget } from "./captcha-widget.tsx";
+import { CaptchaWidget } from "./captcha-widget.tsx";
 import { NewAccountForm } from "./new-account-form.tsx";
 import type { NewAccount } from "./new-account-form.tsx";
 import { SocialButtons } from "./social-buttons.tsx";
@@ -34,6 +34,7 @@ export const SignUpForm = ({
   readonly socialProviders?: SocialProvidersCapability | undefined;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
+  const t = useT("homeAuth");
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [socialPending, setSocialPending] = useState(false);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
@@ -49,9 +50,9 @@ export const SignUpForm = ({
   }, []);
 
   const requireTurnstile = useCallback(() => {
-    setTurnstileError(CAPTCHA_REQUIRED_MESSAGE);
+    setTurnstileError(t("authCaptchaRequired"));
     turnstileRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, []);
+  }, [t]);
 
   const resetTurnstile = useCallback(() => {
     setTurnstileToken(null);
@@ -90,9 +91,9 @@ export const SignUpForm = ({
   let problem: string | null = null;
 
   if (error) {
-    problem = authErrorMessage(error);
+    problem = authErrorMessage(error, t);
   } else if (signUp.isError) {
-    problem = UNREACHABLE_MESSAGE;
+    problem = t("authErrorUnreachable");
   }
 
   const hasSocial =
@@ -135,7 +136,7 @@ export const SignUpForm = ({
           ) : undefined
         }
         busy={signUp.isPending}
-        busyLabel="Creating account…"
+        busyLabel={t("authCreatingAccountBusy")}
         compact
         disabled={socialPending}
         onSubmit={(account) => {
@@ -154,7 +155,11 @@ export const SignUpForm = ({
           signUp.mutate({ account, token });
         }}
         problem={problem}
-        submitLabel={hosted ? "Start 14-day free trial" : "Create account"}
+        submitLabel={
+          hosted
+            ? t("authSignUpStartTrialButton")
+            : t("authCreateAccountButton")
+        }
       />
     </div>
   );
