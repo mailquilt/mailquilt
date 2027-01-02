@@ -552,6 +552,8 @@ layer(TestApp, { timeout: "2 minutes" })(
               email: erasedEmail,
               exists: true,
               optedOut: false,
+              snoozed: false,
+              snoozedUntil: null,
               suppressed: true,
               suppressionReason: "unsubscribed",
             }
@@ -569,6 +571,8 @@ layer(TestApp, { timeout: "2 minutes" })(
               email: complaintEmail,
               exists: false,
               optedOut: false,
+              snoozed: false,
+              snoozedUntil: null,
               suppressed: true,
               suppressionReason: "complaint",
             }

@@ -592,9 +592,27 @@ export const PreferencesLive = Layer.effect(
 
           return yield* db.transaction(() =>
             Effect.gen(function* snoozeInsideTx() {
+              const { rows: orgRows } = yield* db.execute<{
+                readonly allowed: boolean;
+              }>(sql`
+                select (
+                  ${source !== "preferences"}
+                  or ${days}::int = any(snooze_presets_days)
+                ) as allowed
+                from organizations
+                where id = ${organization}
+              `);
+
+              const [orgRow] = orgRows;
+
+              if (orgRow === undefined || !orgRow.allowed) {
+                return Option.none();
+              }
+
               const [contact] = yield* db
                 .select({
                   id: contacts.id,
+                  optedOutAt: contacts.optedOutAt,
                   snoozedUntil: contacts.snoozedUntil,
                 })
                 .from(contacts)
@@ -610,21 +628,66 @@ export const PreferencesLive = Layer.effect(
                 return Option.none();
               }
 
+              const previousSnoozedUntil =
+                contact.snoozedUntil === null
+                  ? null
+                  : DateTime.fromDateUnsafe(contact.snoozedUntil);
+
+              if (contact.optedOutAt !== null) {
+                return Option.some({
+                  changed: false,
+                  snoozedUntil: previousSnoozedUntil,
+                });
+              }
+
               const { rows } = yield* db.execute<{
                 readonly snoozed_until: Date;
               }>(sql`
-                update contacts
-                set snoozed_until = now() + make_interval(days => ${days}),
+                with next_deadline as (
+                  select
+                    case
+                      when ${source} = 'unsubscribe-link' then
+                        least(
+                          greatest(
+                            coalesce(c.snoozed_until, now()),
+                            now() + make_interval(days => ${days})
+                          ),
+                          now() + interval '365 days'
+                        )
+                      else
+                        least(
+                          greatest(coalesce(c.snoozed_until, now()), now())
+                            + make_interval(days => ${days}),
+                          now() + interval '365 days'
+                        )
+                    end as candidate
+                  from contacts c
+                  where c.organization_id = ${organization}
+                    and c.id = ${contactId}
+                    and c.opted_out_at is null
+                )
+                update contacts c
+                set snoozed_until = nd.candidate,
                     updated_at = now()
-                where organization_id = ${organization}
-                  and id = ${contactId}
-                returning snoozed_until
+                from next_deadline nd
+                where c.organization_id = ${organization}
+                  and c.id = ${contactId}
+                  and c.opted_out_at is null
+                  and (
+                    c.snoozed_until is null
+                    or c.snoozed_until <= now()
+                    or nd.candidate >= c.snoozed_until + interval '1 hour'
+                  )
+                returning c.snoozed_until
               `);
 
               const [updated] = rows;
 
               if (updated === undefined) {
-                return Option.none();
+                return Option.some({
+                  changed: false,
+                  snoozedUntil: previousSnoozedUntil,
+                });
               }
 
               const snoozedUntil = DateTime.fromDateUnsafe(
@@ -649,7 +712,7 @@ export const PreferencesLive = Layer.effect(
                 userAgent: proof.userAgent,
               });
 
-              return Option.some({ snoozedUntil });
+              return Option.some({ changed: true, snoozedUntil });
             })
           );
         }).pipe(Effect.orDie),
@@ -737,13 +800,18 @@ export const PreferencesLive = Layer.effect(
           return yield* db.transaction(() =>
             Effect.gen(function* saveFrequencyInsideTx() {
               const [organizationRow] = yield* db
-                .select({ suspendedAt: organizations.suspendedAt })
+                .select({
+                  preferenceCenterShowFrequency:
+                    organizations.preferenceCenterShowFrequency,
+                  suspendedAt: organizations.suspendedAt,
+                })
                 .from(organizations)
                 .where(eq(organizations.id, organization));
 
               if (
                 organizationRow === undefined ||
-                organizationRow.suspendedAt !== null
+                organizationRow.suspendedAt !== null ||
+                !organizationRow.preferenceCenterShowFrequency
               ) {
                 return { changed: false, found: false };
               }

@@ -116,6 +116,10 @@ const resolveRetentionNotice = (
   >,
   locale: RecipientLocale
 ) => {
+  if (preferences.optedOut) {
+    return;
+  }
+
   const retentionCopy = preferenceRetentionCopy(locale);
 
   const fallbackMeta = retentionCopy.isFallback
@@ -410,7 +414,7 @@ const SnoozeSection = ({
               h(
                 Button,
                 { type: "submit", variant: "secondary" },
-                interpolateText(copy.snoozeDaysButton, { days })
+                interpolateText(copy.snoozeExtendDaysButton, { days })
               )
             )
           )

@@ -1394,4 +1394,26 @@ describe("Contact detail page", () => {
       within(dialog).getByLabelText<HTMLInputElement>("Email address").value
     ).toBe("refetched@fernhillcoffee.com");
   });
+
+  it("shows snoozed status in header and deliverability summary instead of Reachable", async () => {
+    setupHandlers({
+      contact: {
+        ...ACTIVE_CONTACT,
+        snoozedUntil: "2099-07-15T12:00:00.000Z",
+      },
+    });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    expect(screen.queryByText(/Can receive campaigns\./u)).toBeNull();
+    expect(screen.queryByText("Reachable")).toBeNull();
+    expect(
+      screen.getByText(/Marketing emails snoozed until Jul 15, 2099\./u)
+    ).toBeDefined();
+    expect(
+      screen.getAllByText(/Snoozed until Jul 15, 2099/u).length
+    ).toBeGreaterThanOrEqual(1);
+  });
 });

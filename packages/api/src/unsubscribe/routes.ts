@@ -80,15 +80,7 @@ const snoozedQueryParam = HttpServerRequest.schemaSearchParams(
   Effect.orElseSucceed(() => false)
 );
 
-const snoozeDaysField = formFields.pipe(
-  Effect.map((fields) => {
-    const raw = UrlParams.getFirst(fields, "days").pipe(
-      Option.getOrElse(() => "30")
-    );
-
-    return Math.trunc(Number(raw));
-  })
-);
+const UNSUBSCRIBE_SNOOZE_DAYS = 30;
 
 const logFailure = (cause: Cause.Cause<unknown>) =>
   Effect.logError(
@@ -315,7 +307,6 @@ export const UnsubscribeRoutes = Layer.mergeAll(
     "/unsubscribe/snooze",
     Effect.gen(function* submitUnsubscribeSnooze() {
       const token = yield* tokenParam;
-      const days = yield* snoozeDaysField;
       const request = yield* HttpServerRequest.HttpServerRequest;
       const authConfig = yield* AuthConfig;
       const footer = yield* publicPageFooter;
@@ -343,7 +334,9 @@ export const UnsubscribeRoutes = Layer.mergeAll(
       });
 
       return yield* limitCheck.pipe(
-        Effect.andThen(snoozeFromUnsubscribe(token, days, proof)),
+        Effect.andThen(
+          snoozeFromUnsubscribe(token, UNSUBSCRIBE_SNOOZE_DAYS, proof)
+        ),
         Effect.as(seeOther(`${pathOf(token)}&snoozed=1`)),
         Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
           Effect.succeed(

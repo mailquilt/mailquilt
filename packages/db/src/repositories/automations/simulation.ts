@@ -20,6 +20,7 @@ import {
   BrandKitSchema,
   collectAutomationReferences,
   ContactNotFound,
+  isContactSnoozed,
   normalizePreheaderText,
   renderMarkdownEmailHtml,
   renderMergeTagsHtml,
@@ -90,6 +91,8 @@ interface SimulationState {
   readonly fields: Map<string, ScalarValue>;
   readonly expiredListIds: Set<string>;
   readonly optedOut: boolean;
+  readonly snoozed: boolean;
+  readonly snoozedUntil: DateTime.Utc | null;
   readonly subscriptionStatuses: Map<string, string>;
   readonly suppressedReason: string | null;
   readonly tagIds: Set<string>;
@@ -368,6 +371,8 @@ const evaluateSimulationBranch = (
 const evaluateSimulationConsent = (input: {
   readonly listNames: ReadonlyMap<string, SimulationListInfo>;
   readonly optedOutAt: Date | null;
+  readonly snoozed: boolean;
+  readonly snoozedUntil: DateTime.Utc | null;
   readonly subscribedListIds: ReadonlySet<string>;
   readonly suppressedReason: string | null;
   readonly totalSubscriptions: number;
@@ -386,6 +391,19 @@ const evaluateSimulationConsent = (input: {
       blockedReason: `Contact is suppressed (${input.suppressedReason}).`,
       hasSendConsent: false,
       sendConsentDetail: `Skipped because contact is suppressed (${input.suppressedReason}).`,
+    };
+  }
+
+  if (input.snoozed) {
+    const untilText =
+      input.snoozedUntil === null
+        ? ""
+        : ` until ${DateTime.formatIso(input.snoozedUntil)}`;
+
+    return {
+      blockedReason: `Contact has paused marketing emails${untilText}.`,
+      hasSendConsent: false,
+      sendConsentDetail: `Skipped because contact has paused marketing emails${untilText}.`,
     };
   }
 
@@ -690,6 +708,8 @@ const evaluateLiveSendConsent = (
   return evaluateSimulationConsent({
     listNames: names.lists,
     optedOutAt: state.optedOut ? new Date(0) : null,
+    snoozed: state.snoozed,
+    snoozedUntil: state.snoozedUntil,
     subscribedListIds,
     suppressedReason: state.suppressedReason,
     totalSubscriptions: state.subscriptionStatuses.size,
@@ -1001,6 +1021,21 @@ const resolveEffectiveSuppressionHash = (
       : computeSuppressionEmailHash(orgKey, contact.email);
   });
 
+const resolveSnoozeStatus = (
+  snoozedUntilDate: Date | null,
+  now: DateTime.Utc
+) => {
+  const snoozedUntil =
+    snoozedUntilDate === null
+      ? null
+      : DateTime.fromDateUnsafe(snoozedUntilDate);
+
+  return {
+    snoozed: isContactSnoozed({ snoozedUntil }, now),
+    snoozedUntil,
+  };
+};
+
 const contactSuppressionMatchSql = (contact: {
   readonly email: string;
   readonly emailHash: string | null;
@@ -1057,6 +1092,7 @@ export const makeSimulateMethod = (
                     emailHash: contacts.emailHash,
                     id: contacts.id,
                     optedOutAt: contacts.optedOutAt,
+                    snoozedUntil: contacts.snoozedUntil,
                   })
                   .from(contacts)
                   .where(
@@ -1259,7 +1295,13 @@ export const makeSimulateMethod = (
                   tagNameRows.map((row) => [row.id, row.name])
                 );
 
-                const nowMs = Date.now();
+                const now = yield* DateTime.now;
+                const nowMs = DateTime.toEpochMillis(now);
+
+                const { snoozed, snoozedUntil } = resolveSnoozeStatus(
+                  contact.snoozedUntil,
+                  now
+                );
 
                 const subscribedListIds = new Set(
                   subscriptionRows
@@ -1292,6 +1334,8 @@ export const makeSimulateMethod = (
                 const consent = evaluateSimulationConsent({
                   listNames,
                   optedOutAt: contact.optedOutAt,
+                  snoozed,
+                  snoozedUntil,
                   subscribedListIds,
                   suppressedReason,
                   totalSubscriptions: subscriptionRows.length,
@@ -1322,6 +1366,8 @@ export const makeSimulateMethod = (
                     fields,
                     expiredListIds,
                     optedOut: contact.optedOutAt !== null,
+                    snoozed,
+                    snoozedUntil,
                     subscriptionStatuses,
                     suppressedReason,
                     tagIds: new Set(contactTagRows.map((row) => row.tagId)),

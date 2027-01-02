@@ -21,6 +21,8 @@ import {
   findUnresolvedAutomationReference,
   findUnresolvedSegmentReference,
   GMAIL_CLIP_LIMIT_BYTES,
+  hasRole,
+  isContactSnoozed,
   isFeedbackCapableConnection,
   isSubscriptionConsentExpired,
   lintAppleIntelligenceOpening,
@@ -1309,9 +1311,22 @@ const runDiscoverCapabilities = (caller: AuthenticatedMcpCaller) =>
     });
   });
 
-const runInspectWorkspaceHealth = Effect.gen(
-  function* inspectWorkspaceHealth() {
-    const sunsetPoliciesOpt = yield* Effect.serviceOption(SunsetPolicies);
+const canReadSunsetPolicy = (caller: AuthenticatedMcpCaller) => {
+  if (caller.authKind === "api_key") {
+    return (
+      hasAllApiKeyScopes(caller, ["contacts:read"]) &&
+      (caller.role === undefined || hasRole(caller.role, "admin"))
+    );
+  }
+
+  return caller.role !== undefined && hasRole(caller.role, "admin");
+};
+
+const runInspectWorkspaceHealth = (caller: AuthenticatedMcpCaller) =>
+  Effect.gen(function* inspectWorkspaceHealth() {
+    const sunsetPoliciesOpt = canReadSunsetPolicy(caller)
+      ? yield* Effect.serviceOption(SunsetPolicies)
+      : Option.none();
 
     const [
       domains,
@@ -1417,8 +1432,7 @@ const runInspectWorkspaceHealth = Effect.gen(
         total: suppressions.total,
       },
     });
-  }
-);
+  });
 
 const diagnoseEmailAddress = (
   caller: AuthenticatedMcpCaller,
@@ -1451,6 +1465,20 @@ const diagnoseEmailAddress = (
     if (exactContact !== null && exactContact.optedOutAt !== null) {
       findings.push(
         `Contact '${email}' has an Organization-wide marketing opt-out.`
+      );
+    }
+
+    const snoozed =
+      exactContact !== null && isContactSnoozed(exactContact, now);
+
+    const snoozedUntil =
+      exactContact === null || exactContact.snoozedUntil === null
+        ? null
+        : DateTime.formatIso(exactContact.snoozedUntil);
+
+    if (snoozed && snoozedUntil !== null) {
+      findings.push(
+        `Contact '${email}' has paused marketing emails (snoozed until ${snoozedUntil}), blocking Campaigns and Automation sends (Transactional messages still send).`
       );
     }
 
@@ -1501,6 +1529,8 @@ const diagnoseEmailAddress = (
                 exactContact.optedOutAt === null
                   ? null
                   : DateTime.formatIso(exactContact.optedOutAt),
+              snoozed,
+              snoozedUntil,
               subscriptions: diagnosedSubscriptions,
             },
       recentTransactional,
@@ -1940,15 +1970,26 @@ const runDiagnoseDelivery = (
 
 const loadContactEligibility = (contactEmail: string) =>
   Effect.gen(function* checkEligibility() {
-    const [exactContact, exactSuppression] = yield* Effect.all([
+    const [exactContact, exactSuppression, now] = yield* Effect.all([
       findExactContactByEmail(contactEmail),
       findExactSuppressionByEmail(contactEmail),
+      DateTime.now,
     ]);
+
+    const snoozed =
+      exactContact !== null && isContactSnoozed(exactContact, now);
+
+    const snoozedUntil =
+      exactContact === null || exactContact.snoozedUntil === null
+        ? null
+        : DateTime.formatIso(exactContact.snoozedUntil);
 
     return {
       email: contactEmail,
       exists: exactContact !== null,
       optedOut: exactContact !== null && exactContact.optedOutAt !== null,
+      snoozed,
+      snoozedUntil,
       suppressed: exactSuppression !== null,
       suppressionReason: exactSuppression?.reason ?? null,
     };
@@ -3297,7 +3338,7 @@ export const callMcpTool = (
           );
         }
 
-        return okToolResult(yield* runInspectWorkspaceHealth);
+        return okToolResult(yield* runInspectWorkspaceHealth(caller));
       }
 
       case "draft_campaign_or_template": {
@@ -3328,7 +3369,7 @@ export const callMcpTool = (
     }),
     Effect.provideService(CurrentMembership, {
       actor: "api",
-      role: "member",
+      role: caller.authKind === "oauth" ? (caller.role ?? "member") : "member",
     })
   );
 };
@@ -3369,7 +3410,7 @@ export const readMcpResource = (caller: AuthenticatedMcpCaller, uri: string) =>
         }>();
       }
 
-      const data = yield* runInspectWorkspaceHealth;
+      const data = yield* runInspectWorkspaceHealth(caller);
 
       return Option.some({
         mimeType: "application/json",
@@ -3387,7 +3428,7 @@ export const readMcpResource = (caller: AuthenticatedMcpCaller, uri: string) =>
     }),
     Effect.provideService(CurrentMembership, {
       actor: "api",
-      role: "member",
+      role: caller.authKind === "oauth" ? (caller.role ?? "member") : "member",
     })
   );
 

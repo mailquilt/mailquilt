@@ -135,11 +135,22 @@ describe("Preference Center & Unsubscribe retention public pages", () => {
 
     assert.include(html, "mq-snooze-banner");
     assert.include(html, "Resume emails now");
-    assert.include(html, "Pause 14 days");
-    assert.include(html, "Pause 90 days");
+    assert.include(html, "+14 days");
+    assert.include(html, "+90 days");
     assert.notInclude(html, 'name="frequency"');
     assert.include(html, 'class="mq-public-logo"');
     assert.include(html, 'src="https://cdn.fernhill.example/logo.png"');
+
+    const optedOutHtml = preferencesPage(
+      basePreferences({
+        optedOut: true,
+        snoozedUntil: FUTURE_SNOOZE,
+      }),
+      ACTIONS,
+      { change: "snoozed" }
+    );
+
+    assert.notInclude(optedOutHtml, "Marketing emails are paused until");
   });
 
   it('isolates email and sender with <bdi dir="ltr"> on RTL Arabic pages', () => {
@@ -256,7 +267,7 @@ describe("Preference Center & Unsubscribe retention public pages", () => {
               calls.push(`snooze:${days}:${options?.source ?? "unknown"}`);
 
               return Effect.succeed(
-                Option.some({ snoozedUntil: FUTURE_SNOOZE })
+                Option.some({ changed: true, snoozedUntil: FUTURE_SNOOZE })
               );
             },
             updateEmailFrequency: (_contactId, frequency) => {
@@ -369,7 +380,7 @@ describe("Preference Center & Unsubscribe retention public pages", () => {
               new Request(
                 `${APP_URL}/unsubscribe/snooze?token=${encodeURIComponent(unsubToken)}`,
                 {
-                  body: "from=page&days=30",
+                  body: "from=page&days=90",
                   headers: {
                     "content-type": "application/x-www-form-urlencoded",
                   },

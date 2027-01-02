@@ -2,9 +2,11 @@ import { assert, layer } from "@effect/vitest";
 import {
   asMemberOf,
   asSignedIn,
+  Automations,
   Campaigns,
   Contacts,
   Invitations,
+  McpOAuthStore,
   Organizations,
   Preferences,
   Segments,
@@ -15,6 +17,7 @@ import {
   InvitationIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
+  StepIdSchema,
   UserIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option } from "effect";
@@ -22,10 +25,12 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
+import { makeAutomationsLive } from "../src/repositories/automations.ts";
 import { CampaignsLive } from "../src/repositories/campaigns.ts";
 import { ContactsLive } from "../src/repositories/contacts.ts";
 import { InvitationsLive } from "../src/repositories/invitations.ts";
 import { ListsLive } from "../src/repositories/lists.ts";
+import { McpOAuthStoreLive } from "../src/repositories/mcp-oauth.ts";
 import { OrganizationsLive } from "../src/repositories/organizations.ts";
 import { PreferencesLive } from "../src/repositories/preferences.ts";
 import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
@@ -42,10 +47,12 @@ const CONTACT_SNOOZED = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084pr01b");
 const NOW = DateTime.makeUnsafe("2026-12-31T12:00:00Z");
 
 const TestLive = Layer.mergeAll(
+  makeAutomationsLive(),
   CampaignsLive,
   ContactsLive,
   InvitationsLive,
   ListsLive,
+  McpOAuthStoreLive,
   OrganizationsLive,
   PreferencesLive,
   RateLimiterLive,
@@ -398,6 +405,236 @@ layer(TestLive)(
             joinedNew.organization.snoozePresetsDays,
             [14, 90]
           );
+        })
+    );
+
+    it.effect(
+      "extends active snoozes up to 365 days, enforces org presets/frequency visibility, skips opted-out & idempotent snoozes, blocks snoozed contacts in automation simulation, and loads OAuth grant role",
+      () =>
+        Effect.gen(function* verifySnoozeGuardsSimulationAndRole() {
+          yield* seedBase;
+
+          const pg = yield* SqlClient.SqlClient;
+          const preferences = yield* Preferences;
+          const organizations = yield* Organizations;
+          const automations = yield* Automations;
+          const mcpOAuth = yield* McpOAuthStore;
+
+          if (
+            organizations.updatePreferenceCenterSettings === undefined ||
+            preferences.snooze === undefined ||
+            preferences.updateEmailFrequency === undefined
+          ) {
+            return assert.fail("expected preference retention methods");
+          }
+
+          yield* organizations
+            .updatePreferenceCenterSettings({
+              preferenceCenterShowBrandLogo: true,
+              preferenceCenterShowFrequency: false,
+              snoozePresetsDays: [14, 60],
+            })
+            .pipe(asOwner);
+
+          const disabledFreq = yield* preferences
+            .updateEmailFrequency(CONTACT_ACTIVE, "weekly")
+            .pipe(asOwner);
+
+          assert.deepStrictEqual(disabledFreq, {
+            changed: false,
+            found: false,
+          });
+
+          const disallowedPreset = yield* preferences
+            .snooze(CONTACT_ACTIVE, 30, { source: "preferences" })
+            .pipe(asOwner);
+
+          assert.isTrue(Option.isNone(disallowedPreset));
+
+          const firstSnooze = yield* preferences
+            .snooze(CONTACT_ACTIVE, 60, { source: "preferences" })
+            .pipe(asOwner);
+
+          assert.isTrue(Option.isSome(firstSnooze));
+
+          if (
+            Option.isNone(firstSnooze) ||
+            firstSnooze.value.snoozedUntil === null
+          ) {
+            return assert.fail("expected initial snooze deadline");
+          }
+
+          assert.isTrue(firstSnooze.value.changed);
+
+          const extendedSnooze = yield* preferences
+            .snooze(CONTACT_ACTIVE, 14, { source: "preferences" })
+            .pipe(asOwner);
+
+          assert.isTrue(Option.isSome(extendedSnooze));
+
+          if (
+            Option.isNone(extendedSnooze) ||
+            extendedSnooze.value.snoozedUntil === null
+          ) {
+            return assert.fail("expected extended snooze deadline");
+          }
+
+          assert.isTrue(extendedSnooze.value.changed);
+          assert.isAbove(
+            DateTime.toEpochMillis(extendedSnooze.value.snoozedUntil) -
+              DateTime.toEpochMillis(firstSnooze.value.snoozedUntil),
+            13 * 86_400_000
+          );
+
+          const unsubRetryOnLongerSnooze = yield* preferences
+            .snooze(CONTACT_ACTIVE, 30, { source: "unsubscribe-link" })
+            .pipe(asOwner);
+
+          assert.isTrue(Option.isSome(unsubRetryOnLongerSnooze));
+
+          if (Option.isSome(unsubRetryOnLongerSnooze)) {
+            assert.isFalse(unsubRetryOnLongerSnooze.value.changed);
+          }
+
+          yield* pg`
+            update contacts
+            set snoozed_until = now() + interval '365 days'
+            where organization_id = ${ORG_ID} and id = ${CONTACT_ACTIVE}
+          `;
+
+          const cappedRetry = yield* preferences
+            .snooze(CONTACT_ACTIVE, 60, { source: "preferences" })
+            .pipe(asOwner);
+
+          assert.isTrue(Option.isSome(cappedRetry));
+
+          if (Option.isSome(cappedRetry)) {
+            assert.isFalse(cappedRetry.value.changed);
+          }
+
+          const optedOutContact = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084pr01c"
+          );
+
+          yield* pg`
+            insert into contacts (id, organization_id, email, email_frequency, snoozed_until, opted_out_at)
+            values (${optedOutContact}, ${ORG_ID}, 'opted-out@pr.example', 'all', null, now())
+            on conflict (id) do update set snoozed_until = null, opted_out_at = now()
+          `;
+
+          const optedOutSnooze = yield* preferences
+            .snooze(optedOutContact, 14, { source: "preferences" })
+            .pipe(asOwner);
+
+          assert.isTrue(Option.isSome(optedOutSnooze));
+
+          if (Option.isSome(optedOutSnooze)) {
+            assert.isFalse(optedOutSnooze.value.changed);
+            assert.isNull(optedOutSnooze.value.snoozedUntil);
+          }
+
+          const optedOutEvents = yield* pg<{ readonly action: string }>`
+            select action
+            from contact_consent_events
+            where organization_id = ${ORG_ID}
+              and contact_id = ${optedOutContact}
+              and action = 'snoozed'
+          `;
+
+          assert.strictEqual(optedOutEvents.length, 0);
+
+          const stepId = StepIdSchema.make("send_welcome");
+
+          const createdAuto = yield* automations
+            .create({
+              definition: {
+                entryStepId: stepId,
+                goal: null,
+                steps: [
+                  {
+                    format: "html",
+                    fromEmail: "hello@pr.example",
+                    fromName: "PR Org",
+                    html: "<p>Welcome!</p>",
+                    id: stepId,
+                    kind: "send",
+                    markdown: null,
+                    nextStepId: null,
+                    preheader: null,
+                    providerConnectionId: null,
+                    replyTo: null,
+                    subject: "Welcome",
+                    text: null,
+                    trackClicks: false,
+                    trackOpens: false,
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: PUBLIC_LIST,
+                  reEntry: "once",
+                },
+              },
+              name: "Snooze Sim Flow",
+              providerConnectionId: null,
+            })
+            .pipe(asOwner);
+
+          const snoozedSim = yield* automations
+            .simulate(createdAuto.id, {
+              contactId: CONTACT_SNOOZED,
+              version: "draft",
+            })
+            .pipe(asOwner);
+
+          assert.isFalse(snoozedSim.eligible);
+          assert.include(
+            snoozedSim.stopReason ?? "",
+            "paused marketing emails"
+          );
+          assert.strictEqual(snoozedSim.steps[1]?.outcome, "skipped");
+
+          const memberUserId = UserIdSchema.make(
+            "usr_01h455vb4pex5vsknk084pr01m"
+          );
+
+          yield* pg`
+            insert into users (id, name, email)
+            values (${memberUserId}, 'PR Member', 'member@pr.example')
+            on conflict (id) do nothing
+          `;
+          yield* pg`
+            insert into members (id, organization_id, user_id, role)
+            values ('mem_01h455vb4pex5vsknk084pr01m', ${ORG_ID}, ${memberUserId}, 'member')
+            on conflict (organization_id, user_id) do update set role = 'member'
+          `;
+
+          const tokenNow = yield* DateTime.now;
+          const accessHash = "pr3_member_access_token_hash_test";
+
+          yield* mcpOAuth.createTokenGrant({
+            accessTokenExpiresAt: DateTime.add(tokenNow, { hours: 1 }),
+            accessTokenHash: accessHash,
+            clientHost: "client.example",
+            clientId: "https://client.example/meta.json",
+            clientName: "Test MCP Client",
+            organizationId: ORG_ID,
+            refreshTokenExpiresAt: DateTime.add(tokenNow, { days: 30 }),
+            refreshTokenHash: "pr3_member_refresh_token_hash_test",
+            scopes: ["mcp:read"],
+            userId: memberUserId,
+          });
+
+          const grant = yield* mcpOAuth.findActiveGrantByAccessTokenHash(
+            accessHash,
+            tokenNow
+          );
+
+          assert.isTrue(Option.isSome(grant));
+
+          if (Option.isSome(grant)) {
+            assert.strictEqual(grant.value.role, "member");
+          }
         })
     );
   }
