@@ -205,7 +205,7 @@ def verify_plan(args):
 
 
 def write_verifier_inputs(folder, groups, rows=None):
-    """Writes inputs/<group>.txt for every verifier group from exact FIND/CITE/FIX/BARPOINT/FILE lines."""
+    """Writes inputs/<group>.txt for every verifier group from exact FIND/CITE/BARPOINT/ASSUME_FIND/FILE lines (stripping FIX prose to prevent anchoring)."""
     if rows is None:
         _, rows = read_scope(folder)
     slice_of = {r["path"]: r["slice"] for r in rows if r["slice"] != "excluded"}
@@ -217,7 +217,7 @@ def write_verifier_inputs(folder, groups, rows=None):
         rel_parts = Path(rel).parts
         if not ((rel_parts and rel_parts[0] == "notes") or rel == "lead.txt"):
             continue
-        if kind in ("FIND", "CITE", "FIX", "BARPOINT"):
+        if kind in ("FIND", "CITE", "BARPOINT", "ASSUME_FIND"):
             finding_lines[m["id"]].append(m.string)
         elif kind == "FILE":
             who = owner(where)
@@ -496,6 +496,35 @@ def findings_to_verify(ledger, include_low=False):
         else:
             own[owner(find["where"]) or "lead"].append(fid)
     return own, low_batch, skipped_low, done
+
+
+def cluster_plan(args):
+    """Groups verified non-duplicate findings sharing CAUSE (mech, guard, fix) blocks for cross-slice Verified Merge."""
+    folder = Path(args.dir)
+    ledger, _, _ = build(folder)
+    blocks = defaultdict(list)
+    for fid in sorted(ledger["finds"], key=finding_order):
+        if fid in ledger["dups"]:
+            continue
+        if ledger["verdicts"].get(fid, ("",))[0] not in VERIFIED:
+            continue
+        cause = ledger["causes"].get(fid)
+        if not cause:
+            continue
+        key = (cause.get("mech", ""), cause.get("guard", ""), cause.get("fix", ""))
+        if all(key):
+            blocks[key].append(fid)
+    candidates = [(k, fids) for k, fids in sorted(blocks.items()) if len(fids) >= 2]
+    if not candidates:
+        print("no cross-slice CAUSE cluster candidates (emit CAUSE lines during verification to link independent repeats)")
+        return 0
+    for idx, ((mech, guard, fix), fids) in enumerate(candidates, 1):
+        print(f"C-{idx} ({mech} / {guard} / {fix}): {' '.join(fids)}")
+        for fid in fids:
+            find = ledger["finds"][fid]
+            print(f"  {fid} ({final_severity(ledger, fid)} {find['cat']}, {find['path']}:{find['line']}): {find['claim']}")
+    print(f"{len(candidates)} candidate cluster {'block' if len(candidates) == 1 else 'blocks'} ready for pairwise Verified Merge")
+    return 0
 
 
 def spots_to_check(ledger):

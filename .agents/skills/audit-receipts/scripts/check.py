@@ -27,6 +27,7 @@ from ledger import (
     refuted,
     unverified,
 )
+from prescan import is_bare_callee_refute, is_comment_or_type_only_refute
 from quotes import check_quote
 from shared import finding_order, slice_order
 from verifiers import spot_sample
@@ -74,8 +75,9 @@ def validate(ledger, problems, source):
     if mode in ("standard", "deep"):
         problems += spot_problems(ledger)
     problems += finding_problems(ledger, source)
+    problems += cluster_and_depends_problems(ledger)
     problems += area_and_score_problems(ledger) + decision_problems(ledger, source)
-    problems += prior_problems(ledger)
+    problems += prior_problems(ledger, source)
     if not ledger["summary"]:
         problems.append("NO SUMMARY   add a SUMMARY line: the overall verdict in one sentence")
     if not ledger["areas"] and not ledger["scores"]:
@@ -105,7 +107,7 @@ def missing_returns(ledger):
     if mode != "quick":
         expected |= set(ledger["flows"])
         if len(slice_names) >= 2 and not ledger["flows"]:
-            problems.append("NO FLOWS     add 3 to 8 `- F1. <question>` trust-boundary flows to map.md")
+            problems.append("NO FLOWS     add 2 to 6 `- F1. <question>` trust-boundary flows to map.md")
     for name in sorted(expected, key=slice_order):
         if f"{name}-c" in ledger["returned"]:
             readers = "abc"
@@ -228,6 +230,15 @@ def problems_with_finding(ledger, source, fid, in_scope, pre_verify=False):
             end = item[4] if len(item) > 4 else None
             if error := check_quote(source, path, line, quote, end_line=end):
                 problems.append(f"BAD REFUTE   {fid} {path}:{line}: {error} ({where})")
+            elif is_comment_or_type_only_refute(quote, path):
+                problems.append(
+                    f"BAD REFUTE   {fid} {path}:{line}: comment, docstring, or type-only declaration cannot disprove a bug (Anti-ALIBI); quote executable code or mark Unverified ({where})"
+                )
+        if refutes and all(is_bare_callee_refute(item[2], item[0]) for item in refutes):
+            fn = is_bare_callee_refute(refutes[0][2], refutes[0][0])
+            problems.append(
+                f"BAD REFUTE   {fid}: bare call to {fn}() cannot refute without quoting its implementation body (Read-Before-Refute); add a second REFUTE inside {fn}() or mark Unverified"
+            )
     if name == "Overstated":
         new = ledger["severity"].get(fid)
         if new is None:
@@ -346,12 +357,95 @@ def area_and_score_problems(ledger):
     return problems
 
 
-def prior_problems(ledger):
-    """In a follow-up audit (`prior.tsv` present), every earlier finding must have a PRIOR line in lead.txt."""
+def cluster_and_depends_problems(ledger):
+    """Validate CLUSTER hard vetoes (verified-only, matching CAUSE mech/guard/fix) and DEPENDS acyclicity."""
+    problems = []
+    finds = ledger["finds"]
+    causes = ledger["causes"]
+    for cid, cinfo in sorted(ledger["clusters"].items()):
+        members = cinfo["ids"]
+        roots = []
+        for fid in members:
+            if fid not in finds:
+                problems.append(f"BAD CLUSTER  {cid}: {fid} isn't a finding ({cinfo['where']})")
+                continue
+            root_id = primary(ledger, fid)
+            if root_id not in finds:
+                problems.append(f"BAD CLUSTER  {cid}: {fid} points to missing finding {root_id} ({cinfo['where']})")
+            elif refuted(ledger, root_id):
+                problems.append(f"BAD CLUSTER  {cid}: cannot cluster refuted finding {fid} ({cinfo['where']})")
+            elif unverified(ledger, root_id):
+                problems.append(f"BAD CLUSTER  {cid}: cannot cluster unverified finding {fid} ({cinfo['where']})")
+            else:
+                roots.append(root_id)
+        with_cause = [causes[r] for r in roots if r in causes]
+        if len(with_cause) >= 2:
+            for field in ("mech", "guard", "fix"):
+                vals = {c[field] for c in with_cause if c.get(field)}
+                if len(vals) > 1:
+                    problems.append(
+                        f"BAD CLUSTER  {cid}: hard veto — members disagree on CAUSE {field} ({', '.join(sorted(vals))}); split into separate clusters ({cinfo['where']})"
+                    )
+    # Check DEPENDS for missing IDs and self-loops; normalize graph through primary()
+    norm_deps = defaultdict(set)
+    for fid, deps in sorted(ledger["depends"].items()):
+        if fid not in finds:
+            problems.append(f"BAD DEPENDS  {fid}: isn't a finding")
+            continue
+        src_root = primary(ledger, fid)
+        for dep in deps:
+            if dep not in finds:
+                problems.append(f"BAD DEPENDS  {fid}: dependency {dep} isn't a finding")
+                continue
+            dep_root = primary(ledger, dep)
+            if dep == fid or dep_root == src_root:
+                problems.append(f"BAD DEPENDS  {fid}: cannot depend on itself")
+            elif dep_root in finds:
+                norm_deps[src_root].add(dep_root)
+    # Cycle detection over normalized DEPENDS (always cleans up visiting state)
+    visiting, visited = set(), set()
+
+    def dfs(node):
+        visiting.add(node)
+        for nxt in sorted(norm_deps.get(node, ())):
+            if nxt in visiting:
+                problems.append(f"BAD DEPENDS  {node}: dependency cycle involving {nxt}")
+                continue
+            if nxt in finds and nxt not in visited:
+                dfs(nxt)
+        visiting.discard(node)
+        visited.add(node)
+
+    for fid in sorted(norm_deps):
+        if fid in finds and fid not in visited:
+            dfs(fid)
+    return problems
+
+
+VAGUE_RECEIPTS = frozenset({
+    "ok", "done", "fixed", "looks good", "looks fixed", "appears resolved",
+    "seems fixed", "resolved", "probably fixed", "verified", "lgtm", "checked", "yes", "pass",
+})
+
+
+def prior_problems(ledger, source=None):
+    """In a follow-up audit (`prior.tsv` present), every earlier finding must have a PRIOR line; validate structured fields when present."""
     problems = []
     for fid, sev in ledger["prior_ids"]:
         if fid not in ledger["priors"]:
             problems.append(f"NO PRIOR     {fid} ({sev}): listed in prior.tsv with no PRIOR {fid}: <fixed|partly|still>: <evidence> line in lead.txt")
+    for fid, (status, text) in sorted(ledger["priors"].items()):
+        m_rec = re.search(r"\breceipt=([^;]+)", text)
+        if m_rec and m_rec.group(1).strip().lower() in VAGUE_RECEIPTS:
+            problems.append(f"BAD PRIOR    {fid}: receipt='{m_rec.group(1).strip()}' is vague; name the exact command/test or changed file:line")
+        elif not m_rec and text.strip().rstrip(".").lower() in VAGUE_RECEIPTS:
+            problems.append(f"BAD PRIOR    {fid}: '{text.strip()}' is vague; cite changed file:line or verification command")
+        m_live = re.search(r"\blive=([^:\s;]+):(\d+)", text)
+        if status == "still" and m_live and source is not None:
+            lpath, lnum = m_live.group(1), int(m_live.group(2))
+            lines = source.lines(lpath)
+            if lines is None or lnum < 1 or lnum > len(lines):
+                problems.append(f"BAD PRIOR    {fid}: live={lpath}:{lnum} is out of range for post-fix file")
     return problems
 
 
@@ -429,7 +523,17 @@ def unlessoned_clusters(ledger):
     problems = []
     lessons = [{primary(ledger, f) for f in lesson["ids"] if f in ledger["finds"]} for lesson in ledger["lessons"].values()]
     excused = {primary(ledger, f) for f in ledger["nolessons"] if f in ledger["finds"]}
-    for members in like_clusters(ledger):
+    clusters = list(like_clusters(ledger))
+    for cinfo in ledger["clusters"].values():
+        members = {primary(ledger, f) for f in cinfo["ids"] if f in ledger["finds"]}
+        if len(members) > 1:
+            clusters.append(members)
+    seen_sets = set()
+    for members in clusters:
+        key = frozenset(members)
+        if key in seen_sets:
+            continue
+        seen_sets.add(key)
         verified = {f for f in members if counts_for_lesson(ledger, f)}
         at_bar = {f for f in verified if final_severity(ledger, f) == "bar"}
         if len(verified) < 2 and not at_bar:
@@ -437,7 +541,7 @@ def unlessoned_clusters(ledger):
         covered = any(len(named & verified) >= 2 or named & at_bar for named in lessons)
         if not covered and not verified & excused:
             ids = " ".join(sorted(verified, key=finding_order))
-            problems.append(f"NO LESSON    {ids}: LIKE lines say these share one mistake; write a LESSON naming two of them (or the one at the bar), or NOLESSON <id>: why not")
+            problems.append(f"NO LESSON    {ids}: LIKE/CLUSTER lines say these share one mistake; write a LESSON naming two of them (or the one at the bar), or NOLESSON <id>: why not")
     return problems
 
 

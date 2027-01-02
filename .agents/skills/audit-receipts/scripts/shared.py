@@ -1,15 +1,18 @@
-"""Helpers every command uses: running git, reading files, matching globs, and the order slices and findings are listed in."""
+"""Helpers every command uses: hardened git, reading files, matching globs, and slice/finding ordering."""
 
 import fnmatch
 import re
-import subprocess
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+from prescan import safe_git
 
 
 def git(*args, cwd=None):
-    """Git's output, or None if the command failed."""
-    result = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace", check=False, cwd=cwd)
-    return result.stdout if result.returncode == 0 else None
+    """Hardened git output (scrubbed env + defensive -c flags), or None if the command failed."""
+    return safe_git(*args, cwd=cwd)
 
 
 def read_text(path):
@@ -27,10 +30,10 @@ def glob_matches(pattern, path):
 
 
 def slice_order(name):
-    """Sorts S1, S2, ... first, then flows, then the system reviewer, then anything else."""
+    """Sorts S1, S2, ... first, then flows, then PEER, then the system reviewer, then anything else."""
     match = re.match(r"^([A-Z]+)(\d*)$", name)
     prefix, number = (match.group(1), int(match.group(2) or 0)) if match else (name, 0)
-    return ({"S": 0, "F": 1, "SYS": 2}.get(prefix, 3), prefix, number, name)
+    return ({"S": 0, "F": 1, "PEER": 2, "SYS": 3}.get(prefix, 4), prefix, number, name)
 
 
 def finding_order(fid):

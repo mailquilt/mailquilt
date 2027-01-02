@@ -5,11 +5,12 @@ what each published package exposes, source files nothing imports, tests with th
 deterministic weak/skipped/self-mocking tests. Each row is a lead to check, not a finding.
 """
 
+import ast
 import fnmatch
 import json
 import posixpath
 import re
-from collections import defaultdict, namedtuple
+from collections import Counter, defaultdict, namedtuple
 
 from links import JS_EXTENSIONS, JS_IMPORT, resolve_package, strip_js_comments_preserve_lines
 from shared import read_text
@@ -95,6 +96,27 @@ def write_inventory(out, commit, root, paths, listed, edges, test_paths=None):
             handle.write(f"- [{kind}] `{path}:{line}`: {detail}\n")
         if len(weak) > 60:
             handle.write(f"- ... and {len(weak) - 60} more\n")
+        pub_hygiene = publint_hygiene(root, listed)
+        if pub_hygiene:
+            handle.write("\n## Package exports / publish hygiene leads (`publint`/`attw`)\n\n")
+            for manifest, code, detail in pub_hygiene[:30]:
+                handle.write(f"- [{code}] `{manifest}`: {detail}\n")
+        route_outliers = route_auth_parity(root, paths)
+        if route_outliers:
+            handle.write("\n## Route auth-middleware parity outliers\n\n")
+            for path, line, detail in route_outliers[:30]:
+                handle.write(f"- `{path}:{line}`: {detail}\n")
+        env_drift = env_var_drift(root, paths, listed)
+        if env_drift:
+            handle.write("\n## Undeclared environment variable reads (env-var drift)\n\n")
+            for key, path, line in env_drift[:30]:
+                handle.write(f"- `{key}` read at `{path}:{line}` (absent from `.env*`/Compose/Dockerfile/CI)\n")
+        sec_leads = static_security_leads(root, paths)
+        if sec_leads:
+            handle.write("\n## Zero-LLM static security & error-silence leads\n\n")
+            for code, path, line, detail in sec_leads[:40]:
+                handle.write(f"- [{code}] `{path}:{line}`: {detail}\n")
+    write_perf_candidates(out, commit, root, paths)
     entries = sum(1 for kind, *_, users in surface if kind == "entry" and not users)
     others = sum(1 for kind, *_ in surface if kind != "entry")
     return len(deps), entries + others, len(dups), len(dead), len(weak)
@@ -708,7 +730,7 @@ def _py_func_body(text, open_paren_end, indent):
 def weak_tests(root, paths):
     """Deterministic leads for weak tests: self-mocking tests, skipped tests, and assertionless test bodies."""
     leads = []
-    for path in sorted(p for p in paths if TEST_PATH.search(p) and p.endswith(JS_EXTENSIONS + (".py",))):
+    for path in sorted(p for p in paths if TEST_PATH.search(p) and p.endswith(JS_EXTENSIONS + (".py", ".rs"))):
         raw = read_text(root / path)
         if not raw:
             continue
@@ -728,6 +750,11 @@ def weak_tests(root, paths):
                 if body and not PY_ASSERTION.search(body):
                     line = clean.count("\n", 0, m.start()) + 1
                     leads.append(("no-assert", path, line, f'{m.group(2)}() has no assert or pytest.raises'))
+        elif path.endswith(".rs"):
+            for m in re.finditer(r"(?m)^[ \t]*#\[ignore\b", raw):
+                leads.append(("skipped", path, raw.count("\n", 0, m.start()) + 1, "Rust #[ignore] test"))
+            for m in re.finditer(r"(?m)^[ \t]*#\[should_panic\]", raw):
+                leads.append(("broad-panic", path, raw.count("\n", 0, m.start()) + 1, "bare #[should_panic] without expected = message"))
         else:
             clean = strip_js_comments_preserve_lines(raw)
             for m in JS_MOCK_CALL.finditer(clean):
@@ -741,10 +768,242 @@ def weak_tests(root, paths):
                 leads.append(("skipped", path, line, f'skipped test "{m.group(2)[:60]}"'))
             for m in TEST_CALL.finditer(clean):
                 raw_body = block_after(clean, m.end()).strip()
+                line = clean.count("\n", 0, m.start()) + 1
                 if raw_body and not JS_ASSERTION.search(raw_body):
-                    line = clean.count("\n", 0, m.start()) + 1
                     leads.append(("no-assert", path, line, f'"{m.group(2)[:60]}" has no assertion call'))
+                elif raw_body and re.search(r"\bexpect\s*\(\s*true\s*\)\.toBe\s*\(\s*true\s*\)", raw_body):
+                    leads.append(("tautology", path, line, f'"{m.group(2)[:60]}" asserts tautological expect(true).toBe(true)'))
+                elif raw_body and re.search(r"(?<!await\s)(?<!return\s)expect\s*\([^)]*\)\.(?:resolves|rejects)\.", raw_body):
+                    leads.append(("unawaited-assert", path, line, f'"{m.group(2)[:60]}" has un-awaited .resolves/.rejects assertion'))
+    # Python AST tautology, unawaited async test & swallowed-AssertionError checks (DET-01 / DET-03 / DET-05)
+    for path in paths:
+        if not (path.endswith(".py") and TEST_PATH.search(path)):
+            continue
+        raw = read_text(root / path)
+        try:
+            tree = ast.parse(raw)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assert) and isinstance(node.test, ast.Constant) and node.test.value is True:
+                leads.append(("tautology", path, node.lineno, "tautological `assert True`"))
+            elif isinstance(node, ast.AsyncFunctionDef) and node.name.startswith("test_"):
+                if not any(isinstance(sub, (ast.Await, ast.AsyncFor, ast.AsyncWith)) for sub in ast.walk(node)):
+                    leads.append(("unawaited-assert", path, node.lineno, f"async test `{node.name}` contains no await"))
+            elif isinstance(node, ast.ExceptHandler):
+                is_broad = node.type is None or (isinstance(node.type, ast.Name) and node.type.id in ("Exception", "BaseException", "AssertionError"))
+                if is_broad and len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                    leads.append(("swallowed-assert", path, node.lineno, "empty broad except: pass inside test"))
     return leads
+
+
+# ---------------------------------------------------------------- v0.3.0 zero-LLM static hygiene, auth parity, env drift, security & perf pre-scanner
+
+
+def _check_export_conditions(path, label, obj, issues):
+    if not isinstance(obj, dict):
+        return
+    keys = list(obj.keys())
+    if "types" in keys and keys[0] != "types":
+        issues.append((path, "EXPORTS_TYPES_FIRST", f'"{label}" exports puts "types" after {keys[0]!r} (TS expects "types" first)'))
+    if "default" in keys and keys[-1] != "default":
+        issues.append((path, "EXPORTS_DEFAULT_LAST", f'"{label}" exports puts "default" before {keys[-1]!r} ("default" must be last)'))
+    for subk, subv in obj.items():
+        if isinstance(subk, str) and subk.startswith("./") and subk.endswith("/") and len(subk) > 2:
+            issues.append((path, "EXPORTS_TRAILING_SLASH", f'deprecated trailing-slash subpath "{subk}" (use "{subk}*")'))
+        if isinstance(subv, dict):
+            _check_export_conditions(path, subk, subv, issues)
+
+
+def publint_hygiene(root, listed):
+    """5 stdlib publint/attw package.json export contract checks (recursive across conditions; skips node_modules)."""
+    issues = []
+    for path in (p for p in listed if posixpath.basename(p) == "package.json" and "node_modules/" not in p and not p.startswith("node_modules/")):
+        raw = read_text(root / path)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        exports = data.get("exports")
+        if isinstance(exports, dict):
+            _check_export_conditions(path, ".", exports, issues)
+    return issues
+
+
+ROUTE_DEF_RE = re.compile(
+    r"""(?:\b(?:app|router|r)\.(post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]([^\n]*))|@(?:app|router)\.(post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]([^\n]*)""",
+    re.IGNORECASE,
+)
+AUTH_TOKEN_RE = re.compile(r"\b(?:auth|requireAuth|authenticate|authorize|guard|session|jwt|verifyToken|Depends|current_user|login_required|permission)\b", re.IGNORECASE)
+PUBLIC_ROUTE_RE = re.compile(r"/(?:health|ready|live|ping|login|signin|signup|register|logout|oauth|callback|webhook|public)\b", re.IGNORECASE)
+
+
+def route_auth_parity(root, paths):
+    """Flag mutation routes omitting auth middleware present on >=75% of sibling routes in the same file."""
+    outliers = []
+    for path in paths:
+        if TEST_PATH.search(path) or not path.endswith((".ts", ".tsx", ".js", ".mjs", ".py")):
+            continue
+        txt = read_text(root / path)
+        if not txt:
+            continue
+        routes = []
+        matches = list(ROUTE_DEF_RE.finditer(txt))
+        for idx, m in enumerate(matches):
+            verb = (m.group(1) or m.group(4) or "").upper()
+            rpath = m.group(2) or m.group(5) or ""
+            rest = m.group(3) or m.group(6) or ""
+            line = txt.count("\n", 0, m.start()) + 1
+            next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(txt)
+            window = txt[m.start(): min(next_start, m.end() + 220)]
+            has_auth = bool(AUTH_TOKEN_RE.search(rest) or AUTH_TOKEN_RE.search(window))
+            routes.append((line, verb, rpath, has_auth))
+        if len(routes) < 3:
+            continue
+        authed = sum(1 for _, _, _, a in routes if a)
+        if authed / len(routes) >= 0.75:
+            for line, verb, rpath, has_auth in routes:
+                if not has_auth and not PUBLIC_ROUTE_RE.search(rpath):
+                    outliers.append((path, line, f"{verb} {rpath} omits auth guard present on {authed}/{len(routes)} sibling routes"))
+    return outliers
+
+
+ENV_READ_RE = re.compile(
+    r"""(?:process\.env\.([A-Z][A-Z0-9_]{2,})|os\.(?:getenv|environ\.get)\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.environ\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.Getenv\(\s*"([A-Z][A-Z0-9_]{2,})")"""
+)
+ENV_STD_ALLOW = frozenset({"PATH", "HOME", "USER", "PWD", "SHELL", "TERM", "LANG", "TZ", "CI", "NODE_ENV", "DEBUG", "PORT", "HOST", "TMPDIR", "VIRTUAL_ENV"})
+ENV_DECL_FILE_RE = re.compile(r"(?:^|/)(?:\.env[^/]*|docker-compose[^/]*\.ya?ml|compose[^/]*\.ya?ml|Dockerfile[^/]*)$|(?:^|/)\.github/workflows/[^/]+\.ya?ml$", re.IGNORECASE)
+
+
+def env_var_drift(root, paths, listed):
+    """Compare literal env-var reads in runtime code against keys declared in .env*/Compose/Dockerfile/CI."""
+    decl_files = [p for p in listed if ENV_DECL_FILE_RE.search(p)]
+    if not decl_files:
+        return []
+    declared_blob = "\n".join(read_text(root / p) for p in decl_files[:50])
+    seen = set()
+    drift = []
+    for path in paths:
+        if TEST_PATH.search(path) or not path.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".rb", ".php")):
+            continue
+        txt = read_text(root / path)
+        for m in ENV_READ_RE.finditer(txt):
+            key = next((g for g in m.groups() if g), None)
+            if not key or key in ENV_STD_ALLOW or key in seen:
+                continue
+            seen.add(key)
+            if not re.search(rf"\b{re.escape(key)}\b", declared_blob):
+                drift.append((key, path, txt.count("\n", 0, m.start()) + 1))
+    return drift
+
+
+PREFIX_SECRET_RE = re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{20,})\b")
+UNSAFE_SINK_RE = re.compile(r"(?:\bpickle\.loads\s*\(|\byaml\.load\s*\([^)]*\)|\bchild_process\.execSync\s*\(\s*`[^`]*\$\{|\bsubprocess\.(?:run|Popen|call)\s*\([^)]*shell\s*=\s*True)")
+SQL_INTERP_RE = re.compile(
+    r"""\.(?:query|execute|raw)\s*\(\s*(?:`[^`\n]{0,160}\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`\n]*\$\{|f['"][^'"\n]{0,160}\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'"\n]*\{)""",
+    re.IGNORECASE,
+)
+SILENT_CATCH_RE = re.compile(r"\.catch\s*\(\s*\([^)]*\)\s*=>\s*(?:\{\s*\}|null|undefined)\s*\)")
+NESTED_QUANT_RE = re.compile(r"\([^()]*[+*][^()]*\)[+*]")
+
+
+def static_security_leads(root, paths):
+    """High-precision zero-LLM security & agent-silence leads (redacts all secrets; skips Go/Rust for ReDoS)."""
+    leads = []
+    for path in paths:
+        if TEST_PATH.search(path) or not path.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".rb", ".php")):
+            continue
+        ext = posixpath.splitext(path.lower())[1]
+        if ext not in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java"):
+            continue
+        txt = read_text(root / path)
+        if not txt:
+            continue
+        for m in PREFIX_SECRET_RE.finditer(txt):
+            prefix = m.group(0)[:8] + "...[REDACTED]"
+            leads.append(("SECRET_PREFIX", path, txt.count("\n", 0, m.start()) + 1, f"prefixed secret literal `{prefix}`"))
+        for m in UNSAFE_SINK_RE.finditer(txt):
+            if "yaml.load" in m.group(0) and "SafeLoader" in m.group(0):
+                continue
+            leads.append(("UNSAFE_SINK", path, txt.count("\n", 0, m.start()) + 1, f"unsafe sink `{m.group(0)[:60]}`"))
+        for m in SQL_INTERP_RE.finditer(txt):
+            leads.append(("SQL_INTERP", path, txt.count("\n", 0, m.start()) + 1, "interpolated SQL string passed directly to query/execute"))
+        for m in SILENT_CATCH_RE.finditer(txt):
+            leads.append(("AGENT_SILENT_CATCH", path, txt.count("\n", 0, m.start()) + 1, f"silent promise handler `{m.group(0)[:45]}`"))
+        if ext in (".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".py", ".java"):
+            for m in re.finditer(r"""(?:re\.compile|new\s+RegExp)\s*\(\s*r?['"]([^'"\n]{4,120})['"]""", txt):
+                pat = m.group(1)
+                if NESTED_QUANT_RE.search(pat):
+                    leads.append(("REDOS_CANDIDATE", path, txt.count("\n", 0, m.start()) + 1, f"nested quantifier in backtracking regex `{pat[:50]}`"))
+    return leads
+
+
+PERF_PATTERNS = (
+    ("PERF-EVENTLOOP", 3, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"\b(?:readFileSync|writeFileSync|pbkdf2Sync|scryptSync|gzipSync|spawnSync|execSync)\s*\("), "synchronous blocking call on Node event loop"),
+    ("PERF-TIMEOUT", 3, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"(?m)^(?:export\s+)?const\s+\w+\s*=\s*AbortSignal\.timeout\s*\("), "module-level AbortSignal.timeout() expires once for all requests"),
+    ("PERF-SSR-BLOAT", 2, (".tsx", ".jsx"), re.compile(r"""^['"]use client['"]"""), "root/layout 'use client' boundary (check leaf scoping)"),
+    ("PERF-QUADRATIC", 2, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"\.reduce\s*\(\s*\([^)]*\)\s*=>\s*\[\s*\.\.\."), "O(N^2) array spread inside .reduce() accumulator"),
+    ("PERF-POOL-STARVE", 3, (".ts", ".tsx", ".js", ".mjs", ".cjs", ".py"), re.compile(r"\bPromise\.all\s*\(\s*\w+\.map\s*\(\s*async\b"), "unbounded Promise.all(items.map(async ...)) concurrency fan-out"),
+)
+
+
+def write_perf_candidates(out, commit, root, paths):
+    """Top-30 systemic performance candidates written to perf_candidates.tsv for SYS counterfactual verification."""
+    hits = []
+    for path in paths:
+        if TEST_PATH.search(path) or re.search(r"(^|/)(?:cli|scripts|bin|migrations)/", path, re.I):
+            continue
+        ext = posixpath.splitext(path.lower())[1]
+        txt = read_text(root / path)
+        if not txt:
+            continue
+        for pid, weight, exts, pat, desc in PERF_PATTERNS:
+            if ext not in exts:
+                continue
+            if pid == "PERF-SSR-BLOAT" and posixpath.basename(path) not in ("layout.tsx", "layout.jsx", "page.tsx", "page.jsx"):
+                continue
+            for m in pat.finditer(txt):
+                line = txt.count("\n", 0, m.start()) + 1
+                hits.append((weight, pid, path, line, desc))
+                break
+        if ext == ".py":
+            try:
+                tree = ast.parse(txt)
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.AsyncFunctionDef):
+                    for sub in ast.walk(node):
+                        if isinstance(sub, ast.Call):
+                            fn = sub.func
+                            if isinstance(fn, ast.Attribute) and fn.attr == "sleep" and isinstance(fn.value, ast.Name) and fn.value.id == "time":
+                                hits.append((3, "PERF-EVENTLOOP", path, sub.lineno, "blocking time.sleep() inside async def"))
+                            elif isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "requests":
+                                hits.append((3, "PERF-EVENTLOOP", path, sub.lineno, f"blocking requests.{fn.attr}() inside async def"))
+                elif isinstance(node, (ast.For, ast.AsyncFor)):
+                    for sub in ast.walk(node):
+                        if isinstance(sub, ast.Call):
+                            fn = sub.func
+                            if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "requests":
+                                hits.append((3, "PERF-NPLUS1", path, sub.lineno, f"HTTP call requests.{fn.attr}() inside loop"))
+                            elif isinstance(fn, ast.Attribute) and fn.attr in ("execute", "fetchall", "fetchone"):
+                                hits.append((3, "PERF-NPLUS1", path, sub.lineno, f"DB .{fn.attr}() call inside loop"))
+                elif isinstance(node, ast.ClassDef):
+                    for item in node.body:
+                        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            for dec in item.decorator_list:
+                                dtxt = ast.unparse(dec) if hasattr(ast, "unparse") else ""
+                                if "lru_cache" in dtxt or dtxt.endswith("cache"):
+                                    hits.append((3, "PERF-UNBOUNDED-CACHE", path, item.lineno, f"unbounded @{dtxt} on class method retains self"))
+    hits.sort(key=lambda h: (-h[0], h[2], h[3]))
+    top = hits[:30]
+    with open(out / "perf_candidates.tsv", "w", encoding="utf-8") as handle:
+        handle.write(f"# commit {commit}\npattern_id\tfile\tline\tdescription\n")
+        for _, pid, path, line, desc in top:
+            handle.write(f"{pid}\t{path}\t{line}\t{desc}\n")
+    return top
 
 
 def test_bodies(path, text):

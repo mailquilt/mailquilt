@@ -39,6 +39,7 @@ from verifiers import (
     DEFAULT_DEDUPE_WINDOW,
     DEFAULT_SWEEP_BATCH_SIZE,
     DEFAULT_VERIFY_SIZE,
+    cluster_plan,
     dedupe_candidates,
     slices_cmd,
     spots,
@@ -52,6 +53,7 @@ COMMANDS = {
     "slices": slices_cmd,
     "spots": spots,
     "dedupe-candidates": dedupe_candidates,
+    "cluster-plan": cluster_plan,
     "verify-plan": verify_plan,
     "sweep-plan": sweep_plan,
     "summary": summary_cmd,
@@ -79,6 +81,8 @@ def main():
     p = commands.add_parser("dedupe-candidates", help="list nearby same-file findings and cross-file citation overlaps that may be duplicates")
     p.add_argument("dir")
     p.add_argument("--window", type=int, default=DEFAULT_DEDUPE_WINDOW, help="max line distance within a file")
+    p = commands.add_parser("cluster-plan", help="group verified findings sharing CAUSE (mech, guard, fix) blocks for cross-slice Verified Merge")
+    p.add_argument("dir")
     p = commands.add_parser("verify-plan", help="say which findings and spot checks each verifier gets")
     p.add_argument("dir")
     p.add_argument("--verify-size", type=int, default=DEFAULT_VERIFY_SIZE, help="target medium+ findings per verifier group")
@@ -98,9 +102,12 @@ def main():
     p = commands.add_parser("check", help="check the ledger")
     p.add_argument("dir")
     p.add_argument("--pre-verify", action="store_true", help="check returns, coverage, syntax, duplicates and CITE quotes before verification")
-    p = commands.add_parser("report", help="write REPORT.md from the ledger")
+    p = commands.add_parser("report", help="write REPORT.md and minified findings.json from the ledger")
     p.add_argument("dir")
     p.add_argument("--force", action="store_true", help="write it even if check fails, marked incomplete")
+    p.add_argument("--pretty-json", action="store_true", help="pretty-print findings.json instead of minified output")
+    p.add_argument("--sarif", help="optional path to also emit a SARIF 2.1.0 report for CI/IDE upload")
+    p.add_argument("--emit-wave", type=int, choices=(1, 2, 3, 4), help="also emit to_fix_wave<N>.json for a specific remediation wave")
     args = parser.parse_args()
     return COMMANDS[args.command](args)
 

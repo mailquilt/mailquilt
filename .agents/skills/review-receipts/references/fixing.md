@@ -2,34 +2,46 @@
 
 Use this only when asked to make fixes. Change only the findings you were asked to fix.
 
-## Before editing
+## Phase 0 — Pre-edit lock & sanctioned escalation
 
-- State what must change and what must stay the same.
-- Find where the broken invariant is owned, and read its callers, tests, and stored data.
-- Keep existing uncommitted work, and follow the repo's own instructions.
+1. **Verify against current `HEAD`:** re-read every cited file/line before editing. If a finding is stale, already fixed, invalid, or contradicts an existing test/spec, **do not force a patch or weaken tests** — mark it `skipped` or `blocked` (`ESCALATE: SPEC_CONFLICT`) with a 1-line reason and ask the human.
+2. **Lock Semantic Anchors:** list every pre-existing guard, auth/tenant check, lock, validation, or error-raising invariant in the functions you will touch (`ANCHORS_PRESERVED`). Never drop an anchor to satisfy a finding or linter.
+3. **Keep pre-existing test files read-only by default:** add new regression tests rather than weakening existing assertions. Any edit to an existing test assertion requires explicit human sign-off.
+4. **State scope clearly:** name what must change, what must stay identical, and which callers/siblings share the broken invariant.
 
-## Fix the root cause — never band-aid edge cases
+## Phase 1 — `Lax-Init` decoupled test-first reproduction
 
-- Make the smallest change that fixes the shared cause. A tiny patch at the wrong layer isn't small if siblings or callers stay broken.
-- **Avoid stacking ad-hoc patches:** if a bug comes from a brittle regex/string scanner, duplicated guard, or scattered imperative flag, fix or consolidate the underlying primitive once instead of adding another special-case regex/flag (band-aid patches are the #1 source of fix-induced regressions).
-- Reuse the standard library, installed dependencies, and existing project code before adding anything.
-- Leave out new interfaces, factories, options, and helpers unless there's a second use today.
-- Leave unrelated code alone. Report anything else you notice instead of fixing it.
-- Keep the check that exposed the problem. Weakening types, validation, tests, lint rules, permissions, or error reporting to get a pass isn't a fix. Neither are casts, suppressions, broad catches, sleeps, or retries that hide it.
-- Validate untrusted values where they enter.
+1. **Write and run failing test `t0` BEFORE editing production code:** author `t0` strictly from the finding specification against the public interface (avoid mocking the unit under test) so test and fix do not share correlated assumptions. Record the raw failing command and error (`REPRO_BEFORE`).
+2. **Add 2–3 bypass probes on security/boundary/auth findings:** test distinct bypass variants beyond the literal reproducer (e.g., sibling-prefix path lacking trailing `/`, alternate encoding, `null`/empty/negative input, cross-tenant ID) and keep every case that triggers.
 
-## Existing data and old callers
+## Phase 2 — Root-cause, producer-first sibling repair
 
-Old code or data alone doesn't mean backward compatibility is needed. Check whether a public consumer, stored format, or rolling deploy requires it. If a new form should be the only one, migrate existing data, update producers and consumers, then delete the old path. If temporary compatibility is required, keep it at one boundary and state when it can go.
+- **Fix at the owning boundary:** make the smallest change that eliminates the root cause for *all* callers and siblings (check `callers_or_siblings` first; repair producer invariants before consumers).
+- **Avoid stacking band-aids:** if a bug comes from a brittle regex/string scanner, duplicated guard, or scattered bypass flag (`skip_*`, `bypass_*`, `use_legacy_*`), consolidate or fix the shared primitive once.
+- **Keep every check intact:** never weaken types (`as any`, `Any`), validation, lint rules (`# noqa`, `eslint-disable`, `@ts-ignore`), permissions, or error handling (no broad catch-log-return swallowing).
+- **Preserve intentional contracts:** verify whether public consumers, stored data, or rolling deploys require compatibility; if temporary compatibility is needed, isolate it at one boundary.
 
-## Verify
+## Phase 3 — Verify, perturb, guard, and counterfactually prune
 
-1. Reproduce the failure before fixing when you can. Prefer a regression test that fails before the fix.
-2. Run the relevant tests and any checks the repo requires.
-3. Try to delete or inline anything the fix added without changing behavior.
-4. Rerun the original failing case to show it's resolved.
-5. Review the final diff as a new change, ignoring your own reasoning. Trace changed inputs, outputs, errors, and callers for anything the fix broke.
+1. **Run `t0`, bypass probes, and the repo test suite** (`REPRO_AFTER`).
+2. **Diff-scoped predicate perturbation sanity check:** temporarily invert 1–3 modified predicates/boundaries (`<=` -> `<` or remove the new guard) in a throwaway check and confirm `t0` actually fails before reverting.
+3. **Run the deterministic 4-layer fix guard:**
+   ```sh
+   python3 -I -S -B <skill-dir>/scripts/fix_diff_guard.py --base <pre-fix-sha> --state-file <tmp>/fix-state.json
+   ```
+   Resolve any `CRITICAL`/`HIGH` flag (test tampering, dropped semantic anchors, suppression creep, error swallowing, 2-cycle oscillation hash, or round > 3 → emit `ESCALATE: NON_CONVERGENT`).
+4. **Decoupled counterfactual minimality pruning:** after tests are green, map every changed production hunk to a finding ID, sibling, or caller. For any extra hunk (defensive generalization, unrequested refactor, data-flow rewrite), revert it and re-run tests — keep only hunks required to stay green and satisfy the finding.
 
-## Report
+## Phase 4 — Claim-redacted re-review & structured handoff
 
-Report each finding as resolved, unresolved, or unverified. Report any new problem with the same ratings as the review.
+Review the final diff cold (hiding your own fix prose), tracing changed inputs, outputs, errors, and callers. Return a compact 7-key handoff receipt per finding:
+
+```text
+FINDING_ID: <id> (resolved | skipped | blocked)
+ANCHORS_PRESERVED: <pre-existing guards kept>
+SIBLINGS_CHECKED: <N> (<files/symbols or none>)
+REPRO_BEFORE: <cmd -> failing exit/assertion>
+REPRO_AFTER: <cmd -> passing exit>
+BYPASS_VARIANTS_TESTED: <2-3 distinct inputs or N/A>
+GUARD_SCRIPT: fix_diff_guard.py exit=0 (round=<1..3>, hash=<16-hex>)
+```

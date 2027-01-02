@@ -1,15 +1,13 @@
-# CI, infrastructure, containers, shell, config, dependencies
+# CI, infrastructure, containers, shell, config, and dependencies
 
-- **CI trust:** can code from a fork or an untrusted branch run with secrets or write permissions? For example, `pull_request_target` with a checkout of the PR head.
-- **CI injection:** is an untrusted value such as a PR title or branch name placed directly in a shell step? Pass it through an environment variable.
-- **CI controls:** did the change weaken a test, lint, scan, or required check to get a pass? Are third-party actions and images pinned?
-- **Least privilege:** is each permission, role, and token the minimum the job needs?
-- **Exposure:** does a change open a port, bucket, database, or admin interface to the internet? Check the actual source ranges and public flags.
-- **Blast radius:** will this destroy and recreate a resource holding data? Are deletion protection and backups kept?
-- **Rollout:** can it fail halfway, and can it be rolled back? Are health checks, resource limits, and ordering right?
-- **Shell safety:** are variables quoted? Is `set -e` or an explicit check present before anything destructive? What does `rm -rf` do if a variable is empty or a `cd` fails? Does parsing `ls` break on odd filenames?
-- **Secrets:** are any committed, printed in logs, or baked into images?
-- **Config failure:** does a missing value fail clearly, or does a default hide a broken deployment? Do environments differ in a way that invalidates an assumption?
-- **New dependency:** does it solve a current problem better than existing code or the standard library? Does the package exist and is it the intended one, not a lookalike? Check the version and license.
-- **Surprises:** did a small change bring unexpected lockfile, generated-file, permission, or infrastructure changes?
-- **Containers:** does the image run as root unnecessarily, use an unpinned base, or leave secrets in a layer?
+Use `Find` to trigger investigation and `Clear` to avoid false alarms. Skip low-signal style/lint nits (e.g. `COPY` vs `ADD` on local files or unpinned `apt-get` patch versions unless a project policy requires them).
+
+- **CI fork trust & privilege escalation:** *Find:* `pull_request_target` or `workflow_run` checking out untrusted PR head code while holding repository secrets or `contents: write` / `id-token: write`. *Clear:* read-only permissions, no secret exposure, or checkout pinned strictly to base branch.
+- **CI script injection:** *Find:* untrusted GitHub/GitLab context values (`github.event.pull_request.title`, `head_ref`, commit message, comment body) interpolated directly inside `run: |` shell commands (`${{ ... }}`). *Clear:* passed via `env:` variable and double-quoted in shell (`"$VAR"`).
+- **Weakened CI & supply-chain controls:** *Find:* PR removing/skipping required tests, lint, or security scans to get green; third-party GitHub Actions referenced by mutable branch (`@main`/`@master`) instead of commit SHA or pinned major tag on security-sensitive workflows. *Clear:* justified policy change or pinned version.
+- **Over-broad IAM & public exposure:** *Find:* wildcard IAM (`Action: "*"`, `Resource: "*"`), `0.0.0.0/0` ingress on DB/SSH/admin ports, public S3/GCS buckets, or missing TLS/auth on internal admin endpoints. *Clear:* least-privilege scoped policy and restricted CIDR/private network.
+- **Destructive blast radius & rollout safety:** *Find:* IaC diff forcing destroy-and-recreate on stateful DB/storage resources, removing deletion protection/backups, or missing readiness/liveness probes and resource limits causing OOM/crash loops. *Clear:* in-place update or intentional blue/green migration with backup.
+- **Shell footguns:** *Find:* unquoted variables in `rm -rf $DIR/*`, missing `set -euo pipefail` (or unchecked `cd` before destructive commands), or `for f in $(ls ...)` breaking on spaces/globbing. *Clear:* quoted `"${VAR:?}"`, `cd ... || exit 1`, and safe glob/null-delimited iteration.
+- **Secrets & config fail-open:** *Find:* hardcoded credentials/tokens committed, baked into Docker build args/layers, or printed in CI logs; missing required env var silently falling back to an insecure dev secret/default in production. *Clear:* runtime secret injection and fail-fast validation on missing prod config.
+- **Containers:** *Find:* production image running as `root` unnecessarily, copying `.env`/`.git`/credentials into the build context, or exposing debug ports/tools in the final stage. *Clear:* non-root `USER`, `.dockerignore`, and minimal runtime stage.
+- **Dependencies & unexpected diffs:** *Find:* typosquatted/unmaintained/license-incompatible new dependency duplicating stdlib or existing deps; small PR quietly mutating lockfiles, executable bits, or infra manifests. *Clear:* vetted package matching declared intent.

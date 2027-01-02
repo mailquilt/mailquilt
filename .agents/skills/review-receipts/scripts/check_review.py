@@ -7,18 +7,19 @@ Reads notes from stdin, one item per line:
     FILE src/orders.py: C1 C2
     FILE src/old_name/*: no candidates, only renames an import
     C1 src/orders.py:42: total can be null here
-    C1 Confirmed [95]: ran it and got a TypeError
+    C1 Confirmed T4 [11111]: ran it and got a TypeError
     CITE C1 src/orders.py:42: total = order.total + fee
     C2 src/orders.py:80: retry may double charge
     C2 Refuted: the gateway call passes an idempotency key at line 77
     REFUTE C2 src/orders.py:77: gateway.charge(order, idempotency_key=order.id)
 
-It fails if the hunting passes didn't run, a changed file isn't accounted for, a candidate has no outcome,
-a kept or low-impact finding has no citation, a Confirmed/Likely finding has confidence < 80, a refutation
-has no code quote, a Drop isn't explicitly taste/uncheckable, or a citation doesn't match the code.
+Supports both the 2D evidence rubric (`T0-T4` impact tier + 5-bit checklist `[PATH,REACHABLE,GUARDS_READ,TRIGGER,IMPACT]`)
+and legacy `[0-100]` confidence scores. Enforces Anti-ALIBI (no comment/docstring/type-only REFUTE),
+Read-Before-Refute (no bare sanitizer/guard call REFUTE without callee body), passive output-exfil checks,
+hardened git flags, and optional `--pre-verify` mid-pass validation for solo mode.
 Uses only the standard library.
 
-    python3 check_review.py --base main < notes
+    python3 -I -S -B check_review.py --base main < notes
 """
 
 import argparse
@@ -27,10 +28,21 @@ import json
 import os
 import posixpath
 import re
-import subprocess
 import sys
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from prescan import (
+    audit_output_artifact,
+    is_bare_callee_refute,
+    is_comment_or_type_only_refute,
+    is_safe_ref,
+    safe_git,
+)
 
 # A quote can sit a little away from the cited line after edits, which is still a valid
 # citation. Further away is reported as a wrong line.
@@ -39,10 +51,10 @@ LINE_TOLERANCE = 2
 # Longest quote worth matching across lines. Findings quote a few lines, not whole functions.
 MAX_QUOTE_LINES = 30
 
-# Normal reviews use 2 non-overlapping passes (3 for Deep); Small uses 1 agentic pass + independent verifier.
+# Normal reviews use 2 orthogonal overlapping passes (3 for Deep); Small uses 1–2 passes + independent verifier.
 REQUIRED_PASSES = 2
 
-# Confidence floor for surfacing Confirmed/Likely findings in the report body. Below this belongs in LowImpact.
+# Legacy [0-100] floor (kept for backward compatibility; primary rubric uses T0-T4 + 5-bit checklist).
 MIN_CONFIDENCE = 80
 
 # A reason for skipping a file has to say something, so "none" alone isn't accepted.
@@ -51,7 +63,7 @@ MIN_REASON_CHARS = 12
 # Merging passes removes duplicates, but shouldn't silently discard most suspicions before verification.
 MIN_LIST_KEPT = 0.4
 
-OUTCOMES = {"Confirmed", "Likely", "LowImpact", "Question", "Preexisting", "Refuted", "Dropped"}
+OUTCOMES = {"Confirmed", "Likely", "LowImpact", "Question", "Preexisting", "Refuted", "Dropped", "Unverifiable", "Dependent"}
 NEEDS_CITATION = {"Confirmed", "Likely", "LowImpact"}
 SURFACED_OUTCOMES = {"Confirmed", "Likely"}
 NEEDS_DISPROOF = {"Refuted"}
@@ -75,13 +87,15 @@ PASSES_LINE = re.compile(r"^PASSES\s+(?P<count>\d+)\s*(?P<how>agents|solo|small|
 FILE_LINE = re.compile(r"^FILE\s+(?P<path>.+?):\s*(?P<rest>.*)$")
 CANDIDATE_LINE = re.compile(r"^(?P<id>C\d+)\s+(?P<path>[^:\n]+?):(?P<line>\d+)(?:-\d+)?:\s*(?P<text>.*)$")
 OUTCOME_LINE = re.compile(
-    r"^(?P<id>C\d+)\s+(?P<outcome>[A-Z][A-Za-z]+)(?:\s*\[(?P<conf>[^\]]*)\])?:?\s*(?P<text>.*)$"
+    r"^(?P<id>C\d+)\s+(?P<outcome>[A-Z][A-Za-z]+)(?:\s+T(?P<tier>[0-4]))?(?:\s*\[(?P<meta>[^\]]*)\])?:?\s*(?P<text>.*)$"
 )
 CITE_LINE = re.compile(rf"^CITE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?:\s?(?P<quote>.*)$")
 REFUTE_LINE = re.compile(rf"^REFUTE\s+(?:(?P<id>C\d+)\s+)?{LIB}(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?:\s?(?P<quote>.*)$")
 DROP_PREFIX = re.compile(r"^(?:taste|uncheckable)\b:?\s*", re.IGNORECASE)
 WRAPPED_NOTE_START = re.compile(r"^(?:PASSES|FILE|CITE|REFUTE|C\d+)\s")
 SAFE_SKILL_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+CHECKLIST_BITS_RE = re.compile(r"^[01]{5}$")
+DEP_PARENT_RE = re.compile(r"^(?:of\s+)?(C\d+)\b")
 
 SUSPECT_COUNT = re.compile(r"^\d+$")
 CANDIDATE_ID = re.compile(r"\bC\d+\b")
@@ -105,8 +119,7 @@ def clean_row(raw):
 
 
 def git(*args, cwd=None):
-    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", check=False)
-    return result.stdout if result.returncode == 0 else None
+    return safe_git(*args, cwd=cwd)
 
 
 def repo_root():
@@ -117,8 +130,8 @@ def repo_root():
 def locked_skill_prefixes():
     """Installed skill folders declared in skills-lock.json (strictly confined inside .agents/skills or .claude/skills)."""
     root = repo_root()
-    listed = (git("-c", "core.quotepath=false", "ls-files", cwd=root) or "").splitlines()
-    listed += (git("-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", cwd=root) or "").splitlines()
+    listed = (git("ls-files", cwd=root) or "").splitlines()
+    listed += (git("ls-files", "--others", "--exclude-standard", cwd=root) or "").splitlines()
     prefixes = set()
     for lock in sorted({p for p in listed if posixpath.basename(p) == SKILL_LOCK}):
         try:
@@ -148,14 +161,16 @@ def locked_skill_prefixes():
 
 def changed_files(base):
     """Files changed since the base, whether committed, staged, unstaged, or untracked. Returns None if base is invalid."""
+    if not is_safe_ref(base):
+        return None
     root = repo_root()
     if git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=root) is None:
         return None
     listings = (
-        ("-c", "core.quotepath=false", "diff", "--name-only", f"{base}..."),
-        ("-c", "core.quotepath=false", "diff", "--name-only"),
-        ("-c", "core.quotepath=false", "diff", "--name-only", "--cached"),
-        ("-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard"),
+        ("diff", "--no-ext-diff", "--no-textconv", "--name-only", f"{base}..."),
+        ("diff", "--no-ext-diff", "--no-textconv", "--name-only"),
+        ("diff", "--no-ext-diff", "--no-textconv", "--name-only", "--cached"),
+        ("ls-files", "--others", "--exclude-standard"),
     )
     names = set()
     for args in listings:
@@ -183,7 +198,7 @@ def read_lines(path, base):
                 return full.read_text(encoding="utf-8", errors="replace").splitlines(), "current"
         except OSError:
             pass
-    if base:
+    if base and is_safe_ref(base):
         content = git("show", f"{base}:{path}", cwd=root)
         if content is not None:
             return content.splitlines(), "base"
@@ -192,10 +207,12 @@ def read_lines(path, base):
 
 def changed_lines(path, base):
     """Line numbers this change added or modified in the current version of the file (committed or working tree)."""
+    if not is_safe_ref(base):
+        return None
     root = repo_root()
     diffs = [
-        git("diff", "-U0", f"{base}...", "--", path, cwd=root),
-        git("diff", "-U0", base, "--", path, cwd=root),
+        git("diff", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...", "--", path, cwd=root),
+        git("diff", "--no-ext-diff", "--no-textconv", "-U0", base, "--", path, cwd=root),
     ]
     valid = [d for d in diffs if d is not None]
     if not valid:
@@ -304,7 +321,7 @@ def check_citation(path, line, quote, base, pkg=None, ver=None, end_line=None):
         return "NOT FOUND", "no such file"
 
     spans = find_quote(lines, quote)
-    if not spans and version == "current" and base:
+    if not spans and version == "current" and base and is_safe_ref(base):
         removed = git("show", f"{base}:{path}")
         if removed is not None and find_quote(removed.splitlines(), quote):
             return "OK", "a removed line, found in the base version"
@@ -337,8 +354,10 @@ class Notes:
     covered: list = field(default_factory=list)
     candidates: dict = field(default_factory=dict)
     outcomes: dict = field(default_factory=dict)
+    dependents: dict = field(default_factory=dict)
     cited: set = field(default_factory=set)
     refuted: set = field(default_factory=set)
+    refute_quotes: dict = field(default_factory=lambda: defaultdict(list))
     problems: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
 
@@ -346,8 +365,17 @@ class Notes:
 def read_notes(rows, base):
     notes = Notes()
     current = None
+    raw_rows = list(rows)
 
-    for number, raw in enumerate(rows, 1):
+    # Audit prose/non-verbatim lines for passive exfil (skip CITE/REFUTE verbatim source quotes)
+    prose_rows = [
+        r for r in raw_rows
+        if not CITE_LINE.match(clean_row(r)) and not REFUTE_LINE.match(clean_row(r))
+    ]
+    for issue in audit_output_artifact("\n".join(prose_rows)):
+        notes.problems.append(f"BAD OUTPUT   {issue}")
+
+    for number, raw in enumerate(raw_rows, 1):
         row = clean_row(raw)
         if not row:
             continue
@@ -377,42 +405,87 @@ def read_notes(rows, base):
             target = match["id"] or current
             if target:
                 notes.refuted.add(target)
+                notes.refute_quotes[target].append((match["path"], match["quote"]))
             if status in ("NOT FOUND", "WRONG LINE"):
                 notes.problems.append(f"BAD REFUTE   {place}:{match['line']}: {detail}")
+            elif is_comment_or_type_only_refute(match["quote"], match["path"]):
+                notes.problems.append(
+                    f"BAD REFUTE   {place}:{match['line']}: comment, docstring, or type-only declaration cannot disprove a bug (Anti-ALIBI); quote executable code or mark Unverifiable"
+                )
             elif status == "UNCHECKED":
                 notes.warnings.append(f"{status:<12} {place}:{match['line']}: {detail}")
         elif (match := OUTCOME_LINE.match(row)) and match["outcome"] in OUTCOMES:
             outcome = match["outcome"]
-            notes.outcomes[match["id"]] = outcome
-            current = match["id"]
+            cid = match["id"]
+            notes.outcomes[cid] = outcome
+            current = cid
             text = match["text"].strip()
-            raw_conf = match["conf"]
+            tier = int(match["tier"]) if match["tier"] is not None else None
+            raw_meta = match["meta"]
+
+            # Parse either 5-bit VERA evidence checklist `[11111]` or legacy integer confidence `[0-100]`
+            bits = None
             conf = None
             bad_conf = False
-            if raw_conf is not None:
-                if re.fullmatch(r"\d+", raw_conf):
-                    conf = int(raw_conf)
+            if raw_meta is not None:
+                if CHECKLIST_BITS_RE.fullmatch(raw_meta):
+                    bits = raw_meta
+                elif re.fullmatch(r"\d+", raw_meta):
+                    conf = int(raw_meta)
                     if conf > 100:
-                        notes.problems.append(f"BAD CONF     {match['id']}: confidence {conf} must be 0..100")
+                        notes.problems.append(f"BAD CONF     {cid}: confidence {conf} must be 0..100")
                         bad_conf = True
                 else:
-                    notes.problems.append(f"BAD CONF     {match['id']}: confidence [{raw_conf}] must be an integer 0..100")
+                    notes.problems.append(
+                        f"BAD CONF     {cid}: bracket [{raw_meta}] must be 5-bit checklist [01]{{5}} or integer 0..100"
+                    )
                     bad_conf = True
-            if len(text) < MIN_REASON_CHARS:
-                notes.problems.append(f"NO EVIDENCE  {match['id']}: say what supports {outcome}")
+
+            if outcome == "Dependent":
+                pm = DEP_PARENT_RE.match(text)
+                if not pm:
+                    notes.problems.append(f"BAD DEP      {cid}: Dependent must name parent candidate ID (e.g. 'Dependent C1: same root cause')")
+                elif pm.group(1) == cid:
+                    notes.problems.append(f"BAD DEP      {cid}: cannot depend on itself")
+                else:
+                    notes.dependents[cid] = pm.group(1)
+            elif len(text) < MIN_REASON_CHARS:
+                notes.problems.append(f"NO EVIDENCE  {cid}: say what supports {outcome}")
             elif outcome == "Dropped" and not DROP_PREFIX.match(text):
                 notes.problems.append(
-                    f"BAD DROP     {match['id']}: Dropped is only for 'taste: ...' or 'uncheckable: ...'; "
-                    "use Refuted with a REFUTE quote to disprove a claim, or LowImpact with a CITE for real low-impact items"
+                    f"BAD DROP     {cid}: Dropped is only for 'taste: ...' or 'uncheckable: ...'; "
+                    "use Refuted with a REFUTE quote to disprove a claim, Unverifiable when code is unseen, or LowImpact with a CITE"
                 )
+
+            # 2D Truth + Impact Tier + 5-bit VERA consistency checks
+            bad_tier_m = re.match(r"^T(\d+)\b", text)
+            if tier is None and bad_tier_m:
+                notes.problems.append(f"BAD TIER     {cid}: impact tier T{bad_tier_m.group(1)} must be T0..T4")
+            if tier is not None:
+                if outcome in SURFACED_OUTCOMES and tier == 0:
+                    notes.problems.append(f"LOW TIER     {cid}: T0 (style/taste) cannot surface as {outcome}; use Dropped: taste:")
+                elif outcome in SURFACED_OUTCOMES and tier in (1, 2):
+                    notes.problems.append(f"LOW TIER     {cid}: T{tier} belongs in LowImpact, not {outcome}")
+                elif outcome == "LowImpact" and (tier >= 3 or tier == 0):
+                    notes.problems.append(f"BAD TIER     {cid}: LowImpact must be T1 or T2, not T{tier}; use Confirmed/Likely if actionable or Dropped: taste: for T0")
+            if bits is not None:
+                ones = bits.count("1")
+                if outcome == "Confirmed" and (bits[0] != "1" or ones < 4):
+                    notes.problems.append(
+                        f"BAD CHECKLIST {cid}: Confirmed [{bits}] requires PATH=1 and >=4/5 evidence bits; use Likely or Unverifiable"
+                    )
+                elif outcome in ("Likely", "LowImpact") and bits[0] != "1":
+                    notes.problems.append(
+                        f"BAD CHECKLIST {cid}: {outcome} [{bits}] requires PATH=1; use Unverifiable if path is unverified"
+                    )
             elif not bad_conf and conf is not None:
                 if outcome in SURFACED_OUTCOMES and conf < MIN_CONFIDENCE:
                     notes.problems.append(
-                        f"LOW CONF     {match['id']}: confidence [{conf}] is below {MIN_CONFIDENCE}; move to LowImpact instead of surfacing as {outcome}"
+                        f"LOW CONF     {cid}: confidence [{conf}] is below {MIN_CONFIDENCE}; move to LowImpact instead of surfacing as {outcome}"
                     )
                 elif outcome == "LowImpact" and conf >= MIN_CONFIDENCE:
                     notes.problems.append(
-                        f"BAD CONF     {match['id']}: LowImpact confidence [{conf}] must be below {MIN_CONFIDENCE}; use Confirmed/Likely if actionable"
+                        f"BAD CONF     {cid}: LowImpact confidence [{conf}] must be below {MIN_CONFIDENCE}; use Confirmed/Likely if actionable"
                     )
         elif match := CANDIDATE_LINE.match(row):
             notes.candidates[match["id"]] = row
@@ -446,7 +519,7 @@ def check_coverage(covered, base):
     """A problem for each changed file that no FILE line names or matches."""
     files = changed_files(base)
     if files is None:
-        return [f"BAD BASE     {base}: git ref not found; pass a valid --base ref"]
+        return [f"BAD BASE     {base}: git ref not found or unsafe; pass a valid --base ref"]
     return [
         f"NOT COVERED  {path}: read this changed file, then add a FILE line for it"
         for path in sorted(files)
@@ -458,17 +531,46 @@ def candidate_number(candidate):
     return int(candidate[1:])
 
 
-def check_outcomes(candidates, outcomes, cited, refuted=()):
-    """Problems with candidates and outcomes that don't pair up, kept findings with no citation, and refutations with no disproof."""
+def check_outcomes(candidates, outcomes, cited, refuted=(), refute_quotes=None, dependents=None):
+    """Problems with candidates and outcomes that don't pair up, missing citations/disproofs, or Read-Before-Refute violations."""
     problems = []
+    refute_quotes = refute_quotes or {}
+    dependents = dependents or {}
     for candidate in sorted(candidates, key=candidate_number):
         outcome = outcomes.get(candidate)
         if outcome is None:
-            problems.append(f"NO OUTCOME   {candidate}: give it Confirmed, Likely, LowImpact, Question, Preexisting, Refuted, or Dropped")
+            problems.append(
+                f"NO OUTCOME   {candidate}: give it Confirmed, Likely, LowImpact, Unverifiable, Dependent, Question, Preexisting, Refuted, or Dropped"
+            )
         elif outcome in NEEDS_CITATION and candidate not in cited:
             problems.append(f"NO CITATION  {candidate}: add a CITE line with the exact code")
-        elif outcome in NEEDS_DISPROOF and candidate not in refuted:
-            problems.append(f"NO DISPROOF  {candidate}: Refuted needs a REFUTE line quoting the code that disproves it")
+        elif outcome in NEEDS_DISPROOF:
+            if candidate not in refuted:
+                problems.append(f"NO DISPROOF  {candidate}: Refuted needs a REFUTE line quoting the code that disproves it")
+            else:
+                rquotes = refute_quotes.get(candidate, [])
+                if rquotes and all(is_bare_callee_refute(q, p) for p, q in rquotes):
+                    fn = is_bare_callee_refute(rquotes[0][1], rquotes[0][0])
+                    problems.append(
+                        f"BAD REFUTE   {candidate}: bare call to {fn}() cannot refute without quoting its implementation body (Read-Before-Refute); add a second REFUTE inside {fn}() or mark Unverifiable"
+                    )
+        elif outcome == "Dependent":
+            parent = dependents.get(candidate)
+            if parent and parent not in candidates:
+                problems.append(f"BAD DEP      {candidate}: parent {parent} is not a candidate")
+            elif parent:
+                # Follow chain to detect cycles or Refuted/Dropped roots
+                seen_chain = {candidate}
+                cur_p = parent
+                while cur_p in dependents:
+                    if cur_p in seen_chain:
+                        problems.append(f"BAD DEP      {candidate}: dependency cycle involving {cur_p}")
+                        cur_p = None
+                        break
+                    seen_chain.add(cur_p)
+                    cur_p = dependents[cur_p]
+                if cur_p and outcomes.get(cur_p) in ("Refuted", "Dropped"):
+                    problems.append(f"BAD DEP      {candidate}: cannot depend on {outcomes.get(cur_p)} parent {cur_p}")
     for candidate in sorted(set(outcomes) - set(candidates), key=candidate_number):
         problems.append(f"NO CANDIDATE {candidate}: it has an outcome but no line stating the suspicion")
     return problems
@@ -477,20 +579,23 @@ def check_outcomes(candidates, outcomes, cited, refuted=()):
 def main():
     parser = argparse.ArgumentParser(description="Check review notes against the code.")
     parser.add_argument("--base", help="base ref. Without it, files aren't checked for coverage")
+    parser.add_argument("--pre-verify", action="store_true", help="validate PASSES, FILE coverage, candidates, and CITE quotes before verification (Solo Mode mid-pass gate)")
     args = parser.parse_args()
 
     notes = read_notes(sys.stdin, args.base)
     problems = notes.problems + check_passes(notes.passes, len(notes.candidates))
     if args.base:
         problems += check_coverage(notes.covered, args.base)
-    problems += check_outcomes(notes.candidates, notes.outcomes, notes.cited, notes.refuted)
+    if not args.pre_verify:
+        problems += check_outcomes(notes.candidates, notes.outcomes, notes.cited, notes.refuted, notes.refute_quotes, notes.dependents)
 
     for row in problems + notes.warnings:
         print(row)
     surfaced = sum(1 for outcome in notes.outcomes.values() if outcome in SURFACED_OUTCOMES)
     low_impact = sum(1 for outcome in notes.outcomes.values() if outcome == "LowImpact")
     extra = f", {low_impact} low-impact" if low_impact else ""
-    print(f"{'FAIL' if problems else 'PASS'}: {len(notes.covered)} file entries, {len(notes.candidates)} candidates, {surfaced} kept{extra}, {len(problems)} problems, {len(notes.warnings)} warnings")
+    label = "PRE-VERIFY " if args.pre_verify else ""
+    print(f"{label}{'FAIL' if problems else 'PASS'}: {len(notes.covered)} file entries, {len(notes.candidates)} candidates, {surfaced} kept{extra}, {len(problems)} problems, {len(notes.warnings)} warnings")
     return 1 if problems else 0
 
 

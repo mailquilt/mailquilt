@@ -1,13 +1,12 @@
-# Libraries, SDKs, CLIs, public APIs, docs
+# Libraries, SDKs, CLIs, public APIs, and docs
 
-- **Public surface:** what do outside callers rely on: exports, endpoints, flags, error shapes, stored formats? Is it documented, and would an easy-looking change break it?
-- **Versioning:** do the version, changelog and release notes match what the code does now?
-- **Compatibility path:** if a break is needed, is there a deprecation or alias where the project's policy expects one? Don't ask for one when no outside consumer exists.
-- **Stored and wire formats:** can data written by the old version still be read, and the reverse where needed?
-- **CLI contract:** do flags, exit codes, and stdout stay stable for scripts that parse them? Are errors sent to stderr with a nonzero exit?
-- **Destructive commands:** is there a confirmation, a dry run, and safe behavior on partial failure?
-- **Input handling:** how are empty, malformed, huge, and non-UTF-8 inputs and paths with spaces handled?
-- **Surface area:** does this export more than it needs to? Everything public becomes a promise.
-- **Docs against code:** run or trace each documented command, flag, option, default, and example. Does it exist and behave as written?
-- **Examples:** would a copied example actually work with the current API?
-- **Types and contracts:** do declared types match runtime behavior, including nulls and errors?
+Use `Find` to trigger investigation and `Clear` to avoid false alarms.
+
+- **Unannounced breaking changes:** *Find:* renamed/removed export, narrowed parameter type, widened return type (e.g. `T` -> `T | undefined`), new required argument, changed default, or altered thrown error class/code breaking existing callers even when internal tests pass. *Clear:* major-version bump with migration note, or internal-only unexported symbol.
+- **Package `exports` & strict consumer types:** *Find:* `package.json` `exports` putting `"types"` after `"default"`/`"import"` or `"default"` before specific conditions; deprecated trailing-slash subpaths; `.d.ts` files importing unshipped internal paths or breaking under `skipLibCheck: false` / `exactOptionalPropertyTypes: true` / `noUncheckedIndexedAccess: true`; missing runtime dependency listed only in `devDependencies`. *Clear:* packed tarball verified cleanly in a strict external consumer.
+- **Versioning & changelog mismatch:** *Find:* breaking API/wire change shipped in a patch/minor bump, or changelog/release notes contradicting the actual diff. *Clear:* semver and changelog match observable behavior.
+- **Stored & wire format compatibility:** *Find:* serialized JSON/protobuf/DB/cache/file format changed so older readers crash on new payloads or new readers fail on existing stored data during rolling upgrades. *Clear:* additive optional fields with defaults or versioned migration reader.
+- **CLI contract & destructive safety:** *Find:* changed flag names/defaults, stdout format broken for pipe consumers (logs/prompts mixed into JSON stdout instead of stderr), zero exit code on error, or destructive CLI command lacking confirmation/`--dry-run` or leaving partial corruption on failure. *Clear:* errors on stderr with non-zero exit; machine stdout kept clean.
+- **Edge-case input handling:** *Find:* empty, malformed, huge, non-UTF-8, or space/metacharacter file paths causing uncaught crashes, silent truncation, or command/path injection. *Clear:* explicit validation with actionable error messages.
+- **Accidental public surface area:** *Find:* `export *` re-exporting internal helpers, test utilities, or mutable singletons as public API. *Clear:* intentional curated public barrel.
+- **Docs & examples vs. code:** *Find:* documented CLI flag, env var, option default, return shape, or README code example that fails or behaves differently against the actual code (`--dry-run` mutating state, wrong flag name, missing required param). *Clear:* verified directly against current implementation.
