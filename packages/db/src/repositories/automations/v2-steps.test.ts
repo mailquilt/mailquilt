@@ -51,6 +51,23 @@ describe(isDeliveryWaitAlreadyMatched, () => {
     );
   });
 
+  it("matches clicked_step when the stored canonical hash omits UTM parameters", () => {
+    const condition = {
+      kind: "clicked_step" as const,
+      url: "https://example.com/offer?b=2&utm_source=old&a=1#hero",
+    };
+
+    assert.isTrue(
+      isDeliveryWaitAlreadyMatched(condition, {
+        ...emptyDelivery,
+        human_clicked_at: new Date("2026-12-27T10:00:00Z"),
+        human_clicked_url_hashes: [
+          hashUrl("https://example.com/offer?a=1&b=2"),
+        ],
+      })
+    );
+  });
+
   it("respects excludeMachineOpens for opened_step waits", () => {
     const machineOpenDelivery = {
       ...emptyDelivery,

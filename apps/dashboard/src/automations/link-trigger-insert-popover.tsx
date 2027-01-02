@@ -7,6 +7,39 @@ import { useEffect, useRef, useState } from "react";
 import { CheckIcon, CopyIcon, LinkIcon } from "../icons/icons.tsx";
 import { useAutomations } from "./automations-api.ts";
 
+const LINE_BREAK_PATTERN = /[\r\n]+/gu;
+const MARKDOWN_LABEL_ESCAPE_PATTERN = /[\\[\]]/gu;
+
+const hasBalancedParens = (value: string) => {
+  let depth = 0;
+
+  for (const char of value) {
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+
+  return depth === 0;
+};
+
+const formatMarkdownLink = (name: string, url: string) => {
+  const safeLabel = name
+    .replaceAll(LINE_BREAK_PATTERN, " ")
+    .replaceAll(MARKDOWN_LABEL_ESCAPE_PATTERN, "\\$&");
+
+  const safeUrl = hasBalancedParens(url)
+    ? url
+    : url.replaceAll("(", "%28").replaceAll(")", "%29");
+
+  return `[${safeLabel}](${safeUrl})`;
+};
+
 type ActiveLinkTriggerAutomation = AutomationSummary & {
   readonly triggerUrl: string;
 };
@@ -89,7 +122,7 @@ export const LinkTriggerInsertPopover = ({
 
     const snippet =
       format === "markdown"
-        ? `[${trigger.name}](${trigger.triggerUrl})`
+        ? formatMarkdownLink(trigger.name, trigger.triggerUrl)
         : `<a href="${escapeHtml(trigger.triggerUrl)}">${escapeHtml(trigger.name)}</a>`;
 
     onInsert(snippet, trigger);
@@ -107,6 +140,26 @@ export const LinkTriggerInsertPopover = ({
       <p className="px-3 py-2 text-xs text-kumo-subtle">
         Loading link triggers…
       </p>
+    );
+  } else if (automationsQuery.isError) {
+    listContent = (
+      <div className="flex flex-col gap-2 px-3 py-2" role="alert">
+        <p className="text-xs text-kumo-danger">
+          Couldn’t load link triggers right now.
+        </p>
+        <div>
+          <Button
+            onClick={() => {
+              void automationsQuery.refetch();
+            }}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </Button>
+        </div>
+      </div>
     );
   } else if (activeTriggers.length === 0) {
     listContent = (

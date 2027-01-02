@@ -183,4 +183,93 @@ describe(LinkTriggerInsertPopover, () => {
       screen.findByText(/No active link-triggered automations yet/u)
     ).resolves.toBeTruthy();
   });
+
+  it("escapes Markdown link brackets, backslashes, and unbalanced URL parentheses", async () => {
+    const inserted: string[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([
+          {
+            ...AUTOMATIONS_FIXTURE[0],
+            id: "aut_01h455vb4pex5vsknk084sn02e",
+            name: "[Pro] Deal\\Link](https://evil.example)",
+            triggerUrl: "https://example.com/go?q=a)b",
+          },
+          {
+            ...AUTOMATIONS_FIXTURE[0],
+            id: "aut_01h455vb4pex5vsknk084sn02f",
+            name: "Balanced Path",
+            triggerUrl: "https://example.com/wiki/Pricing_(SaaS)",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <LinkTriggerInsertPopover
+        format="markdown"
+        onInsert={(snippet) => inserted.push(snippet)}
+        organizationId={organization.id}
+      />
+    );
+
+    const openButton = await screen.findByRole("button", {
+      name: "Insert link trigger",
+    });
+
+    fireEvent.click(openButton);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^\[Pro\] Deal/u })
+    );
+
+    fireEvent.click(openButton);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Balanced Path/u })
+    );
+
+    expect(inserted).toStrictEqual([
+      "[\\[Pro\\] Deal\\\\Link\\](https://evil.example)](https://example.com/go?q=a%29b)",
+      "[Balanced Path](https://example.com/wiki/Pricing_(SaaS))",
+    ]);
+  });
+
+  it("renders an error alert with retry when loading automations fails", async () => {
+    let attempts = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/automations", () => {
+        attempts += 1;
+
+        if (attempts === 1) {
+          return HttpResponse.json({ message: "boom" }, { status: 500 });
+        }
+
+        return HttpResponse.json([AUTOMATIONS_FIXTURE[0]]);
+      })
+    );
+
+    renderWithOrganizations(
+      <LinkTriggerInsertPopover
+        format="html"
+        organizationId={organization.id}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Insert link trigger" })
+    );
+
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await expect(
+      screen.findByRole("button", { name: /^Pricing CTA & Promo/u })
+    ).resolves.toBeTruthy();
+  });
 });

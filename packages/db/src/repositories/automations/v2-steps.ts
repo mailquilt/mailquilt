@@ -19,6 +19,7 @@ import {
   AutomationIdSchema,
   AutomationRunIdSchema,
   AutomationVersionIdSchema,
+  canonicalizeTrackedClickUrl,
   matchesTrackedTriggerUrl,
   newAutomationDeliveryId,
   newSubscriptionId,
@@ -104,11 +105,23 @@ export const isDeliveryWaitAlreadyMatched = (
   }
 ) => {
   if (condition.kind === "clicked_step") {
-    return condition.url === null
-      ? delivery.human_clicked_at !== null
-      : delivery.human_clicked_url_hashes.includes(
-          hashTrackedUrl(condition.url)
-        );
+    if (condition.url === null) {
+      return delivery.human_clicked_at !== null;
+    }
+
+    const rawHash = hashTrackedUrl(condition.url);
+
+    if (delivery.human_clicked_url_hashes.includes(rawHash)) {
+      return true;
+    }
+
+    const canonical = canonicalizeTrackedClickUrl(condition.url);
+
+    return (
+      canonical !== null &&
+      canonical !== condition.url &&
+      delivery.human_clicked_url_hashes.includes(hashTrackedUrl(canonical))
+    );
   }
 
   return condition.excludeMachineOpens

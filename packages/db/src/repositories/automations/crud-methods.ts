@@ -149,7 +149,7 @@ export const makeCrudMethods = (deps: {
             publishedVersionId: row.publishedVersionId,
             publishedVersionNumber: row.publishedVersionNumber,
             status: row.status,
-            triggerKind: draftDefinition.trigger.kind,
+            triggerKind: effectiveTrigger.kind,
             triggerUrl:
               effectiveTrigger.kind === "link_clicked"
                 ? effectiveTrigger.url

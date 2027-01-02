@@ -189,7 +189,7 @@ const summaryFromAutomation = (automation: Automation) => {
     publishedVersionId: automation.publishedVersionId,
     publishedVersionNumber: automation.publishedVersion?.versionNumber ?? null,
     status: automation.status,
-    triggerKind: automation.draftDefinition.trigger.kind,
+    triggerKind: effectiveTrigger.kind,
     triggerUrl:
       effectiveTrigger.kind === "link_clicked" ? effectiveTrigger.url : null,
     updatedAt: automation.updatedAt,

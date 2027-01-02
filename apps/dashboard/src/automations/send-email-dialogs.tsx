@@ -1744,10 +1744,20 @@ const HtmlEditorPane = ({
                 html,
                 snippet,
                 element,
-                element !== null && document.activeElement === element
+                element !== null && element.selectionStart !== null
               );
 
               onChangeHtml(inserted.value);
+
+              if (element !== null) {
+                window.requestAnimationFrame(() => {
+                  element.focus();
+                  element.setSelectionRange(
+                    inserted.nextCursor,
+                    inserted.nextCursor
+                  );
+                });
+              }
             }}
             organizationId={organization.id}
             trackClicks={trackClicks}
@@ -1892,10 +1902,20 @@ const MarkdownEditorPane = ({
                 markdown,
                 snippet,
                 element,
-                element !== null && document.activeElement === element
+                element !== null && element.selectionStart !== null
               );
 
               onChangeMarkdown(inserted.value);
+
+              if (element !== null) {
+                window.requestAnimationFrame(() => {
+                  element.focus();
+                  element.setSelectionRange(
+                    inserted.nextCursor,
+                    inserted.nextCursor
+                  );
+                });
+              }
             }}
             organizationId={organization.id}
             trackClicks={trackClicks}
