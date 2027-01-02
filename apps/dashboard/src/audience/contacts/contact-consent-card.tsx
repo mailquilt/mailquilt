@@ -91,8 +91,19 @@ const sourceLabelFor = (
       return "Unsubscribed by member";
     }
 
-    if (action === "tracking_consent_updated") {
+    if (
+      action === "tracking_consent_updated" ||
+      action === "frequency_updated"
+    ) {
       return "Updated by member";
+    }
+
+    if (action === "snoozed") {
+      return "Snoozed by member";
+    }
+
+    if (action === "snooze_resumed") {
+      return "Resumed by member";
     }
 
     if (action === "reconfirmed") {
@@ -132,7 +143,10 @@ const listLabelFor = (event: ConsentEvent) => {
     event.action === "tracking_consent_updated" ||
     event.action === "consent_manager_linked" ||
     event.action === "sunset_warned" ||
-    event.action === "sunset_tagged"
+    event.action === "sunset_tagged" ||
+    event.action === "snoozed" ||
+    event.action === "snooze_resumed" ||
+    event.action === "frequency_updated"
   ) {
     let text = "All marketing";
 
@@ -145,6 +159,8 @@ const listLabelFor = (event: ConsentEvent) => {
       event.action === "sunset_tagged"
     ) {
       text = "Automated sunset";
+    } else if (event.action === "frequency_updated") {
+      text = "Email frequency";
     }
 
     return {
@@ -221,6 +237,24 @@ const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
     return {
       indicator: "warning" as const,
       label: "Tagged as inactive",
+    };
+  }
+
+  if (event.action === "snoozed") {
+    return { indicator: "warning" as const, label: "Paused marketing emails" };
+  }
+
+  if (event.action === "snooze_resumed") {
+    return {
+      indicator: "subscribed" as const,
+      label: "Resumed marketing emails",
+    };
+  }
+
+  if (event.action === "frequency_updated") {
+    return {
+      indicator: "subscribed" as const,
+      label: "Email frequency updated",
     };
   }
 

@@ -84,7 +84,7 @@ import {
 import { isUniqueConstraintViolation } from "../../helpers/pg-errors.ts";
 import { requireLists } from "../../helpers/require-lists.ts";
 import {
-  campaignRecipientsSql,
+  campaignRecipientSummarySql,
   loadFieldsForSegments,
 } from "../../helpers/segment-compiler.ts";
 import { findSuppressedKeysByEmail } from "../../helpers/suppression-hash.ts";
@@ -2415,8 +2415,9 @@ export const makeCampaignCrudMethods = (deps: {
           ...excludedSegments,
         ]);
 
-        const recipientsQuery = campaignRecipientsSql({
+        const summaryQuery = campaignRecipientSummarySql({
           applyExclusions: true,
+          emailFrequency: audience.emailFrequency,
           excludedListIds,
           excludedSegments,
           fieldsByKey,
@@ -2426,13 +2427,69 @@ export const makeCampaignCrudMethods = (deps: {
         });
 
         const { rows } = yield* db
-          .execute<{ readonly recipients: number }>(sql`
-          select count(*)::int as recipients
-          from (${recipientsQuery}) as r
-        `)
+          .execute<{
+            readonly recipients: number;
+            readonly snoozed_excluded: number;
+          }>(summaryQuery)
           .pipe(Effect.orDie);
 
         return rows[0]?.recipients ?? 0;
+      }),
+
+    countRecipientSummary: (audience) =>
+      Effect.gen(function* countRecipientSummary() {
+        const organization = yield* currentOrganizationId;
+        const listIds = audience.listIds ?? [];
+        const excludedListIds = audience.excludedListIds ?? [];
+        const segmentIds = audience.segmentIds ?? [];
+        const excludedSegmentIds = audience.excludedSegmentIds ?? [];
+
+        yield* requireLists(db, organization, [...listIds, ...excludedListIds]);
+
+        const segmentsById = yield* requireSegments(db, organization, [
+          ...segmentIds,
+          ...excludedSegmentIds,
+        ]);
+
+        const targetSegments = segmentIds.flatMap((id) => {
+          const definition = segmentsById.get(id);
+
+          return definition === undefined ? [] : [definition];
+        });
+
+        const excludedSegments = excludedSegmentIds.flatMap((id) => {
+          const definition = segmentsById.get(id);
+
+          return definition === undefined ? [] : [definition];
+        });
+
+        const fieldsByKey = yield* loadFieldsForSegments(db, organization, [
+          ...targetSegments,
+          ...excludedSegments,
+        ]);
+
+        const summaryQuery = campaignRecipientSummarySql({
+          applyExclusions: true,
+          emailFrequency: audience.emailFrequency,
+          excludedListIds,
+          excludedSegments,
+          fieldsByKey,
+          listIds,
+          organizationId: organization,
+          targetSegments,
+        });
+
+        const { rows } = yield* db
+          .execute<{
+            readonly recipients: number;
+            readonly snoozed_excluded: number;
+          }>(summaryQuery)
+          .pipe(Effect.orDie);
+
+        return {
+          recipients: rows[0]?.recipients ?? 0,
+          snoozedExcluded: rows[0]?.snoozed_excluded ?? 0,
+        };
       }),
 
     get: (id) =>
@@ -3563,6 +3620,7 @@ export const makeCampaignCrudMethods = (deps: {
     | "cancel"
     | "cancelSchedule"
     | "countRecipients"
+    | "countRecipientSummary"
     | "create"
     | "delete"
     | "deliveryIssues"

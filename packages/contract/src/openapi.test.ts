@@ -268,6 +268,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "organizations.updateName",
   "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
+  "organizations.updatePreferenceCenterSettings",
   "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
   "organizations.updateTransactionalSettings",

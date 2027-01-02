@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { EmailFrequencySchema } from "../contacts/email-frequency.ts";
 import {
   CampaignLocaleVariantInput,
   hasValidLocaleVariantKeys,
@@ -204,6 +205,19 @@ export const CampaignLists = Schema.Struct({
   excludedSegmentIds: Schema.optionalKey(ExcludedSegmentIds),
   listIds: Schema.optionalKey(StoredCampaignListIds),
   segmentIds: Schema.optionalKey(StoredCampaignSegmentIds),
+}).check(
+  atLeastOneCampaignTarget,
+  neverBothCampaignLists,
+  neverBothCampaignSegments
+);
+
+/**
+ * Query parameters for previewing Campaign recipient counts, extending
+ * `CampaignLists` with an optional Contact `emailFrequency` filter.
+ */
+export const CampaignRecipientCountQuery = Schema.Struct({
+  ...CampaignLists.fields,
+  emailFrequency: Schema.optionalKey(EmailFrequencySchema),
 }).check(
   atLeastOneCampaignTarget,
   neverBothCampaignLists,

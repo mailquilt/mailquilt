@@ -18,6 +18,30 @@ import {
 } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 
+const withOrgNotices = (
+  footer: PublicPageFooter | undefined,
+  org: {
+    readonly grievanceOfficerContact?: string | null | undefined;
+    readonly privacyNoticeUrl?: string | null | undefined;
+  }
+) => {
+  if (
+    (org.privacyNoticeUrl === undefined || org.privacyNoticeUrl === null) &&
+    (org.grievanceOfficerContact === undefined ||
+      org.grievanceOfficerContact === null)
+  ) {
+    return footer;
+  }
+
+  return {
+    grievanceOfficerContact: org.grievanceOfficerContact,
+    hosted: footer?.hosted ?? false,
+    privacyNoticeUrl: org.privacyNoticeUrl,
+    showAbuseLink: footer?.showAbuseLink ?? false,
+    stylesheet: footer?.stylesheet,
+  };
+};
+
 /** Asks the Contact to confirm their Subscription. Opening the link changes nothing. */
 export const confirmSubscriptionPage = (
   confirmation: SubscriptionConfirmation,
@@ -57,7 +81,8 @@ export const confirmSubscriptionPage = (
         variant: "primary",
       })
     ),
-    footer,
+    brandLogoUrl: confirmation.brandLogoUrl,
+    footer: withOrgNotices(footer, confirmation),
     locale,
     sender: confirmation.organizationName,
     title: interpolateText(copy.confirm.confirmTitle, {
@@ -90,7 +115,8 @@ export const confirmedPage = (
       ),
       h(ManagePreferences, { href: confirmation.preferencesPath, locale })
     ),
-    footer,
+    brandLogoUrl: confirmation.brandLogoUrl,
+    footer: withOrgNotices(footer, confirmation),
     locale,
     sender: confirmation.organizationName,
     title: interpolateText(copy.confirm.confirmedTitle, {
@@ -123,7 +149,8 @@ export const unsubscribedConfirmationPage = (
       ),
       h(ManagePreferences, { href: confirmation.preferencesPath, locale })
     ),
-    footer,
+    brandLogoUrl: confirmation.brandLogoUrl,
+    footer: withOrgNotices(footer, confirmation),
     locale,
     sender: confirmation.organizationName,
     title: interpolateText(copy.confirm.unsubscribedTitle, {

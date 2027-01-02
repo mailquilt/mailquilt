@@ -752,6 +752,8 @@ describe("Reordering steps in an automation definition", () => {
           lastImportedAt: null,
           lastSentAt: null,
           name: "Main",
+          publicTopicDescription: null,
+          publicTopicEnabled: false,
           signupFormUrl: null,
           subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
         },

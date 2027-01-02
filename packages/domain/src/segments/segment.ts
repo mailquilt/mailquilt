@@ -14,6 +14,7 @@ import {
 } from "../contacts/contact-field.ts";
 import type { ContactFieldType } from "../contacts/contact-field.ts";
 import { Contact } from "../contacts/contact.ts";
+import { EmailFrequencySchema } from "../contacts/email-frequency.ts";
 import { RecipientLocaleSchema } from "../i18n/recipient-locales.ts";
 import {
   CampaignIdSchema,
@@ -138,6 +139,26 @@ const OptedOutSegmentPredicateSchema = Schema.Struct({
   operator: Schema.Literal("eq"),
   value: Schema.Boolean,
 }).annotate({ identifier: "OptedOutSegmentPredicate" });
+
+const SnoozedSegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("snoozed"),
+  operator: Schema.Literal("eq"),
+  value: Schema.Boolean,
+}).annotate({
+  description:
+    "Matches Contacts whose temporary marketing pause (`snoozed_until > now()`) is active (`true`) or inactive (`false`).",
+  identifier: "SnoozedSegmentPredicate",
+});
+
+const EmailFrequencySegmentPredicateSchema = Schema.Struct({
+  kind: Schema.Literal("email_frequency"),
+  operator: Schema.Literals(["eq", "neq"]),
+  value: EmailFrequencySchema,
+}).annotate({
+  description:
+    "Matches Contacts by their preferred marketing email frequency (`all`, `weekly`, or `monthly`).",
+  identifier: "EmailFrequencySegmentPredicate",
+});
 
 const OpenPixelAllowedSegmentPredicateSchema = Schema.Struct({
   kind: Schema.Literal("open_pixel_allowed"),
@@ -404,6 +425,8 @@ export const SegmentPredicateSchema = Schema.Union([
   TagSegmentPredicateSchema,
   ListSubscriptionSegmentPredicateSchema,
   OptedOutSegmentPredicateSchema,
+  SnoozedSegmentPredicateSchema,
+  EmailFrequencySegmentPredicateSchema,
   OpenPixelAllowedSegmentPredicateSchema,
   ClickProfilingAllowedSegmentPredicateSchema,
   EngagementSegmentPredicateSchema,

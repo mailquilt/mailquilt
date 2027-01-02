@@ -10,7 +10,6 @@ import type {
   CampaignDeliveryIssuePage,
   CampaignDeliveryIssueType,
   CampaignDraft,
-  CampaignLists,
   CampaignId,
   CampaignLocaleVariantInputValue,
   CampaignNotFound,
@@ -18,6 +17,7 @@ import type {
   CampaignPage,
   CampaignPreflightRequest,
   CampaignPreviewRequest,
+  CampaignRecipientCountQuery,
   CampaignReport,
   CampaignStatus,
   CampaignTestSendRequest,
@@ -371,9 +371,20 @@ export class Campaigns extends Context.Service<
      * doesn't have one of the Lists.
      */
     readonly countRecipients: (
-      lists: typeof CampaignLists.Type
+      lists: typeof CampaignRecipientCountQuery.Type
     ) => Effect.Effect<
       number,
+      ListNotFound | SegmentNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Counts both eligible recipients and otherwise-eligible Contacts currently
+     * excluded by an active Contact Snooze (`snoozed_until > now()`).
+     */
+    readonly countRecipientSummary?: (
+      lists: typeof CampaignRecipientCountQuery.Type
+    ) => Effect.Effect<
+      { readonly recipients: number; readonly snoozedExcluded: number },
       ListNotFound | SegmentNotFound,
       CurrentOrganization
     >;
@@ -856,12 +867,24 @@ const mapMissedScheduleReason = (reason: MissedScheduleReason) => {
   return "other" as const;
 };
 
-/** How many Contacts a Campaign to `lists` would be sent to now. */
-export const countRecipients = (lists: typeof CampaignLists.Type) =>
+/** How many Contacts a Campaign to `lists` would be sent to now, plus how many otherwise-eligible Contacts are currently snoozed. */
+export const countRecipients = (
+  lists: typeof CampaignRecipientCountQuery.Type
+) =>
   Effect.gen(function* countCampaignRecipients() {
     const campaigns = yield* Campaigns;
 
-    return { recipients: yield* campaigns.countRecipients(lists) };
+    if (
+      Object.hasOwn(campaigns, "countRecipientSummary") &&
+      campaigns.countRecipientSummary !== undefined
+    ) {
+      return yield* campaigns.countRecipientSummary(lists);
+    }
+
+    return {
+      recipients: yield* campaigns.countRecipients(lists),
+      snoozedExcluded: 0,
+    };
   });
 
 const requireTrackingDomainIfHosted = (
@@ -2263,8 +2286,28 @@ export const preflightCampaign = (
       trackOpens,
     });
 
+    const snoozedExcluded =
+      Object.hasOwn(campaigns, "countRecipientSummary") &&
+      campaigns.countRecipientSummary !== undefined &&
+      (campaign.listIds.length > 0 || campaign.segmentIds.length > 0)
+        ? yield* campaigns
+            .countRecipientSummary({
+              excludedListIds: campaign.excludedListIds,
+              excludedSegmentIds: campaign.excludedSegmentIds,
+              listIds: campaign.listIds,
+              segmentIds: campaign.segmentIds,
+            })
+            .pipe(
+              Effect.map((summary) => summary.snoozedExcluded),
+              Effect.orElseSucceed(() => 0)
+            )
+        : 0;
+
     if (campaign.localeVariants.length === 0) {
-      return report;
+      return new EmailPreflightReport({
+        ...report,
+        snoozedExcluded,
+      });
     }
 
     const audienceBuckets =
@@ -2332,6 +2375,7 @@ export const preflightCampaign = (
       ...report,
       localeBreakdown,
       localeChecks,
+      snoozedExcluded,
     });
   });
 

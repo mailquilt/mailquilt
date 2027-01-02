@@ -1,22 +1,29 @@
 import {
   ContactIdSchema,
+  EmailFrequencySchema,
   EMPTY_CONSENT_PROOF,
   ListIdSchema,
   OrganizationIdSchema,
+  SnoozePresetDaySchema,
 } from "@repo/domain";
 import type {
   ConsentProof,
   ContactId,
+  EmailFrequency,
   ListId,
   RecipientLocale,
+  SnoozePresetDay,
   SubscriptionStatus,
   TrackingPrivacyProfile,
 } from "@repo/domain";
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, DateTime, Effect, Option, Schema } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
 import { isOrganizationIdBillingReadOnly } from "../billing/billing.ts";
-import { Unsubscribes } from "../campaigns/unsubscribe.ts";
+import {
+  Unsubscribes,
+  verifyUnsubscribeTarget,
+} from "../campaigns/unsubscribe.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
@@ -24,25 +31,33 @@ import { enqueueProviderSuppressionSync } from "../providers/suppression-sync-se
 import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import type { PreferencesTarget } from "./preferences-link.ts";
 
-/** One of the Lists a Contact has a Subscription to, and its status. */
+/** One List or public Topic shown on the Preference Center, and its status. */
 export interface PreferenceList {
+  readonly description?: string | null | undefined;
   readonly id: ListId;
   readonly name: string;
-  readonly status: SubscriptionStatus;
+  readonly publicTopic?: boolean | undefined;
+  readonly status: SubscriptionStatus | "not_subscribed";
 }
 
 /** What the preferences page shows a Contact who opened their link. */
 export interface ContactPreferences {
+  readonly brandLogoUrl?: string | null | undefined;
   readonly clickProfilingAllowed?: boolean | null | undefined;
+  readonly emailFrequency?: EmailFrequency | undefined;
   readonly organizationName: string;
   readonly email: string;
   readonly openPixelAllowed?: boolean | null | undefined;
   readonly optedOut: boolean;
-  /** Only the Lists the Contact has a Subscription to, whatever its status, by name. */
+  /** Public Topics plus any non-public Lists the Contact already has a Subscription to, by name. */
   readonly lists: readonly PreferenceList[];
+  readonly preferenceCenterShowBrandLogo?: boolean | undefined;
+  readonly preferenceCenterShowFrequency?: boolean | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
   readonly grievanceOfficerContact?: string | null | undefined;
   readonly privacyNoticeUrl?: string | null | undefined;
+  readonly snoozePresetsDays?: readonly SnoozePresetDay[] | undefined;
+  readonly snoozedUntil?: DateTime.Utc | null | undefined;
   readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
 }
 
@@ -100,6 +115,38 @@ export class Preferences extends Context.Service<
       allowed: boolean,
       proof?: ConsentProof
     ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /** Pauses marketing emails for `days` days without mutating Subscriptions or Opt-out. */
+    readonly snooze?: (
+      contactId: ContactId,
+      days: SnoozePresetDay,
+      options?: {
+        readonly proof?: ConsentProof | undefined;
+        readonly source?: "preferences" | "unsubscribe-link" | undefined;
+      }
+    ) => Effect.Effect<
+      Option.Option<{ readonly snoozedUntil: DateTime.Utc }>,
+      never,
+      CurrentOrganizationTag
+    >;
+    /** Clears an active Contact snooze early so marketing emails resume immediately. */
+    readonly resumeSnooze?: (
+      contactId: ContactId,
+      proof?: ConsentProof
+    ) => Effect.Effect<
+      { readonly changed: boolean; readonly found: boolean },
+      never,
+      CurrentOrganizationTag
+    >;
+    /** Updates the Contact's preferred marketing email cadence (`all`, `weekly`, `monthly`). */
+    readonly updateEmailFrequency?: (
+      contactId: ContactId,
+      frequency: EmailFrequency,
+      proof?: ConsentProof
+    ) => Effect.Effect<
+      { readonly changed: boolean; readonly found: boolean },
+      never,
+      CurrentOrganizationTag
+    >;
   }
 >()("@repo/core/Preferences") {}
 
@@ -108,6 +155,10 @@ const Target = Schema.Tuple([OrganizationIdSchema, ContactIdSchema]);
 const decodeTarget = Schema.decodeUnknownEffect(Target);
 
 const decodeListId = Schema.decodeUnknownEffect(ListIdSchema);
+
+const decodeSnoozePresetDay = Schema.decodeUnknownEffect(SnoozePresetDaySchema);
+
+const decodeEmailFrequency = Schema.decodeUnknownEffect(EmailFrequencySchema);
 
 const targetOf = (token: string) =>
   Effect.gen(function* target() {
@@ -289,4 +340,155 @@ export const updateTrackingFromPreferences = (
     if (!found) {
       return yield* new InvalidToken();
     }
+  });
+
+/** Pauses marketing emails for the link's Contact from their preferences page. */
+export const snoozeFromPreferences = (
+  token: string,
+  days: number,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* snoozePreferences() {
+    const target = yield* targetOf(token);
+
+    const presetDays = yield* decodeSnoozePresetDay(days).pipe(
+      Effect.mapError(() => new InvalidToken())
+    );
+
+    const preferences = yield* Preferences;
+
+    if (preferences.snooze === undefined) {
+      return yield* Effect.die(
+        new Error("Preferences.snooze is not implemented")
+      );
+    }
+
+    const result = yield* preferences
+      .snooze(target.contactId, presetDays, { proof, source: "preferences" })
+      .pipe(inOrganizationOf(target));
+
+    if (Option.isNone(result)) {
+      return yield* new InvalidToken();
+    }
+
+    yield* enqueueOutboundWebhookEvent("contact.snoozed", {
+      contactId: target.contactId,
+      days: presetDays,
+      snoozedUntil: DateTime.formatIso(result.value.snoozedUntil),
+      source: "preferences",
+    }).pipe(inOrganizationOf(target));
+
+    return result.value;
+  });
+
+/** Clears an active Snooze early so marketing emails resume immediately. */
+export const resumeSnoozeFromPreferences = (
+  token: string,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* resumePreferencesSnooze() {
+    const target = yield* targetOf(token);
+
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new InvalidToken();
+    }
+
+    const preferences = yield* Preferences;
+
+    if (preferences.resumeSnooze === undefined) {
+      return yield* Effect.die(
+        new Error("Preferences.resumeSnooze is not implemented")
+      );
+    }
+
+    const result = yield* preferences
+      .resumeSnooze(target.contactId, proof)
+      .pipe(inOrganizationOf(target));
+
+    if (!result.found) {
+      return yield* new InvalidToken();
+    }
+  });
+
+/** Updates the Contact's preferred marketing email cadence from their preferences page. */
+export const updateFrequencyFromPreferences = (
+  token: string,
+  frequency: string,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* updatePreferencesFrequency() {
+    const target = yield* targetOf(token);
+
+    const parsedFrequency = yield* decodeEmailFrequency(frequency).pipe(
+      Effect.mapError(() => new InvalidToken())
+    );
+
+    const preferences = yield* Preferences;
+
+    if (preferences.updateEmailFrequency === undefined) {
+      return yield* Effect.die(
+        new Error("Preferences.updateEmailFrequency is not implemented")
+      );
+    }
+
+    const result = yield* preferences
+      .updateEmailFrequency(target.contactId, parsedFrequency, proof)
+      .pipe(inOrganizationOf(target));
+
+    if (!result.found) {
+      return yield* new InvalidToken();
+    }
+  });
+
+/**
+ * Pauses marketing emails for the link's Contact from the `/unsubscribe`
+ * confirmation page without mutating List Subscriptions or Opt-out.
+ */
+export const snoozeFromUnsubscribe = (
+  token: string,
+  days = 30,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* snoozeUnsubscribeContact() {
+    const presetDays = yield* decodeSnoozePresetDay(days).pipe(
+      Effect.mapError(() => new InvalidToken())
+    );
+
+    const target = yield* verifyUnsubscribeTarget(token);
+    const preferences = yield* Preferences;
+
+    if (preferences.snooze === undefined) {
+      return yield* Effect.die(
+        new Error("Preferences.snooze is not implemented")
+      );
+    }
+
+    const result = yield* preferences
+      .snooze(target.contactId, presetDays, {
+        proof,
+        source: "unsubscribe-link",
+      })
+      .pipe(
+        Effect.provideService(CurrentOrganization, {
+          id: target.organizationId,
+        })
+      );
+
+    if (Option.isNone(result)) {
+      return yield* new InvalidToken();
+    }
+
+    yield* enqueueOutboundWebhookEvent("contact.snoozed", {
+      contactId: target.contactId,
+      days: presetDays,
+      snoozedUntil: DateTime.formatIso(result.value.snoozedUntil),
+      source: "unsubscribe-link",
+      ...("campaignId" in target
+        ? { campaignId: target.campaignId }
+        : { automationRunId: target.automationRunId }),
+    }).pipe(
+      Effect.provideService(CurrentOrganization, { id: target.organizationId })
+    );
+
+    return result.value;
   });

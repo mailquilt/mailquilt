@@ -36,6 +36,8 @@ export interface NewList {
   readonly name: string;
   readonly doubleOptIn?: boolean | undefined;
   readonly confirmationEmail?: typeof ConfirmationEmailInput.Type | undefined;
+  readonly publicTopicDescription?: string | null | undefined;
+  readonly publicTopicEnabled?: boolean | undefined;
 }
 
 /** Settings changed on an existing List. */
@@ -43,6 +45,8 @@ export interface ListChanges {
   readonly name: string;
   readonly doubleOptIn: boolean;
   readonly confirmationEmail?: typeof ConfirmationEmailInput.Type | undefined;
+  readonly publicTopicDescription?: string | null | undefined;
+  readonly publicTopicEnabled?: boolean | undefined;
 }
 
 /** A List as persisted in Postgres before resolving its public signup URL. */
@@ -51,6 +55,8 @@ export interface SavedList {
   readonly name: string;
   readonly doubleOptIn: boolean;
   readonly confirmationEmail: ConfirmationEmail;
+  readonly publicTopicDescription?: string | null | undefined;
+  readonly publicTopicEnabled?: boolean | undefined;
   readonly signupFormEnabled: boolean;
   readonly signupFormSlug: string | null;
   readonly lastImportedAt: DateTime.Utc | null;
@@ -164,6 +170,8 @@ const toPublicList = (saved: SavedList, origin: string) =>
     lastImportedAt: saved.lastImportedAt,
     lastSentAt: saved.lastSentAt,
     name: saved.name,
+    publicTopicDescription: saved.publicTopicDescription ?? null,
+    publicTopicEnabled: saved.publicTopicEnabled ?? false,
     signupFormUrl:
       saved.signupFormEnabled && saved.signupFormSlug !== null
         ? `${origin}/subscribe/${encodeURIComponent(saved.signupFormSlug)}`

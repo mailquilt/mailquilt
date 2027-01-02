@@ -4,6 +4,7 @@ import type { ListId } from "../ids.ts";
 import type { SubscriptionStatus } from "../lists/subscription.ts";
 import type { SuppressionReason } from "../suppressions/suppression-reason.ts";
 import type { ContactFieldValue } from "./contact-field.ts";
+import type { EmailFrequency } from "./email-frequency.ts";
 
 const FORMULA_INJECTION_PREFIX = /^[=+\-@\t\r]/u;
 
@@ -29,6 +30,8 @@ export interface ContactCsvRow {
   readonly email: string;
   readonly createdAt: DateTime.Utc;
   readonly optedOutAt: DateTime.Utc | null;
+  readonly snoozedUntil?: DateTime.Utc | null | undefined;
+  readonly emailFrequency?: EmailFrequency | undefined;
   readonly fields: Readonly<Record<string, ContactFieldValue>>;
   readonly subscriptions: ReadonlyMap<ListId, SubscriptionStatus>;
 }
@@ -85,6 +88,8 @@ export const formatContactCsvHeader = (
     "email",
     "created_at",
     "opted_out_at",
+    "snoozed_until",
+    "email_frequency",
     ...fields.map((field) => field.key),
     ...lists.map((list) => `list:${list.name}`),
   ]);
@@ -99,6 +104,10 @@ export const formatContactCsvRow = (
     contact.email,
     DateTime.formatIso(contact.createdAt),
     contact.optedOutAt === null ? "" : DateTime.formatIso(contact.optedOutAt),
+    contact.snoozedUntil === null || contact.snoozedUntil === undefined
+      ? ""
+      : DateTime.formatIso(contact.snoozedUntil),
+    contact.emailFrequency ?? "all",
     ...fields.map((field) =>
       formatContactFieldCsvValue(
         Object.hasOwn(contact.fields, field.key)

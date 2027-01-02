@@ -2125,6 +2125,164 @@
         "description": "Sets the Organization's default Transactional Message body retention window (`0–365` days; `0` enables immediate redact-on-delivery for OTPs, password resets, and sensitive payloads while retaining delivery metadata). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/preference-center": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updatePreferenceCenterSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true,
+            "description": "Organization identifier (`org_…`).",
+            "example": "org_01h455vb4pex5vsknk084sn02q"
+          }
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationTwoFactorRequired | InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationTwoFactorRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Maximum number of requests permitted in the current rate-limit window.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Remaining requests available in the current rate-limit window (`0` when rate-limited).",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds remaining until the current rate-limit window resets.",
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the request.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preferenceCenterShowBrandLogo": {
+                    "type": "boolean"
+                  },
+                  "preferenceCenterShowFrequency": {
+                    "type": "boolean"
+                  },
+                  "snoozePresetsDays": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "enum": [7, 14, 30, 60, 90]
+                      }
+                    ],
+                    "minItems": 1,
+                    "items": {
+                      "type": "number",
+                      "enum": [7, 14, 30, 60, 90]
+                    },
+                    "maxItems": 5,
+                    "uniqueItems": true
+                  }
+                },
+                "required": [
+                  "preferenceCenterShowBrandLogo",
+                  "preferenceCenterShowFrequency",
+                  "snoozePresetsDays"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update Preference Center settings",
+        "description": "Configures the Organization's cookieless Preference Center settings: selectable Snooze duration presets (`7`, `14`, `30`, `60`, or `90` days), whether the email frequency selector is displayed, and whether the Brand Kit logo appears on recipient public pages. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/brand-kit": {
       "patch": {
         "tags": ["organizations"],
@@ -12104,6 +12262,10 @@
                   "email": {
                     "type": "string"
                   },
+                  "emailFrequency": {
+                    "type": "string",
+                    "enum": ["all", "weekly", "monthly"]
+                  },
                   "fields": {
                     "type": "object",
                     "additionalProperties": {
@@ -12190,6 +12352,16 @@
                     "anyOf": [
                       {
                         "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "snoozedUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string"
                       },
                       {
                         "type": "null"
@@ -15548,6 +15720,19 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "publicTopicDescription": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "publicTopicEnabled": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["name"],
@@ -15864,6 +16049,19 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "publicTopicDescription": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "publicTopicEnabled": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["doubleOptIn", "name"],
@@ -35580,6 +35778,17 @@
             "required": false,
             "description": "Up to 10 Segment IDs (`seg_…`) whose matching Contacts are included in the recipient count.",
             "example": ["seg_01h455vb4pex5vsknk084sn02q"]
+          },
+          {
+            "name": "emailFrequency",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["all", "weekly", "monthly"]
+            },
+            "required": false,
+            "description": "Optional recipient email frequency filter (`all`, `weekly`, or `monthly`) matching Contacts who selected that cadence.",
+            "example": "weekly"
           }
         ],
         "security": [
@@ -35596,6 +35805,11 @@
                   "type": "object",
                   "properties": {
                     "recipients": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "snoozedExcluded": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -59781,6 +59995,11 @@
             "minimum": 0,
             "maximum": 100
           },
+          "snoozedExcluded": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "size": {
             "type": "object",
             "properties": {
@@ -65554,6 +65773,12 @@
             "$ref": "#/components/schemas/OptedOutSegmentPredicate"
           },
           {
+            "$ref": "#/components/schemas/SnoozedSegmentPredicate"
+          },
+          {
+            "$ref": "#/components/schemas/EmailFrequencySegmentPredicate"
+          },
+          {
             "$ref": "#/components/schemas/OpenPixelAllowedSegmentPredicate"
           },
           {
@@ -65730,6 +65955,45 @@
         "required": ["kind", "operator", "value"],
         "additionalProperties": false,
         "description": "Matches Contacts by effective open-tracking pixel permission after applying the Organization's `trackingPrivacyProfile` default when the Contact's override is `null`."
+      },
+      "EmailFrequencySegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["email_frequency"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq", "neq"]
+          },
+          "value": {
+            "type": "string",
+            "enum": ["all", "weekly", "monthly"]
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Matches Contacts by their preferred marketing email frequency (`all`, `weekly`, or `monthly`)."
+      },
+      "SnoozedSegmentPredicate": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["snoozed"]
+          },
+          "operator": {
+            "type": "string",
+            "enum": ["eq"]
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": ["kind", "operator", "value"],
+        "additionalProperties": false,
+        "description": "Matches Contacts whose temporary marketing pause (`snoozed_until > now()`) is active (`true`) or inactive (`false`)."
       },
       "OptedOutSegmentPredicate": {
         "type": "object",
@@ -67932,6 +68196,19 @@
           "confirmationEmail": {
             "$ref": "#/components/schemas/ConfirmationEmailEncoded"
           },
+          "publicTopicEnabled": {
+            "type": "boolean"
+          },
+          "publicTopicDescription": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "signupFormUrl": {
             "anyOf": [
               {
@@ -68693,7 +68970,10 @@
               "tracking_consent_updated",
               "consent_manager_linked",
               "sunset_warned",
-              "sunset_tagged"
+              "sunset_tagged",
+              "snoozed",
+              "snooze_resumed",
+              "frequency_updated"
             ]
           },
           "consentArtifactId": {
@@ -68817,6 +69097,53 @@
                   "previousClickProfilingAllowed",
                   "previousOpenPixelAllowed"
                 ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "emailFrequency": {
+                    "type": "string",
+                    "enum": ["all", "weekly", "monthly"]
+                  },
+                  "previousEmailFrequency": {
+                    "type": "string",
+                    "enum": ["all", "weekly", "monthly"]
+                  }
+                },
+                "required": ["emailFrequency"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "previousSnoozedUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "snoozedUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["snoozedUntil"],
                 "additionalProperties": false
               },
               {
@@ -70125,7 +70452,10 @@
                         "tracking_consent_updated",
                         "consent_manager_linked",
                         "sunset_warned",
-                        "sunset_tagged"
+                        "sunset_tagged",
+                        "snoozed",
+                        "snooze_resumed",
+                        "frequency_updated"
                       ]
                     },
                     "consentArtifactId": {
@@ -71786,6 +72116,28 @@
           "trackingPrivacyProfile": {
             "type": "string",
             "enum": ["standard", "strict_default_off"]
+          },
+          "snoozePresetsDays": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "enum": [7, 14, 30, 60, 90]
+              }
+            ],
+            "minItems": 1,
+            "items": {
+              "type": "number",
+              "enum": [7, 14, 30, 60, 90]
+            },
+            "maxItems": 5,
+            "uniqueItems": true
+          },
+          "preferenceCenterShowFrequency": {
+            "type": "boolean"
+          },
+          "preferenceCenterShowBrandLogo": {
+            "type": "boolean"
           },
           "ownBillingAccount": {
             "type": "boolean"

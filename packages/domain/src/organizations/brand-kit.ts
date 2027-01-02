@@ -107,7 +107,8 @@ const isSafeHttpsUrl = (value: string) => {
   );
 };
 
-const isSafeBrandLogoUrl = (value: string) => {
+/** Returns `true` when `value` is a safe `https://` URL or uploaded `/images/...` path for a Brand Kit logo. */
+export const isSafeBrandLogoUrl = (value: string) => {
   if (value.startsWith("/images/")) {
     return (
       value.length <= MAX_BRAND_KIT_URL_LENGTH &&

@@ -2,14 +2,19 @@ import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import type { ContactPreferences, PreferenceList } from "@repo/core";
 import {
   DEFAULT_RECIPIENT_LOCALE,
+  DEFAULT_SNOOZE_PRESETS_DAYS,
+  isContactSnoozed,
   resolveEffectiveTrackingConsent,
 } from "@repo/domain";
-import type { RecipientLocale } from "@repo/domain";
+import type { EmailFrequency, RecipientLocale } from "@repo/domain";
+import { DateTime } from "effect";
 import { createElement as h, Fragment } from "react";
 
 import {
+  emailFrequencyLabelFor,
   interpolateNodes,
   interpolateText,
+  preferenceRetentionCopy,
   publicPagesCopy,
   trackingPrivacyCopy,
 } from "../public-pages/i18n.ts";
@@ -19,6 +24,9 @@ import type { PublicPageFooter } from "../public-pages/shell.ts";
 
 /** Where each form on the page posts, all carrying the link's token. */
 export interface PreferencesActions {
+  readonly frequency?: string | undefined;
+  readonly resumeSnooze?: string | undefined;
+  readonly snooze?: string | undefined;
   readonly subscribe: string;
   readonly unsubscribe: string;
   readonly stopAll: string;
@@ -29,8 +37,30 @@ export interface PreferencesActions {
 export type PreferencesNotice =
   | { readonly change: "subscribed" | "unsubscribed"; readonly listId: string }
   | { readonly change: "stopped" }
+  | { readonly change: "snoozed" }
+  | { readonly change: "snooze_resumed" }
+  | { readonly change: "frequency"; readonly frequency: EmailFrequency }
   | { readonly change: "tracking_on" }
   | { readonly change: "tracking_off" };
+
+const formatSnoozeDate = (
+  snoozedUntil: DateTime.Utc,
+  locale: RecipientLocale
+) => {
+  const date = DateTime.toDateUtc(snoozedUntil);
+
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en", {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }).format(date);
+  }
+};
 
 const Check = () =>
   h(
@@ -78,9 +108,87 @@ const isTrackingEnabled = (preferences: ContactPreferences) => {
   return effective.openAllowed || effective.clickAllowed;
 };
 
+const resolveRetentionNotice = (
+  preferences: ContactPreferences,
+  notice: Extract<
+    PreferencesNotice,
+    { readonly change: "frequency" | "snooze_resumed" | "snoozed" }
+  >,
+  locale: RecipientLocale
+) => {
+  const retentionCopy = preferenceRetentionCopy(locale);
+
+  const fallbackMeta = retentionCopy.isFallback
+    ? { dir: retentionCopy.dir, lang: retentionCopy.resolvedLocale }
+    : {};
+
+  if (notice.change === "snoozed") {
+    const until = preferences.snoozedUntil ?? null;
+
+    if (until === null || !isContactSnoozed({ snoozedUntil: until })) {
+      return;
+    }
+
+    return {
+      ...fallbackMeta,
+      text: interpolateText(retentionCopy.noticeSnoozed, {
+        date: formatSnoozeDate(until, locale),
+      }),
+    } satisfies ResolvedNotice;
+  }
+
+  if (notice.change === "snooze_resumed") {
+    const until = preferences.snoozedUntil ?? null;
+
+    if (until !== null && isContactSnoozed({ snoozedUntil: until })) {
+      return;
+    }
+
+    return {
+      ...fallbackMeta,
+      text: retentionCopy.noticeSnoozeResumed,
+    } satisfies ResolvedNotice;
+  }
+
+  if ((preferences.emailFrequency ?? "all") !== notice.frequency) {
+    return;
+  }
+
+  return {
+    ...fallbackMeta,
+    text: interpolateText(retentionCopy.noticeFrequencyUpdated, {
+      frequency: emailFrequencyLabelFor(notice.frequency, retentionCopy),
+    }),
+  } satisfies ResolvedNotice;
+};
+
+const resolveTrackingNotice = (
+  trackingEnabled: boolean,
+  change: "tracking_off" | "tracking_on",
+  locale: RecipientLocale
+) => {
+  if (
+    (change === "tracking_on" && !trackingEnabled) ||
+    (change === "tracking_off" && trackingEnabled)
+  ) {
+    return;
+  }
+
+  const privacyCopy = trackingPrivacyCopy(locale);
+
+  return {
+    dir: privacyCopy.isFallback ? privacyCopy.dir : undefined,
+    lang: privacyCopy.isFallback ? privacyCopy.resolvedLocale : undefined,
+    text:
+      change === "tracking_on"
+        ? privacyCopy.noticeAllowed
+        : privacyCopy.noticeTurnedOff,
+  } satisfies ResolvedNotice;
+};
+
 const resolveNotice = (
+  preferences: ContactPreferences,
   lists: readonly PreferenceList[],
-  optedOut: boolean,
   trackingEnabled: boolean,
   notice: PreferencesNotice | undefined,
   copy: PublicPagesCopy,
@@ -90,42 +198,25 @@ const resolveNotice = (
     return;
   }
 
-  if (notice.change === "tracking_on") {
-    if (!trackingEnabled) {
-      return;
-    }
-
-    const privacyCopy = trackingPrivacyCopy(locale);
-
-    return {
-      dir: privacyCopy.isFallback ? privacyCopy.dir : undefined,
-      lang: privacyCopy.isFallback ? privacyCopy.resolvedLocale : undefined,
-      text: privacyCopy.noticeAllowed,
-    } satisfies ResolvedNotice;
+  if (notice.change === "tracking_on" || notice.change === "tracking_off") {
+    return resolveTrackingNotice(trackingEnabled, notice.change, locale);
   }
 
-  if (notice.change === "tracking_off") {
-    if (trackingEnabled) {
-      return;
-    }
-
-    const privacyCopy = trackingPrivacyCopy(locale);
-
-    return {
-      dir: privacyCopy.isFallback ? privacyCopy.dir : undefined,
-      lang: privacyCopy.isFallback ? privacyCopy.resolvedLocale : undefined,
-      text: privacyCopy.noticeTurnedOff,
-    } satisfies ResolvedNotice;
+  if (
+    notice.change === "snoozed" ||
+    notice.change === "snooze_resumed" ||
+    notice.change === "frequency"
+  ) {
+    return resolveRetentionNotice(preferences, notice, locale);
   }
 
   if (notice.change === "stopped") {
-    return optedOut
+    return preferences.optedOut
       ? ({ text: copy.preferences.noticeStopped } satisfies ResolvedNotice)
       : undefined;
   }
 
-  const targetListId = notice.listId;
-  const list = lists.find((candidate) => candidate.id === targetListId);
+  const list = lists.find((candidate) => candidate.id === notice.listId);
 
   if (list === undefined) {
     return;
@@ -151,7 +242,8 @@ const resolveNotice = (
 const statusOf = (
   list: PreferenceList,
   justChanged: boolean,
-  copy: PublicPagesCopy
+  copy: PublicPagesCopy,
+  locale: RecipientLocale
 ) => {
   if (justChanged) {
     return list.status === "subscribed"
@@ -167,6 +259,10 @@ const statusOf = (
     return copy.preferences.statusPending;
   }
 
+  if (list.status === "not_subscribed") {
+    return preferenceRetentionCopy(locale).statusNotSubscribed;
+  }
+
   return copy.preferences.statusUnsubscribed;
 };
 
@@ -175,31 +271,47 @@ const ListRow = ({
   copy,
   justChanged,
   list,
+  locale,
 }: {
   readonly actions: PreferencesActions;
   readonly copy: PublicPagesCopy;
   readonly justChanged: boolean;
   readonly list: PreferenceList;
+  readonly locale: RecipientLocale;
 }) => {
   const isSubscribed = list.status === "subscribed";
+
+  const description =
+    list.description !== undefined &&
+    list.description !== null &&
+    list.description.trim() !== ""
+      ? list.description
+      : null;
 
   return h(
     "li",
     null,
-    h(Block, {
-      className: "mq-list-block",
-      kind: isSubscribed ? "full" : "empty",
-    }),
     h(
-      "span",
-      { className: "mq-list-text" },
-      h("span", { className: "mq-list-name" }, list.name),
+      "div",
+      { className: "mq-list-head" },
+      h(
+        "span",
+        { className: "mq-list-title" },
+        h(Block, {
+          className: "mq-list-block",
+          kind: isSubscribed ? "full" : "empty",
+        }),
+        h("span", { className: "mq-list-name" }, list.name)
+      ),
       h(
         "span",
         { className: "mq-list-status" },
-        statusOf(list, justChanged, copy)
+        statusOf(list, justChanged, copy, locale)
       )
     ),
+    description === null
+      ? null
+      : h("p", { className: "mq-list-desc" }, description),
     h(
       "form",
       {
@@ -222,6 +334,215 @@ const ListRow = ({
         isSubscribed
           ? copy.preferences.unsubscribeButton
           : copy.preferences.subscribeButton
+      )
+    )
+  );
+};
+
+const SnoozeSection = ({
+  actions,
+  locale,
+  preferences,
+}: {
+  readonly actions: PreferencesActions;
+  readonly locale: RecipientLocale;
+  readonly preferences: ContactPreferences;
+}) => {
+  if (preferences.optedOut || actions.snooze === undefined) {
+    return null;
+  }
+
+  const copy = preferenceRetentionCopy(locale);
+  const presets = preferences.snoozePresetsDays ?? DEFAULT_SNOOZE_PRESETS_DAYS;
+  const until = preferences.snoozedUntil ?? null;
+  const snoozed = until !== null && isContactSnoozed({ snoozedUntil: until });
+
+  const langAttrs = copy.isFallback
+    ? { dir: copy.dir, lang: copy.resolvedLocale }
+    : {};
+
+  if (snoozed) {
+    const formattedDate = formatSnoozeDate(until, locale);
+
+    return h(
+      "section",
+      {
+        "aria-labelledby": "mq-snooze-heading",
+        className: "mq-snooze-banner",
+        ...langAttrs,
+      },
+      h("h2", { id: "mq-snooze-heading" }, copy.snoozeActiveHeading),
+      h(
+        "p",
+        null,
+        interpolateText(copy.snoozeActiveBody, {
+          date: formattedDate,
+          organization: preferences.organizationName,
+        })
+      ),
+      actions.resumeSnooze === undefined
+        ? null
+        : h(
+            "form",
+            { action: actions.resumeSnooze, method: "post" },
+            h(
+              Button,
+              { type: "submit", variant: "primary" },
+              copy.snoozeResumeButton
+            )
+          ),
+      h(
+        "div",
+        { className: "mq-snooze-extend" },
+        h(
+          "span",
+          { className: "mq-snooze-extend-label" },
+          copy.snoozeExtendLabel
+        ),
+        h(
+          "div",
+          { className: "mq-snooze-presets" },
+          ...presets.map((days) =>
+            h(
+              "form",
+              { action: actions.snooze, key: days, method: "post" },
+              h("input", { name: "days", type: "hidden", value: String(days) }),
+              h(
+                Button,
+                { type: "submit", variant: "secondary" },
+                interpolateText(copy.snoozeDaysButton, { days })
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+
+  return h(
+    "section",
+    {
+      "aria-labelledby": "mq-snooze-heading",
+      className: "mq-pref-card mq-pref-card-tinted",
+      ...langAttrs,
+    },
+    h("h2", { id: "mq-snooze-heading" }, copy.snoozeHeading),
+    h(
+      "p",
+      null,
+      interpolateText(copy.snoozeBody, {
+        organization: preferences.organizationName,
+      })
+    ),
+    h(
+      "div",
+      { className: "mq-snooze-presets" },
+      ...presets.map((days) =>
+        h(
+          "form",
+          { action: actions.snooze, key: days, method: "post" },
+          h("input", { name: "days", type: "hidden", value: String(days) }),
+          h(
+            Button,
+            { type: "submit", variant: "secondary" },
+            interpolateText(copy.snoozeDaysButton, { days })
+          )
+        )
+      )
+    )
+  );
+};
+
+const FrequencySection = ({
+  actions,
+  locale,
+  preferences,
+}: {
+  readonly actions: PreferencesActions;
+  readonly locale: RecipientLocale;
+  readonly preferences: ContactPreferences;
+}) => {
+  if (
+    preferences.optedOut ||
+    preferences.preferenceCenterShowFrequency === false ||
+    actions.frequency === undefined
+  ) {
+    return null;
+  }
+
+  const copy = preferenceRetentionCopy(locale);
+  const current = preferences.emailFrequency ?? "all";
+
+  const langAttrs = copy.isFallback
+    ? { dir: copy.dir, lang: copy.resolvedLocale }
+    : {};
+
+  const options: readonly {
+    readonly desc: string;
+    readonly label: string;
+    readonly value: EmailFrequency;
+  }[] = [
+    {
+      desc: copy.frequencyAllDesc,
+      label: copy.frequencyAllLabel,
+      value: "all",
+    },
+    {
+      desc: copy.frequencyWeeklyDesc,
+      label: copy.frequencyWeeklyLabel,
+      value: "weekly",
+    },
+    {
+      desc: copy.frequencyMonthlyDesc,
+      label: copy.frequencyMonthlyLabel,
+      value: "monthly",
+    },
+  ];
+
+  return h(
+    "section",
+    {
+      "aria-labelledby": "mq-frequency-heading",
+      className: "mq-pref-card",
+      ...langAttrs,
+    },
+    h("h2", { id: "mq-frequency-heading" }, copy.frequencyHeading),
+    h(
+      "p",
+      null,
+      interpolateText(copy.frequencyBody, {
+        organization: preferences.organizationName,
+      })
+    ),
+    h(
+      "form",
+      { action: actions.frequency, method: "post" },
+      h(
+        "fieldset",
+        { className: "mq-freq-fieldset" },
+        ...options.map((option) =>
+          h(
+            "label",
+            { className: "mq-freq-option", key: option.value },
+            h("input", {
+              defaultChecked: current === option.value,
+              name: "frequency",
+              type: "radio",
+              value: option.value,
+            }),
+            h(
+              "span",
+              { className: "mq-freq-text" },
+              h("span", { className: "mq-freq-label" }, option.label),
+              h("span", { className: "mq-freq-desc" }, option.desc)
+            )
+          )
+        )
+      ),
+      h(
+        Button,
+        { type: "submit", variant: "secondary" },
+        copy.frequencySaveButton
       )
     )
   );
@@ -251,37 +572,54 @@ const TrackingPrivacySection = ({
       dir: copy.isFallback ? copy.dir : undefined,
       lang: copy.isFallback ? copy.resolvedLocale : undefined,
     },
+    h("h2", { id: "mq-tracking-privacy-heading" }, copy.heading),
     h(
-      "div",
-      { className: "mq-tracking-privacy-head" },
-      h("h2", { id: "mq-tracking-privacy-heading" }, copy.heading),
+      "ul",
+      { className: "mq-lists" },
       h(
-        "div",
-        { className: "mq-tracking-privacy-status" },
-        h(Block, {
-          className: "mq-list-block",
-          kind: trackingEnabled ? "full" : "empty",
-        }),
-        h("span", null, trackingEnabled ? copy.onStatus : copy.offStatus)
-      ),
-      h(
-        "p",
-        { className: "mq-tracking-privacy-desc" },
-        trackingEnabled ? copy.onDescription : copy.offDescription
-      )
-    ),
-    h(
-      "form",
-      { action, method: "post" },
-      h("input", {
-        name: "allow",
-        type: "hidden",
-        value: trackingEnabled ? "0" : "1",
-      }),
-      h(
-        Button,
-        { type: "submit", variant: "secondary" },
-        trackingEnabled ? copy.turnOffButton : copy.allowButton
+        "li",
+        null,
+        h(
+          "div",
+          { className: "mq-list-head" },
+          h(
+            "span",
+            { className: "mq-list-title" },
+            h(Block, {
+              className: "mq-list-block",
+              kind: trackingEnabled ? "full" : "empty",
+            }),
+            h(
+              "span",
+              { className: "mq-list-name" },
+              preferenceRetentionCopy(locale).privacyItemTitle
+            )
+          ),
+          h(
+            "span",
+            { className: "mq-list-status" },
+            trackingEnabled ? copy.onStatus : copy.offStatus
+          )
+        ),
+        h(
+          "p",
+          { className: "mq-list-desc" },
+          trackingEnabled ? copy.onDescription : copy.offDescription
+        ),
+        h(
+          "form",
+          { action, method: "post" },
+          h("input", {
+            name: "allow",
+            type: "hidden",
+            value: trackingEnabled ? "0" : "1",
+          }),
+          h(
+            Button,
+            { type: "submit", variant: "secondary" },
+            trackingEnabled ? copy.turnOffButton : copy.allowButton
+          )
+        )
       )
     )
   );
@@ -311,11 +649,23 @@ const withOrgNotices = (
   };
 };
 
+const effectiveListStatus = (
+  optedOut: boolean,
+  status: PreferenceList["status"]
+) => {
+  if (!optedOut) {
+    return status;
+  }
+
+  return status === "not_subscribed"
+    ? ("not_subscribed" as const)
+    : ("unsubscribed" as const);
+};
+
 /**
- * The Lists the Contact has a Subscription to, each with its own button,
- * which posts at once and comes back here, so it works without JavaScript.
- * With an Opt-out, every List shows as off, because none is sent until they
- * choose one again; subscribing to one lifts the Opt-out for that List alone.
+ * The Preference Center showing Snooze controls, public Topics and existing
+ * Subscriptions, optional email frequency cadence, tracking privacy, and
+ * Stop all marketing email — 100% functional without JavaScript.
  */
 export const preferencesPage = (
   preferences: ContactPreferences,
@@ -328,12 +678,12 @@ export const preferencesPage = (
 
   const lists = preferences.lists.map((list) => ({
     ...list,
-    status: preferences.optedOut ? ("unsubscribed" as const) : list.status,
+    status: effectiveListStatus(preferences.optedOut, list.status),
   }));
 
   const said = resolveNotice(
+    preferences,
     lists,
-    preferences.optedOut,
     isTrackingEnabled(preferences),
     notice,
     copy,
@@ -361,6 +711,7 @@ export const preferencesPage = (
       null,
       intro,
       said === undefined ? null : h(Notice, said),
+      h(SnoozeSection, { actions, locale, preferences }),
       h(
         "ul",
         { className: "mq-lists" },
@@ -376,22 +727,25 @@ export const preferencesPage = (
               list.id === notice.listId,
             key: list.id,
             list,
+            locale,
           })
         )
       ),
+      h(FrequencySection, { actions, locale, preferences }),
+      h(TrackingPrivacySection, {
+        action: actions.tracking,
+        locale,
+        preferences,
+      }),
       preferences.optedOut
         ? null
         : h(StopAllForm, {
             action: actions.stopAll,
             locale,
             organizationName,
-          }),
-      h(TrackingPrivacySection, {
-        action: actions.tracking,
-        locale,
-        preferences,
-      })
+          })
     ),
+    brandLogoUrl: preferences.brandLogoUrl,
     footer: withOrgNotices(footer, preferences),
     lead: h(
       "div",
@@ -414,9 +768,9 @@ export const preferencesPage = (
 };
 
 /**
- * For a Contact with no Subscription to any List (for example, an
- * event-triggered Automation recipient). Still offers the Organization-wide
- * Opt-out until they stop all marketing email.
+ * For a Contact with no Subscription to any List and no public Topics (for
+ * example, an event-triggered Automation recipient). Still offers Snooze,
+ * Frequency, Privacy, and Stop all marketing email.
  */
 export const noListsPage = (
   preferences: ContactPreferences,
@@ -429,8 +783,8 @@ export const noListsPage = (
   const { organizationName } = preferences;
 
   const said = resolveNotice(
+    preferences,
     [],
-    preferences.optedOut,
     isTrackingEnabled(preferences),
     notice,
     copy,
@@ -455,19 +809,22 @@ export const noListsPage = (
         })
       ),
       said === undefined ? null : h(Notice, said),
+      h(SnoozeSection, { actions, locale, preferences }),
+      h(FrequencySection, { actions, locale, preferences }),
+      h(TrackingPrivacySection, {
+        action: actions.tracking,
+        locale,
+        preferences,
+      }),
       preferences.optedOut
         ? null
         : h(StopAllForm, {
             action: actions.stopAll,
             locale,
             organizationName,
-          }),
-      h(TrackingPrivacySection, {
-        action: actions.tracking,
-        locale,
-        preferences,
-      })
+          })
     ),
+    brandLogoUrl: preferences.brandLogoUrl,
     footer: withOrgNotices(footer, preferences),
     locale,
     sender: organizationName,

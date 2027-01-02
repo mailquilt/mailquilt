@@ -13,6 +13,7 @@ import type {
   ContactImportSourcePlatform,
   ContactPage,
   ContactTimelineCategory,
+  EmailFrequency,
   EventId,
   List,
   ListId,
@@ -407,6 +408,8 @@ export const useUpdateList = (
       readonly name: string;
       readonly doubleOptIn: boolean;
       readonly confirmationEmail?: typeof ConfirmationEmailInput.Type;
+      readonly publicTopicDescription?: string | null;
+      readonly publicTopicEnabled?: boolean;
     }) =>
       callApi((client) =>
         client.lists.update({
@@ -706,12 +709,14 @@ export const useCreateContact = (organizationId: OrganizationId) => {
 interface ContactUpdatePayload {
   clickProfilingAllowed?: boolean | null;
   email?: string;
+  emailFrequency?: EmailFrequency;
   fields?: ContactFieldsPatch;
   locale?: RecipientLocale | null;
   openPixelAllowed?: boolean | null;
+  snoozedUntil?: DateTime.Utc | null;
 }
 
-/** Updates a Contact's email address, preferred language, tracking consent, and/or custom field values. */
+/** Updates a Contact's email address, preferred language, frequency, snooze, tracking consent, and/or custom field values. */
 export const useUpdateContact = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
 
@@ -720,22 +725,30 @@ export const useUpdateContact = (organizationId: OrganizationId) => {
       clickProfilingAllowed,
       contactId,
       email,
+      emailFrequency,
       fields,
       locale,
       openPixelAllowed,
+      snoozedUntil,
     }: {
       readonly clickProfilingAllowed?: boolean | null;
       readonly contactId: ContactId;
       readonly email?: string;
+      readonly emailFrequency?: EmailFrequency;
       readonly fields?: ContactFieldsPatch;
       readonly locale?: RecipientLocale | null;
       readonly openPixelAllowed?: boolean | null;
+      readonly snoozedUntil?: DateTime.Utc | null;
     }) =>
       callApi((client) => {
         const payload: ContactUpdatePayload = {};
 
         if (email !== undefined) {
           payload.email = email;
+        }
+
+        if (emailFrequency !== undefined) {
+          payload.emailFrequency = emailFrequency;
         }
 
         if (fields !== undefined) {
@@ -752,6 +765,10 @@ export const useUpdateContact = (organizationId: OrganizationId) => {
 
         if (clickProfilingAllowed !== undefined) {
           payload.clickProfilingAllowed = clickProfilingAllowed;
+        }
+
+        if (snoozedUntil !== undefined) {
+          payload.snoozedUntil = snoozedUntil;
         }
 
         return client.contacts.update({

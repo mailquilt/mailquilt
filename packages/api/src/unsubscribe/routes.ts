@@ -3,13 +3,15 @@ import { createHash } from "node:crypto";
 import {
   consumeRateLimit,
   scrubLogText,
+  snoozeFromUnsubscribe,
   stopAllEmail,
   unsubscribe,
   unsubscribePage,
 } from "@repo/core";
 import type { InvalidToken, SignedTokens, Unsubscribes } from "@repo/core";
+import { isContactSnoozed } from "@repo/domain";
 import type { ConsentProof } from "@repo/domain";
-import { Cause, Duration, Effect, Layer, Option } from "effect";
+import { Cause, Duration, Effect, Layer, Option, Schema } from "effect";
 import {
   HttpRouter,
   HttpServerRequest,
@@ -39,6 +41,7 @@ import {
   failedPage,
   noActiveListsPage,
   rateLimitedPage,
+  snoozedPage,
   stoppedAllPage,
   unsubscribedPage,
 } from "./pages.ts";
@@ -63,6 +66,26 @@ const pathOf = (token: string) =>
 const stopAllPathOf = (token: string) =>
   `/unsubscribe/all?token=${encodeURIComponent(token)}`;
 
+const snoozePathOf = (token: string) =>
+  `/unsubscribe/snooze?token=${encodeURIComponent(token)}`;
+
+const snoozedQueryParam = HttpServerRequest.schemaSearchParams(
+  Schema.Struct({ snoozed: Schema.optionalKey(Schema.String) })
+).pipe(
+  Effect.map(({ snoozed }) => snoozed === "1"),
+  Effect.orElseSucceed(() => false)
+);
+
+const snoozeDaysField = formFields.pipe(
+  Effect.map((fields) => {
+    const raw = UrlParams.getFirst(fields, "days").pipe(
+      Option.getOrElse(() => "30")
+    );
+
+    return Math.trunc(Number(raw));
+  })
+);
+
 const logFailure = (cause: Cause.Cause<unknown>) =>
   Effect.logError(
     "An unsubscribe link failed",
@@ -82,16 +105,41 @@ const isOneClick = formFields.pipe(
 const showPage = Effect.gen(function* showUnsubscribePage() {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
+  const justSnoozed = yield* snoozedQueryParam;
   const footer = yield* publicPageFooter;
 
   return yield* unsubscribePage(token).pipe(
     Effect.map((unsubscription) => {
+      const pageOpts = { brandLogoUrl: unsubscription.brandLogoUrl };
+
       if (unsubscription.optedOut) {
-        return page(stoppedAllPage(unsubscription, footer));
+        return page(stoppedAllPage(unsubscription, footer), 200, pageOpts);
+      }
+
+      if (
+        justSnoozed &&
+        unsubscription.snoozedUntil !== undefined &&
+        unsubscription.snoozedUntil !== null &&
+        isContactSnoozed({ snoozedUntil: unsubscription.snoozedUntil })
+      ) {
+        return page(
+          snoozedPage(unsubscription, unsubscription.snoozedUntil, footer),
+          200,
+          pageOpts
+        );
       }
 
       if (unsubscription.optOutOnUnsubscribe) {
-        return page(confirmOptOutPage(unsubscription, pathOf(token), footer));
+        return page(
+          confirmOptOutPage(
+            unsubscription,
+            pathOf(token),
+            footer,
+            snoozePathOf(token)
+          ),
+          200,
+          pageOpts
+        );
       }
 
       if (unsubscription.subscribed) {
@@ -100,14 +148,25 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
             unsubscription,
             pathOf(token),
             stopAllPathOf(token),
-            footer
-          )
+            footer,
+            snoozePathOf(token)
+          ),
+          200,
+          pageOpts
         );
       }
 
       return unsubscription.listNames.length === 0
-        ? page(noActiveListsPage(unsubscription, stopAllPathOf(token), footer))
-        : page(unsubscribedPage(unsubscription, stopAllPathOf(token), footer));
+        ? page(
+            noActiveListsPage(unsubscription, stopAllPathOf(token), footer),
+            200,
+            pageOpts
+          )
+        : page(
+            unsubscribedPage(unsubscription, stopAllPathOf(token), footer),
+            200,
+            pageOpts
+          );
     }),
     Effect.catchTag("InvalidToken", () =>
       Effect.succeed(
@@ -238,5 +297,66 @@ export const UnsubscribeRoutes = Layer.mergeAll(
     "POST",
     "/unsubscribe/all",
     act({ failed: "stop marketing", path: stopAllPathOf, run: stopAllEmail })
+  ),
+  HttpRouter.add(
+    "POST",
+    "/unsubscribe/snooze",
+    Effect.gen(function* submitUnsubscribeSnooze() {
+      const token = yield* tokenParam;
+      const days = yield* snoozeDaysField;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const authConfig = yield* AuthConfig;
+      const footer = yield* publicPageFooter;
+      const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      const ip = Option.getOrNull(
+        clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
+      );
+
+      const limitCheck = Effect.gen(function* checkSnoozeRateLimits() {
+        if (ip !== null) {
+          yield* consumeRateLimit(`unsubscribe:ip:${ip}`, UNSUBSCRIBE_IP_LIMIT);
+        }
+
+        if (token !== "") {
+          yield* consumeRateLimit(
+            `unsubscribe:token:${hashTokenKey(token)}`,
+            UNSUBSCRIBE_TOKEN_LIMIT
+          );
+        }
+      });
+
+      return yield* limitCheck.pipe(
+        Effect.andThen(snoozeFromUnsubscribe(token, days, proof)),
+        Effect.as(seeOther(`${pathOf(token)}&snoozed=1`)),
+        Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "unsubscribe-rate-limited",
+              footer,
+              () => rateLimitedPage(footer),
+              { retryAfterSeconds, status: 429 }
+            )
+          )
+        ),
+        Effect.catchTag("InvalidToken", () =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "unsubscribe-broken-link",
+              footer,
+              () => brokenLinkPage(footer),
+              { status: 404 }
+            )
+          )
+        ),
+        Effect.catchDefect((defect) =>
+          logFailure(Cause.die(defect)).pipe(
+            Effect.as(page(failedPage("load", pathOf(token), footer), 500))
+          )
+        )
+      );
+    })
   )
 );

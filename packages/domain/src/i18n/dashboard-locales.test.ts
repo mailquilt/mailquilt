@@ -1,12 +1,11 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { Contact, ContactEngagement } from "../contacts/contact.ts";
 import {
-  Contact,
-  ContactEngagement,
   EMAIL_FREQUENCIES,
   EmailFrequencySchema,
-} from "../contacts/contact.ts";
+} from "../contacts/email-frequency.ts";
 import {
   DASHBOARD_UI_LOCALES,
   DashboardUiLocaleSchema,

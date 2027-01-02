@@ -89,7 +89,10 @@ const buildReposForUrl = (url: string) => {
       Layer.provide(shared),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
-    PreferencesLive.pipe(Layer.provide(database)),
+    PreferencesLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
     UnsubscribesLive.pipe(Layer.provide(database))
   );
 };

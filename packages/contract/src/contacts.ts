@@ -19,6 +19,7 @@ import {
   ContactTimelineCursor,
   ContactTimelineLimit,
   ContactTimelinePage,
+  EmailFrequencySchema,
   ListIdSchema,
   MAX_CONTACTS_TAGGED_AT_ONCE,
   MAX_TAGS_PER_CONTACT,
@@ -383,9 +384,11 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
             Schema.NullOr(Schema.Boolean)
           ),
           email: Schema.optionalKey(ContactEmail),
+          emailFrequency: Schema.optionalKey(EmailFrequencySchema),
           fields: Schema.optionalKey(ContactFieldsInput),
           locale: Schema.optionalKey(Schema.NullOr(RecipientLocaleSchema)),
           openPixelAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+          snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
         }),
         success: Contact,
       }

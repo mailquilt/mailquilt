@@ -54,7 +54,11 @@ import type { Problem } from "./campaign-preflight.tsx";
 import { shouldBlockDrawerDismiss } from "./campaign-studio-settings-drawer.tsx";
 import { formatAbHoldoutSummary } from "./campaign-studio-state.ts";
 import type { useRecipientCount } from "./campaigns-api.ts";
-import { useCampaignPreflight, useSendCampaignTest } from "./campaigns-api.ts";
+import {
+  useCampaignPreflight,
+  useRecipientSnoozedExcluded,
+  useSendCampaignTest,
+} from "./campaigns-api.ts";
 import {
   EmailClipMeter,
   estimateForOrganization,
@@ -1163,6 +1167,26 @@ const shouldFetchMultilingualPreflight = (
   refusal !== "gone" &&
   !savingBeforeReview;
 
+const reviewDrawerAudienceOf = (campaign: Campaign | null) => ({
+  excludedListIds: campaign?.excludedListIds ?? [],
+  excludedSegmentIds: campaign?.excludedSegmentIds ?? [],
+  listIds: campaign?.listIds ?? [],
+  segmentIds: campaign?.segmentIds ?? [],
+});
+
+const useReviewDrawerSnoozedExcluded = (
+  organizationId: Organization["id"],
+  campaign: Campaign | null,
+  serverSnoozedExcluded: number | undefined
+) => {
+  const cached = useRecipientSnoozedExcluded(
+    organizationId,
+    reviewDrawerAudienceOf(campaign)
+  );
+
+  return serverSnoozedExcluded ?? cached.data;
+};
+
 export const CampaignReviewDrawer = ({
   billing,
   blockedByDialog = false,
@@ -1235,6 +1259,12 @@ export const CampaignReviewDrawer = ({
     campaign?.id,
     {},
     preflightEnabled
+  );
+
+  const snoozedExcluded = useReviewDrawerSnoozedExcluded(
+    organization.id,
+    campaign,
+    serverPreflight.data?.snoozedExcluded
   );
 
   const {
@@ -1381,6 +1411,7 @@ export const CampaignReviewDrawer = ({
                       publicPagesOrigin={publicPagesOrigin}
                       refusal={refusal}
                       segments={segments}
+                      snoozedExcluded={snoozedExcluded}
                       trackingDomainRequired={trackingDomainRequired}
                       transactionalDefault={transactionalDefault}
                       trialCap={trialCap}

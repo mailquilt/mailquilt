@@ -47,6 +47,7 @@ interface ClaimSendSnapshot {
   readonly contact_email: string | null;
   readonly contact_email_hash: string | null;
   readonly contact_id: string | null;
+  readonly contact_is_snoozed: boolean;
   readonly contact_open_pixel_allowed: boolean | null;
   readonly contact_opted_out_at: Date | null;
   readonly existing_step_executed_at: Date | null;
@@ -72,7 +73,11 @@ const isSendStepConsented = (
   snapshot: ClaimSendSnapshot,
   trigger: AutomationTrigger
 ) => {
-  if (snapshot.contact_opted_out_at !== null || snapshot.is_suppressed) {
+  if (
+    snapshot.contact_opted_out_at !== null ||
+    snapshot.contact_is_snoozed ||
+    snapshot.is_suppressed
+  ) {
     return false;
   }
 
@@ -267,6 +272,7 @@ export const makeSendMethods = (deps: {
             rs.status as existing_step_status,
             rs.executed_at as existing_step_executed_at,
             c.id as contact_id,
+            coalesce(c.snoozed_until > now(), false) as contact_is_snoozed,
             c.email as contact_email,
             c.email_hash as contact_email_hash,
             c.open_pixel_allowed as contact_open_pixel_allowed,

@@ -3,10 +3,13 @@ import { createHash } from "node:crypto";
 import {
   consumeRateLimit,
   preferencesPage,
+  resumeSnoozeFromPreferences,
   scrubLogText,
+  snoozeFromPreferences,
   stopAllFromPreferences,
   subscribeToList,
   unsubscribeFromList,
+  updateFrequencyFromPreferences,
   updateTrackingFromPreferences,
 } from "@repo/core";
 import type {
@@ -15,6 +18,7 @@ import type {
   SignedTokens,
   Unsubscribes,
 } from "@repo/core";
+import { EmailFrequencySchema } from "@repo/domain";
 import type { ConsentProof } from "@repo/domain";
 import { Cause, Duration, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
@@ -65,7 +69,16 @@ const UNSUBSCRIBE = "/preferences/unsubscribe";
 
 const TRACKING = "/preferences/tracking";
 
+const SNOOZE = "/preferences/snooze";
+
+const RESUME_SNOOZE = "/preferences/resume";
+
+const FREQUENCY = "/preferences/frequency";
+
 const actionsFor = (token: string) => ({
+  frequency: withToken(FREQUENCY, token),
+  resumeSnooze: withToken(RESUME_SNOOZE, token),
+  snooze: withToken(SNOOZE, token),
   stopAll: withToken(STOP_ALL, token),
   subscribe: withToken(SUBSCRIBE, token),
   tracking: withToken(TRACKING, token),
@@ -74,7 +87,12 @@ const actionsFor = (token: string) => ({
 
 const pageOf = (token: string) => withToken("/preferences", token);
 
+const decodeFrequencyOption = Schema.decodeUnknownOption(EmailFrequencySchema);
+
 const NoticeParams = Schema.Struct({
+  frequency: Schema.optionalKey(Schema.String),
+  resumed: Schema.optionalKey(Schema.String),
+  snoozed: Schema.optionalKey(Schema.String),
   stopped: Schema.optionalKey(Schema.String),
   subscribed: Schema.optionalKey(Schema.String),
   tracking: Schema.optionalKey(Schema.String),
@@ -82,6 +100,25 @@ const NoticeParams = Schema.Struct({
 });
 
 const noticeOf = (params: typeof NoticeParams.Type) => {
+  if (params.snoozed === "1") {
+    return { change: "snoozed" } satisfies PreferencesNotice;
+  }
+
+  if (params.resumed === "1") {
+    return { change: "snooze_resumed" } satisfies PreferencesNotice;
+  }
+
+  if (params.frequency !== undefined) {
+    const parsed = decodeFrequencyOption(params.frequency);
+
+    if (Option.isSome(parsed)) {
+      return {
+        change: "frequency",
+        frequency: parsed.value,
+      } satisfies PreferencesNotice;
+    }
+  }
+
   if (params.tracking === "on") {
     return { change: "tracking_on" } satisfies PreferencesNotice;
   }
@@ -134,7 +171,9 @@ const showPage = Effect.gen(function* showPreferencesPage() {
       return htmlPage(
         preferences.lists.length === 0
           ? noListsPage(preferences, actions, notice, footer)
-          : preferencesHtml(preferences, actions, notice, footer)
+          : preferencesHtml(preferences, actions, notice, footer),
+        200,
+        { brandLogoUrl: preferences.brandLogoUrl }
       );
     }),
     Effect.catchTag("InvalidToken", () =>
@@ -175,6 +214,44 @@ const allowTrackingField = formFields.pipe(
   )
 );
 
+const daysField = formFields.pipe(
+  Effect.map((fields) => {
+    const raw = UrlParams.getFirst(fields, "days").pipe(
+      Option.getOrElse(() => "")
+    );
+
+    return Math.trunc(Number(raw));
+  })
+);
+
+const frequencyField = formFields.pipe(
+  Effect.map((fields) =>
+    UrlParams.getFirst(fields, "frequency").pipe(Option.getOrElse(() => ""))
+  )
+);
+
+const enforcePreferencesLimits = (
+  request: HttpServerRequest.HttpServerRequest,
+  clientIpHeader: Option.Option<string>,
+  token: string
+) =>
+  Effect.gen(function* checkPreferencesRateLimits() {
+    const ip = Option.getOrNull(
+      clientIpFromHeaderOrPeer(request, clientIpHeader)
+    );
+
+    if (ip !== null) {
+      yield* consumeRateLimit(`preferences:ip:${ip}`, PREFERENCES_IP_LIMIT);
+    }
+
+    if (token !== "") {
+      yield* consumeRateLimit(
+        `preferences:token:${hashTokenKey(token)}`,
+        PREFERENCES_TOKEN_LIMIT
+      );
+    }
+  });
+
 const act = (step: {
   readonly failed: PreferencesStep;
   readonly path: string;
@@ -197,24 +274,11 @@ const act = (step: {
     const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-    const ip = Option.getOrNull(
-      clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
-    );
-
-    const limitCheck = Effect.gen(function* checkPreferencesRateLimits() {
-      if (ip !== null) {
-        yield* consumeRateLimit(`preferences:ip:${ip}`, PREFERENCES_IP_LIMIT);
-      }
-
-      if (token !== "") {
-        yield* consumeRateLimit(
-          `preferences:token:${hashTokenKey(token)}`,
-          PREFERENCES_TOKEN_LIMIT
-        );
-      }
-    });
-
-    return yield* limitCheck.pipe(
+    return yield* enforcePreferencesLimits(
+      request,
+      authConfig.clientIpHeader,
+      token
+    ).pipe(
       Effect.andThen(step.run(token, list, proof)),
       Effect.as(seeOther(step.done(token, list))),
       Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
@@ -263,10 +327,9 @@ const afterChange =
 
 /**
  * The preferences page a Campaign's footer links to, and the posts its
- * buttons make. Opening the link changes nothing. Each List's button posts
- * at once and comes back to the page, saying what changed, so the page works
- * without JavaScript. The token in the query string is the only credential
- * (ADR 0016), as on the unsubscribe page.
+ * buttons make. Opening the link changes nothing. Each control posts natively
+ * and redirects back via `303 See Other`, so the page works 100% without
+ * JavaScript. The token in the query string is the only credential (ADR 0016).
  */
 export const PreferencesRoutes = Layer.mergeAll(
   HttpRouter.add("GET", "/preferences", showPage),
@@ -302,6 +365,168 @@ export const PreferencesRoutes = Layer.mergeAll(
   ),
   HttpRouter.add(
     "POST",
+    SNOOZE,
+    Effect.gen(function* submitPreferencesSnooze() {
+      const token = yield* tokenParam;
+      const days = yield* daysField;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const authConfig = yield* AuthConfig;
+      const footer = yield* publicPageFooter;
+      const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      return yield* enforcePreferencesLimits(
+        request,
+        authConfig.clientIpHeader,
+        token
+      ).pipe(
+        Effect.andThen(snoozeFromPreferences(token, days, proof)),
+        Effect.as(seeOther(`${pageOf(token)}&snoozed=1`)),
+        Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-rate-limited",
+              footer,
+              () => rateLimitedPreferencesPage(footer),
+              { retryAfterSeconds, status: 429 }
+            )
+          )
+        ),
+        Effect.catchTag("InvalidToken", () =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-broken-link",
+              footer,
+              () => brokenPreferencesLinkPage(footer),
+              { status: 404 }
+            )
+          )
+        ),
+        Effect.catchDefect((defect) =>
+          logFailure(Cause.die(defect)).pipe(
+            Effect.as(
+              htmlPage(
+                failedPreferencesPage("load", pageOf(token), "", footer),
+                500
+              )
+            )
+          )
+        )
+      );
+    })
+  ),
+  HttpRouter.add(
+    "POST",
+    RESUME_SNOOZE,
+    Effect.gen(function* submitPreferencesResumeSnooze() {
+      const token = yield* tokenParam;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const authConfig = yield* AuthConfig;
+      const footer = yield* publicPageFooter;
+      const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      return yield* enforcePreferencesLimits(
+        request,
+        authConfig.clientIpHeader,
+        token
+      ).pipe(
+        Effect.andThen(resumeSnoozeFromPreferences(token, proof)),
+        Effect.as(seeOther(`${pageOf(token)}&resumed=1`)),
+        Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-rate-limited",
+              footer,
+              () => rateLimitedPreferencesPage(footer),
+              { retryAfterSeconds, status: 429 }
+            )
+          )
+        ),
+        Effect.catchTag("InvalidToken", () =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-broken-link",
+              footer,
+              () => brokenPreferencesLinkPage(footer),
+              { status: 404 }
+            )
+          )
+        ),
+        Effect.catchDefect((defect) =>
+          logFailure(Cause.die(defect)).pipe(
+            Effect.as(
+              htmlPage(
+                failedPreferencesPage("load", pageOf(token), "", footer),
+                500
+              )
+            )
+          )
+        )
+      );
+    })
+  ),
+  HttpRouter.add(
+    "POST",
+    FREQUENCY,
+    Effect.gen(function* submitPreferencesFrequency() {
+      const token = yield* tokenParam;
+      const frequency = yield* frequencyField;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const authConfig = yield* AuthConfig;
+      const footer = yield* publicPageFooter;
+      const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      return yield* enforcePreferencesLimits(
+        request,
+        authConfig.clientIpHeader,
+        token
+      ).pipe(
+        Effect.andThen(updateFrequencyFromPreferences(token, frequency, proof)),
+        Effect.as(
+          seeOther(
+            `${pageOf(token)}&frequency=${encodeURIComponent(frequency)}`
+          )
+        ),
+        Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-rate-limited",
+              footer,
+              () => rateLimitedPreferencesPage(footer),
+              { retryAfterSeconds, status: 429 }
+            )
+          )
+        ),
+        Effect.catchTag("InvalidToken", () =>
+          Effect.succeed(
+            precompressedErrorPage(
+              request,
+              "preferences-broken-link",
+              footer,
+              () => brokenPreferencesLinkPage(footer),
+              { status: 404 }
+            )
+          )
+        ),
+        Effect.catchDefect((defect) =>
+          logFailure(Cause.die(defect)).pipe(
+            Effect.as(
+              htmlPage(
+                failedPreferencesPage("load", pageOf(token), "", footer),
+                500
+              )
+            )
+          )
+        )
+      );
+    })
+  ),
+  HttpRouter.add(
+    "POST",
     TRACKING,
     Effect.gen(function* changeTrackingPreference() {
       const token = yield* tokenParam;
@@ -311,24 +536,11 @@ export const PreferencesRoutes = Layer.mergeAll(
       const footer = yield* publicPageFooter;
       const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
-      const ip = Option.getOrNull(
-        clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
-      );
-
-      const limitCheck = Effect.gen(function* checkTrackingRateLimits() {
-        if (ip !== null) {
-          yield* consumeRateLimit(`preferences:ip:${ip}`, PREFERENCES_IP_LIMIT);
-        }
-
-        if (token !== "") {
-          yield* consumeRateLimit(
-            `preferences:token:${hashTokenKey(token)}`,
-            PREFERENCES_TOKEN_LIMIT
-          );
-        }
-      });
-
-      return yield* limitCheck.pipe(
+      return yield* enforcePreferencesLimits(
+        request,
+        authConfig.clientIpHeader,
+        token
+      ).pipe(
         Effect.andThen(updateTrackingFromPreferences(token, allow, proof)),
         Effect.as(
           seeOther(`${pageOf(token)}&tracking=${allow ? "on" : "off"}`)

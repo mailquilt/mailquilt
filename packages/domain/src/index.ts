@@ -140,9 +140,9 @@ export {
   CampaignDraft,
   CampaignHtml,
   campaignHtmlBytes,
-  CampaignLists,
   CampaignMarkdown,
   CampaignPreheader,
+  CampaignRecipientCountQuery,
   CampaignSubject,
   CampaignUpdateDraft,
   duplicateCampaignSubject,
@@ -698,6 +698,7 @@ export {
   BrandKitSchema,
   DEFAULT_BRAND_KIT,
   DEFAULT_BRAND_KIT_MAX_HTML_KB,
+  isSafeBrandLogoUrl,
   MAX_BRAND_KIT_SOCIAL_LINKS,
   resolveBrandKitStyles,
 } from "./organizations/brand-kit.ts";
@@ -705,8 +706,10 @@ export {
 export type { BrandKit } from "./organizations/brand-kit.ts";
 
 export {
+  ALLOWED_SNOOZE_PRESET_DAYS,
   ConsentManagerSecretRotated,
   ConsentManagerSecretStatus,
+  DEFAULT_SNOOZE_PRESETS_DAYS,
   DEFAULT_TRANSACTIONAL_BODY_RETENTION_DAYS,
   GrievanceOfficerContact,
   grievanceOfficerHref,
@@ -721,9 +724,11 @@ export {
   OrganizationName,
   OrganizationTwoFactorPolicy,
   PostalAddress,
+  PreferenceCenterSettingsInput,
   PrivacyNoticeUrl,
   RoleSchema,
   SidebarCounts,
+  SnoozePresetDaySchema,
   SuspensionReason,
   TrackingDomainCheck,
   TransactionalBodyRetentionDays,
@@ -737,7 +742,11 @@ export {
 
 export type { TrackingPrivacyProfile } from "./organizations/tracking-privacy.ts";
 
-export type { OnboardingGoal, Role } from "./organizations/organization.ts";
+export type {
+  OnboardingGoal,
+  Role,
+  SnoozePresetDay,
+} from "./organizations/organization.ts";
 
 export {
   CredentialsRequired,
@@ -1087,7 +1096,12 @@ export type {
   ListInUseSegment,
 } from "./lists/list-errors.ts";
 
-export { List, ListName } from "./lists/list.ts";
+export {
+  List,
+  ListName,
+  MAX_PUBLIC_TOPIC_DESCRIPTION_LENGTH,
+  PublicTopicDescription,
+} from "./lists/list.ts";
 
 export { Member } from "./organizations/member.ts";
 
@@ -2161,15 +2175,20 @@ export type {
   SunsetPolicyRunId,
 } from "./ids.ts";
 
+export { isContactSnoozed } from "./contacts/contact.ts";
+
 /**
  * Wave 0 `v0.14.0` Contact email frequency cadence schema.
  *
  * @public
  */
-export { EMAIL_FREQUENCIES, EmailFrequencySchema } from "./contacts/contact.ts";
+export {
+  EMAIL_FREQUENCIES,
+  EmailFrequencySchema,
+} from "./contacts/email-frequency.ts";
 
 /** @public */
-export type { EmailFrequency } from "./contacts/contact.ts";
+export type { EmailFrequency } from "./contacts/email-frequency.ts";
 
 /**
  * Wave 0 `v0.14.0` Dashboard UI locale catalog and schema (`#870`).

@@ -283,7 +283,7 @@ export const OPERATION_DESCRIPTORS: Readonly<Record<MailquiltOperationId, Operat
     operationId: "campaigns.countRecipients",
     path: "/api/organizations/{organizationId}/campaigns/recipient-count",
     pathParamNames: ["organizationId"],
-    queryParamNames: ["excludedListIds", "excludedSegmentIds", "listIds", "segmentIds"],
+    queryParamNames: ["emailFrequency", "excludedListIds", "excludedSegmentIds", "listIds", "segmentIds"],
     requestContentTypes: [],
     requestKind: "none",
     responseKind: "json",

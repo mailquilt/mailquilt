@@ -225,11 +225,11 @@ describe("public pages 50-locale dictionary and rendering", () => {
         assert.notInclude(html, "<Org>");
         assert.notInclude(html, "<Digest>");
         assert.include(html, 'href="/abuse"');
-        assert.include(html, 'href="/legal/terms"');
         assert.include(html, 'href="/legal/privacy"');
-        assert.include(html, 'href="/legal/acceptable-use"');
-        assert.include(html, 'href="/legal/dpa"');
-        assert.include(html, 'href="/legal/subprocessors"');
+        assert.notInclude(html, 'href="/legal/terms"');
+        assert.notInclude(html, 'href="/legal/acceptable-use"');
+        assert.notInclude(html, 'href="/legal/dpa"');
+        assert.notInclude(html, 'href="/legal/subprocessors"');
       }
 
       assert.include(unsubHtml, 'dir="ltr"');

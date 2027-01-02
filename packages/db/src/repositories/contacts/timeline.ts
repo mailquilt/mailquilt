@@ -145,12 +145,25 @@ const consentTitleFor = (action: string, listName: string | null) => {
     return "Linked to Consent Manager";
   }
 
+<<<<<<< HEAD
   if (action === "sunset_warned") {
     return "Entered sunset win-back window";
   }
 
   if (action === "sunset_tagged") {
     return "Tagged as inactive by sunset policy";
+  }
+
+  if (action === "snoozed") {
+    return "Paused marketing emails";
+  }
+
+  if (action === "snooze_resumed") {
+    return "Resumed marketing emails";
+  }
+
+  if (action === "frequency_updated") {
+    return "Updated email frequency";
   }
 
   return "Opted out of all marketing email";

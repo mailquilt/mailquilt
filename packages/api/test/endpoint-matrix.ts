@@ -2497,6 +2497,19 @@ export const ENDPOINT_MATRIX = {
         payload: { bodyRetentionDays: 14 },
       }),
   },
+  "PUT /api/organizations/:organizationId/preference-center": {
+    access: "session-only",
+    role: "admin",
+    call: (client, { organizationId }) =>
+      client.organizations.updatePreferenceCenterSettings({
+        params: { organizationId },
+        payload: {
+          preferenceCenterShowBrandLogo: true,
+          preferenceCenterShowFrequency: true,
+          snoozePresetsDays: [7, 30, 60],
+        },
+      }),
+  },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     {
       access: "session-only",

@@ -43,6 +43,7 @@ import {
 import { useProviderConnections } from "../../providers/providers-api.ts";
 import { useList, useUpdateList } from "../audience-api.ts";
 import { formatCount } from "../format.ts";
+import { ListPublicTopicSection } from "./list-public-topic-section.tsx";
 
 const DoubleOptInFormSchema = Schema.Struct({
   body: ConfirmationEmailBody,
@@ -742,6 +743,11 @@ export const ListSettingsPage = ({
         <DoubleOptInSection
           connectionsQuery={connectionsQuery}
           key={list.id}
+          list={list}
+          organization={organization}
+        />
+        <ListPublicTopicSection
+          key={`public-topic-${list.id}`}
           list={list}
           organization={organization}
         />

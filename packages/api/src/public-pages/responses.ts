@@ -1,4 +1,5 @@
 import { AbuseContact, DeploymentMode } from "@repo/core";
+import { isSafeBrandLogoUrl } from "@repo/domain";
 import type { SignupFormSpamProtection } from "@repo/domain";
 import { ByteSize, Effect, Option, Schema } from "effect";
 import {
@@ -70,11 +71,37 @@ export const signupCspFor = (mode: SignupFormSpamProtection | "honeypot") => {
 export const publicFooterCacheKey = (footer: PublicPageFooter) =>
   `${footer.hosted ? "1" : "0"}|${footer.showAbuseLink ? "1" : "0"}|${footer.stylesheet ?? ""}`;
 
+const pageHeadersFor = (brandLogoUrl?: string | null) => {
+  if (
+    brandLogoUrl === undefined ||
+    brandLogoUrl === null ||
+    !brandLogoUrl.startsWith("https://") ||
+    !isSafeBrandLogoUrl(brandLogoUrl)
+  ) {
+    return PAGE_HEADERS;
+  }
+
+  const parsed = URL.parse(brandLogoUrl);
+
+  if (parsed === null || parsed.protocol !== "https:") {
+    return PAGE_HEADERS;
+  }
+
+  return {
+    ...PAGE_HEADERS,
+    "Content-Security-Policy": `default-src 'none'; script-src '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' ${parsed.origin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+  };
+};
+
 /** A public page's HTML, with the headers every one of them carries. */
-export const htmlPage = (html: string, status = 200) =>
+export const htmlPage = (
+  html: string,
+  status = 200,
+  options?: { readonly brandLogoUrl?: string | null | undefined }
+) =>
   HttpServerResponse.text(html, {
     contentType: "text/html; charset=utf-8",
-    headers: PAGE_HEADERS,
+    headers: pageHeadersFor(options?.brandLogoUrl),
     status,
   });
 

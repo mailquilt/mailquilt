@@ -25,6 +25,7 @@ import {
   newSubscriptionId,
   OrganizationSuspended,
   ProviderConnectionNotFound,
+  PublicTopicDescription,
   SignupFormSlug,
   SubscriptionNotPending,
 } from "@repo/domain";
@@ -66,6 +67,8 @@ const SavedListSchema = Schema.Struct({
   lastImportedAt: Schema.NullOr(Schema.DateTimeUtc),
   lastSentAt: Schema.NullOr(Schema.DateTimeUtc),
   name: ListName,
+  publicTopicDescription: Schema.NullOr(PublicTopicDescription),
+  publicTopicEnabled: Schema.Boolean,
   signupFormEnabled: Schema.Boolean,
   signupFormSlug: Schema.NullOr(SignupFormSlug),
   subscriptions: Schema.Struct({
@@ -125,6 +128,8 @@ const listColumns = {
   lastSentAt: lists.lastSentAt,
   name: lists.name,
   pending: countWithStatus("pending"),
+  publicTopicDescription: lists.publicTopicDescription,
+  publicTopicEnabled: lists.publicTopicEnabled,
   signupFormEnabled: lists.signupFormEnabled,
   signupFormSlug: lists.signupFormSlug,
   subscribed: countWithStatus("subscribed"),
@@ -139,6 +144,8 @@ interface ListRow {
   readonly confirmationBody: string;
   readonly confirmationButtonLabel: string;
   readonly confirmationProviderConnectionId: string | null;
+  readonly publicTopicDescription: string | null;
+  readonly publicTopicEnabled: boolean;
   readonly signupFormEnabled: boolean;
   readonly signupFormSlug: string | null;
   readonly lastImportedAt: Date | null;
@@ -156,8 +163,20 @@ interface ListUpdateValues {
   confirmationSubject?: string;
   doubleOptIn: boolean;
   name: string;
+  publicTopicDescription?: string | null;
+  publicTopicEnabled?: boolean;
   updatedAt: ReturnType<typeof sql>;
 }
+
+const normalizePublicTopicDescription = (value: string | null | undefined) => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length === 0 ? null : trimmed;
+};
 
 const toSavedList = (row: ListRow) => ({
   confirmationEmail: {
@@ -176,6 +195,8 @@ const toSavedList = (row: ListRow) => ({
   lastSentAt:
     row.lastSentAt === null ? null : DateTime.fromDateUnsafe(row.lastSentAt),
   name: row.name,
+  publicTopicDescription: row.publicTopicDescription,
+  publicTopicEnabled: row.publicTopicEnabled,
   signupFormEnabled: row.signupFormEnabled,
   signupFormSlug: row.signupFormSlug,
   subscriptions: {
@@ -634,6 +655,12 @@ export const ListsLive = Layer.effect(
               const confirmationProviderConnectionId =
                 confirmation?.providerConnectionId ?? null;
 
+              const publicTopicEnabled = input.publicTopicEnabled ?? false;
+
+              const publicTopicDescription = normalizePublicTopicDescription(
+                input.publicTopicDescription
+              );
+
               const [created] = yield* db
                 .insert(lists)
                 .values({
@@ -647,6 +674,8 @@ export const ListsLive = Layer.effect(
                   lastSentAt: null,
                   name: input.name,
                   organizationId: organization,
+                  publicTopicDescription,
+                  publicTopicEnabled,
                 })
                 .returning({ createdAt: lists.createdAt })
                 .pipe(Effect.orDie);
@@ -664,6 +693,8 @@ export const ListsLive = Layer.effect(
                   lastSentAt: null,
                   name: input.name,
                   pending: 0,
+                  publicTopicDescription,
+                  publicTopicEnabled,
                   signupFormEnabled: false,
                   signupFormSlug: null,
                   subscribed: 0,
@@ -857,6 +888,16 @@ export const ListsLive = Layer.effect(
               if (confirmation?.providerConnectionId !== undefined) {
                 values.confirmationProviderConnectionId =
                   confirmation.providerConnectionId;
+              }
+
+              if (changes.publicTopicEnabled !== undefined) {
+                values.publicTopicEnabled = changes.publicTopicEnabled;
+              }
+
+              if (changes.publicTopicDescription !== undefined) {
+                values.publicTopicDescription = normalizePublicTopicDescription(
+                  changes.publicTopicDescription
+                );
               }
 
               const [updated] = yield* db

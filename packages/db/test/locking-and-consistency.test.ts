@@ -151,57 +151,29 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
   const repos = Layer.mergeAll(
     pg,
     sessions,
-    InstanceLive.pipe(
-      Layer.provide(database),
-      Layer.provide(cipher),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
-    OrganizationsLive.pipe(
-      Layer.provide(Layer.mergeAll(database, cipher)),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
-    ApiKeysLive.pipe(
-      Layer.provide(database),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
-    BillingAccountsLive.pipe(
-      Layer.provide(database),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
+    InstanceLive.pipe(Layer.provide(database), Layer.provide(cipher)),
+    OrganizationsLive.pipe(Layer.provide(Layer.mergeAll(database, cipher))),
+    ApiKeysLive.pipe(Layer.provide(database)),
+    BillingAccountsLive.pipe(Layer.provide(database)),
     MembersLive.pipe(Layer.provide(database)),
-    InvitationsLive.pipe(
-      Layer.provide(database),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
+    InvitationsLive.pipe(Layer.provide(database)),
     ProviderConnectionsLive.pipe(
       Layer.provide(database),
-      Layer.provide(cipher),
-      Layer.provide(SecureRandom.layerWebCrypto)
+      Layer.provide(cipher)
     ),
     ProviderSetupSessionsLive.pipe(
       Layer.provide(database),
-      Layer.provide(cipher),
-      Layer.provide(SecureRandom.layerWebCrypto)
+      Layer.provide(cipher)
     ),
     PreferencesLive.pipe(Layer.provide(database)),
     RateLimiterLive.pipe(Layer.provide(database)),
-    CampaignsLive.pipe(
-      Layer.provide(Layer.mergeAll(database, cipher)),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
-    SendingDomainsLive.pipe(
-      Layer.provide(database),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
-    SignupFormsLive.pipe(
-      Layer.provide(Layer.mergeAll(database, cipher)),
-      Layer.provide(SecureRandom.layerWebCrypto)
-    ),
+    CampaignsLive.pipe(Layer.provide(Layer.mergeAll(database, cipher))),
+    SendingDomainsLive.pipe(Layer.provide(database)),
+    SignupFormsLive.pipe(Layer.provide(Layer.mergeAll(database, cipher))),
     TransactionalMessagesLive.pipe(
-      Layer.provide(Layer.mergeAll(database, cipher)),
-      Layer.provide(SecureRandom.layerWebCrypto)
+      Layer.provide(Layer.mergeAll(database, cipher))
     )
-  );
+  ).pipe(Layer.provide(SecureRandom.layerWebCrypto));
 
   return { cipher, repos, url };
 });

@@ -5,12 +5,12 @@ import {
   CampaignDeliveryIssueTypeSchema,
   CampaignDraft,
   CampaignIdSchema,
-  CampaignLists,
   CampaignOverview,
   CampaignPage,
   CampaignPreflightRequest,
   CampaignPreview,
   CampaignPreviewRequest,
+  CampaignRecipientCountQuery,
   CampaignReport,
   CampaignTestSendRequest,
   CampaignUpdateDraft,
@@ -94,7 +94,10 @@ const CampaignDeliveryIssueQuery = Schema.Struct({
   type: CampaignDeliveryIssueTypeSchema,
 }).check(singleCursorFilter);
 
-const RecipientCount = Schema.Struct({ recipients: Count });
+const RecipientCount = Schema.Struct({
+  recipients: Count,
+  snoozedExcluded: Schema.optionalKey(Count),
+});
 
 /**
  * An Organization's Campaigns. A Campaign is a draft until `send`, which
@@ -200,7 +203,7 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
           SegmentNotFoundError,
         ],
         params: organizationParams,
-        query: CampaignLists,
+        query: CampaignRecipientCountQuery,
         success: RecipientCount,
       }
     )

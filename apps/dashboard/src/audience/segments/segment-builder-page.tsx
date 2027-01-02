@@ -416,6 +416,29 @@ const STATIC_PICKER_CONFIGS = {
     searchPlaceholder: "Search…",
     triggerClassName: "h-9 max-sm:w-full sm:min-w-[9rem] text-base",
   },
+  snoozed: {
+    defaultEmpty: false,
+    fallbackLabel: "Paused (snoozed)",
+    label: "Snooze status",
+    options: [
+      { id: "true", label: "Paused (snoozed)" },
+      { id: "false", label: "Active (not snoozed)" },
+    ],
+    searchPlaceholder: "Search…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[10rem] text-base",
+  },
+  email_frequency: {
+    defaultEmpty: false,
+    fallbackLabel: "Weekly digest",
+    label: "Email frequency",
+    options: [
+      { id: "all", label: "All updates" },
+      { id: "weekly", label: "Weekly digest" },
+      { id: "monthly", label: "Monthly highlights" },
+    ],
+    searchPlaceholder: "Search…",
+    triggerClassName: "h-9 max-sm:w-full sm:min-w-[10rem] text-base",
+  },
   legal_basis: {
     defaultEmpty: false,
     fallbackLabel: "Implied purchase",
@@ -489,10 +512,12 @@ const PickerRuleValueControl = ({
   kind:
     | "address_flag"
     | "campaign"
+    | "email_frequency"
     | "legal_basis"
     | "list"
     | "tag"
     | "opted_out"
+    | "snoozed"
     | "tracking_allowed"
     | "boolean";
   onChange: (value: string) => void;
@@ -593,9 +618,11 @@ const PICKER_VALUE_KINDS = new Set([
   "address_flag",
   "boolean",
   "campaign",
+  "email_frequency",
   "legal_basis",
   "list",
   "opted_out",
+  "snoozed",
   "tag",
   "tracking_allowed",
 ]);
@@ -606,9 +633,11 @@ const isPickerValueKind = (
   | "address_flag"
   | "boolean"
   | "campaign"
+  | "email_frequency"
   | "legal_basis"
   | "list"
   | "opted_out"
+  | "snoozed"
   | "tag"
   | "tracking_allowed" => PICKER_VALUE_KINDS.has(kind);
 
@@ -1815,6 +1844,10 @@ const RuleRow = ({
         nextValue = "true";
       } else if (nextKind === "opted_out") {
         nextValue = "false";
+      } else if (nextKind === "snoozed") {
+        nextValue = "true";
+      } else if (nextKind === "email_frequency") {
+        nextValue = "weekly";
       } else if (nextKind === "tracking_allowed") {
         nextValue = "true";
       } else if (nextKind === "legal_basis") {

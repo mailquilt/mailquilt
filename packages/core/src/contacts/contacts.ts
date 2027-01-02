@@ -15,6 +15,7 @@ import type {
   ContactPage,
   ContactTimelineCategory,
   ContactTimelinePage,
+  EmailFrequency,
   InvalidConsentExpiry,
   InvalidContactFieldValue,
   JsonValue,
@@ -105,9 +106,11 @@ export interface ContactChanges {
   readonly addressFlags?: readonly AddressFlag[] | undefined;
   readonly clickProfilingAllowed?: boolean | null | undefined;
   readonly email?: string | undefined;
+  readonly emailFrequency?: EmailFrequency | undefined;
   readonly fields?: ContactFieldsPatch | undefined;
   readonly locale?: RecipientLocale | null | undefined;
   readonly openPixelAllowed?: boolean | null | undefined;
+  readonly snoozedUntil?: DateTime.Utc | null | undefined;
   readonly source?: MembershipActor | undefined;
 }
 

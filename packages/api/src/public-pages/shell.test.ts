@@ -41,16 +41,16 @@ describe("public pages", () => {
     );
   });
 
-  it("gates Report abuse, DPA, and Subprocessors footer links on runtime flags and links custom hashed stylesheets", () => {
+  it("trims B2B links on recipient footers, keeps them on legal footers, and links custom hashed stylesheets", () => {
     const defaultHtml = page({ body: "Body", title: "Title" });
 
     assert.include(defaultHtml, 'href="/public-pages.css"');
     assert.notInclude(defaultHtml, 'href="/abuse"');
     assert.notInclude(defaultHtml, 'href="/legal/dpa"');
     assert.notInclude(defaultHtml, 'href="/legal/subprocessors"');
-    assert.include(defaultHtml, 'href="/legal/terms"');
+    assert.notInclude(defaultHtml, 'href="/legal/terms"');
+    assert.notInclude(defaultHtml, 'href="/legal/acceptable-use"');
     assert.include(defaultHtml, 'href="/legal/privacy"');
-    assert.include(defaultHtml, 'href="/legal/acceptable-use"');
 
     const footerLinkMatch =
       /<span>Sent with <a href="(?<href>[^"]+)" rel="noopener noreferrer" target="_blank">Mailquilt<\/a><\/span>/u.exec(
@@ -85,28 +85,46 @@ describe("public pages", () => {
       'href="/public-pages.0123456789ab.css"'
     );
     assert.include(selfHostedWithAbuse, 'href="/abuse"');
+    assert.include(selfHostedWithAbuse, 'href="/legal/privacy"');
+    assert.notInclude(selfHostedWithAbuse, 'href="/legal/terms"');
+    assert.notInclude(selfHostedWithAbuse, 'href="/legal/acceptable-use"');
     assert.notInclude(selfHostedWithAbuse, 'href="/legal/dpa"');
     assert.notInclude(selfHostedWithAbuse, 'href="/legal/subprocessors"');
 
-    const hostedWithoutAbuse = page({
+    const legalSelfHosted = page({
+      body: "Body",
+      footer: { hosted: false, showAbuseLink: false },
+      footerVariant: "legal",
+      title: "Title",
+    });
+
+    assert.include(legalSelfHosted, 'href="/legal/terms"');
+    assert.include(legalSelfHosted, 'href="/legal/privacy"');
+    assert.include(legalSelfHosted, 'href="/legal/acceptable-use"');
+    assert.notInclude(legalSelfHosted, 'href="/legal/dpa"');
+    assert.notInclude(legalSelfHosted, 'href="/legal/subprocessors"');
+
+    const legalHostedWithoutAbuse = page({
       body: "Body",
       footer: { hosted: true, showAbuseLink: false },
+      footerVariant: "legal",
       title: "Title",
     });
 
-    assert.notInclude(hostedWithoutAbuse, 'href="/abuse"');
-    assert.include(hostedWithoutAbuse, 'href="/legal/dpa"');
-    assert.include(hostedWithoutAbuse, 'href="/legal/subprocessors"');
+    assert.notInclude(legalHostedWithoutAbuse, 'href="/abuse"');
+    assert.include(legalHostedWithoutAbuse, 'href="/legal/dpa"');
+    assert.include(legalHostedWithoutAbuse, 'href="/legal/subprocessors"');
 
-    const hostedWithAbuse = page({
+    const legalHostedWithAbuse = page({
       body: "Body",
       footer: { hosted: true, showAbuseLink: true },
+      footerVariant: "legal",
       title: "Title",
     });
 
-    assert.include(hostedWithAbuse, 'href="/abuse"');
-    assert.include(hostedWithAbuse, 'href="/legal/dpa"');
-    assert.include(hostedWithAbuse, 'href="/legal/subprocessors"');
+    assert.include(legalHostedWithAbuse, 'href="/abuse"');
+    assert.include(legalHostedWithAbuse, 'href="/legal/dpa"');
+    assert.include(legalHostedWithAbuse, 'href="/legal/subprocessors"');
   });
 
   it("renders Organization privacy and grievance links inside the footer landmark without duplicate mq-public-footer classes", () => {

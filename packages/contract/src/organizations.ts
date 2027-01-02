@@ -16,6 +16,7 @@ import {
   OrganizationName,
   OrganizationTwoFactorPolicy,
   PostalAddress,
+  PreferenceCenterSettingsInput,
   PrivacyNoticeUrl,
   PublicArchiveSettingsInput,
   RecipientLocaleSchema,
@@ -205,6 +206,25 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         payload: Schema.Struct({
           bodyRetentionDays: TransactionalBodyRetentionDays,
         }),
+        success: Organization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updatePreferenceCenterSettings",
+      "/organizations/:organizationId/preference-center",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationTwoFactorRequiredError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: PreferenceCenterSettingsInput,
         success: Organization,
       }
     )

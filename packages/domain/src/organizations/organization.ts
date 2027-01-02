@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 import {
@@ -21,6 +21,39 @@ import {
 import { TrackingPrivacyProfileSchema } from "./tracking-privacy.ts";
 
 const MAX_NAME_LENGTH = 100;
+
+/** Allowed Snooze duration presets (in days) selectable by Organizations for the Preference Center. */
+export const ALLOWED_SNOOZE_PRESET_DAYS = [7, 14, 30, 60, 90] as const;
+
+/** Default Snooze duration presets (in days) shown on the Preference Center. */
+export const DEFAULT_SNOOZE_PRESETS_DAYS: readonly [
+  SnoozePresetDay,
+  ...SnoozePresetDay[],
+] = [7, 30, 60];
+
+/** Single allowed Snooze preset duration in days. */
+export const SnoozePresetDaySchema = Schema.Literals(
+  ALLOWED_SNOOZE_PRESET_DAYS
+);
+
+export type SnoozePresetDay = typeof SnoozePresetDaySchema.Type;
+
+/** Validated Organization Snooze preset list (1–5 unique allowed day counts). */
+export const SnoozePresetsDaysSchema = Schema.NonEmptyArray(
+  SnoozePresetDaySchema
+).check(
+  Schema.isMaxLength(ALLOWED_SNOOZE_PRESET_DAYS.length, {
+    message: `Choose at most ${ALLOWED_SNOOZE_PRESET_DAYS.length} snooze presets.`,
+  }),
+  Schema.isUnique({ message: "Choose each snooze duration once." })
+);
+
+/** Input payload for updating an Organization's Preference Center settings. */
+export const PreferenceCenterSettingsInput = Schema.Struct({
+  preferenceCenterShowBrandLogo: Schema.Boolean,
+  preferenceCenterShowFrequency: Schema.Boolean,
+  snoozePresetsDays: SnoozePresetsDaysSchema,
+});
 
 /** What people call the Organization. Spaces around it are trimmed. */
 export const OrganizationName = Schema.Trim.check(
@@ -343,6 +376,21 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   requireTwoFactor: Schema.Boolean,
   /** Organization default tracking privacy profile (`standard` or `strict_default_off`). */
   trackingPrivacyProfile: TrackingPrivacyProfileSchema,
+  /** Configurable Snooze duration presets (in days) shown on the Preference Center. */
+  snoozePresetsDays: SnoozePresetsDaysSchema.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_SNOOZE_PRESETS_DAYS)),
+    Schema.withConstructorDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS_DAYS))
+  ),
+  /** Whether the Preference Center shows the email frequency cadence selector. */
+  preferenceCenterShowFrequency: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true)),
+    Schema.withConstructorDefault(Effect.succeed(true))
+  ),
+  /** Whether the Preference Center displays the Organization's Brand Kit logo. */
+  preferenceCenterShowBrandLogo: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true)),
+    Schema.withConstructorDefault(Effect.succeed(true))
+  ),
   /** Whether this Organization belongs to the signed-in person's own hosted Billing Account. */
   ownBillingAccount: Schema.Boolean,
   /** The role of the person asking. */

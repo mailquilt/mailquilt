@@ -1,5 +1,9 @@
 import { currentOrganizationId, Unsubscribes } from "@repo/core";
-import { EMPTY_CONSENT_PROOF, resolveRecipientLocale } from "@repo/domain";
+import {
+  EMPTY_CONSENT_PROOF,
+  isSafeBrandLogoUrl,
+  resolveRecipientLocale,
+} from "@repo/domain";
 import type {
   AutomationRunId,
   CampaignId,
@@ -8,14 +12,45 @@ import type {
   StepId,
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "../database.ts";
 import { contactConsentEvents, contacts } from "../schema.ts";
 
+const BrandLogoJsonSchema = Schema.Struct({
+  logoUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+const decodeBrandLogoJson = Schema.decodeUnknownOption(BrandLogoJsonSchema);
+
+const resolveSafeBrandLogoUrl = (
+  showBrandLogo: boolean,
+  brandKit: Option.Option<typeof BrandLogoJsonSchema.Type>
+) => {
+  if (!showBrandLogo || Option.isNone(brandKit)) {
+    return null;
+  }
+
+  const { logoUrl } = brandKit.value;
+
+  if (logoUrl === undefined || logoUrl === null) {
+    return null;
+  }
+
+  const trimmed = logoUrl.trim();
+
+  return isSafeBrandLogoUrl(trimmed) ? trimmed : null;
+};
+
 interface UnsubscriptionRow {
+  readonly brand_kit_json: unknown;
+  readonly contact_locale: string | null;
+  readonly grievance_officer_contact: string | null;
   readonly organization_name: string;
+  readonly preference_center_show_brand_logo: boolean;
+  readonly privacy_notice_url: string | null;
   readonly recipient_locale: string;
+  readonly snoozed_until: Date | null;
   readonly email: string;
   readonly list_names: readonly string[];
   readonly opt_out_on_unsubscribe: boolean;
@@ -29,8 +64,14 @@ interface UnsubscribeRecipientRow {
 }
 
 interface AutomationUnsubscriptionRow {
+  readonly brand_kit_json: unknown;
+  readonly contact_locale: string | null;
+  readonly grievance_officer_contact: string | null;
   readonly organization_name: string;
+  readonly preference_center_show_brand_logo: boolean;
+  readonly privacy_notice_url: string | null;
   readonly recipient_locale: string;
+  readonly snoozed_until: Date | null;
   readonly email: string;
   readonly trigger_list_id: string | null;
   readonly trigger_list_name: string | null;
@@ -179,7 +220,13 @@ export const UnsubscribesLive = Layer.effect(
         select
           o.name as organization_name,
           o.recipient_locale,
+          o.brand_kit_json,
+          o.preference_center_show_brand_logo,
+          o.privacy_notice_url,
+          o.grievance_officer_contact,
           c.email,
+          c.locale as contact_locale,
+          c.snoozed_until,
           case
             when av.trigger->>'kind' = 'list_joined' then av.trigger->>'listId'
             else null
@@ -223,7 +270,13 @@ export const UnsubscribesLive = Layer.effect(
             select
               o.name as organization_name,
               o.recipient_locale,
+              o.brand_kit_json,
+              o.preference_center_show_brand_logo,
+              o.privacy_notice_url,
+              o.grievance_officer_contact,
               c.email,
+              c.locale as contact_locale,
+              c.snoozed_until,
               array(
                 select l.name from campaign_lists cl
                 join lists l on l.organization_id = cl.organization_id and l.id = cl.list_id
@@ -262,12 +315,24 @@ export const UnsubscribesLive = Layer.effect(
           `);
 
           return Option.map(Option.fromNullishOr(rows[0]), (row) => ({
+            brandLogoUrl: resolveSafeBrandLogoUrl(
+              row.preference_center_show_brand_logo,
+              decodeBrandLogoJson(row.brand_kit_json)
+            ),
             email: row.email,
+            grievanceOfficerContact: row.grievance_officer_contact,
             listNames: row.list_names,
             optOutOnUnsubscribe: row.opt_out_on_unsubscribe,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
-            recipientLocale: resolveRecipientLocale(row.recipient_locale),
+            privacyNoticeUrl: row.privacy_notice_url,
+            recipientLocale: resolveRecipientLocale(
+              row.contact_locale ?? row.recipient_locale
+            ),
+            snoozedUntil:
+              row.snoozed_until === null
+                ? null
+                : DateTime.fromDateUnsafe(row.snoozed_until),
             subscribed: row.subscribed,
           }));
         }).pipe(Effect.orDie),
@@ -501,12 +566,24 @@ export const UnsubscribesLive = Layer.effect(
               row.trigger_subscription_status !== null;
 
             return {
+              brandLogoUrl: resolveSafeBrandLogoUrl(
+                row.preference_center_show_brand_logo,
+                decodeBrandLogoJson(row.brand_kit_json)
+              ),
               email: row.email,
+              grievanceOfficerContact: row.grievance_officer_contact,
               listNames: isListTriggered ? [row.trigger_list_name] : [],
               optOutOnUnsubscribe: !isListTriggered,
               optedOut: row.opted_out,
               organizationName: row.organization_name,
-              recipientLocale: resolveRecipientLocale(row.recipient_locale),
+              privacyNoticeUrl: row.privacy_notice_url,
+              recipientLocale: resolveRecipientLocale(
+                row.contact_locale ?? row.recipient_locale
+              ),
+              snoozedUntil:
+                row.snoozed_until === null
+                  ? null
+                  : DateTime.fromDateUnsafe(row.snoozed_until),
               subscribed:
                 isListTriggered &&
                 row.trigger_subscription_status !== "unsubscribed",

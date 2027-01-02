@@ -86,19 +86,27 @@ const showPage = Effect.gen(function* showConfirmationPage() {
   ).pipe(
     Effect.andThen(confirmationPage(token)),
     Effect.map((confirmation) => {
+      const pageOpts = { brandLogoUrl: confirmation.brandLogoUrl };
+
       if (
         confirmation.status === "subscribed" &&
         confirmation.pendingUpgrade !== true
       ) {
-        return htmlPage(confirmedPage(confirmation, footer));
+        return htmlPage(confirmedPage(confirmation, footer), 200, pageOpts);
       }
 
       if (confirmation.status === "unsubscribed") {
-        return htmlPage(unsubscribedConfirmationPage(confirmation, footer));
+        return htmlPage(
+          unsubscribedConfirmationPage(confirmation, footer),
+          200,
+          pageOpts
+        );
       }
 
       return htmlPage(
-        confirmSubscriptionPage(confirmation, pathOf(token), footer)
+        confirmSubscriptionPage(confirmation, pathOf(token), footer),
+        200,
+        pageOpts
       );
     }),
     Effect.catchTag("RateLimited", ({ retryAfterSeconds }) =>
