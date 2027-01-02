@@ -2627,7 +2627,7 @@ describe("QueueWorkersLive and maintenance", () => {
           { enqueueOnly: true, listenNotify: false }
         ).pipe(Effect.scoped);
 
-        assert.strictEqual(enqueueOnlyCreated.length, 14);
+        assert.strictEqual(enqueueOnlyCreated.length, 15);
         assert.deepStrictEqual(
           enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
             ?.options,
