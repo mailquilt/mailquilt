@@ -1,7 +1,7 @@
 import { Banner, Switch } from "@cloudflare/kumo";
 import { MAX_PUBLIC_TOPIC_DESCRIPTION_LENGTH } from "@repo/domain";
 import type { List, Organization } from "@repo/domain";
-import { useId } from "react";
+import { useId, useLayoutEffect } from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { useSyncedDraft } from "../../forms/use-synced-draft.ts";
@@ -37,9 +37,11 @@ const saveTopicFailureMessage = (error: Error) =>
  */
 export const ListPublicTopicSection = ({
   list,
+  onDirtyChange,
   organization,
 }: {
   readonly list: List;
+  readonly onDirtyChange?: (dirty: boolean) => void;
   readonly organization: Organization;
 }) => {
   const t = useT("audience");
@@ -58,6 +60,17 @@ export const ListPublicTopicSection = ({
     isEqual: draftsEqual,
     resetKey: list.id,
   });
+
+  useLayoutEffect(() => {
+    onDirtyChange?.(synced.isDirty);
+  }, [onDirtyChange, synced.isDirty]);
+
+  useLayoutEffect(
+    () => () => {
+      onDirtyChange?.(false);
+    },
+    [onDirtyChange]
+  );
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

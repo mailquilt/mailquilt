@@ -239,6 +239,8 @@ export const LinkTriggerInsertPopover = ({
             <Link
               className="text-xs font-medium text-kumo-subtle hover:text-kumo-strong hover:underline"
               onClick={() => setOpen(false)}
+              rel="noopener noreferrer"
+              target="_blank"
               to="/automations"
             >
               {tSending("automationsLinkTriggerManage")}

@@ -929,4 +929,138 @@ describe("List double opt-in and signup form pages", () => {
       "Custom Arabic subject"
     );
   });
+
+  it("guards navigation with a single dialog when public topic or both sections have unsaved changes, and clears after saving", async () => {
+    let publicTopicDescription: string | null = null;
+    let publicTopicEnabled = false;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json({
+          ...NEWS,
+          publicTopicDescription,
+          publicTopicEnabled,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([])
+      ),
+      http.put(
+        "*/api/organizations/:organizationId/lists/:listId",
+        async ({ request }) => {
+          const {
+            publicTopicDescription: nextDescription,
+            publicTopicEnabled: nextEnabled,
+          } = Schema.decodeUnknownSync(
+            Schema.Struct({
+              publicTopicDescription: Schema.optionalKey(
+                Schema.NullOr(Schema.String)
+              ),
+              publicTopicEnabled: Schema.optionalKey(Schema.Boolean),
+            })
+          )(await request.json());
+
+          if (nextDescription !== undefined) {
+            publicTopicDescription = nextDescription;
+          }
+
+          if (nextEnabled !== undefined) {
+            publicTopicEnabled = nextEnabled;
+          }
+
+          return HttpResponse.json({
+            ...NEWS,
+            publicTopicDescription,
+            publicTopicEnabled,
+          });
+        }
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />,
+      { initialEntries: [`/lists/${LIST_ID}/double-opt-in`] }
+    );
+
+    const topicSwitch = await screen.findByRole("switch", {
+      name: "Show as a public topic on the preference center",
+    });
+
+    const topicDescription =
+      screen.getByLabelText<HTMLTextAreaElement>("Topic description");
+
+    fireEvent.click(topicSwitch);
+    fireEvent.change(topicDescription, {
+      target: { value: "Weekly coffee roasts and brew guides." },
+    });
+
+    void router.navigate({ to: "/lists" });
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    expect(router.state.location.pathname).toBe(
+      `/lists/${LIST_ID}/double-opt-in`
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    expect(topicDescription.value).toBe(
+      "Weekly coffee roasts and brew guides."
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save topic settings" })
+    );
+    await screen.findByText("Saved public topic settings");
+
+    void router.navigate({ to: "/lists" });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/lists");
+    });
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).toBeNull();
+
+    cleanup();
+
+    const bothDirtyRouter = renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />,
+      { initialEntries: [`/lists/${LIST_ID}/double-opt-in`] }
+    );
+
+    const doubleOptInSwitch = await screen.findByRole("switch", {
+      name: "Require email confirmation",
+    });
+
+    const secondTopicDescription =
+      screen.getByLabelText<HTMLTextAreaElement>("Topic description");
+
+    fireEvent.click(doubleOptInSwitch);
+    fireEvent.change(secondTopicDescription, {
+      target: { value: "Unsaved topic note" },
+    });
+
+    void bothDirtyRouter.navigate({ to: "/lists" });
+
+    const dialogs = await screen.findAllByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    expect(dialogs).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+
+    await waitFor(() => {
+      expect(bothDirtyRouter.state.location.pathname).toBe("/lists");
+    });
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).toBeNull();
+  });
 });

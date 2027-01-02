@@ -7,10 +7,15 @@ import {
 import type { AutomationSendStep } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { homeInstanceHandler } from "../home/home.fixture.ts";
+import {
+  ACME,
+  renderWithOrganizations,
+} from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { SendStepEmailEditorDialog } from "./send-email-dialogs.tsx";
@@ -308,5 +313,219 @@ describe("SendStepEmailEditorDialog overlay focus", () => {
       screen.queryByRole("dialog", { name: "Edit email content" })
     ).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("yields Tab and Shift+Tab inside LinkTriggerInsertPopover without closing it or stealing focus back into the dialog", async () => {
+    const activeLinkTrigger = {
+      createdAt: "2026-12-01T10:00:00.000Z",
+      id: "aut_01h455vb4pex5vsknk084sn02a",
+      name: "Pricing CTA",
+      providerConnectionId: null,
+      publishedVersionId: "auv_01h455vb4pex5vsknk084sn02a",
+      publishedVersionNumber: 1,
+      status: "active",
+      triggerKind: "link_clicked",
+      triggerUrl: "https://example.com/pricing",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    };
+
+    server.use(
+      homeInstanceHandler(),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([activeLinkTrigger])
+      )
+    );
+
+    const onClose = vi.fn<() => void>();
+    const finalFocus = createRef<HTMLElement>();
+
+    renderWithOrganizations(
+      <SendStepEmailEditorDialog
+        fields={[]}
+        finalFocus={finalFocus}
+        initialDocument={null}
+        onClose={onClose}
+        onSave={vi.fn<() => void>()}
+        open
+        organization={AUTOMATION_ORGANIZATION}
+        step={SEND_STEP}
+      />,
+      { initialEntries: ["/automations/aut_01h455vb4pex5vsknk084sn02a"] }
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Insert link trigger" })
+    );
+
+    const triggerItem = await screen.findByRole("button", {
+      name: /^Pricing CTA/u,
+    });
+
+    const copyButton = screen.getByRole("button", {
+      name: "Copy URL for Pricing CTA",
+    });
+
+    const manageLink = screen.getByRole("link", { name: "Manage" });
+
+    for (const target of [manageLink, triggerItem, copyButton]) {
+      target.focus();
+
+      const forwardTab = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Tab",
+      });
+
+      window.dispatchEvent(forwardTab);
+
+      expect(forwardTab.defaultPrevented).toBeFalsy();
+      expect(document.activeElement).toBe(target);
+
+      const backwardTab = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Tab",
+        shiftKey: true,
+      });
+
+      window.dispatchEvent(backwardTab);
+
+      expect(backwardTab.defaultPrevented).toBeFalsy();
+      expect(document.activeElement).toBe(target);
+    }
+
+    expect(
+      screen.queryByRole("button", { name: /^Pricing CTA/u })
+    ).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("yields Tab on the Retry button inside LinkTriggerInsertPopover when automations fail to load", async () => {
+    server.use(
+      homeInstanceHandler(),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json({ message: "boom" }, { status: 500 })
+      )
+    );
+
+    const finalFocus = createRef<HTMLElement>();
+
+    renderWithOrganizations(
+      <SendStepEmailEditorDialog
+        fields={[]}
+        finalFocus={finalFocus}
+        initialDocument={null}
+        onClose={vi.fn<() => void>()}
+        onSave={vi.fn<() => void>()}
+        open
+        organization={AUTOMATION_ORGANIZATION}
+        step={SEND_STEP}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Insert link trigger" })
+    );
+
+    const retryButton = await screen.findByRole("button", {
+      name: "Try again",
+    });
+
+    retryButton.focus();
+
+    const tabEvent = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Tab",
+    });
+
+    window.dispatchEvent(tabEvent);
+
+    expect(tabEvent.defaultPrevented).toBeFalsy();
+    expect(document.activeElement).toBe(retryButton);
+  });
+
+  it("keeps unapplied email edits intact when clicking Manage inside LinkTriggerInsertPopover", async () => {
+    server.use(
+      homeInstanceHandler(),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    const onClose = vi.fn<() => void>();
+    const finalFocus = createRef<HTMLElement>();
+
+    const router = renderWithOrganizations(
+      <SendStepEmailEditorDialog
+        fields={[]}
+        finalFocus={finalFocus}
+        initialDocument={null}
+        onClose={onClose}
+        onSave={vi.fn<() => void>()}
+        open
+        organization={AUTOMATION_ORGANIZATION}
+        step={SEND_STEP}
+      />,
+      { initialEntries: ["/automations/aut_01h455vb4pex5vsknk084sn02a"] }
+    );
+
+    const htmlInput =
+      await screen.findByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    fireEvent.change(htmlInput, {
+      target: { value: "<p>Unsaved draft edit</p>" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Insert link trigger" })
+    );
+
+    const manageLink = await screen.findByRole("link", { name: "Manage" });
+
+    expect({
+      href: manageLink.getAttribute("href"),
+      rel: manageLink.getAttribute("rel"),
+      target: manageLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "/automations",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
+
+    let routerIntercepted = false;
+
+    const suppressHappyDomNewTabFetch = (event: MouseEvent) => {
+      routerIntercepted = event.defaultPrevented;
+      event.preventDefault();
+    };
+
+    window.addEventListener("click", suppressHappyDomNewTabFetch, {
+      once: true,
+    });
+
+    try {
+      fireEvent.click(manageLink);
+    } finally {
+      window.removeEventListener("click", suppressHappyDomNewTabFetch);
+    }
+
+    expect({
+      dialogStillOpen:
+        screen.queryByRole("dialog", { name: "Edit email content" }) !== null,
+      htmlValue: htmlInput.value,
+      onCloseCalls: onClose.mock.calls.length,
+      pathname: router.state.location.pathname,
+      routerIntercepted,
+    }).toStrictEqual({
+      dialogStillOpen: true,
+      htmlValue: "<p>Unsaved draft edit</p>",
+      onCloseCalls: 0,
+      pathname: "/automations/aut_01h455vb4pex5vsknk084sn02a",
+      routerIntercepted: false,
+    });
   });
 });

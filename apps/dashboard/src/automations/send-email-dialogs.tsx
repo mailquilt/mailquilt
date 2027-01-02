@@ -251,6 +251,23 @@ const handleVisualEditorTab = ({
   return !event.shiftKey && active === last;
 };
 
+const PORTALED_OVERLAY_SELECTOR =
+  '[data-kumo-component="Popover"][data-kumo-part="popup"], [role="menu"], [data-side] [role="listbox"]';
+
+const isInsideOpenPortaledOverlay = (element: Element | null) => {
+  if (!(element instanceof HTMLElement)) {
+    return false;
+  }
+
+  const overlay = element.closest(PORTALED_OVERLAY_SELECTOR);
+
+  return (
+    overlay instanceof HTMLElement &&
+    !overlay.hasAttribute("hidden") &&
+    !Object.hasOwn(overlay.dataset, "closed")
+  );
+};
+
 const handleEditorDialogTab = ({
   dialog,
   editorNode,
@@ -271,6 +288,10 @@ const handleEditorDialogTab = ({
   const [first] = focusable;
   const last = focusable.at(-1);
   const active = document.activeElement;
+
+  if (isInsideOpenPortaledOverlay(active)) {
+    return;
+  }
 
   const inDialog =
     active instanceof HTMLElement &&

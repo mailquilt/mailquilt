@@ -16,7 +16,15 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useCallback, useEffect, useId, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { matchApiError } from "../../api-errors.ts";
 import { loadingFirstTime } from "../../api.ts";
@@ -297,10 +305,12 @@ const listSettingsEqual = (left: DoubleOptInDraft, right: DoubleOptInDraft) =>
 const DoubleOptInSection = ({
   connectionsQuery,
   list,
+  onDirtyChange,
   organization,
 }: {
   connectionsQuery: ReturnType<typeof useProviderConnections>;
   list: List;
+  onDirtyChange: (dirty: boolean) => void;
   organization: Organization;
 }) => {
   const t = useT("audience");
@@ -463,7 +473,16 @@ const DoubleOptInSection = ({
     }
   }, [form, synced.draft, synced.isDirty]);
 
-  const guard = useUnsavedChangesGuard(synced.isDirty);
+  useLayoutEffect(() => {
+    onDirtyChange(synced.isDirty);
+  }, [onDirtyChange, synced.isDirty]);
+
+  useLayoutEffect(
+    () => () => {
+      onDirtyChange(false);
+    },
+    [onDirtyChange]
+  );
 
   return (
     <SettingsSection
@@ -671,7 +690,6 @@ const DoubleOptInSection = ({
           />
         ) : null}
       </form>
-      <UnsavedChangesDialog guard={guard} />
     </SettingsSection>
   );
 };
@@ -689,10 +707,18 @@ export const ListSettingsPage = ({
 }) => {
   const t = useT("audience");
   const listQuery = useList(organization.id, listId);
+  const [doubleOptInDirty, setDoubleOptInDirty] = useState(false);
+  const [publicTopicDirty, setPublicTopicDirty] = useState(false);
 
   const connectionsQuery = useProviderConnections(organization.id, {
     retryWhenFailed: false,
   });
+
+  const hasList = listQuery.data !== undefined && listQuery.data !== null;
+
+  const guard = useUnsavedChangesGuard(
+    hasList && (doubleOptInDirty || publicTopicDirty)
+  );
 
   if (loadingFirstTime(listQuery) || loadingFirstTime(connectionsQuery)) {
     return <PageAreaLoading label={t("listSettingsLoading")} />;
@@ -759,13 +785,16 @@ export const ListSettingsPage = ({
           connectionsQuery={connectionsQuery}
           key={list.id}
           list={list}
+          onDirtyChange={setDoubleOptInDirty}
           organization={organization}
         />
         <ListPublicTopicSection
           key={`public-topic-${list.id}`}
           list={list}
+          onDirtyChange={setPublicTopicDirty}
           organization={organization}
         />
+        <UnsavedChangesDialog guard={guard} />
       </div>
     </PageFrame>
   );
