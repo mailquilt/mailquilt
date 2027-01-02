@@ -16,7 +16,11 @@ from shared import git, read_text, slice_order
 JS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte", ".astro")
 JS_SOURCE_FOR = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}
 JS_IMPORT = re.compile(r"""(?:\bfrom|\bimport|\b(?:require|import)\s*\()\s*(['"])([^'"\n]+)\1""")
-JS_STATIC = re.compile(r"""^[ \t]*(?:import|export)\b([^;'"]*?)\bfrom\s*(['"])([^'"\n]+)\2|^[ \t]*import\s*(['"])([^'"\n]+)\4""", re.MULTILINE)
+JS_STATIC = re.compile(
+    r"""^[ \t]*(?:import|export)(?:[ \t]+((?:type[ \t]+)?(?:[\w$]+(?:[ \t]*,[ \t]*(?:\*(?:[ \t]+as[ \t]+[\w$]+)?|\{[^};'"=]*\}))?|\*(?:[ \t]+as[ \t]+[\w$]+)?|\{[^};'"=]*\}))|[ \t]*((?:\*(?:[ \t]+as[ \t]+[\w$]+)?|\{[^};'"=]*\})))\s*from\s*(['"])([^'"\n]+)\3"""
+    r"""|^[ \t]*import[ \t]*(['"])([^'"\n]+)\5""",
+    re.MULTILINE,
+)
 JS_REQUIRE = re.compile(r"""\brequire\(\s*(['"])([^'"\n]+)\1\s*\)""")
 BUILT_FOLDERS = ("dist/", "build/", "lib/", "out/")
 PY_IMPORT = re.compile(r"^[ \t]*import[ \t]+([\w. \t,]+)", re.MULTILINE)
@@ -123,27 +127,59 @@ def workspace_packages(root, listed):
     return packages
 
 
+def _load_tsconfig_json(root, rel_path):
+    raw = strip_js_comments_preserve_lines(read_text(root / rel_path, root=root))
+    raw = re.sub(r",(\s*[}\]])", r"\1", raw)
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
+def _merged_tsconfig_options(root, rel_path, depth=0):
+    """Resolve compilerOptions (baseUrl, paths) following relative `extends` chains up to depth 3."""
+    if depth > 3:
+        return {}, posixpath.dirname(rel_path), posixpath.dirname(rel_path)
+    data = _load_tsconfig_json(root, rel_path)
+    if not data:
+        return {}, posixpath.dirname(rel_path), posixpath.dirname(rel_path)
+    folder = posixpath.dirname(rel_path)
+    opts = {}
+    base_url_folder = folder
+    paths_folder = folder
+    ext = data.get("extends")
+    if isinstance(ext, str) and ext.startswith("."):
+        parent_rel = posixpath.normpath(posixpath.join(folder, ext))
+        if not parent_rel.endswith(".json"):
+            parent_rel += ".json"
+        if not parent_rel.startswith(".."):
+            p_opts, p_base_folder, p_paths_folder = _merged_tsconfig_options(root, parent_rel, depth + 1)
+            opts.update(p_opts)
+            base_url_folder = p_base_folder
+            paths_folder = p_paths_folder
+    own_opts = data.get("compilerOptions")
+    if isinstance(own_opts, dict):
+        if "baseUrl" in own_opts:
+            base_url_folder = folder
+        if "paths" in own_opts:
+            paths_folder = folder
+        opts.update(own_opts)
+    return opts, base_url_folder, paths_folder
+
+
 def tsconfig_aliases(root, listed):
-    """Extract prefix path aliases (like '@/*' -> 'src/*') from tsconfig.json files."""
+    """Extract prefix path aliases (like '@/*' -> 'src/*') from tsconfig*.json files (including extends)."""
     aliases = []
-    for path in (p for p in listed if posixpath.basename(p) == "tsconfig.json"):
-        raw = strip_js_comments_preserve_lines(read_text(root / path))
-        raw = re.sub(r",(\s*[}\]])", r"\1", raw)
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            continue
-        if not isinstance(data, dict):
-            continue
-        opts = data.get("compilerOptions")
-        if not isinstance(opts, dict):
-            continue
+    seen = set()
+    for path in (p for p in listed if posixpath.basename(p) in ("tsconfig.json", "tsconfig.base.json")):
+        opts, base_url_folder, paths_folder = _merged_tsconfig_options(root, path)
         paths = opts.get("paths")
         if not isinstance(paths, dict):
             continue
         folder = posixpath.dirname(path)
         base_url = opts.get("baseUrl")
-        base_dir = posixpath.normpath(posixpath.join(folder, base_url.lstrip("/"))) if isinstance(base_url, str) and base_url else folder
+        base_dir = posixpath.normpath(posixpath.join(base_url_folder, base_url.lstrip("/"))) if isinstance(base_url, str) and base_url else paths_folder
         if base_dir == ".":
             base_dir = ""
         for key, vals in paths.items():
@@ -152,7 +188,10 @@ def tsconfig_aliases(root, listed):
             target = vals[0]
             if isinstance(target, str) and target.endswith("/*"):
                 clean_target = target[:-1].lstrip("/")
-                aliases.append((folder, key[:-1], posixpath.normpath(posixpath.join(base_dir, clean_target))))
+                entry = (folder, key[:-1], posixpath.normpath(posixpath.join(base_dir, clean_target)))
+                if entry not in seen:
+                    seen.add(entry)
+                    aliases.append(entry)
     return sorted(aliases, key=lambda a: (-len(a[0]), -len(a[1])))
 
 
@@ -169,7 +208,11 @@ def js_imports(path, text, files, packages, aliases=()):
 def js_runtime_imports(path, text, files, packages, aliases=()):
     """(line, file) for each import that loads another file in scope when this one loads."""
     found = []
-    specs = [(m.start(), m.group(3) or m.group(5)) for m in JS_STATIC.finditer(text) if m.group(5) or not type_only(m.group(1))]
+    specs = [
+        (m.start(), m.group(4) or m.group(6))
+        for m in JS_STATIC.finditer(text)
+        if m.group(6) or not type_only(m.group(1) or m.group(2) or "")
+    ]
     specs += [(m.start(), m.group(2)) for m in JS_REQUIRE.finditer(text)]
     for start, spec in specs:
         target = resolve_import(path, spec, files, packages, aliases)

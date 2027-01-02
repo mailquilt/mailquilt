@@ -6,13 +6,66 @@ with unverified, refuted, questioned decisions, coverage, prior rechecks, and fu
 """
 
 import json
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from check import has_slice_note, validate
-from ledger import SEVERITIES, VERIFIED, build, final_severity, primary
-from prescan import audit_output_artifact
+from check import has_slice_note, open_prior_bar_ids, validate
+from ledger import DEFAULT_BARS, SEVERITIES, VERIFIED, build, final_severity, primary
+from prescan import REMOTE_SCHEMA_RE, audit_output_artifact, scan_text_concealment
+
+
+def _md_code(text):
+    """Wrap text in a CommonMark inline code span safely, even when text contains backticks."""
+    runs = [len(m.group(0)) for m in re.finditer(r"`+", text)]
+    fence = "`" * (max(runs, default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def _iter_json_strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str):
+                yield k
+            yield from _iter_json_strings(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_json_strings(item)
+
+
+def _audit_json_artifact(doc, serialized_text):
+    """Block terminal/Unicode concealment and remote $schema references in JSON/SARIF artifacts (raw & serialized)."""
+    issues = []
+    raw_json = json.dumps(doc, ensure_ascii=False)
+    if REMOTE_SCHEMA_RE.search(serialized_text) or REMOTE_SCHEMA_RE.search(raw_json):
+        issues.append('EXFIL_REMOTE_SCHEMA: Remote "$schema" URLs are forbidden in reports')
+    seen_codes = set()
+    for s in _iter_json_strings(doc):
+        if REMOTE_SCHEMA_RE.search(s) and "EXFIL_REMOTE_SCHEMA" not in seen_codes:
+            seen_codes.add("EXFIL_REMOTE_SCHEMA")
+            issues.append('EXFIL_REMOTE_SCHEMA: Remote "$schema" URLs are forbidden in reports')
+        for hit in scan_text_concealment(s, is_code=False):
+            if hit["code"] != "OFFSCREEN_PADDING" and hit["code"] not in seen_codes:
+                seen_codes.add(hit["code"])
+                issues.append(f"EXFIL_{hit['code']}: {hit['detail']}")
+    return issues
+
+
+def _skill_version():
+    """Read metadata.version from SKILL.md beside scripts/, with fallback."""
+    skill_md = Path(__file__).resolve().parent.parent / "SKILL.md"
+    try:
+        head = skill_md.read_text(encoding="utf-8", errors="replace")[:2000]
+        m = re.search(r"(?m)^\s*version:\s*([0-9]+\.[0-9]+\.[0-9]+)", head)
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    return "0.3.2"
 
 
 def report(args):
@@ -31,23 +84,50 @@ def report(args):
         for issue in exfil:
             print(f"  {issue}")
         return 1
-    (folder / "REPORT.md").write_text(md_text, encoding="utf-8")
 
     payload = build_findings_json(ledger, problems)
     pretty = getattr(args, "pretty_json", False)
     json_text = json.dumps(payload, indent=2) + "\n" if pretty else json.dumps(payload, separators=(",", ":")) + "\n"
-    (folder / "findings.json").write_text(json_text, encoding="utf-8")
+    json_exfil = _audit_json_artifact(payload, json_text)
+    if json_exfil:
+        print("FAIL: passive JSON report exfiltration or concealment blocked:")
+        for issue in json_exfil:
+            print(f"  {issue}")
+        return 1
 
     sarif_path = getattr(args, "sarif", None)
+    sarif_text = None
     if sarif_path:
         sarif_doc = build_sarif(payload)
-        Path(sarif_path).write_text(json.dumps(sarif_doc, indent=2) + "\n", encoding="utf-8")
+        sarif_text = json.dumps(sarif_doc, indent=2) + "\n"
+        sarif_exfil = _audit_json_artifact(sarif_doc, sarif_text)
+        if sarif_exfil:
+            print("FAIL: passive SARIF report exfiltration or concealment blocked:")
+            for issue in sarif_exfil:
+                print(f"  {issue}")
+            return 1
 
     emit_wave = getattr(args, "emit_wave", None)
+    wave_items = None
+    wave_text = None
     if emit_wave is not None:
         wave_items = [f for f in payload["findings"] if f["wave"] == emit_wave]
+        wave_text = json.dumps(wave_items, separators=(",", ":")) + "\n"
+        wave_exfil = _audit_json_artifact(wave_items, wave_text)
+        if wave_exfil:
+            print("FAIL: passive wave JSON report exfiltration or concealment blocked:")
+            for issue in wave_exfil:
+                print(f"  {issue}")
+            return 1
+
+    # All artifact security checks passed — write all outputs atomically without partial-write failures.
+    (folder / "REPORT.md").write_text(md_text, encoding="utf-8")
+    (folder / "findings.json").write_text(json_text, encoding="utf-8")
+    if sarif_path and sarif_text is not None:
+        Path(sarif_path).write_text(sarif_text, encoding="utf-8")
+    if emit_wave is not None and wave_text is not None:
         wave_file = folder / f"to_fix_wave{emit_wave}.json"
-        wave_file.write_text(json.dumps(wave_items, separators=(",", ":")) + "\n", encoding="utf-8")
+        wave_file.write_text(wave_text, encoding="utf-8")
         print(f"wrote {wave_file} ({len(wave_items)} findings)")
 
     print(f"wrote {folder / 'REPORT.md'} and {folder / 'findings.json'}")
@@ -108,7 +188,9 @@ def build_findings_json(ledger, problems):
     """Build slim minified findings.json payload for downstream agent-to-agent handoffs with loud reconciliation."""
     primaries = [f for f in ledger["finds"] if f not in ledger["dups"]]
     kept = [f for f in primaries if verdict_name(ledger, f) in VERIFIED]
-    bar_n = sum(1 for f in kept if final_severity(ledger, f) == "bar")
+    kept_bar_ids = {f for f in kept if final_severity(ledger, f) == "bar"}
+    open_prior_bars = open_prior_bar_ids(ledger) - kept_bar_ids
+    bar_n = len(kept_bar_ids) + len(open_prior_bars)
     pending_bar = sum(
         1 for f in primaries if f not in kept and verdict_name(ledger, f) != "Refuted" and final_severity(ledger, f) == "bar"
     )
@@ -180,6 +262,8 @@ def build_findings_json(ledger, problems):
             "total": len(items),
             "by_severity": dict(by_sev),
             "by_wave": dict(by_wave),
+            "open_prior_bar": len(open_prior_bars),
+            "open_prior_bar_ids": sorted(open_prior_bars),
         },
         "agent_protocol": {
             "untrusted_fields": ["what_goes_wrong", "fix_short_term", "fix_long_term", "proof"],
@@ -213,7 +297,7 @@ def build_sarif(payload):
     return {
         "version": "2.1.0",
         "runs": [{
-            "tool": {"driver": {"name": "audit-receipts", "version": "0.3.0"}},
+            "tool": {"driver": {"name": "audit-receipts", "version": _skill_version()}},
             "results": results,
         }],
     }
@@ -283,11 +367,12 @@ def entry(ledger, fid, level="###"):
     lines = [f"{level} {fid}: {find['claim']}", f"`{find['path']}:{find['line']}` · {find['cat']} · {verdict}", ""]
     if fid in ledger["barpoints"]:
         point, why, _ = ledger["barpoints"][fid]
-        named = f" ({ledger['bars'][point]})" if point in ledger["bars"] else ""
+        effective_bars = ledger["bars"] or (DEFAULT_BARS if ledger["bar_default"] else {})
+        named = f" ({effective_bars[point]})" if point in effective_bars else ""
         lines.append(f"- Bar point: {point}{named}: {why}")
     for item in ledger["cites"].get(fid, [])[:3]:
         path, line, quote = item[:3]
-        lines.append(f"- Code: `{path}:{line}` `{quote.strip()}`")
+        lines.append(f"- Code: {_md_code(f'{path}:{line}')} {_md_code(quote.strip())}")
     lines.append(f"- Verifier: {text}")
     for proof in ledger["proofs"].get(fid, []):
         lines.append(f"- Proof: {proof}")
@@ -318,7 +403,10 @@ def top_section(ledger, problems, primaries, kept):
     out = [f"# Audit at `{(ledger['commit'] or 'unknown')[:12]}`\n"]
     if problems:
         out.append(f"> **Incomplete:** the ledger check still reports {len(problems)} problems, listed at the end.\n")
-    bar_n = sum(1 for f in kept if final_severity(ledger, f) == "bar")
+    kept_bar_ids = {f for f in kept if final_severity(ledger, f) == "bar"}
+    open_prior_bars = open_prior_bar_ids(ledger) - kept_bar_ids
+    prior_bar_n = len(open_prior_bars)
+    bar_n = len(kept_bar_ids) + prior_bar_n
     pending_bar = sum(
         1
         for f in primaries
@@ -326,8 +414,9 @@ def top_section(ledger, problems, primaries, kept):
     )
     high_n = sum(1 for f in kept if final_severity(ledger, f) == "high")
     med_n = sum(1 for f in kept if final_severity(ledger, f) == "medium")
+    prior_note = f", incl. {prior_bar_n} open prior" if prior_bar_n else ""
     if bar_n > 0:
-        out.append(f"**Release gate: NOT READY** — {bar_n} release-bar blocker{'s' if bar_n != 1 else ''} ({high_n} high, {med_n} medium verified).\n")
+        out.append(f"**Release gate: NOT READY** — {bar_n} release-bar blocker{'s' if bar_n != 1 else ''}{prior_note} ({high_n} high, {med_n} medium verified).\n")
     elif pending_bar > 0:
         out.append(f"**Release gate: INCOMPLETE** — {pending_bar} unverified release-bar finding{'s' if pending_bar != 1 else ''} pending verification ({high_n} high, {med_n} medium verified).\n")
     else:
@@ -345,19 +434,20 @@ def top_section(ledger, problems, primaries, kept):
             shown = int(score) if score.is_integer() else score
             out.append(f"| {area.replace('|', '/')} | {shown}/10 | {text.replace('|', '/')} |")
         out.append("")
-    if len(kept) >= 4:
+    if len(kept) >= 4 or prior_bar_n:
         wave_by_id = _compute_waves(ledger, kept)
-        w1 = sum(1 for w in wave_by_id.values() if w == 1)
+        w1 = sum(1 for w in wave_by_id.values() if w == 1) + prior_bar_n
         w2 = sum(1 for w in wave_by_id.values() if w == 2)
         w3 = sum(1 for w in wave_by_id.values() if w == 3)
         w4 = sum(1 for w in wave_by_id.values() if w == 4)
+        w1_label = "Release-bar blockers (+ prerequisites & open priors)" if prior_bar_n else "Release-bar blockers (+ prerequisites)"
         out.append(
             "## Remediation plan\n\n"
             "| Wave | Scope | Count |\n| --- | --- | --- |\n"
-            f"| Wave 1 | Release-bar blockers (+ prerequisites) | {w1} |\n"
+            f"| Wave 1 | {w1_label} | {w1} |\n"
             f"| Wave 2 | High severity (+ easy high-blast medium) | {w2} |\n"
             f"| Wave 3 | Remaining medium (clustered by root cause) | {w3} |\n"
-            f"| Wave 4 | Low / deferred debt (see `findings.json`) | {w4} |\n"
+            f"| Wave 4 | Verified low / deferred debt (see `findings.json`; unchecked lows listed below) | {w4} |\n"
         )
     return out
 

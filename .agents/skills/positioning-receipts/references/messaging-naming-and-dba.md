@@ -2,13 +2,18 @@
 
 Load this reference when building or auditing `POSITIONING.md`, Messaging Houses, Proof Ledgers, brand names, verbal identity, Distinctive Brand Assets, or rebrand plans.
 
-## 1. The `POSITIONING.md` Contract (Single Source of Truth)
+## 1. The `POSITIONING.md` Contract & Internal-vs-Customer Copy Firewall
 
 Store at `POSITIONING.md` (or `.agents/brands/<slug>/POSITIONING.md` for multi-brand/agency repos). Every component carries an independent **epistemic status** (`evidence-verified | desk-researched | hypothesis-only`) that **cannot** be auto-upgraded by passing a prose anti-slop checklist. Downstream deliverables built on `hypothesis-only` components must carry an explicit hypothesis banner.
 
-**Required Sections:**
+- **Stage & Archetype Scoping:**
+  - **`0to1` / Pre-PMF:** Write a lean **1-page Hypothesis Card** (Classification Header, 2–3 distinct Dunford wedges, Proof/Gap register, and Top-3 Kill Assumptions) — never a bloated 8-section brand book.
+  - **`growth` / `scale-reposition`:** Maintain all 8 sections below. For **two-sided marketplaces** (`marketplace-platform`) and **separate-brand M&A portfolios (`S10`)**, maintain one scoped `Consensus Thesis` per side or per distinct brand rather than forcing one contradictory sentence across both sides.
+- **Internal Architecture vs. Customer Copy Firewall:** Positioning science terms (*Category Entry Point, DBA, Dunford wedge, Consensus Thesis, Schwartz Stage 4, JTBD Push/Pull, PBCM, unchecked by default*) are **internal strategy specs only**. Never leak framework jargon, messaging-house column headers, or UI compliance notes into customer-facing headlines, landing pages, pricing tables, or app-store listings.
+
+**Required Sections (`growth` / `scale-reposition`):**
 1. **Classification Header:** `Archetype`, `Stage`, `Brand Maturity`, `Last Updated (YYYY-MM-DD)`, `Document Version`.
-2. **Immutable Buying-Group Consensus Thesis:** 1–2 plain sentences (`Consensus Thesis: ...`) matched verbatim across homepage, deck, and battlecards (`positioning.py inspect` verifies hash parity).
+2. **Buying-Group Consensus Thesis (Internal Contract Anchor):** 1–2 plain sentences (`Consensus Thesis: ...`) locked per product line (or per marketplace side) in internal positioning specs (`POSITIONING.md`, battlecard headers, deck brief — verified by `positioning.py inspect`). Customer-facing surfaces (homepage hero, slides, emails) must stay **semantically faithful** to this thesis in natural buyer language — never paste identical robotic boilerplate word-for-word onto every headline.
 3. **Dunford 5-Component Chain:** Named Alternatives (Alternative #1 = status quo) → Unique Attributes (shipped *today*) → Differentiated Value → Best-Fit Segment + **Explicit Anti-ICP & Trade-Offs** → Market Category.
 4. **Messaging House & Clarity Ladder:** 1 word → 1 phrase → 1 sentence → 1 paragraph; 3 core value pillars locked across segments (vary *entry point & proof* by role/trigger, never invent new pillars); Pain → Consequence chain; Objection-Rebuttal Matrix; Say-This-Not-That lexicon (explicitly banning **competitor-coined terms**).
 5. **Capability-Claim Register & Proof Ledger:**
@@ -57,7 +62,7 @@ Store at `POSITIONING.md` (or `.agents/brands/<slug>/POSITIONING.md` for multi-b
    - Beebe & Fromer (2018, 6.7M USPTO apps): **81.3%** of top-1,000 English words and **99.8%** of top-10,000 US surnames are already congested; non-incumbents face lower refusal-overcome rates (`35.5%` vs `77.1%`).
    - **Suggestive-Name Ceiling (Keller et al. 1998; Bali et al. 2024):** Suggestive names cause output interference blocking future line extensions and yield lower Fame/Uniqueness → reserve descriptive/suggestive for single-SKU launches; default to **coined/evocative** for multi-product master brands. If using real words, pick **concrete high-imagery nouns** over abstract nouns.
 2. **Metaphor-First Pipeline & Anti-Slop Filtering:**
-   - Route automatically: *Generation Mode* (6 metaphor territories × cross-pollination), *Evaluation Mode* (existing name `validar` stress-test), or *Hybrid*.
+   - Route automatically: *Generation Mode* (6 metaphor territories × cross-pollination), *Evaluation Mode* (existing name validation stress-test), or *Hybrid*.
    - Reject synthetic AI-slop names (*Nexa, Vanta, Zyra, Fluxo, Lumio, Velora*), saturated suffixes (`-ly/-ify/-ora/-ix/-hub/-labs`), filler compounds (`SmartHub`, `CloudGuard`), and OSS CLI shadowing (`positioning.py name --oss`).
    - **Name + Tagline Rule:** Name carries metaphor/recall; tagline carries category/audience clarity — never restate the name's metaphor.
    - **Phonosemantics Boundary:** Replicated front/back vowel and Bouba/Kiki effects are small in real choice, fail in Mandarin/Albanian/Turkish/Romanian, and are swamped by language familiarity (`40–50%` variance) → use phonosemantics **strictly as a final-round tiebreaker**.

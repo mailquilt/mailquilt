@@ -36,7 +36,7 @@ python3 -I -S -B <skill-dir>/scripts/frontend.py studio --compare <before-dir> <
 - Instead, render previews through the **real app's actual shell, real stylesheet, and real UI primitives** (and real server-rendered templates where applicable) backed by **mocked/fixture state** — either via a disposable scratch preview entry/harness (zero tracked repo edits) or a frontend-only draft before wiring backend APIs, DB migrations, or integration tests. Capture all states (`default`, `empty`, `error`, `loading`, open drawers/dialogs/menus, light/dark, `1440px`/`390px`) with automated DOM audit telemetry attached, and pack them into Review Studio so the reviewer approves exact pixel-for-pixel UI once.
 - Reserve standalone HTML prototypes strictly for **greenfield** work where no app shell or component library exists yet, or for explicitly labeled 2-minute layout wireframes comparing fundamentally different IA structures.
 
-`states.json` accepts an array of `{"name": "dialog-open", "path": "/billing", "steps": ["click=text=Delete"], "block": ["*/api/billing*"], "expectVisible": "text=Confirm", "wait": 200}` entries. Every capture automatically checks Check-0 blank-render (`runtime/blank-render`), page & open-overlay horizontal overflow (`layout/horizontal-overflow`, `layout/overlay-overflow`), sibling control height parity (`layout/sibling-height-mismatch`), stacked dual borders (`layout/dual-border`), Canvas 2D CSS Color 4 + scrim WCAG+APCA contrast, modal-scoped keyboard focus & WCAG 2.4.11 focus-not-obscured, target size (`2.5.8`), mobile `<16px` text inputs, read-only interactive ARIA delta (blocking non-GET requests via CDP `Fetch`), reduced-motion parity, and session-window CLS (`--deep` adds `768`/`320`/`844x390` + 200% font-scale reflow & `forced-colors`). Generated `review-studio.html` embeds all screenshots as `data:` URIs with zero external dependencies, global runtime-error banners, per-capture DOM audit badges, click-to-pin coordinate notes, and one-click Markdown feedback export — never hand reviewers raw HTML files with broken relative `screens/*.png` paths.
+`states.json` accepts an array of `{"name": "dialog-open", "path": "/billing", "steps": ["click=text=Delete"], "block": ["*/api/billing*"], "expectVisible": "text=Confirm", "wait": 200}` entries. Every capture automatically checks Check-0 blank-render (`runtime/blank-render`), page & open-overlay horizontal overflow (`layout/horizontal-overflow`, `layout/overlay-overflow`, `layout/fixed-overflow`), sibling control height parity (`layout/sibling-height-mismatch`), stacked dual borders (`layout/dual-border`), Canvas 2D CSS Color 4 + gradient-stop + scrim WCAG+APCA contrast, inert dark mode (`theme/dark-mode-inert`), modal-scoped keyboard focus, modal focus-trap escape & WCAG 2.4.11 focus-not-obscured, target size (`2.5.8`), mobile `<16px` text inputs, read-only interactive ARIA delta (blocking non-GET requests and stubbing `sendBeacon` across the session unless `--allow-mutations`), reduced-motion parity, and session-window CLS (`--deep` adds `768`/`320`/`844x390` + 200% font-scale reflow + `forced-colors: active` button-border and `:focus-visible` outline checks). Generated `review-studio.html` embeds all screenshots as `data:` URIs with zero external dependencies, global runtime-error banners, per-capture DOM audit badges (`CLEAN` / `N issue(s)` / `UNAUDITED`), click-to-pin coordinate notes, and one-click Markdown feedback export — never hand reviewers raw HTML files with broken relative `screens/*.png` paths.
 
 ## 2. Advisory 7-Point Visual Self-Critique Checklist (Tier 3)
 
@@ -57,8 +57,9 @@ Write `<audit-dir>/ledger.txt` ONLY for formal audits or release gates (skip for
 ### Allowed Values
 - **Areas (`AREA` & `FINDING`):** `visual-craft`, `ux-states`, `accessibility`, `responsive-mobile`, `data-viz`, `motion-perf`, `brownfield-conformance`, `testing-security`
 - **Area Status:** `READY`, `NEEDS_WORK`, `BLOCKED`, `NOT_ASSESSED`
-- **Severity:** `blocker`, `high`, `medium`, `low`, `info` *(Note: `blocker` cannot rely solely on `INFERRED` receipts, and any area with a `blocker` cannot be marked `READY`.)*
+- **Severity:** `blocker`, `high`, `medium`, `low`, `info` *(Note: `blocker` cannot rely solely on `INFERRED` receipts; any area with a `blocker` must be `BLOCKED`, any area with a `high` finding cannot be `READY`, and `check` cross-verifies sibling `lint.json`/`verify.json` receipts inside `<audit-dir>`.)*
 - **Receipt Source:** `SCRIPT` (`lint`/`inspect`), `BROWSER` (`verify`), `CODE` (direct source citation), `DIFF` (`diff`/`--git-diff`), `MANUAL` (explicitly executed manual test), `INFERRED` (judgment — never sufficient for `blocker`).
+- **Optional `DECISION:` lines:** Record settled design/UX tradeoffs (`DECISION: Keep native <select> on country field for iOS wheel ergonomics`) to render a **Settled Decisions** section in `REPORT.md`.
 
 ### Minimal Example
 ```text
@@ -76,7 +77,7 @@ AREA: visual-craft | READY | Inherits repo OKLCH tokens; dual WCAG+APCA contrast
 AREA: data-viz | NOT_ASSESSED | No charts on target surface
 
 FINDING: F1 | blocker | accessibility | Sticky save bar obscures focused form inputs on Shift+Tab
-RECEIPT: BROWSER | 390x844 light #billing-email | focus-obscured-2411: 0/5 hit points visible behind .sticky-footer
+RECEIPT: BROWSER | 390x844 light #billing-email | a11y/focus-obscured-2411: 0/9 hit points visible behind .sticky-footer
 RECEIPT: CODE | src/styles/layout.css:14 | html lacks scroll-padding-bottom matching --sticky-bar-h (72px)
 FIX: Add `scroll-padding-bottom: calc(var(--sticky-bar-h) + 16px);` on `html` in src/styles/layout.css.
 VERIFY: Re-run `frontend.py verify http://localhost:3000/billing --viewports 1440,390 --summary` and confirm 0 `a11y/focus-obscured-2411` findings.
@@ -90,10 +91,11 @@ VERIFY: Re-run `frontend.py verify http://localhost:3000/billing --viewports 144
   - `PRE-EXISTING` — untouched legacy debt surfaced while inspecting the file (report in a separate short note; do not block an unrelated PR unless asked).
 - **3-Proof Falsification Gate (before reporting any review finding):** Every finding must clear (1) **Contract** (which WCAG/UX/token/perf invariant breaks), (2) **Code/Runtime Proof** (exact `file:line`, `lint`, or `verify` output), and (3) **Falsification Check** (confirm it is NOT an intentional `DESIGN.md` exception or a Clean Trap like native `<select>`, `alt=""`, 1D `scaleX(0)`, `border: 2px solid transparent`, or `aria-disabled="true"`).
 
-After fixing findings, re-run `lint` (and `verify` when available) to `<audit-dir>/after-lint.json` / `<audit-dir>/after-verify.json`, then run:
+After fixing findings, re-run `lint` to `<audit-dir>/after-lint.json` (and `verify` to a separate `<audit-dir>/after-verify` directory or `<audit-dir>/after-verify.json` so baseline `verify.json` and `screens/` stay intact), then run:
 
 ```sh
 python3 -I -S -B <skill-dir>/scripts/frontend.py diff <audit-dir>/lint.json <audit-dir>/after-lint.json
+python3 -I -S -B <skill-dir>/scripts/frontend.py diff <audit-dir>/verify.json <audit-dir>/after-verify/verify.json
 ```
 
 Include the `diff` line (`fixed=N introduced=0 remaining=M`) in your final reply as proof of zero regressions.

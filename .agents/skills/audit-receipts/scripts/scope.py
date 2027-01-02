@@ -114,7 +114,9 @@ def scope(args):
         raise SystemExit("audit.py scope requires at least one git commit (HEAD is unborn)")
     commit = raw_head.strip()
     dirty = bool((git("status", "--porcelain", cwd=root) or "").strip())
-    everything = (git("ls-files", cwd=root) or "").splitlines()
+    resolved_root = root.resolve()
+    raw_everything = (git("ls-files", cwd=root) or "").splitlines()
+    everything = [p for p in raw_everything if _safe_file(root, resolved_root, p) is not None]
     listed = (git("ls-files", "--", *(args.paths or ["."]), cwd=root) or "").splitlines()
 
     runtime_only = getattr(args, "runtime_only", False)
@@ -125,14 +127,32 @@ def scope(args):
     included, excluded, skipped_tests = classify(root, listed, args)
     edges, cycles, gaps = import_graph(root, [p for p, _ in included], everything)
     header = []
+    impact_paths = set()
+    since_changed_paths = []
     if runtime_only:
         header.append("# runtime-only: tests, standalone docs and locale data tables excluded (put any back with --include)")
     if args.since:
         old = Path(args.since)
         old_commit, included, unchanged, changed_set = changed_since(old, root, included)
+        since_changed_paths = [p for p, _ in included]
+        # Pull bounded 1-hop callers of changed files into scope so slice reviewers check caller regressions.
+        unchanged_map = dict(unchanged)
+        caller_set = _bounded_one_hop_callers(since_changed_paths, edges)
+        if caller_set:
+            included_paths = {p for p, _ in included}
+            pulled = []
+            for cp in sorted(caller_set):
+                if cp not in included_paths and cp in unchanged_map:
+                    full = _safe_file(root, resolved_root, cp)
+                    if full is not None:
+                        pulled.append((cp, line_count(full)))
+                        impact_paths.add(cp)
+            included = included + pulled
+            unchanged = [(p, r) for p, r in unchanged if p not in impact_paths]
         excluded += unchanged
         skipped_tests = [p for p in skipped_tests if p in changed_set]
-        header.append(f"# since {old} at commit {old_commit}: {len(included)} changed {'file' if len(included) == 1 else 'files'}")
+        impact_note = f" + {len(impact_paths)} 1-hop caller{'s' if len(impact_paths) != 1 else ''}" if impact_paths else ""
+        header.append(f"# since {old} at commit {old_commit}: {len(since_changed_paths)} changed {'file' if len(since_changed_paths) == 1 else 'files'}{impact_note}")
         changed = {p for p, _ in included}
         cycles = [c for c in cycles if any(step[0] in changed for step in c)]
 
@@ -155,7 +175,7 @@ def scope(args):
     (out / "verify").mkdir(parents=True, exist_ok=True)
     if pre["git_hazards"] or pre["concealment"] or pre["fs_hazards"] or pre["auto_exec"]:
         (out / "prescan.json").write_text(json.dumps(pre, indent=2) + "\n", encoding="utf-8")
-    write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded)
+    write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded, impact=impact_paths)
     imports, crossing = write_links(out, commit, slices, edges, gaps)
     write_cycles(out, commit, slices, cycles)
     write_arch_metrics(out, commit, root, slices, edges, everything)
@@ -165,6 +185,14 @@ def scope(args):
 
     total = sum(n for _, n in included)
     print(f"commit {commit[:12]}{' (uncommitted changes present)' if dirty else ''}")
+    if pre["git_hazards"] or pre["fs_hazards"] or pre["concealment"]:
+        crit_n = sum(
+            1 for grp in ("git_hazards", "fs_hazards", "concealment") for h in pre[grp] if h.get("severity") == "CRITICAL"
+        )
+        print(
+            f"PRESCAN WARNING: {len(pre['git_hazards'])} git hazards, {len(pre['fs_hazards'])} fs hazards, "
+            f"{len(pre['concealment'])} concealment hits ({crit_n} CRITICAL) — inspect {out / 'prescan.json'}"
+        )
     for row in header:
         print(row[2:])
     print(f"{len(included)} files, {total} lines, in {len(slices)} slices; {len(excluded)} excluded; {len(hot)} hotspots")
@@ -176,15 +204,21 @@ def scope(args):
     for gap in gaps:
         print(f"  {gap}  (copy into lead.txt)")
     print(f"cycles: {len(cycles)} import {'cycle' if len(cycles) == 1 else 'cycles'} at run time{' touching a changed file' if args.since else ''}")
+    inv_extra = ""
+    if len(inventory) >= 10:
+        inv_extra = (
+            f"; security/hygiene: {inventory[5]} CI masking leads, {inventory[6]} static security leads, "
+            f"{inventory[7]} route-auth parity leads, {inventory[8]} env-var drift leads, {inventory[9]} package-export leads"
+        )
     print(
         f"inventory: {inventory[0]} dependencies used by one file or none, {inventory[1]} package surface rows, "
         f"{inventory[2]} groups of tests with the same body, {inventory[3]} source files nothing imports, "
-        f"{inventory[4]} potentially weak or skipped test leads"
+        f"{inventory[4]} potentially weak or skipped test leads{inv_extra}"
     )
     print(f"wrote {out / 'scope.tsv'}, {out / 'links.tsv'}, {out / 'cycles.tsv'} and {out / 'inventory.md'}")
     if args.since:
         count = write_prior(Path(args.since), out)
-        impact_count = write_since_impact(out, root, [p for p, _ in included], edges)
+        impact_count = write_since_impact(out, root, since_changed_paths, edges)
         print(f"wrote {out / 'prior.tsv'}: {count} earlier findings to recheck, one PRIOR line each (plus {impact_count} bounded 1-hop callers in impact.json)")
     return 0
 
@@ -278,17 +312,20 @@ def default_reason(path, locked, runtime_only=False):
             return "test file (--runtime-only)"
         if re.search(r"(^|/)(?:\.agents|\.claude)/", path):
             return "agent metadata or local skill (--runtime-only)"
+        if re.search(r"(^|/)docs/[^/]*release[^/]*\.md$", path, re.IGNORECASE):
+            return None
         if re.search(r"(^|/)apps/docs/|(^|/)docs/", path):
             return "docs site or prose docs (--runtime-only)"
         if LOCALE_KEEP.search(path):
             return None
-        # Keep root and package READMEs (outside tests/docs/agent dirs) so public API promises can be checked.
-        if posixpath.basename(path).upper() == "README.MD":
+        base_upper = posixpath.basename(path).upper()
+        # Keep root/package READMEs and release/security/contributing docs outside docs/tests/agent dirs.
+        if base_upper in ("README.MD", "AGENTS.MD", "CLAUDE.MD", "CONTRIBUTING.MD", "SECURITY.MD"):
             return None
         for pattern, reason in RUNTIME_ONLY_SKIPPED:
             if pattern.search(path):
                 return reason
-        if path.lower().endswith((".md", ".mdx", ".rst", ".txt")) and posixpath.basename(path).upper() not in ("README.MD", "AGENTS.MD", "CLAUDE.MD"):
+        if path.lower().endswith((".md", ".mdx", ".rst", ".txt")):
             return "docs (--runtime-only)"
     return None
 
@@ -613,6 +650,23 @@ def write_risk_sites(out, root, slices):
     (out / "sites_truth.json").write_text(json.dumps(truth, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _bounded_one_hop_callers(changed_paths, edges, per_file=15, total_cap=30):
+    """Direct importers of changed files, bounded per file and globally so --since stays lean."""
+    changed_set = set(changed_paths)
+    per_target = defaultdict(list)
+    callers = set()
+    for src in sorted(edges):
+        if src in changed_set:
+            continue
+        for t in edges[src]:
+            if t in changed_set and len(per_target[t]) < per_file:
+                per_target[t].append(src)
+                callers.add(src)
+                if len(callers) >= total_cap:
+                    return callers
+    return callers
+
+
 def write_since_impact(out, root, changed_paths, edges):
     """Write bounded 1-hop caller manifest (`impact.json`) for --since follow-up audits."""
     changed_set = set(changed_paths)
@@ -631,6 +685,7 @@ def write_since_impact(out, root, changed_paths, edges):
 def write_prior(old, out):
     ledger, _, _ = build(old)
     finds = ledger["finds"]
+    written_ids = set()
     with open(out / "prior.tsv", "w", encoding="utf-8") as handle:
         handle.write(f"# from {old} at commit {ledger['commit']}\nid\tpath\tline\tseverity\tclaim\n")
         count = 0
@@ -643,14 +698,34 @@ def write_prior(old, out):
             find = finds[fid]
             clean_claim = " ".join(find["claim"].split())
             handle.write(f"{fid}\t{find['path']}\t{find['line']}\t{sev}\t{clean_claim}\n")
+            written_ids.add(fid)
             count += 1
+        # Carry forward still/partly priors from chained follow-up audits so open blockers are never dropped,
+        # even when the follow-up audit reused the same slice finding ID (e.g. S1-1).
+        carried_idx = 1
+        for pid, ppath, pline, psev, pclaim in ledger.get("prior_rows", ()):
+            if psev == "nit":
+                continue
+            status = ledger["priors"].get(pid, ("still",))[0]
+            if status in ("still", "partly"):
+                out_id = pid
+                clean_claim = " ".join(pclaim.split())
+                if out_id in written_ids:
+                    while f"PRIOR-{carried_idx}" in written_ids:
+                        carried_idx += 1
+                    out_id = f"PRIOR-{carried_idx}"
+                    carried_idx += 1
+                    clean_claim = f"(was {pid}) {clean_claim}"
+                handle.write(f"{out_id}\t{ppath}\t{pline}\t{psev}\t{clean_claim}\n")
+                written_ids.add(out_id)
+                count += 1
     return count
 
 
 # ---------------------------------------------------------------- output
 
 
-def write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded):
+def write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded, impact=()):
     with open(out / "scope.tsv", "w", encoding="utf-8") as handle:
         handle.write(f"# repo {root}\n# commit {commit}\n# date {date.today().isoformat()}\n")
         handle.writelines(f"{row}\n" for row in header)
@@ -659,7 +734,8 @@ def write_scope(out, root, commit, header, dirty, slices, changes, hot, excluded
         handle.write("slice\tpath\tlines\tchanges\thot\n")
         for number, members in enumerate(slices, 1):
             for path, lines in members:
-                handle.write(f"S{number}\t{path}\t{lines}\t{changes[path]}\t{'hot' if path in hot else ''}\n")
+                tag = "hot" if path in hot else ("impact" if path in impact else "")
+                handle.write(f"S{number}\t{path}\t{lines}\t{changes[path]}\t{tag}\n")
         for path, reason in excluded:
             handle.write(f"excluded\t{path}\t0\t0\t{reason}\n")
 

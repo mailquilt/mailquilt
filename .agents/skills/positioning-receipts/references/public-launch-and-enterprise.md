@@ -6,7 +6,7 @@ Load this reference when crafting or auditing public launches (Show HN, Reddit, 
 
 ## 1. Community & Launch Playbooks (2025–2027 Platform Rules)
 
-Run `positioning.py scan <file> --surface <show-hn|product-hunt|linkedin|x|pr>` to enforce exact character/word limits and anti-slop rules before shipping.
+Run `positioning.py scan <file> --surface <show-hn|product-hunt|linkedin|x|reddit|github|pr|crisis>` to enforce exact character/word limits and anti-slop rules before shipping.
 
 ### Hacker News (`show-hn`)
 - **Title:** Strictly **`≤ 80` characters**, prefixed with `Show HN:`, plain noun phrase describing what it does — zero hype words, zero exclamation marks, zero emoji.
@@ -86,11 +86,11 @@ Structure enterprise security proof in 3 progressive tiers:
 - **Tier 1 (Public, Ungated):** Architecture overview, subprocessor list, encryption/retention summary, uptime status, plain-English privacy/AI-training stance.
 - **Tier 2 (Click-Through NDA):** SOC 2 Type II report, ISO 27001 certificate, penetration test executive summary, DPA, SIG Lite / CAIQ.
 - **Tier 3 (Sales-Assisted):** Custom redlines, architecture review with CISO/SE, dedicated VPC/BYOK specs.
-- **Strict Compliance Grammar (`forensic_scan.py` blocks violations):**
+- **Strict Compliance Grammar (`BLK_COMPLIANCE_FALSEHOOD` in `forensic_scan.py`; canonical rules in [legal-clean-traps-and-ledger.md](legal-clean-traps-and-ledger.md)):**
   - Never write **`"SOC 2 certified"`** → SOC 2 is an AICPA **attestation/examination** (`"SOC 2 Type II audited / attested"`).
   - Never display the **ISO logo** directly (ISO forbids logo use by certified entities — state `"ISO/IEC 27001:2022 certified by [accredited registrar]"`).
   - Never claim **"HIPAA certified"** or **"GDPR certified"** (no government certification exists → `"HIPAA-compliant architecture with BAA available"`, `"GDPR-ready with EU DPA"`).
-  - Never claim **"Zero Data Retention (ZDR)"** if logs/prompts persist in a 30-day cron or third-party subprocessor buffer (`BLK_FALSE_ZDR`).
+  - Never claim **"Zero Data Retention (ZDR)"** if logs/prompts persist in a 30-day cron or third-party subprocessor buffer (`BLK_COMPLIANCE_FALSEHOOD`).
 
 ### Plain-HTML Case Studies, Hyperscalers, Demos & Alignment
 - **6-Element Plain-HTML Case Studies (No PDF-Only Gating):** Always publish crawlable HTML with: (1) Named customer context (size/stack/role), (2) Concrete before-state baseline, (3) Trigger & rejected alternatives, (4) Exact workflow implemented, (5) Quantified outcome + **exact timeframe**, (6) Verbatim customer quote. Keep PDF as an optional download, never the sole copy.
@@ -98,5 +98,5 @@ Structure enterprise security proof in 3 progressive tiers:
 - **Product Video, Interactive Demos & Narrative Decks:**
   - **Homepage Product Video (`60–90s`):** 4-beat live-UI structure (Problem context → Core workflow live in real UI → Quantified/tangible payoff → Next step). Pair with **`10–20 min` deep YouTube tutorials** (high buyer trust + AI search citation value).
   - **Interactive HTML Demos (e.g., Navattic-style):** Keep **ungated** for initial exploration, **`5–13` focused steps**, real legible UI copy, clear chapter markers.
-  - **Strategic Narrative Deck (Andy Raskin 5-Part Arc):** (1) Name an undeniable external shift, (2) Show winners vs losers, (3) Tease the Promised Land, (4) Introduce capabilities as "magic gifts" overcoming specific obstacles, (5) Prove it with named customer evidence.
+  - **Strategic Narrative Deck (Andy Raskin 5-Part Arc — Keynote / Category-Shift Vision Only):** (1) Name an undeniable external shift, (2) Show winners vs losers, (3) Tease the Promised Land, (4) Introduce capabilities as "magic gifts" overcoming specific obstacles, (5) Prove it with named customer evidence. *(Arbitration: use **Dunford 8-Step** in [brand-science-and-architecture.md](brand-science-and-architecture.md) for in-market evaluation/discovery decks; use **Raskin 5-Part** for exec-alignment/keynote vision pitches — never mash both into one deck.)*
 - **Employer Brand & Investor-Deck Quarantine:** Audit **Glassdoor, Blind, and RepVue** before enterprise pushes — severe sales/engineering distrust undercuts enterprise claims. Keep **investor-deck TAM/vision hype strictly quarantined** from customer-facing positioning pages (customers buy solved workflow pain today, not a 10-year `$50B` TAM slide).

@@ -59,6 +59,8 @@ MIN_CONFIDENCE = 80
 
 # A reason for skipping a file has to say something, so "none" alone isn't accepted.
 MIN_REASON_CHARS = 12
+MIN_QUOTE_CHARS = 3
+MAX_TRIVIAL_PROD_LINES = 10
 
 # Merging passes removes duplicates, but shouldn't silently discard most suspicions before verification.
 MIN_LIST_KEPT = 0.4
@@ -67,6 +69,17 @@ OUTCOMES = {"Confirmed", "Likely", "LowImpact", "Question", "Preexisting", "Refu
 NEEDS_CITATION = {"Confirmed", "Likely", "LowImpact"}
 SURFACED_OUTCOMES = {"Confirmed", "Likely"}
 NEEDS_DISPROOF = {"Refuted"}
+CLEAN_FILE_RE = re.compile(r"^(?:clean|no issues(?:\s+found)?|reviewed,\s*clean)\b", re.IGNORECASE)
+BROAD_WILDCARD_RE = re.compile(r"^(?:\./)?\*+(?:/\*+)*(?:\.\*)?$")
+TRIVIAL_SAFE_DOC_RE = re.compile(r"\.(?:md|mdx|txt|rst|css|scss)$", re.IGNORECASE)
+TRIVIAL_CONTROL_PLANE_RE = re.compile(
+    r"(?:^|/)(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|CONTRIBUTING\.md|REVIEWING\.md|RELEASE[-_]BAR\.md|\.gitattributes|\.github/workflows/[^/]+\.ya?ml|package\.json|pyproject\.toml|Cargo\.toml|go\.mod)$",
+    re.IGNORECASE,
+)
+DECL_HEADER_ONLY_RE = re.compile(
+    r"^\s*(?:(?:export\s+(?:default\s+)?|pub(?:\([^)]*\))?\s+|(?:public|private|protected|internal|static|async|override)\s+)*"
+    r"(?:def|function\*?|class|fn|func)\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\([^)]*\))?\s*(?:->\s*[^:{]+)?\s*(?::|\{)?\s*)$"
+)
 
 # Files nobody reviews line by line. Their change is still expected to be noticed in the diff.
 SKIPPED_FILES = re.compile(
@@ -127,11 +140,15 @@ def repo_root():
     return Path(top.strip()) if top else Path.cwd()
 
 
+def _split_z(raw):
+    return [p for p in (raw or "").split("\0") if p]
+
+
 def locked_skill_prefixes():
     """Installed skill folders declared in skills-lock.json (strictly confined inside .agents/skills or .claude/skills)."""
     root = repo_root()
-    listed = (git("ls-files", cwd=root) or "").splitlines()
-    listed += (git("ls-files", "--others", "--exclude-standard", cwd=root) or "").splitlines()
+    listed = _split_z(git("ls-files", "-z", cwd=root))
+    listed += _split_z(git("ls-files", "-z", "--others", "--exclude-standard", cwd=root))
     prefixes = set()
     for lock in sorted({p for p in listed if posixpath.basename(p) == SKILL_LOCK}):
         try:
@@ -159,24 +176,42 @@ def locked_skill_prefixes():
     return tuple(sorted(prefixes))
 
 
-def changed_files(base):
+def _resolve_diff_base(base, head, root):
+    target = head or "HEAD"
+    mb = git("merge-base", base, target, cwd=root)
+    if mb and mb.strip():
+        return mb.strip(), False
+    return base, True
+
+
+def changed_files(base, head=None, warnings=None):
     """Files changed since the base, whether committed, staged, unstaged, or untracked. Returns None if base is invalid."""
     if not is_safe_ref(base):
+        return None
+    if head and not is_safe_ref(head):
         return None
     root = repo_root()
     if git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=root) is None:
         return None
-    listings = (
-        ("diff", "--no-ext-diff", "--no-textconv", "--name-only", f"{base}..."),
-        ("diff", "--no-ext-diff", "--no-textconv", "--name-only"),
-        ("diff", "--no-ext-diff", "--no-textconv", "--name-only", "--cached"),
-        ("ls-files", "--others", "--exclude-standard"),
-    )
+    if head and git("rev-parse", "--verify", f"{head}^{{commit}}", cwd=root) is None:
+        return None
+    diff_base, shallow_fallback = _resolve_diff_base(base, head, root)
+    if shallow_fallback and warnings is not None:
+        warnings.append(f"SHALLOW      no merge-base between {base} and {head or 'HEAD'}; using two-dot diff against {base}")
     names = set()
-    for args in listings:
-        output = git(*args, cwd=root)
-        if output:
-            names.update(output.splitlines())
+    if head:
+        output = git("diff", "--no-ext-diff", "--no-textconv", "-z", "--name-only", diff_base, head, cwd=root)
+        if output is None:
+            return None
+        names.update(_split_z(output))
+    else:
+        output = git("diff", "--no-ext-diff", "--no-textconv", "-z", "--name-only", diff_base, cwd=root)
+        if output is None:
+            return None
+        names.update(_split_z(output))
+        untracked = git("ls-files", "-z", "--others", "--exclude-standard", cwd=root)
+        if untracked:
+            names.update(_split_z(untracked))
     skill_prefixes = locked_skill_prefixes()
     return {
         name
@@ -187,11 +222,77 @@ def changed_files(base):
     }
 
 
-def read_lines(path, base):
-    """The file's lines and which version they came from: the working tree (confined to repo), or the base for a deleted file."""
+def _prod_churn_for_trivial(base, head=None):
+    """Estimate changed lines in non-pure-doc files (including tests) and detect control-plane edits for `PASSES 1 trivial`."""
+    if not base or not is_safe_ref(base):
+        return None, False
     root = repo_root()
+    if git("rev-parse", "--verify", f"{base}^{{commit}}", cwd=root) is None:
+        return None, False
+    diff_base, _ = _resolve_diff_base(base, head, root)
+    files = changed_files(base, head=head)
+    if files is None:
+        return None, False
+    has_control_plane = any(TRIVIAL_CONTROL_PLANE_RE.search(p) for p in files)
+    non_trivial_files = [
+        p for p in files
+        if not TRIVIAL_SAFE_DOC_RE.search(p)
+    ]
+    if not non_trivial_files:
+        return 0, has_control_plane
+    args = ["diff", "--no-ext-diff", "--no-textconv", "--numstat", diff_base]
+    if head:
+        args.append(head)
+    args.extend(["--", *non_trivial_files])
+    out = git(*args, cwd=root) or ""
+    total = 0
+    seen = set()
+    for line in out.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) == 3:
+            add_s, del_s, fpath = parts
+            seen.add(fpath)
+            if add_s.isdigit():
+                total += int(add_s)
+            if del_s.isdigit():
+                total += int(del_s)
+    if not head:
+        for p in non_trivial_files:
+            if p not in seen:
+                full = root / p
+                if full.is_file():
+                    try:
+                        total += sum(1 for _ in open(full, encoding="utf-8", errors="replace"))
+                    except OSError:
+                        pass
+    return total, has_control_plane
+
+
+def read_lines(path, base, head=None):
+    """The file's lines and which version they came from: --head ref, cwd (no-base snippets), working tree, or base."""
+    if head and is_safe_ref(head):
+        root = repo_root()
+        content = git("show", f"{head}:{path}", cwd=root)
+        if content is not None:
+            return content.splitlines(), "current"
+        if base and is_safe_ref(base):
+            diff_base, _ = _resolve_diff_base(base, head, root)
+            base_content = git("show", f"{diff_base}:{path}", cwd=root)
+            if base_content is not None:
+                return base_content.splitlines(), "base"
+        return None, None
     p = Path(path)
     if not p.is_absolute() and ".." not in p.parts:
+        # When reviewing pasted snippets without --base (e.g. from cwd=<repo>/.receipts-tmp/<run-id>), check cwd first.
+        if not base:
+            cwd = Path.cwd().resolve()
+            try:
+                local = cwd / p
+                if local.is_file() and local.resolve().is_relative_to(cwd):
+                    return local.read_text(encoding="utf-8", errors="replace").splitlines(), "current"
+            except OSError:
+                pass
+        root = repo_root()
         try:
             full = root / p
             if full.is_file() and full.resolve().is_relative_to(root.resolve()):
@@ -199,31 +300,37 @@ def read_lines(path, base):
         except OSError:
             pass
     if base and is_safe_ref(base):
-        content = git("show", f"{base}:{path}", cwd=root)
+        root = repo_root()
+        diff_base, _ = _resolve_diff_base(base, head, root)
+        content = git("show", f"{diff_base}:{path}", cwd=root)
         if content is not None:
             return content.splitlines(), "base"
     return None, None
 
 
-def changed_lines(path, base):
+def changed_lines(path, base, head=None):
     """Line numbers this change added or modified in the current version of the file (committed or working tree)."""
     if not is_safe_ref(base):
         return None
     root = repo_root()
-    diffs = [
-        git("diff", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...", "--", path, cwd=root),
-        git("diff", "--no-ext-diff", "--no-textconv", "-U0", base, "--", path, cwd=root),
-    ]
-    valid = [d for d in diffs if d is not None]
-    if not valid:
+    diff_base, _ = _resolve_diff_base(base, head, root)
+    args = ["diff", "--no-ext-diff", "--no-textconv", "-U0", diff_base]
+    if head:
+        args.append(head)
+    args.extend(["--", path])
+    diff = git(*args, cwd=root)
+    if diff is None:
         return None
     changed = set()
-    for diff in valid:
-        for row in diff.splitlines():
-            match = HUNK.match(row)
-            if match:
-                start = int(match.group(1))
-                changed.update(range(start, start + int(match.group(2) or 1)))
+    for row in diff.splitlines():
+        match = HUNK.match(row)
+        if match:
+            start = int(match.group(1))
+            changed.update(range(start, start + int(match.group(2) or 1)))
+    if not changed and not head:
+        untracked = git("ls-files", "--others", "--exclude-standard", "--", path, cwd=root)
+        if untracked and untracked.strip():
+            return None
     return changed
 
 
@@ -306,7 +413,7 @@ def installed_library_file(pkg, ver, inner):
     return None
 
 
-def check_citation(path, line, quote, base, pkg=None, ver=None, end_line=None):
+def check_citation(path, line, quote, base, pkg=None, ver=None, end_line=None, allow_base_fallback=True, head=None):
     """Returns (status, detail). NOT FOUND and WRONG LINE fail the check. OUTSIDE DIFF and UNCHECKED are warnings."""
     if not quote.strip():
         return "NOT FOUND", "no quote given, so this citation can't be checked"
@@ -316,17 +423,11 @@ def check_citation(path, line, quote, base, pkg=None, ver=None, end_line=None):
             return "UNCHECKED", f"library {pkg}@{ver} isn't installed here, so this quote wasn't checked"
         lines, version = found.read_text(encoding="utf-8", errors="replace").splitlines(), "library"
     else:
-        lines, version = read_lines(path, base)
+        lines, version = read_lines(path, base if allow_base_fallback else None, head=head)
     if lines is None:
         return "NOT FOUND", "no such file"
-
-    spans = find_quote(lines, quote)
-    if not spans and version == "current" and base and is_safe_ref(base):
-        removed = git("show", f"{base}:{path}")
-        if removed is not None and find_quote(removed.splitlines(), quote):
-            return "OK", "a removed line, found in the base version"
-    if not spans:
-        return "NOT FOUND", "that text isn't in the file"
+    if len(normalize(quote)) < MIN_QUOTE_CHARS:
+        return "NOT FOUND", f"quote too short (<{MIN_QUOTE_CHARS} chars) to verify meaningfully"
 
     if end_line is not None:
         if end_line < line:
@@ -334,13 +435,30 @@ def check_citation(path, line, quote, base, pkg=None, ver=None, end_line=None):
         if end_line - line > MAX_QUOTE_LINES:
             return "WRONG LINE", f"line range {line}-{end_line} is wider than {MAX_QUOTE_LINES} lines; cite the exact line"
     end = end_line if end_line is not None else line
+
+    spans = find_quote(lines, quote)
+    if not spans and allow_base_fallback and version == "current" and base and is_safe_ref(base):
+        root = repo_root()
+        diff_base, _ = _resolve_diff_base(base, head, root)
+        removed = git("show", f"{diff_base}:{path}", cwd=root)
+        if removed is not None:
+            rem_spans = find_quote(removed.splitlines(), quote)
+            if rem_spans:
+                r_first, r_last = min(rem_spans, key=lambda span: distance(span, line, end))
+                if distance((r_first, r_last), line, end) > LINE_TOLERANCE:
+                    cited = f"{line}-{end}" if end != line else f"{line}"
+                    return "WRONG LINE", f"the removed quote is at base line {r_first}, not {cited}"
+                return "OK", f"a removed line, found at base line {r_first}"
+    if not spans:
+        return "NOT FOUND", "that text isn't in the file"
+
     first, last = min(spans, key=lambda span: distance(span, line, end))
     if distance((first, last), line, end) > LINE_TOLERANCE:
         cited = f"{line}-{end}" if end != line else f"{line}"
         return "WRONG LINE", f"the quote is at line {first}, not {cited}"
 
     if base and version == "current":
-        changed = changed_lines(path, base)
+        changed = changed_lines(path, base, head=head)
         if changed is not None and not changed.intersection(range(first, last + 1)):
             return "OUTSIDE DIFF", f"line {first} isn't changed here, so the finding must explain how this change makes it matter, or it's pre-existing"
     return "OK", f"line {first}"
@@ -353,6 +471,7 @@ class Notes:
     passes: object = None
     covered: list = field(default_factory=list)
     candidates: dict = field(default_factory=dict)
+    candidate_paths: dict = field(default_factory=dict)
     outcomes: dict = field(default_factory=dict)
     dependents: dict = field(default_factory=dict)
     cited: set = field(default_factory=set)
@@ -362,7 +481,7 @@ class Notes:
     warnings: list = field(default_factory=list)
 
 
-def read_notes(rows, base):
+def read_notes(rows, base, head=None):
     notes = Notes()
     current = None
     raw_rows = list(rows)
@@ -383,16 +502,24 @@ def read_notes(rows, base):
         if match := PASSES_LINE.match(row):
             notes.passes = match
         elif match := FILE_LINE.match(row):
+            fpath = match["path"].strip()
             rest = match["rest"].strip()
-            if not CANDIDATE_ID.search(rest) and len(rest) < MIN_REASON_CHARS:
-                notes.problems.append(f"NO REASON    {match['path']}: list its candidates, or say why it has none")
-            notes.covered.append(match["path"])
+            if BROAD_WILDCARD_RE.fullmatch(fpath):
+                notes.problems.append(f"BAD FILE     {fpath}: bare wildcard too broad; name the changed file or folder")
+            elif not CANDIDATE_ID.search(rest) and len(rest) < MIN_REASON_CHARS and not CLEAN_FILE_RE.match(rest):
+                notes.problems.append(f"NO REASON    {fpath}: list its candidates, or say why it has none")
+            if "BLOCKED_UNREVIEWED_REFUSAL" in rest:
+                notes.warnings.append(f"UNREVIEWED   {fpath}: model refusal recorded — qualify verdict and list under Not checked")
+            notes.covered.append(fpath)
         elif match := CITE_LINE.match(row):
             place = f"{match['pkg']}@{match['ver']} {match['path']}" if match["pkg"] else match["path"]
             end = int(match["end"]) if match["end"] else None
-            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"], end_line=end)
+            status, detail = check_citation(
+                match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"],
+                end_line=end, allow_base_fallback=True, head=head,
+            )
             target = match["id"] or current
-            if target:
+            if target and status not in ("NOT FOUND", "WRONG LINE"):
                 notes.cited.add(target)
             if status in ("NOT FOUND", "WRONG LINE"):
                 notes.problems.append(f"{status:<12} {place}:{match['line']}: {detail}")
@@ -401,22 +528,30 @@ def read_notes(rows, base):
         elif match := REFUTE_LINE.match(row):
             place = f"{match['pkg']}@{match['ver']} {match['path']}" if match["pkg"] else match["path"]
             end = int(match["end"]) if match["end"] else None
-            status, detail = check_citation(match["path"], int(match["line"]), match["quote"], base, match["pkg"], match["ver"], end_line=end)
+            line_no = int(match["line"])
+            status, detail = check_citation(
+                match["path"], line_no, match["quote"], base, match["pkg"], match["ver"],
+                end_line=end, allow_base_fallback=False, head=head,
+            )
             target = match["id"] or current
-            if target:
-                notes.refuted.add(target)
-                notes.refute_quotes[target].append((match["path"], match["quote"]))
             if status in ("NOT FOUND", "WRONG LINE"):
                 notes.problems.append(f"BAD REFUTE   {place}:{match['line']}: {detail}")
+            elif status == "UNCHECKED":
+                notes.problems.append(
+                    f"BAD REFUTE   {place}:{match['line']}: uninstalled library cannot disprove a bug ({detail}); mark Unverifiable"
+                )
             elif is_comment_or_type_only_refute(match["quote"], match["path"]):
                 notes.problems.append(
                     f"BAD REFUTE   {place}:{match['line']}: comment, docstring, or type-only declaration cannot disprove a bug (Anti-ALIBI); quote executable code or mark Unverifiable"
                 )
-            elif status == "UNCHECKED":
-                notes.warnings.append(f"{status:<12} {place}:{match['line']}: {detail}")
+            elif target:
+                notes.refuted.add(target)
+                notes.refute_quotes[target].append((match["path"], line_no, match["quote"]))
         elif (match := OUTCOME_LINE.match(row)) and match["outcome"] in OUTCOMES:
             outcome = match["outcome"]
             cid = match["id"]
+            if cid in notes.outcomes:
+                notes.problems.append(f"DUP ID       {cid}: duplicate outcome line")
             notes.outcomes[cid] = outcome
             current = cid
             text = match["text"].strip()
@@ -468,7 +603,11 @@ def read_notes(rows, base):
                     notes.problems.append(f"LOW TIER     {cid}: T{tier} belongs in LowImpact, not {outcome}")
                 elif outcome == "LowImpact" and (tier >= 3 or tier == 0):
                     notes.problems.append(f"BAD TIER     {cid}: LowImpact must be T1 or T2, not T{tier}; use Confirmed/Likely if actionable or Dropped: taste: for T0")
+                if outcome in NEEDS_CITATION and bits is None and conf is None and not bad_conf:
+                    notes.problems.append(f"BAD CHECKLIST {cid}: {outcome} T{tier} must include the 5-bit checklist [01]{{5}}")
             if bits is not None:
+                if outcome in NEEDS_CITATION and tier is None:
+                    notes.problems.append(f"BAD TIER     {cid}: {outcome} [{bits}] must include an impact tier T0..T4")
                 ones = bits.count("1")
                 if outcome == "Confirmed" and (bits[0] != "1" or ones < 4):
                     notes.problems.append(
@@ -487,16 +626,22 @@ def read_notes(rows, base):
                     notes.problems.append(
                         f"BAD CONF     {cid}: LowImpact confidence [{conf}] must be below {MIN_CONFIDENCE}; use Confirmed/Likely if actionable"
                     )
+            elif not bad_conf and outcome in NEEDS_CITATION and tier is None:
+                notes.warnings.append(f"NO RUBRIC    {cid}: include T0..T4 and 5-bit checklist [01]{{5}} on {outcome}")
         elif match := CANDIDATE_LINE.match(row):
-            notes.candidates[match["id"]] = row
-            current = match["id"]
+            cid = match["id"]
+            if cid in notes.candidates:
+                notes.problems.append(f"DUP ID       {cid}: duplicate candidate definition")
+            notes.candidates[cid] = row
+            notes.candidate_paths[cid] = match["path"]
+            current = cid
         else:
             notes.problems.append(f"BAD LINE     line {number}: {row[:80]}")
     return notes
 
 
-def check_passes(passes, candidate_count):
-    """The problem with the PASSES line, if any: missing, too few passes, or a list cut down too far in the merge."""
+def check_passes(passes, candidate_count, base=None, head=None):
+    """The problem with the PASSES line, if any: missing, too few passes, invalid trivial claim, or list cut down too far."""
     if passes is None:
         return ["TOO FEW PASSES no PASSES line: run the hunt in step 2, then add PASSES 2 agents, PASSES 3 agents, PASSES 2 solo, PASSES 1 small, or PASSES 1 trivial: <why>"]
     if passes["how"] == "trivial":
@@ -504,6 +649,12 @@ def check_passes(passes, candidate_count):
             return ["TOO FEW PASSES 0: trivial reviews still require PASSES 1 trivial: <why>"]
         if len(passes["reason"].strip()) < MIN_REASON_CHARS:
             return ["NO REASON    PASSES 1 trivial: say why this change is trivial"]
+        if base:
+            prod_churn, has_wf = _prod_churn_for_trivial(base, head=head)
+            if has_wf:
+                return ["BAD TRIVIAL  PASSES 1 trivial: CI workflows/manifests cannot use trivial tier; run full passes"]
+            if prod_churn is not None and prod_churn > MAX_TRIVIAL_PROD_LINES:
+                return [f"BAD TRIVIAL  PASSES 1 trivial: {prod_churn} prod/config lines changed (>{MAX_TRIVIAL_PROD_LINES}); run Small/Normal/Deep passes"]
         return []
     min_passes = 1 if passes["how"] == "small" else REQUIRED_PASSES
     if int(passes["count"]) < min_passes or passes["how"] is None:
@@ -515,15 +666,22 @@ def check_passes(passes, candidate_count):
     return []
 
 
-def check_coverage(covered, base):
-    """A problem for each changed file that no FILE line names or matches."""
-    files = changed_files(base)
-    if files is None:
-        return [f"BAD BASE     {base}: git ref not found or unsafe; pass a valid --base ref"]
+def _matches_file(path, pattern):
+    return path == pattern or fnmatch.fnmatchcase(path, pattern)
+
+
+def check_coverage(covered, base, head=None, explicit_files=None, warnings=None):
+    """A problem for each changed or explicitly listed file that no FILE line names or matches."""
+    if explicit_files:
+        files = set(explicit_files)
+    else:
+        files = changed_files(base, head=head, warnings=warnings)
+        if files is None:
+            return [f"BAD BASE     {base}: git ref not found or unsafe; pass a valid --base ref"]
     return [
         f"NOT COVERED  {path}: read this changed file, then add a FILE line for it"
         for path in sorted(files)
-        if not any(fnmatch.fnmatch(path, pattern) for pattern in covered)
+        if not any(_matches_file(path, pattern) for pattern in covered)
     ]
 
 
@@ -549,11 +707,23 @@ def check_outcomes(candidates, outcomes, cited, refuted=(), refute_quotes=None, 
                 problems.append(f"NO DISPROOF  {candidate}: Refuted needs a REFUTE line quoting the code that disproves it")
             else:
                 rquotes = refute_quotes.get(candidate, [])
-                if rquotes and all(is_bare_callee_refute(q, p) for p, q in rquotes):
-                    fn = is_bare_callee_refute(rquotes[0][1], rquotes[0][0])
-                    problems.append(
-                        f"BAD REFUTE   {candidate}: bare call to {fn}() cannot refute without quoting its implementation body (Read-Before-Refute); add a second REFUTE inside {fn}() or mark Unverifiable"
-                    )
+                bare_calls = [(p, ln, is_bare_callee_refute(q, p)) for p, ln, q in rquotes if is_bare_callee_refute(q, p)]
+                if bare_calls:
+                    # Require at least one substantive non-call, non-header executable REFUTE on another line/file
+                    has_callee_body = False
+                    for p, ln, q in rquotes:
+                        if is_bare_callee_refute(q, p):
+                            continue
+                        if DECL_HEADER_ONLY_RE.match(q.strip()):
+                            continue
+                        if any(p != cp or ln != cln for cp, cln, _ in bare_calls):
+                            has_callee_body = True
+                            break
+                    if not has_callee_body:
+                        fn = bare_calls[0][2]
+                        problems.append(
+                            f"BAD REFUTE   {candidate}: bare call to {fn}() cannot refute without quoting its implementation body (Read-Before-Refute); add a second REFUTE inside {fn}() or mark Unverifiable"
+                        )
         elif outcome == "Dependent":
             parent = dependents.get(candidate)
             if parent and parent not in candidates:
@@ -576,18 +746,40 @@ def check_outcomes(candidates, outcomes, cited, refuted=(), refute_quotes=None, 
     return problems
 
 
+def check_report_file(report_path, notes):
+    """Audit the final Step 5 Markdown report for exfil tags and missing Confirmed/Likely findings."""
+    problems = []
+    try:
+        text = Path(report_path).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return [f"BAD REPORT   {report_path}: {exc}"]
+    for issue in audit_output_artifact(text):
+        problems.append(f"BAD REPORT   {issue}")
+    for cid, outcome in sorted(notes.outcomes.items(), key=lambda kv: candidate_number(kv[0])):
+        if outcome in SURFACED_OUTCOMES:
+            cpath = notes.candidate_paths.get(cid, "")
+            if cpath and cpath not in text and posixpath.basename(cpath) not in text:
+                problems.append(f"DROPPED FIND {cid}: {outcome} finding in {cpath} is missing from {report_path}")
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser(description="Check review notes against the code.")
-    parser.add_argument("--base", help="base ref. Without it, files aren't checked for coverage")
+    parser.add_argument("--base", help="base ref. Without it, files aren't checked for coverage unless --files is set")
+    parser.add_argument("--head", help="optional head ref for historical range review")
+    parser.add_argument("--files", nargs="+", help="explicit file list to require FILE coverage when --base is omitted")
+    parser.add_argument("--report", help="optional Step 5 Markdown report path to audit for exfil and dropped findings")
     parser.add_argument("--pre-verify", action="store_true", help="validate PASSES, FILE coverage, candidates, and CITE quotes before verification (Solo Mode mid-pass gate)")
     args = parser.parse_args()
 
-    notes = read_notes(sys.stdin, args.base)
-    problems = notes.problems + check_passes(notes.passes, len(notes.candidates))
-    if args.base:
-        problems += check_coverage(notes.covered, args.base)
+    notes = read_notes(sys.stdin, args.base, head=args.head)
+    problems = notes.problems + check_passes(notes.passes, len(notes.candidates), base=args.base, head=args.head)
+    if args.base or args.files:
+        problems += check_coverage(notes.covered, args.base, head=args.head, explicit_files=args.files, warnings=notes.warnings)
     if not args.pre_verify:
         problems += check_outcomes(notes.candidates, notes.outcomes, notes.cited, notes.refuted, notes.refute_quotes, notes.dependents)
+    if args.report:
+        problems += check_report_file(args.report, notes)
 
     for row in problems + notes.warnings:
         print(row)

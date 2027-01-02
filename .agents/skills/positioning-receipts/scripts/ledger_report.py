@@ -1,4 +1,4 @@
-"""Receipt-ledger validator, snapshot diff, and binary Positioning Readiness Gate renderer.
+"""Receipt-ledger validator, snapshot diff, and non-compensatory Positioning Readiness Gate renderer (READY / NEEDS_WORK / BLOCKED / INCOMPLETE_COVERAGE).
 
 Zero external dependencies (Python 3 stdlib only).
 """
@@ -26,14 +26,28 @@ VALID_PROVENANCES = {
 }
 VALID_AREA_STATUSES = {"READY", "NEEDS_WORK", "BLOCKED", "NOT_ASSESSED"}
 VALID_CLAIM_VERDICTS = {"SUPPORTED", "THIN", "UNSUPPORTED", "ASSUMPTION"}
+CANONICAL_AREAS = (
+    "Foundation & Market Truth",
+    "Differentiation, Proof & Legality",
+    "Brand Equity & Assets",
+    "Commercial & Channel Fit",
+    "Validation & Measurement",
+)
+HIGH_STAKES_MODES = {"position", "reposition", "public-launch", "cro-pricing"}
+BROAD_COVERAGE_MODES = {"audit", "position", "reposition"}
 
-FINDING_RE = re.compile(r"^FINDING\s+([A-Z0-9_-]+)\s+(\w+)\s+(\w+)\s+(\S+):\s+(.+)$")
+FINDING_RE = re.compile(r"^FINDING\s+([A-Z0-9_-]+)\s+(\w+)\s+(\w+)\s+(.+?):\s+(.+)$")
 RECEIPT_RE = re.compile(r"^RECEIPT\s+([A-Z0-9_-]+):\s+(.+)$")
 FIX_RE = re.compile(r"^FIX\s+([A-Z0-9_-]+):\s+(.+)$")
 VERIFY_RE = re.compile(r"^VERIFY\s+([A-Z0-9_-]+):\s+(.+)$")
 AREA_RE = re.compile(r"^AREA\s+([^|]+)\|\s*([A-Z_]+)\s*\|\s*(.+)$")
 CLAIM_RE = re.compile(r"^CLAIM\s+([A-Z0-9_-]+)\s+([A-Z_]+)\s*\|\s*([^|]+)\|\s*(.+)$")
 SYNTHETIC_SCORE_RE = re.compile(r"\b\d{1,3}\s*/\s*100\b|\bscore\s*[:=]\s*\d{1,3}/100\b", re.IGNORECASE)
+PLACEHOLDER_RECEIPT_RE = re.compile(
+    r"^(?:unverified|tbd|todo|n/?a|none|pending|guessed|\.{2,}|<[^>]+>|\[(?:tbd|todo|unverified)\])\.?$",
+    re.IGNORECASE,
+)
+STRESS_TEST_RE = re.compile(r"\b(?:red[- ]?team|cold[- ]?buyer|stress[- ]?test)\b", re.IGNORECASE)
 
 
 def _cites_id(note: str, finding_id: str) -> bool:
@@ -72,6 +86,8 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
+        if SYNTHETIC_SCORE_RE.search(line):
+            errors.append(f"L{ln}: SYNTHETIC SCORE BANNED ('{line[:80]}')")
         if line.startswith("MODE "):
             val = line[5:].strip().lower()
             if val not in VALID_MODES:
@@ -107,6 +123,8 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
         elif line.startswith("DECISION "):
             val = line[9:].strip()
             if val:
+                if SYNTHETIC_SCORE_RE.search(val):
+                    errors.append(f"L{ln}: SYNTHETIC SCORE BANNED in DECISION")
                 data["decisions"].append(val)
         elif line.startswith("CLAIM "):
             m = CLAIM_RE.match(line)
@@ -118,6 +136,8 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
                     errors.append(f"L{ln}: BAD CLAIM VERDICT '{verdict}' (valid: {sorted(VALID_CLAIM_VERDICTS)})")
                 if not text or not src:
                     errors.append(f"L{ln}: EMPTY CLAIM FIELD on {cid}")
+                if SYNTHETIC_SCORE_RE.search(text) or SYNTHETIC_SCORE_RE.search(src):
+                    errors.append(f"L{ln}: SYNTHETIC SCORE BANNED in CLAIM {cid}")
                 if cid in claim_ids:
                     errors.append(f"L{ln}: DUPLICATE CLAIM ID {cid}")
                 else:
@@ -174,6 +194,10 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
                     errors.append(f"L{ln}: BAD PROVENANCE '{prov}' on {fid}")
                 if sev == "blocker" and prov == "INFERRED":
                     errors.append(f"L{ln}: BLOCKER UNPROVEN {fid} (blockers cannot use INFERRED provenance)")
+                if not loc:
+                    errors.append(f"L{ln}: EMPTY LOCATION on {fid}")
+                if SYNTHETIC_SCORE_RE.search(msg):
+                    errors.append(f"L{ln}: SYNTHETIC SCORE BANNED in FINDING {fid}")
                 rec = {
                     "id": fid, "severity": sev, "provenance": prov, "location": loc,
                     "message": msg, "receipt": "", "fix": "", "verify": "",
@@ -189,7 +213,12 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
             elif findings_by_id[m.group(1)]["receipt"]:
                 errors.append(f"L{ln}: DUPLICATE RECEIPT {m.group(1)}")
             else:
-                findings_by_id[m.group(1)]["receipt"] = m.group(2).strip()
+                rtxt = m.group(2).strip()
+                if PLACEHOLDER_RECEIPT_RE.match(rtxt):
+                    errors.append(f"L{ln}: PLACEHOLDER RECEIPT {m.group(1)} ('{rtxt}' is not concrete evidence)")
+                if SYNTHETIC_SCORE_RE.search(rtxt):
+                    errors.append(f"L{ln}: SYNTHETIC SCORE BANNED in RECEIPT {m.group(1)}")
+                findings_by_id[m.group(1)]["receipt"] = rtxt
         elif line.startswith("FIX "):
             m = FIX_RE.match(line)
             if not m:
@@ -199,7 +228,10 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
             elif findings_by_id[m.group(1)]["fix"]:
                 errors.append(f"L{ln}: DUPLICATE FIX {m.group(1)}")
             else:
-                findings_by_id[m.group(1)]["fix"] = m.group(2).strip()
+                ftxt = m.group(2).strip()
+                if SYNTHETIC_SCORE_RE.search(ftxt):
+                    errors.append(f"L{ln}: SYNTHETIC SCORE BANNED in FIX {m.group(1)}")
+                findings_by_id[m.group(1)]["fix"] = ftxt
         elif line.startswith("VERIFY "):
             m = VERIFY_RE.match(line)
             if not m:
@@ -209,17 +241,35 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
             elif findings_by_id[m.group(1)]["verify"]:
                 errors.append(f"L{ln}: DUPLICATE VERIFY {m.group(1)}")
             else:
-                findings_by_id[m.group(1)]["verify"] = m.group(2).strip()
+                vtxt = m.group(2).strip()
+                if SYNTHETIC_SCORE_RE.search(vtxt):
+                    errors.append(f"L{ln}: SYNTHETIC SCORE BANNED in VERIFY {m.group(1)}")
+                findings_by_id[m.group(1)]["verify"] = vtxt
         else:
             errors.append(f"L{ln}: UNKNOWN LINE PREFIX: {line[:40]}")
 
-    for key in ("mode", "archetype", "stage", "target", "summary"):
+    for key in ("mode", "archetype", "stage", "maturity", "target", "summary"):
         if not data[key]:
             errors.append(f"NO {key.upper()}")
     if not data["coverage"]:
         errors.append("NO COVERAGE")
     if not data["areas"]:
         errors.append("NO AREA")
+    else:
+        missing_areas = [ca for ca in CANONICAL_AREAS if ca.lower() not in area_names]
+        if missing_areas:
+            errors.append(f"MISSING CANONICAL AREAS: {missing_areas} (list all 5 canonical AREA rows; mark out-of-scope ones NOT_ASSESSED)")
+
+    if data["mode"] in HIGH_STAKES_MODES:
+        has_stress = (
+            any(f["provenance"] in ("RED_TEAM", "COLD_BUYER") for f in data["findings"])
+            or any(STRESS_TEST_RE.search(" ".join(c)) for c in data["coverage"])
+            or any(STRESS_TEST_RE.search(" ".join(g)) for g in data["gaps"])
+        )
+        if not has_stress:
+            errors.append(
+                f"MISSING STRESS TEST: high-stakes mode '{data['mode']}' requires a RED_TEAM/COLD_BUYER finding, COVERAGE receipt, or explicit GAP"
+            )
 
     blocker_ids: list[str] = []
     for f in data["findings"]:
@@ -270,14 +320,24 @@ def render_report(audit_dir: Path) -> Path:
         raise ValueError("Cannot render report — ledger.txt failed check:\n" + "\n".join(errors))
 
     blockers = [f for f in data["findings"] if f["severity"] == "blocker"]
+    highs = [f for f in data["findings"] if f["severity"] == "high"]
     blocked_areas = [a for a in data["areas"] if a["status"] == "BLOCKED"]
+    needs_work_areas = [a for a in data["areas"] if a["status"] == "NEEDS_WORK"]
+    unsupported_claims = [c for c in data["claims"] if c["verdict"] == "UNSUPPORTED"]
     assessed_areas = [a for a in data["areas"] if a["status"] != "NOT_ASSESSED"]
     total_surfaces = len(data["coverage"]) + len(data["gaps"])
     surface_ratio = (len(data["coverage"]) / total_surfaces) if total_surfaces > 0 else 1.0
+    area_insufficient = (
+        (len(assessed_areas) < (len(data["areas"]) / 2))
+        if data["mode"] in BROAD_COVERAGE_MODES
+        else (len(assessed_areas) == 0)
+    )
     if blockers or blocked_areas:
         gate = "BLOCKED"
-    elif (data["areas"] and len(assessed_areas) < (len(data["areas"]) / 2)) or (total_surfaces > 0 and surface_ratio < 0.50):
+    elif (data["areas"] and area_insufficient) or (total_surfaces > 0 and surface_ratio < 0.50):
         gate = "INCOMPLETE_COVERAGE"
+    elif needs_work_areas or highs or unsupported_claims:
+        gate = "NEEDS_WORK"
     else:
         gate = "READY"
 
@@ -348,11 +408,17 @@ def render_report(audit_dir: Path) -> Path:
     return out_path
 
 
-def _issue_key(item: dict[str, Any]) -> tuple[str, str, str]:
+_SEV_WEIGHT = {"blocker": 100, "high": 20, "medium": 5, "low": 2, "info": 1}
+
+
+def _issue_key(item: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    sig = re.sub(r"\s+", " ", str(item.get("match") or item.get("message") or "")).strip().lower()[:80]
     return (
         str(item.get("severity", "info")).lower(),
         str(item.get("code", "")),
         str(item.get("file") or item.get("target") or item.get("location") or ""),
+        str(item.get("line") or ""),
+        sig,
     )
 
 
@@ -364,12 +430,12 @@ def diff_snapshots(before_path: Path, after_path: Path) -> dict[str, Any]:
     b_issues = before.get("issues", []) if isinstance(before, dict) else []
     a_issues = after.get("issues", []) if isinstance(after, dict) else []
 
-    b_counts: dict[tuple[str, str, str], int] = {}
+    b_counts: dict[tuple[str, str, str, str, str], int] = {}
     for item in b_issues:
         k = _issue_key(item)
         b_counts[k] = b_counts.get(k, 0) + 1
 
-    a_counts: dict[tuple[str, str, str], int] = {}
+    a_counts: dict[tuple[str, str, str, str, str], int] = {}
     for item in a_issues:
         k = _issue_key(item)
         a_counts[k] = a_counts.get(k, 0) + 1
@@ -381,7 +447,9 @@ def diff_snapshots(before_path: Path, after_path: Path) -> dict[str, Any]:
     all_keys = sorted(set(b_counts) | set(a_counts))
     for k in all_keys:
         bc, ac = b_counts.get(k, 0), a_counts.get(k, 0)
-        entry = {"severity": k[0], "code": k[1], "location": k[2]}
+        entry: dict[str, Any] = {"severity": k[0], "code": k[1], "location": k[2]}
+        if k[3]:
+            entry["line"] = int(k[3]) if k[3].isdigit() else k[3]
         if bc > ac:
             resolved.append({**entry, "delta": bc - ac})
         if ac > bc:
@@ -398,7 +466,37 @@ def diff_snapshots(before_path: Path, after_path: Path) -> dict[str, Any]:
 
     b_sev = _sev_summary(b_issues)
     a_sev = _sev_summary(a_issues)
-    regressed_blockers = a_sev["blocker"] > b_sev["blocker"]
+    b_weight = sum(_SEV_WEIGHT.get(k, 1) * v for k, v in b_sev.items())
+    a_weight = sum(_SEV_WEIGHT.get(k, 1) * v for k, v in a_sev.items())
+
+    # Compare line-independent signatures to distinguish real newly introduced critical defects from line-number shifts
+    b_sig_counts: dict[tuple[str, str, str, str], int] = {}
+    for item in b_issues:
+        k = _issue_key(item)
+        sk = (k[0], k[1], k[2], k[4])
+        b_sig_counts[sk] = b_sig_counts.get(sk, 0) + 1
+    a_sig_counts: dict[tuple[str, str, str, str], int] = {}
+    for item in a_issues:
+        k = _issue_key(item)
+        sk = (k[0], k[1], k[2], k[4])
+        a_sig_counts[sk] = a_sig_counts.get(sk, 0) + 1
+
+    net_new_critical = any(
+        sk[0] in ("blocker", "high") and a_sig_counts.get(sk, 0) > b_sig_counts.get(sk, 0)
+        for sk in a_sig_counts
+    )
+    net_resolved = any(b_sig_counts.get(sk, 0) > a_sig_counts.get(sk, 0) for sk in b_sig_counts)
+    net_introduced = any(a_sig_counts.get(sk, 0) > b_sig_counts.get(sk, 0) for sk in a_sig_counts)
+
+    if net_new_critical or a_weight > b_weight:
+        status = "REGRESSED"
+    elif a_weight < b_weight or (net_resolved and not net_introduced):
+        status = "IMPROVED"
+    elif net_introduced and not net_resolved:
+        status = "REGRESSED"
+    else:
+        status = "UNCHANGED"
+
     return {
         "before": str(before_path),
         "after": str(after_path),
@@ -407,5 +505,5 @@ def diff_snapshots(before_path: Path, after_path: Path) -> dict[str, Any]:
         "resolved": resolved,
         "introduced": introduced,
         "persisting": persisting,
-        "status": "REGRESSED" if regressed_blockers or introduced else ("IMPROVED" if resolved else "UNCHANGED"),
+        "status": status,
     }

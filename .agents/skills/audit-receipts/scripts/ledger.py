@@ -19,10 +19,19 @@ VERIFIED = {"Confirmed", "Likely", "Overstated", "Understated"}
 MODES = ["gate", "quick", "standard", "deep"]
 AREA_GATES = {"ready", "blocked"}
 AREA_HEALTH = {"strong", "solid", "debt", "risky"}
+DEFAULT_BARS = {
+    "B-1": "a security hole someone can reach, such as reading or changing another user's or tenant's data, running code, or getting a secret",
+    "B-2": "lost or corrupted data",
+    "B-3": "money charged, paid or recorded wrongly, or wrong results that people make decisions from",
+    "B-4": "an action done to someone who mustn't get it, or done twice",
+    "B-5": "a crash or failure in a main workflow, or a deployment or upgrade that fails",
+    "B-6": "code that does something other than what its docs, API or UI promise, causing one of B-1 to B-5",
+    "B-7": "a main workflow that keyboard or screen reader users can't complete",
+}
 
 ID = r"[A-Z][A-Z0-9]*-\d+"
 FINDING_ID_SHAPE = re.compile(r"^(?:S\d+[A-Z]?|F\d+|PEER\d*|P\d*|SYS|LEAD|T)-\d+$")
-LOC = r"(?P<path>[^:\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?"
+LOC = r"(?P<path>[^\n]+?):(?P<line>\d+)(?:-(?P<end>\d+))?"
 LIB = r"(?:(?P<pkg>(?:@[\w.-]+/)?[\w.-]+)@(?P<ver>\d[\w.+-]*)\s+)?"
 CAUSE_MECHS = frozenset({
     "MISSING_GUARD", "VACUOUS_OR_WRONG_OBJECT_CHECK", "UNVALIDATED_BOUNDARY_INPUT",
@@ -30,7 +39,7 @@ CAUSE_MECHS = frozenset({
     "MISSING_ERROR_OR_REJECTION_EXIT", "UNSAFE_DEFAULT_OR_ESCAPE_HATCH",
 })
 PATTERNS = {
-    "FILE": re.compile(r"^FILE\s+(?P<path>[^:\n]+?)(?:\s+\([^)]*\))?:\s*(?P<note>.*)$"),
+    "FILE": re.compile(r"^FILE\s+(?P<rest>.+)$"),
     "SITE": re.compile(rf"^SITE\s+{LOC}(?::\s*(?P<status_colon>.+)|\s+(?P<cat>[a-z0-9_]+)\s+(?P<status>.+))$"),
     "ASSUME": re.compile(rf"^ASSUME\s+(?:(?P<aid>A\d+)\s+)?{LOC}:?\s+(?P<text>.+)$"),
     "ASSUME_FIND": re.compile(rf"^ASSUME_FIND\s+(?P<id>{ID})\s+(?P<aid>A\d+):\s*(?P<text>.+)$"),
@@ -51,7 +60,7 @@ PATTERNS = {
     "PROOF": re.compile(rf"^PROOF\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
     "DUP": re.compile(rf"^DUP\s+(?P<id>{ID})\s+(?:of\s+)?(?P<of>{ID})\b"),
     "ROUTE": re.compile(rf"^ROUTE\s+(?P<id>{ID}):?\s*(?P<text>.+)$"),
-    "SPOT": re.compile(r"^SPOT\s+(?P<path>[^:\n]+?):\s*(?P<result>accurate|wrong|partly accurate|partly wrong)\b:?\s*(?P<text>.*)$"),
+    "SPOT": re.compile(r"^SPOT\s+(?P<path>[^\n]+?):\s*(?P<result>accurate|wrong|partly accurate|partly wrong)\b:?\s*(?P<text>.*)$"),
     "AREA": re.compile(r"^AREA\s+(?P<area>.+?)\s+(?P<gate>[a-z]+)\s+(?P<health>[a-z]+):\s*(?P<text>.+)$"),
     "SCORE": re.compile(r"^SCORE\s+(?P<area>.+?)\s+(?P<score>\d+(?:\.[05])?)/10:\s*(?P<text>.+)$"),
     "DECISION": re.compile(rf"^DECISION\s+(?P<id>{ID})\s+{LOC}:\s*(?P<text>.+)$"),
@@ -71,11 +80,28 @@ PATTERNS = {
     "NOLESSON": re.compile(rf"^NOLESSON\s+(?P<id>{ID}):\s*(?P<text>.+)$"),
 }
 
-OWNER = re.compile(r"^(?P<owner>[A-Z][A-Z0-9]*?)(?:-[A-Za-z0-9]+)?$")
+OWNER = re.compile(r"^(?P<owner>PEER-\d+|[A-Z][A-Z0-9]*?)(?:-[A-Za-z0-9]+)?$")
 FLOW = re.compile(r"^F\d+$")
 RECHECK = re.compile(r"^recheck-(\d+)$")
 RECHECKED = ("VERDICT", "SEVERITY", "PROOF", "REFUTE", "BARPOINT", "CAUSE")
 MAP_FLOW = re.compile(r"^\s*[-*]\s+\**(F\d+)\.", re.MULTILINE)
+FILE_FALLBACK = re.compile(r"^(?P<path>[^:\n]+?)(?:\s+\([^)]*\))?:\s*(?P<note>.*)$")
+PAREN_SUFFIX = re.compile(r"\s+\([^)]*\)$")
+
+
+def _parse_file_rest(rest, scope_paths):
+    """Split `FILE <rest>` into (path, note), honoring exact scope paths containing colons or trailing parentheses."""
+    for p in scope_paths:
+        if rest.startswith(p + ":"):
+            return p, rest[len(p) + 1:].strip()
+        if rest.startswith(p + " ("):
+            close = rest.find("):", len(p) + 2)
+            if close != -1:
+                return p, rest[close + 2:].strip()
+    m = FILE_FALLBACK.match(rest)
+    if not m:
+        return None, None
+    return m["path"], m["note"].strip()
 
 
 def clean_row(raw):
@@ -98,8 +124,10 @@ def build(folder):
     entries, problems, returned = read_ledger(folder)
     source = Source(commit, repo_root=repo_root)
     flows = sorted(set(MAP_FLOW.findall(read_text(folder / "map.md"))), key=slice_order)
-    prior_ids = read_prior_ids(folder)
-    ledger = empty_ledger(commit, rows, returned, flows, prior_ids)
+    prior_rows = read_prior_rows(folder)
+    prior_ids = [(r[0], r[3]) for r in prior_rows]
+    ledger = empty_ledger(commit, rows, returned, flows, prior_ids, prior_rows=prior_rows)
+    ledger["folder"] = str(folder)
     rechecked = set()
     for kind, m, where in entries:
         file = where.rsplit(":", 1)[0]
@@ -137,8 +165,8 @@ def read_repo_root(folder):
     return None
 
 
-def read_prior_ids(folder):
-    """Earlier finding IDs from prior.tsv (written by `scope --since`), as [(id, severity)]."""
+def read_prior_rows(folder):
+    """Earlier finding rows from prior.tsv (written by `scope --since`), as [(id, path, line, severity, claim)]."""
     prior_file = folder / "prior.tsv"
     if not prior_file.is_file():
         return []
@@ -148,8 +176,14 @@ def read_prior_ids(folder):
             continue
         cells = raw.split("\t")
         if len(cells) >= 4:
-            found.append((cells[0].strip(), cells[3].strip()))
+            claim = cells[4].strip() if len(cells) >= 5 else ""
+            found.append((cells[0].strip(), cells[1].strip(), cells[2].strip(), cells[3].strip(), claim))
     return found
+
+
+def read_prior_ids(folder):
+    """Earlier finding IDs from prior.tsv (written by `scope --since`), as [(id, severity)]."""
+    return [(r[0], r[3]) for r in read_prior_rows(folder)]
 
 
 def read_ledger(folder):
@@ -202,13 +236,16 @@ def owner(where):
     return match["owner"] if match else file.stem
 
 
-def empty_ledger(commit, rows, returned, flows, prior_ids=()):
+def empty_ledger(commit, rows, returned, flows, prior_ids=(), prior_rows=()):
+    scope_paths = sorted({r["path"] for r in rows}, key=len, reverse=True)
     return {
         "commit": commit,
         "rows": rows,
+        "scope_paths": scope_paths,
         "returned": returned,
         "flows": flows,
         "prior_ids": list(prior_ids),
+        "prior_rows": list(prior_rows),
         "notes": {},
         "sites": defaultdict(list),
         "assumptions": defaultdict(list),
@@ -225,6 +262,7 @@ def empty_ledger(commit, rows, returned, flows, prior_ids=()):
         "causes": {},
         "clusters": {},
         "verdicts": {},
+        "dup_verdicts": [],
         "severity": {},
         "refutes": defaultdict(list),
         "proofs": defaultdict(list),
@@ -236,6 +274,7 @@ def empty_ledger(commit, rows, returned, flows, prior_ids=()):
         "decisions": {},
         "tools": [],
         "gaps": [],
+        "lead_gaps": [],
         "summary": None,
         "mode": None,
         "bars": {},
@@ -247,16 +286,24 @@ def empty_ledger(commit, rows, returned, flows, prior_ids=()):
         "likes": [],
         "nolessons": {},
         "swept": {},
+        "folder": None,
     }
 
 
 def record(ledger, problems, kind, m, where):
     who = owner(where)
-    if kind in ("FILE", "FIND", "CITE") and who:
-        ledger["touched"][who].add(m["path"])
     if kind == "FILE":
-        ledger["notes"].setdefault(m["path"], []).append((m["note"].strip(), where))
-    elif kind == "SITE":
+        path, note = _parse_file_rest(m["rest"], ledger["scope_paths"])
+        if path is None:
+            problems.append(f"BAD LINE     {where}: FILE {m['rest'][:85]}")
+            return
+        if who:
+            ledger["touched"][who].add(path)
+        ledger["notes"].setdefault(path, []).append((note, where))
+        return
+    if kind in ("FIND", "CITE") and who:
+        ledger["touched"][who].add(m["path"])
+    if kind == "SITE":
         cat = m["cat"] or "site"
         status = (m["status"] or m["status_colon"] or "").strip()
         ledger["sites"][m["path"]].append((int(m["line"]), cat, status, where))
@@ -271,7 +318,7 @@ def record(ledger, problems, kind, m, where):
         ledger["finds"][m["id"]] = {"path": m["path"], "line": int(m["line"]), "sev": m["sev"], "cat": m["cat"], "claim": m["claim"].strip(), "where": where}
     elif kind == "CITE":
         end = int(m["end"]) if m["end"] else None
-        ledger["cites"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end))
+        ledger["cites"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end, bool(m["pkg"])))
     elif kind == "FIX":
         ledger["fixes"][m["id"]] = m["text"].strip()
     elif kind == "FIXLONG":
@@ -301,19 +348,40 @@ def record(ledger, problems, kind, m, where):
     elif kind == "CLUSTER":
         ledger["clusters"][m["cid"]] = {"ids": re.findall(ID, m["ids"]), "text": m["text"].strip(), "where": where}
     elif kind == "VERDICT":
+        if not where.startswith("verify/"):
+            problems.append(f"BAD VERDICT  {where}: VERDICT lines belong in verify/*.txt (independent verification, never self-certified in notes/ or lead.txt)")
+            return
+        prev = ledger["verdicts"].get(m["id"])
+        if prev is not None:
+            prev_file = prev[2].rsplit(":", 1)[0]
+            cur_file = where.rsplit(":", 1)[0]
+            if recheck_number(Path(cur_file)) is None or prev_file == cur_file:
+                ledger["dup_verdicts"].append((m["id"], prev[2], where))
         ledger["verdicts"][m["id"]] = (m["verdict"], m["text"].strip(), where)
     elif kind == "SEVERITY":
+        if not where.startswith("verify/"):
+            problems.append(f"BAD SEVERITY {where}: SEVERITY lines belong in verify/*.txt")
+            return
         ledger["severity"][m["id"]] = (m["sev"], m["text"].strip(), where)
     elif kind == "REFUTE":
+        if not where.startswith("verify/"):
+            problems.append(f"BAD REFUTE   {where}: REFUTE lines belong in verify/*.txt")
+            return
         end = int(m["end"]) if m["end"] else None
-        ledger["refutes"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end))
+        ledger["refutes"][m["id"]].append((located(m), int(m["line"]), m["quote"], where, end, bool(m["pkg"])))
     elif kind == "PROOF":
+        if not where.startswith("verify/"):
+            problems.append(f"BAD PROOF    {where}: PROOF lines belong in verify/*.txt")
+            return
         ledger["proofs"][m["id"]].append(m["text"].strip())
     elif kind == "DUP":
         ledger["dups"][m["id"]] = m["of"]
     elif kind == "ROUTE":
         ledger["routes"][m["id"]] = m["text"].strip()
     elif kind == "SPOT":
+        if not where.startswith("verify/"):
+            problems.append(f"BAD SPOT     {where}: SPOT lines belong in verify/*.txt")
+            return
         result = "accurate" if m["result"] == "partly accurate" else "wrong" if m["result"] == "partly wrong" else m["result"]
         ledger["spots"][m["path"]] = (result, m["text"].strip())
     elif kind == "AREA":
@@ -331,7 +399,10 @@ def record(ledger, problems, kind, m, where):
     elif kind == "TOOL":
         ledger["tools"].append((m["name"].strip(), m["text"].strip()))
     elif kind == "GAP":
-        ledger["gaps"].append(m["text"].strip())
+        gap_text = m["text"].strip()
+        ledger["gaps"].append(gap_text)
+        if where.startswith("lead.txt:"):
+            ledger["lead_gaps"].append(gap_text)
     elif kind == "SUMMARY":
         ledger["summary"] = m["text"].strip()
     elif kind == "MODE":
@@ -371,14 +442,18 @@ def record(ledger, problems, kind, m, where):
 def forget_verdict(ledger, fid):
     for key in ("verdicts", "severity", "proofs", "refutes", "barpoints", "causes"):
         ledger[key].pop(fid, None)
+    ledger["dup_verdicts"] = [d for d in ledger["dup_verdicts"] if d[0] != fid]
 
 
 # ---------------------------------------------------------------- questions the commands ask of a ledger
 
 
 def final_severity(ledger, fid):
-    if fid in ledger["severity"]:
-        return ledger["severity"][fid][0]
+    verdict = ledger["verdicts"].get(fid, ("",))[0]
+    if fid in ledger["severity"] and verdict in ("Overstated", "Understated"):
+        override = ledger["severity"][fid][0]
+        if override in SEVERITIES:
+            return override
     return ledger["finds"][fid]["sev"]
 
 

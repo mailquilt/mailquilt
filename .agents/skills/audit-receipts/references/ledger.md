@@ -2,13 +2,14 @@
 
 `scripts/audit.py check` reads only these files inside `<audit-dir>`:
 - `scope.tsv` (pins `# repo`, `# commit`, slices, hotspots, and exclusions)
-- `prior.tsv` (in `--since` follow-ups; enforces `PRIOR` coverage)
+- `prescan.json` (when present; `CRITICAL` hazards must be acknowledged via `TOOL prescan:`, `GAP`, or a `FIND`)
+- `prior.tsv` (in `--since` follow-ups; enforces `PRIOR` coverage and blocks Release Gate on `still`/`partly` `bar` priors)
 - `notes/*.txt`
-- `verify/*.txt`
+- `verify/*.txt` (exclusive provenance for `VERDICT`, `SEVERITY`, `REFUTE`, `PROOF`, and `SPOT`)
 - `lead.txt`
 - flows (`- F<n>.`) in `map.md`
 
-Everything else (`map.md` prose, `INVARIANTS.md`, `prescan.json`, `links.tsv`, `cycles.tsv`, `arch_metrics.tsv`, `pkg_metrics.tsv`, `perf_candidates.tsv`, `HISTORY_SEEDS.md`, `sites_counts.tsv`, `sites_truth.json`, `impact.json`, `inventory.md`, `inputs/`, `prior.txt`, `lessons.diff`) is ignored by `check`. Prose around ledger lines is allowed.
+Everything else (`map.md` prose, `INVARIANTS.md`, `links.tsv`, `cycles.tsv`, `arch_metrics.tsv`, `pkg_metrics.tsv`, `perf_candidates.tsv`, `HISTORY_SEEDS.md`, `sites_counts.tsv`, `sites_truth.json`, `impact.json`, `inventory.md`, `inputs/`, `prior.txt`, `lessons.diff`) is ignored by `check`. Prose around ledger lines is allowed.
 
 ## Files
 

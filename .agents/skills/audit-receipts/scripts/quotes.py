@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from prescan import is_safe_ref
 from shared import git
 
 # Quotes can drift a line or two from the cited line; further is a wrong citation.
@@ -29,11 +30,13 @@ class Source:
         # Library files quoted but not installed here, so their quotes couldn't be checked.
         self.unchecked = set()
 
-    def lines(self, path):
+    def lines(self, path, is_lib=None):
         """The file's lines, or None if it can't be found."""
-        if path not in self.cache:
-            self.cache[path] = self.library_lines(path) if is_library(path) else self.repo_lines(path)
-        return self.cache[path]
+        lib = is_library(path) if is_lib is None else bool(is_lib)
+        key = (lib, path)
+        if key not in self.cache:
+            self.cache[key] = self.library_lines(path) if lib else self.repo_lines(path)
+        return self.cache[key]
 
     def library_lines(self, place):
         found = installed_file(self.root, place)
@@ -41,7 +44,7 @@ class Source:
 
     def repo_lines(self, path):
         """The file at the scoped commit, or as it is now (confined to the repo) if git doesn't have it there."""
-        text = git("show", f"{self.commit}:{path}", cwd=self.root) if self.commit else None
+        text = git("show", f"{self.commit}:{path}", cwd=self.root) if self.commit and is_safe_ref(self.commit) else None
         if text is None:
             p = Path(path)
             if not p.is_absolute() and ".." not in p.parts:
@@ -124,14 +127,17 @@ def installed_file(root, place):
     return None
 
 
-def check_quote(source, path, line, quote, end_line=None):
+def check_quote(source, path, line, quote, end_line=None, is_lib=None, allow_unchecked=True):
     """What's wrong with a quote of `path` at `line` (or `line..end_line`), or None if it's there."""
     if len(normalize(quote)) < 4:
         return "no quote given, so it can't be checked"
-    lines = source.lines(path)
-    if lines is None and is_library(path):
-        source.unchecked.add(path)
-        return None
+    lib = is_library(path) if is_lib is None else bool(is_lib)
+    lines = source.lines(path, is_lib=lib)
+    if lines is None and lib:
+        if allow_unchecked:
+            source.unchecked.add(path)
+            return None
+        return "library package isn't installed here, so its code cannot refute a finding (No Memory-Only External Refutation); mark Unverified instead"
     if lines is None:
         return "no such file at the scoped commit"
     spans = find_quote(lines, quote)

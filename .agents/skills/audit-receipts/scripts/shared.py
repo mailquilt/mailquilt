@@ -15,10 +15,13 @@ def git(*args, cwd=None):
     return safe_git(*args, cwd=cwd)
 
 
-def read_text(path):
-    """A file's text, or "" if it can't be read."""
+def read_text(path, root=None):
+    """A file's text, or "" if it can't be read (or escapes `root` when provided)."""
     try:
-        return Path(path).read_text(encoding="utf-8", errors="replace")
+        p = Path(path)
+        if root is not None and not p.resolve().is_relative_to(Path(root).resolve()):
+            return ""
+        return p.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
 

@@ -85,7 +85,7 @@ def main():
     p.add_argument("dir")
     p = commands.add_parser("verify-plan", help="say which findings and spot checks each verifier gets")
     p.add_argument("dir")
-    p.add_argument("--verify-size", type=int, default=DEFAULT_VERIFY_SIZE, help="target medium+ findings per verifier group")
+    p.add_argument("--verify-size", type=int, default=None, help="target medium+ findings per verifier group (default 12; 24 on 1-slice repos)")
     p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE, help="max low findings per batch verifier")
     p.add_argument("--verify-low", action="store_true", help="also plan batch verifiers for low findings (medium+ only by default)")
     p.add_argument("--write-inputs", action="store_true", help="write inputs/<group>.txt for each verifier group")

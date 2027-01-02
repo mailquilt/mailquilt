@@ -16,14 +16,28 @@ VALID_STATUSES = {"READY", "NEEDS_WORK", "BLOCKED", "NOT_ASSESSED"}
 VALID_SEVS = {"blocker", "high", "medium", "low", "info"}
 VALID_SOURCES = {"SCRIPT", "BROWSER", "CODE", "DIFF", "MANUAL", "INFERRED"}
 
-# Output exfiltration guard (blocks raw HTML/SVG, Markdown images, ref-links, ANSI/OSC, BiDi/ZW concealment)
+# Output exfiltration guard (blocks raw HTML/SVG, Markdown inline & reference images incl. nested/escaped brackets, ref-links, ANSI/OSC, BiDi/ZW concealment)
 EXFIL_PATTERNS = [
-    (re.compile(r"!\[[^\]]*\]\("), "Markdown image syntax in report"),
-    (re.compile(r"^\s*\[[^\]]+\]:\s*(?:https?:|//|<)", re.I | re.M), "Markdown reference-link URL definition in report"),
-    (re.compile(r"<(?:script|iframe|img|svg|object|embed|link|style|video|audio|meta|form|input|details|a)\b", re.I), "raw HTML/SVG tag in report"),
+    (re.compile(r"!\[(?:\\.|[^\]\n]|\[[^\]]*\])*\]\s*(?:\(|\[)"), "Markdown image syntax in report"),
+    (re.compile(r"(?:^|(?:(?:\b(?:SUMMARY|TARGET|COVERAGE|GAP|DECISION|FIX|VERIFY|AREA|FINDING|RECEIPT)\s*:)?\s*(?:>|\*|-|\d+\.)*\s*))\[[^\]]+\]:\s*(?:https?:|//|<)", re.I | re.M), "Markdown reference-link URL definition in report"),
+    (re.compile(r"<[a-z][a-z0-9-]*(?:\s[^>\n]*|/)?>", re.I), "raw HTML/SVG tag in report"),
     (re.compile(r"[\x1b\x9b]"), "ANSI/OSC terminal escape sequence in report"),
     (re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069]"), "zero-width or BiDi concealment character in report"),
 ]
+
+
+def _scan_exfil(text: str) -> list[str]:
+    # Strip inline backtick spans so legitimate code citations like `` `<details>` `` stay allowed
+    outside_code = re.sub(r"`[^`\n]*`", "", text)
+    hits: list[str] = []
+    for rx, desc in EXFIL_PATTERNS:
+        if rx.search(outside_code):
+            hits.append(f"EXFIL_BLOCKED: {desc}")
+    return hits
+
+
+def _escape_md_cell(val: str) -> str:
+    return val.replace("|", "\\|").replace("\n", " ")
 
 
 def parse_ledger(path: Path) -> dict[str, Any]:
@@ -108,10 +122,7 @@ def check_ledger(audit_dir: Path) -> tuple[bool, list[str], dict[str, Any]]:
     if not ledger_path.exists():
         return False, [f"MISSING ledger.txt in {audit_dir}"], {}
     raw = ledger_path.read_text("utf-8")
-    errors: list[str] = []
-    for rx, desc in EXFIL_PATTERNS:
-        if rx.search(raw):
-            errors.append(f"EXFIL_BLOCKED: {desc}")
+    errors: list[str] = _scan_exfil(raw)
 
     d = parse_ledger(ledger_path)
     for ln, msg in d["bad_lines"]:
@@ -123,18 +134,27 @@ def check_ledger(audit_dir: Path) -> tuple[bool, list[str], dict[str, Any]]:
         errors.append("MISSING MODE")
     if not d["target"]:
         errors.append("MISSING TARGET")
+    elif "`" in d["target"]:
+        errors.append("EXFIL_BLOCKED: backtick character prohibited inside TARGET field")
     if not d["coverage"]:
         errors.append("MISSING COVERAGE")
     if not d["areas"]:
         errors.append("MISSING AREA entries")
 
+    assessed_areas = 0
     for area_name, info in d["areas"].items():
         if area_name not in VALID_AREAS:
             errors.append(f"INVALID AREA '{area_name}' (line {info['line']})")
         if info["status"] not in VALID_STATUSES:
             errors.append(f"INVALID AREA STATUS '{info['status']}' for {area_name}")
+        elif info["status"] != "NOT_ASSESSED":
+            assessed_areas += 1
+
+    if d["areas"] and assessed_areas == 0:
+        errors.append("NO ASSESSED AREAS: at least one AREA must be READY, NEEDS_WORK, or BLOCKED")
 
     blocker_areas: set[str] = set()
+    high_areas: set[str] = set()
     for f in d["findings"]:
         fid = f["id"]
         if f["severity"] not in VALID_SEVS:
@@ -151,6 +171,8 @@ def check_ledger(audit_dir: Path) -> tuple[bool, list[str], dict[str, Any]]:
                     errors.append(f"{fid}: INVALID RECEIPT SOURCE '{r['source']}'")
                 if not r["loc"] or not r["detail"]:
                     errors.append(f"{fid}: EMPTY RECEIPT LOC OR DETAIL")
+                elif "`" in r["loc"]:
+                    errors.append(f"EXFIL_BLOCKED: {fid}: backtick character prohibited inside RECEIPT loc")
             if f["severity"] == "blocker" and all(r["source"] == "INFERRED" for r in f["receipts"]):
                 errors.append(f"{fid}: BLOCKER UNPROVEN (cannot rely solely on INFERRED receipts)")
         if not f["fix"]:
@@ -159,6 +181,8 @@ def check_ledger(audit_dir: Path) -> tuple[bool, list[str], dict[str, Any]]:
             errors.append(f"{fid}: NO VERIFY")
         if f["severity"] == "blocker":
             blocker_areas.add(f["area"])
+        elif f["severity"] == "high":
+            high_areas.add(f["area"])
 
     for ba in blocker_areas:
         st = (d["areas"].get(ba) or {}).get("status")
@@ -168,6 +192,39 @@ def check_ledger(audit_dir: Path) -> tuple[bool, list[str], dict[str, Any]]:
             errors.append(f"READY AREA CITES BLOCKER: area '{ba}' marked READY despite blocker finding")
         elif st != "BLOCKED":
             errors.append(f"NON-BLOCKED AREA CITES BLOCKER: area '{ba}' marked {st} despite blocker finding")
+
+    for ha in high_areas - blocker_areas:
+        st = (d["areas"].get(ha) or {}).get("status")
+        if not st:
+            errors.append(f"HIGH AREA UNNAMED: high finding in '{ha}' missing AREA row")
+        elif st == "READY":
+            errors.append(f"READY AREA CITES HIGH: area '{ha}' marked READY despite unresolved high finding (use NEEDS_WORK or BLOCKED)")
+
+    # Cross-check sibling tool receipts (lint.json / verify.json) inside audit_dir so BLOCKED/NEEDS_WORK receipts cannot be omitted
+    for receipt_name in ("lint.json", "verify.json"):
+        rp = audit_dir / receipt_name
+        if not rp.is_file() or rp.is_symlink():
+            continue
+        try:
+            rdata = json.loads(rp.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rdata, dict):
+            continue
+        rgate = str(rdata.get("gate", "")).upper()
+        if rgate == "BLOCKED":
+            has_b = any(f["severity"] == "blocker" for f in d["findings"]) or any(a["status"] == "BLOCKED" for a in d["areas"].values())
+            if not has_b:
+                errors.append(f"UNRECORDED RECEIPT BLOCKER: {receipt_name} reported BLOCKED but ledger has no blocker finding or BLOCKED area")
+        elif rgate == "NEEDS_WORK":
+            has_bh = any(f["severity"] in ("blocker", "high") for f in d["findings"]) or any(
+                a["status"] in ("BLOCKED", "NEEDS_WORK") for a in d["areas"].values()
+            )
+            if not has_bh:
+                errors.append(f"UNRECORDED RECEIPT HIGH: {receipt_name} reported NEEDS_WORK but ledger records all areas READY with zero blocker/high findings")
+        elif rgate == "COULD_NOT_LOOK":
+            if not any(re.search(r"browser|verify|could_not_look|chromium|chrome", g, re.I) for g in d["gaps"]):
+                errors.append(f"UNDECLARED COULD_NOT_LOOK GAP: {receipt_name} reported COULD_NOT_LOOK without a matching GAP entry")
 
     return (len(errors) == 0), errors, d
 
@@ -180,7 +237,10 @@ def render_report(audit_dir: Path) -> Path:
     has_blocker = any(f["severity"] == "blocker" for f in d["findings"]) or any(
         a["status"] == "BLOCKED" for a in d["areas"].values()
     )
-    gate = "BLOCKED" if has_blocker else "READY"
+    has_needs_work = any(f["severity"] == "high" for f in d["findings"]) or any(
+        a["status"] == "NEEDS_WORK" for a in d["areas"].values()
+    )
+    gate = "BLOCKED" if has_blocker else ("NEEDS_WORK" if has_needs_work else "READY")
 
     lines = [
         f"# Frontend Readiness Report — `{d['target']}`",
@@ -194,7 +254,7 @@ def render_report(audit_dir: Path) -> Path:
 
     lines.extend(["## Area Health", "", "| Area | Status | Notes |", "| --- | --- | --- |"])
     for area, info in sorted(d["areas"].items()):
-        lines.append(f"| `{area}` | `{info['status']}` | {info['note']} |")
+        lines.append(f"| `{area}` | `{info['status']}` | {_escape_md_cell(info['note'])} |")
 
     if d["decisions"]:
         lines.extend(["", "## Settled Decisions", ""])
@@ -222,14 +282,31 @@ def render_report(audit_dir: Path) -> Path:
     if not d["gaps"]:
         lines.append("- **Not Checked / Gap:** None declared (note: manual screen-reader AT & real iOS hardware require explicit testing).")
 
+    rendered = "\n".join(lines) + "\n"
+    post_exfil = _scan_exfil(rendered)
+    if post_exfil:
+        raise ValueError("Rendered REPORT.md failed exfiltration guard:\n" + "\n".join(post_exfil))
+
     out_path = audit_dir / "REPORT.md"
-    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_path.write_text(rendered, encoding="utf-8")
     return out_path
+
+
+def _normalize_finding_msg(msg: str) -> str:
+    """Strip numeric measurements so improving values (e.g. CR=2.10 -> 4.10) do not appear as new regressions."""
+    return re.sub(r"\b\d+(?:\.\d+)?(?:px|%|ms|s|:1)?\b", "#", msg)[:80]
 
 
 def diff_receipts(before_path: Path, after_path: Path) -> dict[str, Any]:
     b = json.loads(before_path.read_text("utf-8"))
     a = json.loads(after_path.read_text("utf-8"))
+    if not isinstance(b, dict) or not isinstance(a, dict):
+        raise ValueError("Both receipt files must be JSON objects")
+    b_tool, a_tool = b.get("tool"), a.get("tool")
+    if b_tool and a_tool and b_tool != a_tool:
+        raise ValueError(f"Mismatched receipt tools: '{b_tool}' vs '{a_tool}'")
+    if b.get("gate") == "COULD_NOT_LOOK" or a.get("gate") == "COULD_NOT_LOOK":
+        raise ValueError(f"Cannot diff COULD_NOT_LOOK receipt ({b.get('gate')} -> {a.get('gate')})")
 
     def f_key(f: dict[str, Any]) -> tuple[str, str, str, str, str, str, str]:
         return (
@@ -239,7 +316,7 @@ def diff_receipts(before_path: Path, after_path: Path) -> dict[str, Any]:
             str(f.get("viewport", "")),
             str(f.get("theme", "")),
             str(f.get("selector", "")),
-            str(f.get("msg", ""))[:80],
+            _normalize_finding_msg(str(f.get("msg", ""))),
         )
 
     b_items = b.get("findings", [])

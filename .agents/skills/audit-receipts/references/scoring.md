@@ -10,8 +10,9 @@ This skill separates two distinct questions into **two independent answers**:
 
 `audit.py report` computes the overall Release Gate from verified findings:
 
-- **`READY`**: `0` verified `bar` findings (and required project checks green). **Stop auditing the whole repo here.**
-- **`NOT READY`**: `1+` verified `bar` findings (each with mandatory `PROOF` and `BARPOINT`).
+- **`READY`**: `0` verified `bar` findings (including `0` open `still`/`partly` prior `bar` blockers, and required project checks green). **Stop auditing the whole repo here.**
+- **`INCOMPLETE`**: `0` verified `bar` findings, but `1+` `Unverified` `bar` findings remain pending verification (e.g., under Tier-3 static-only isolation).
+- **`NOT READY`**: `1+` verified `bar` findings (or open `still`/`partly` prior `bar` blockers), each with mandatory `PROOF` and `BARPOINT`.
 
 Every `AREA` line carries its own local gate:
 - `ready`: `0` verified `bar` findings in this area.
@@ -23,7 +24,7 @@ Evaluate each package, app, service, or infra area on 4 structural dimensions (`
 
 | Dimension | `4` (Strong) | `3` (Solid) | `2` (Debt) | `1` (Risky) |
 | --- | --- | --- | --- | --- |
-| **D1. Coupling & Boundaries** (`arch_metrics.tsv`, `pkg_metrics.tsv`, `cycles.tsv`) | `0` runtime cycles, repo `NCCD <= 1.1`, `doud_ratio = 0`, clean public boundary | Minor localized coupling, `NCCD <= 1.4`, `0` cross-layer inversions | Recurring boundary leaks, `NCCD > 1.4`, high `doud_ratio`, or multi-file cycle | Pervasive tangling (`NCCD > 1.8`), core/adapter inversion, or broken trust boundary |
+| **D1. Coupling & Boundaries** (`pkg_metrics.tsv`, `cycles.tsv`; repo context from `arch_metrics.tsv`) | `0` package cycles (`in_pkg_cycle=0`), `doud_ratio = 0`, `arcan_hubs = 0`, clean public boundary (repo `NCCD <= 1.1`) | Minor localized coupling, `0` cross-layer inversions, low `doud_ratio` (repo `NCCD <= 1.4`) | Recurring boundary leaks, elevated `doud_ratio` / `mod_violations`, or multi-file cycle (repo `NCCD > 1.4`) | Pervasive tangling, core/adapter inversion, or broken trust boundary (repo `NCCD > 1.8`) |
 | **D2. Contracts & Safety Invariants** (verified `CLUSTER`s, `inventory.md`) | Clear schemas/exports, consistent guards across siblings | Isolated bug with clean local fix; contracts mostly aligned | Duplicated ad-hoc parsers/guards or repeated sibling omissions (`CLUSTER`) | Missing systemic auth/tenant/validation boundary across handlers |
 | **D3. Testability & Verification** (`inventory.md`, `TOOL` runs) | Fast, trustworthy tests covering failure paths; `0` hollow/self-mocking leads | Good core coverage; minor weak-test leads | Hollow/self-mocking/skipped tests on risky paths or untested critical flows | Critical runtime paths untested or tests mask failures |
 | **D4. Maintainability & Operability** (`arch_metrics.tsv`, `perf_candidates.tsv`) | Clean hotspots, bounded I/O, accurate docs/config | Localized complexity or minor perf/doc drift | Co-located smells (high churn + hub + N+1/env drift) slowing safe edits | Unbounded hot paths, opaque failures, or fragile deploy/migration state |

@@ -10,7 +10,7 @@ A follow-up audits **only files changed since an earlier audit plus their 1-hop 
    ```sh
    python3 -I -S -B <skill-dir>/scripts/audit.py scope --out <new-audit-dir> --since <old-audit-dir> [--runtime-only]
    ```
-   `scope --since` keeps files changed between `<old-audit-dir>`'s pinned commit and `HEAD`, writes `prior.tsv` with every earlier non-refuted finding, writes `impact.json` listing 1-hop unchanged callers of changed files, and restricts `cycles.tsv` to cycles touching changed files. If `--since` pulls in more than half the repo, warn the user and offer `--runtime-only` (`gate` mode) or narrowed paths.
+   `scope --since` keeps files changed between `<old-audit-dir>`'s pinned commit and `HEAD` **plus bounded 1-hop unchanged callers directly in `scope.tsv` (tagged `impact`)** so slice reviewers and `check` cover caller regressions, writes `prior.tsv` with every earlier non-refuted finding (carrying forward any `still`/`partly` priors from chained follow-ups), writes `impact.json`, and restricts `cycles.tsv` to cycles touching scoped files. If `--since` pulls in more than half the repo, warn the user and offer `--runtime-only` (`gate` mode) or narrowed paths.
 
 2. **Map & flows:** copy the earlier bar, invariants, rules, and decisions, updating what changed. Keep only flows passing through changed files or their `impact.json` 1-hop callers.
 
@@ -27,7 +27,7 @@ A follow-up audits **only files changed since an earlier audit plus their 1-hop 
 4. **Two-pass claim-redacted `PRIOR` recheck (mechanically enforced by `check`):**
    Launch an independent agent (not a slice reviewer of the new diff), sharding `prior.tsv` into parallel batches of ~40–50 rows if large:
    - **Pass 1 (claim-redacted):** inspect the current code at each prior finding's path/symbol (and wherever it moved) *before* reading the fixer's commit messages or PR notes.
-   - **Pass 2 (`verify-show` / code receipt):** judge each prior finding as `fixed`, `partly`, or `still`, citing concrete code/line evidence (`receipt=<path:line>` or `live=<path:line>` for `still`). `audit.py check` rejects vague `PRIOR` lines (e.g. "looks fixed", "appears resolved") and verifies `live=<path:line>` exists for `still` verdicts:
+   - **Pass 2 (code-receipt verification):** judge each prior finding as `fixed`, `partly`, or `still`, citing concrete code/line evidence (`receipt=<path:line>` or `live=<path:line>` for `still`). `audit.py check` rejects vague `PRIOR` lines (e.g. "looks fixed", "appears resolved"), verifies `receipt=<path:line>` and `live=<path:line>` exist in range, and treats any `bar` prior marked `still` or `partly` as an active Release Gate blocker (`NOT READY` — must be cited by a `blocked` `AREA` line):
    ```text
    Recheck these earlier findings from <new-audit-dir>/prior.tsv (details in <old-audit-dir>/REPORT.md) against <repo path> at commit <commit>.
    Open the cited code (and wherever it moved) before reading commit messages, and judge each as fixed, partly, or still.

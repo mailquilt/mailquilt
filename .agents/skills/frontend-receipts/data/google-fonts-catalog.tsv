@@ -10,40 +10,40 @@ Acme	4
 Actor	4
 Adamina	4
 ADLaM Display	4
-Advent Pro	i;123456789;wdth: 100..200;wght: 100..900
-Afacad	i;4567;wght: 400..700
-Afacad Flux	12345678910;slnt: -14..14;wght: 100..1000
+Advent Pro	i;wght:100..900
+Afacad	i;wght:400..700
+Afacad Flux	wght:100..1000
 Agbalumo	4
 Agdasima	47
-Agu Display	4;MORF: 0..60
+Agu Display	4
 Aguafina Script	4
 Akatab	456789
 Akaya Kanadaka	4
 Akaya Telivigala	4
 Akronim	4
-Akshar	34567;wght: 300..700
-Akt	123456789;wght: 100..900
+Akshar	wght:300..700
+Akt	wght:100..900
 Aladin	4
-Alan Sans	3456789;wght: 300..900
+Alan Sans	wght:300..900
 Alata	4
 Alatsi	4
-Albert Sans	i;123456789;wght: 100..900
+Albert Sans	i;wght:100..900
 Aldrich	4
 Alef	47
-Alegreya	i;456789;wght: 400..900
+Alegreya	i;wght:400..900
 Alegreya Sans	i;1345789
 Alegreya Sans SC	i;1345789
 Alegreya SC	i;45789
-Aleo	i;123456789;wght: 100..900
+Aleo	i;wght:100..900
 Alex Brush	4
-Alexandria	123456789;wght: 100..900
+Alexandria	wght:100..900
 Alfa Slab One	4
 Alice	4
 Alien Block	4
 Alike	4
 Alike Angular	4
 Alkalami	4
-Alkatra	4567;wght: 400..700
+Alkatra	wght:400..700
 Allan	47
 Allerta	4
 Allerta Stencil	4
@@ -54,36 +54,36 @@ Almarai	3478
 Almendra	i;47
 Almendra Display	4
 Almendra SC	4
-Alumni Sans	i;123456789;wght: 100..900
+Alumni Sans	i;wght:100..900
 Alumni Sans Collegiate One	i;4
 Alumni Sans Inline One	i;4
 Alumni Sans Pinstripe	i;4
-Alumni Sans SC	i;123456789;wght: 100..900
-Alyamama	3456789;wght: 300..900
+Alumni Sans SC	i;wght:100..900
+Alyamama	wght:300..900
 Amarante	4
 Amaranth	i;47
-Amarna	i;1234567;wght: 100..700
+Amarna	i;wght:100..700
 Amatic SC	47
 Amethysta	4
 Amiko	467
 Amiri	i;47
 Amiri Quran	4
 Amita	47
-Anaheim	45678;wght: 400..800
-Ancizar Sans	i;12345678910;wght: 100..1000
-Ancizar Serif	i;3456789;wght: 300..900
-Andada Pro	i;45678;wght: 400..840
+Anaheim	wght:400..800
+Ancizar Sans	i;wght:100..1000
+Ancizar Serif	i;wght:300..900
+Andada Pro	i;wght:400..840
 Andika	i;47
-Anek Bangla	12345678;wdth: 75..125;wght: 100..800
-Anek Devanagari	12345678;wdth: 75..125;wght: 100..800
-Anek Gujarati	12345678;wdth: 75..125;wght: 100..800
-Anek Gurmukhi	12345678;wdth: 75..125;wght: 100..800
-Anek Kannada	12345678;wdth: 75..125;wght: 100..800
-Anek Latin	12345678;wdth: 75..125;wght: 100..800
-Anek Malayalam	12345678;wdth: 75..125;wght: 100..800
-Anek Odia	12345678;wdth: 75..125;wght: 100..800
-Anek Tamil	12345678;wdth: 75..125;wght: 100..800
-Anek Telugu	12345678;wdth: 75..125;wght: 100..800
+Anek Bangla	wght:100..800
+Anek Devanagari	wght:100..800
+Anek Gujarati	wght:100..800
+Anek Gurmukhi	wght:100..800
+Anek Kannada	wght:100..800
+Anek Latin	wght:100..800
+Anek Malayalam	wght:100..800
+Anek Odia	wght:100..800
+Anek Tamil	wght:100..800
+Anek Telugu	wght:100..800
 Angkor	4
 Annapurna SIL	47
 Annie Use Your Telescope	4
@@ -94,23 +94,23 @@ Antic Didone	4
 Antic Slab	4
 Anton	4
 Anton SC	4
-Antonio	1234567;wght: 100..700
-Anuphan	1234567;wght: 100..700
-Anybody	i;123456789;wdth: 50..150;wght: 100..900
+Antonio	wght:100..700
+Anuphan	wght:100..700
+Anybody	i;wght:100..900
 Aoboshi One	4
-AR One Sans	4567;ARRR: 10..60;wght: 400..700
+AR One Sans	wght:400..700
 Arapey	i;4
 Arbutus	4
 Arbutus Slab	4
 Architects Daughter	4
-Archivo	i;123456789;wdth: 62..125;wght: 100..900
+Archivo	i;wght:100..900
 Archivo Black	4
-Archivo Narrow	i;4567;wght: 400..700
+Archivo Narrow	i;wght:400..700
 Are You Serious	4
 Aref Ruqaa	47
 Aref Ruqaa Ink	47
-Arima	1234567;wght: 100..700
-Arimo	i;4567;wght: 400..700
+Arima	wght:100..700
+Arimo	i;wght:400..700
 Arizonia	4
 Armata	4
 Arsenal	i;47
@@ -118,19 +118,19 @@ Arsenal SC	i;47
 Artifika	4
 Arvo	i;47
 Arya	47
-Asap	i;123456789;wdth: 75..125;wght: 100..900
+Asap	i;wght:100..900
 Asap Condensed	i;23456789
 Asar	4
 Asimovian	4
 Asset	4
-Assistant	2345678;wght: 200..800
-Asta Sans	345678;wght: 300..800
+Assistant	wght:200..800
+Asta Sans	wght:300..800
 Astloch	47
 Asul	47
 Athiti	234567
 Atkinson Hyperlegible	i;47
-Atkinson Hyperlegible Mono	i;2345678;wght: 200..800
-Atkinson Hyperlegible Next	i;2345678;wght: 200..800
+Atkinson Hyperlegible Mono	i;wght:200..800
+Atkinson Hyperlegible Next	i;wght:200..800
 Atma	34567
 Atomic Age	4
 Aubrey	4
@@ -142,7 +142,7 @@ Averia Gruesa Libre	4
 Averia Libre	i;347
 Averia Sans Libre	i;347
 Averia Serif Libre	i;347
-Azeret Mono	i;123456789;wght: 100..900
+Azeret Mono	i;wght:100..900
 B612	i;47
 B612 Mono	i;47
 Babylonica	4
@@ -154,17 +154,17 @@ Bahiana	4
 Bahianita	4
 Bai Jamjuree	i;234567
 Bakbak One	4
-Ballet	4;opsz: 16..72
-Baloo 2	45678;wght: 400..800
-Baloo Bhai 2	45678;wght: 400..800
-Baloo Bhaijaan 2	45678;wght: 400..800
-Baloo Bhaina 2	45678;wght: 400..800
-Baloo Chettan 2	45678;wght: 400..800
-Baloo Da 2	45678;wght: 400..800
-Baloo Paaji 2	45678;wght: 400..800
-Baloo Tamma 2	45678;wght: 400..800
-Baloo Tammudu 2	45678;wght: 400..800
-Baloo Thambi 2	45678;wght: 400..800
+Ballet	4;opsz:16..72
+Baloo 2	wght:400..800
+Baloo Bhai 2	wght:400..800
+Baloo Bhaijaan 2	wght:400..800
+Baloo Bhaina 2	wght:400..800
+Baloo Chettan 2	wght:400..800
+Baloo Da 2	wght:400..800
+Baloo Paaji 2	wght:400..800
+Baloo Tamma 2	wght:400..800
+Baloo Tammudu 2	wght:400..800
+Baloo Thambi 2	wght:400..800
 Balsamiq Sans	i;47
 Balthazar	4
 Bangers	4
@@ -174,8 +174,8 @@ Barlow Semi Condensed	i;123456789
 Barriecito	4
 Barrio	4
 Basic	4
-Baskervville	i;4567;wght: 400..700
-Baskervville SC	4567;wght: 400..700
+Baskervville	i;wght:400..700
+Baskervville SC	wght:400..700
 Battambang	13479
 Baumans	4
 Bayon	4
@@ -185,7 +185,7 @@ BBH Hegarty	4
 Be Vietnam Pro	i;123456789
 Beau Rivage	4
 Bebas Neue	4
-Beiruti	23456789;wght: 200..900
+Beiruti	wght:200..900
 Belanosima	467
 Belgrano	4
 Bellefair	4
@@ -196,7 +196,7 @@ BenchNine	347
 Benne	4
 Bentham	4
 Berkshire Swash	4
-Besley	i;456789;wght: 400..900
+Besley	i;wght:400..900
 Betania Patmos	4
 Betania Patmos GDL	4
 Betania Patmos In	4
@@ -204,31 +204,31 @@ Betania Patmos In GDL	4
 Beth Ellen	4
 Bevan	i;4
 BhuTuka Expanded One	4
-Big Shoulders	123456789;opsz: 10..72;wght: 100..900
-Big Shoulders Inline	123456789;opsz: 10..72;wght: 100..900
-Big Shoulders Stencil	123456789;opsz: 10..72;wght: 100..900
+Big Shoulders	opsz:10..72;wght:100..900
+Big Shoulders Inline	opsz:10..72;wght:100..900
+Big Shoulders Stencil	opsz:10..72;wght:100..900
 Bigelow Rules	4
 Bigshot One	4
 Bilbo	4
 Bilbo Swash Caps	4
-BioRhyme	2345678;wdth: 100..125;wght: 200..800
+BioRhyme	wght:200..800
 BioRhyme Expanded	23478
 Birthstone	4
 Birthstone Bounce	45
 Biryani	2346789
-Bitcount	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;slnt: -8..0;wght: 100..900
-Bitcount Grid Double	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;slnt: -8..0;wght: 100..900
-Bitcount Grid Double Ink	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;SZP1: 0..100;SZP2: 0..100;XPN1: -100..100;XPN2: -100..100;YPN1: -100..100;YPN2: -100..100;slnt: -8..0;wght: 100..900
-Bitcount Grid Single	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;slnt: -8..0;wght: 100..900
-Bitcount Grid Single Ink	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;SZP1: 0..100;SZP2: 0..100;XPN1: -100..100;XPN2: -100..100;YPN1: -100..100;YPN2: -100..100;slnt: -8..0;wght: 100..900
-Bitcount Ink	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;SZP1: 0..100;SZP2: 0..100;XPN1: -100..100;XPN2: -100..100;YPN1: -100..100;YPN2: -100..100;slnt: -8..0;wght: 100..900
-Bitcount Prop Double	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;slnt: -8..0;wght: 100..900
-Bitcount Prop Double Ink	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;SZP1: 0..100;SZP2: 0..100;XPN1: -100..100;XPN2: -100..100;YPN1: -100..100;YPN2: -100..100;slnt: -8..0;wght: 100..900
-Bitcount Prop Single	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;slnt: -8..0;wght: 100..900
-Bitcount Prop Single Ink	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;SZP1: 0..100;SZP2: 0..100;XPN1: -100..100;XPN2: -100..100;YPN1: -100..100;YPN2: -100..100;slnt: -8..0;wght: 100..900
-Bitcount Single	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;slnt: -8..0;wght: 100..900
-Bitcount Single Ink	123456789;CRSV: 0..1;ELSH: 0..100;ELXP: 0..100;SZP1: 0..100;SZP2: 0..100;XPN1: -100..100;XPN2: -100..100;YPN1: -100..100;YPN2: -100..100;slnt: -8..0;wght: 100..900
-Bitter	i;123456789;wght: 100..900
+Bitcount	wght:100..900
+Bitcount Grid Double	wght:100..900
+Bitcount Grid Double Ink	wght:100..900
+Bitcount Grid Single	wght:100..900
+Bitcount Grid Single Ink	wght:100..900
+Bitcount Ink	wght:100..900
+Bitcount Prop Double	wght:100..900
+Bitcount Prop Double Ink	wght:100..900
+Bitcount Prop Single	wght:100..900
+Bitcount Prop Single Ink	wght:100..900
+Bitcount Single	wght:100..900
+Bitcount Single Ink	wght:100..900
+Bitter	i;wght:100..900
 BIZ UDGothic	47
 BIZ UDMincho	47
 BIZ UDPGothic	47
@@ -241,8 +241,8 @@ Blaka	4
 Blaka Hollow	4
 Blaka Ink	4
 Blinker	12346789
-Bodoni Moda	i;456789;opsz: 6..96;wght: 400..900
-Bodoni Moda SC	i;456789;opsz: 6..96;wght: 400..900
+Bodoni Moda	i;opsz:6..96;wght:400..900
+Bodoni Moda SC	i;opsz:6..96;wght:400..900
 Bokor	4
 Boldonse	4
 Bona Nova	i;47
@@ -259,14 +259,14 @@ Bpmf Zihi Kai Std	4
 Braah One	4
 Brawler	47
 Bree Serif	4
-Bricolage Grotesque	2345678;opsz: 12..96;wdth: 75..100;wght: 200..800
+Bricolage Grotesque	opsz:12..96;wght:200..800
 Bruno Ace	4
 Bruno Ace SC	4
-Brygada 1918	i;4567;wght: 400..700
+Brygada 1918	i;wght:400..700
 Bubblegum Sans	4
 Bubbler One	4
 Buda	3
-Buenard	4567;wght: 400..700
+Buenard	wght:400..700
 Bungee	4
 Bungee Hairline	4
 Bungee Inline	4
@@ -277,14 +277,14 @@ Bungee Tint	4
 Butcherman	4
 Butterfly Kids	4
 Bytesized	4
-Cabin	i;4567;wdth: 75..100;wght: 400..700
+Cabin	i;wght:400..700
 Cabin Condensed	4567
 Cabin Sketch	47
 Cactus Classical Serif	4
 Caesar Dressing	4
 Cagliostro	4
-Cairo	2345678910;slnt: -11..11;wght: 200..1000
-Cairo Play	2345678910;slnt: -11..11;wght: 200..1000
+Cairo	wght:200..1000
+Cairo Play	wght:200..1000
 Cal Sans	4
 Caladea	i;47
 Calistoga	4
@@ -305,19 +305,19 @@ Carme	4
 Carrois Gothic	4
 Carrois Gothic SC	4
 Carter One	4
-Cascadia Code	i;234567;wght: 200..700
-Cascadia Mono	i;234567;wght: 200..700
+Cascadia Code	i;wght:200..700
+Cascadia Mono	i;wght:200..700
 Castoro	i;4
 Castoro Titling	4
-Catamaran	123456789;wght: 100..900
+Catamaran	wght:100..900
 Caudex	i;47
-Cause	123456789;wght: 100..900
-Caveat	4567;wght: 400..700
+Cause	wght:100..900
+Caveat	wght:400..700
 Caveat Brush	4
 Cedarville Cursive	4
 Ceviche One	4
 Chakra Petch	i;34567
-Changa	2345678;wght: 200..800
+Changa	wght:200..800
 Changa One	i;4
 Chango	4
 Charis SIL	i;47
@@ -335,30 +335,30 @@ Cherry Swash	47
 Chewy	4
 Chicle	4
 Chilanka	4
-Chiron GoRound TC	23456789;wght: 200..900
-Chiron Hei HK	i;23456789;wght: 200..900
-Chiron Sung HK	i;23456789;wght: 200..900
-Chivo	i;123456789;wght: 100..900
-Chivo Mono	i;123456789;wght: 100..900
+Chiron GoRound TC	wght:200..900
+Chiron Hei HK	i;wght:200..900
+Chiron Sung HK	i;wght:200..900
+Chivo	i;wght:100..900
+Chivo Mono	i;wght:100..900
 Chocolate Classical Sans	4
 Chokokutai	4
 Chonburi	4
-Cinzel	456789;wght: 400..900
+Cinzel	wght:400..900
 Cinzel Decorative	479
 Clicker Script	4
-Climate Crisis	4;YEAR: 1979..2050
+Climate Crisis	4
 Coda	48
 Codystar	34
 Coiny	4
 Combo	4
-Comfortaa	34567;wght: 300..700
+Comfortaa	wght:300..700
 Comforter	4
 Comforter Brush	4
 Comic Neue	i;347
 Comic Relief	47
 Coming Soon	4
-Comme	123456789;wght: 100..900
-Commissioner	123456789;FLAR: 0..100;VOLM: 0..100;slnt: -12..0;wght: 100..900
+Comme	wght:100..900
+Commissioner	wght:100..900
 Concert One	4
 Condiment	4
 Content	47
@@ -369,9 +369,9 @@ Copse	4
 Coral Pixels	4
 Corben	47
 Corinthia	47
-Cormorant	i;34567;wght: 300..700
-Cormorant Garamond	i;34567;wght: 300..700
-Cormorant Infant	i;34567;wght: 300..700
+Cormorant	i;wght:300..700
+Cormorant Garamond	i;wght:300..700
+Cormorant Infant	i;wght:300..700
 Cormorant SC	34567
 Cormorant Unicase	34567
 Cormorant Upright	34567
@@ -385,22 +385,22 @@ Covered By Your Grace	4
 Crafty Girls	4
 Creepster	4
 Crete Round	i;4
-Crimson Pro	i;23456789;wght: 200..900
+Crimson Pro	i;wght:200..900
 Crimson Text	i;467
 Croissant One	4
 Crushed	4
-Cuprum	i;4567;wght: 400..700
+Cuprum	i;wght:400..700
 Cute Font	4
 Cutive	4
 Cutive Mono	4
 Dai Banna SIL	i;34567
 Damion	4
-Dancing Script	4567;wght: 400..700
-Danfo	4;ELSH: 0..100
+Dancing Script	wght:400..700
+Danfo	4
 Dangrek	4
-Darker Grotesque	3456789;wght: 300..900
+Darker Grotesque	wght:300..900
 Darumadrop One	4
-Datatype	123456789;wdth: 50..150;wght: 100..900
+Datatype	wght:100..900
 David Libre	457
 Dawning of a New Day	4
 Days One	4
@@ -419,73 +419,73 @@ Diphylleia	4
 Diplomata	4
 Diplomata SC	4
 DM Mono	i;345
-DM Sans	i;12345678910;opsz: 9..40;wght: 100..1000
+DM Sans	i;opsz:9..40;wght:100..1000
 DM Serif Display	i;4
 DM Serif Text	i;4
 Do Hyeon	4
 Dokdo	4
-Domine	4567;wght: 400..700
+Domine	wght:400..700
 Donegal One	4
 Dongle	347
 Doppio One	4
 Dorsa	4
-Dosis	2345678;wght: 200..800
+Dosis	wght:200..800
 DotGothic16	4
-Doto	123456789;ROND: 0..100;wght: 100..900
+Doto	wght:100..900
 Dr Sugiyama	4
 Duru Sans	4
 Dynalight	4
-DynaPuff	4567;wdth: 75..100;wght: 400..700
+DynaPuff	wght:400..700
 Eagle Lake	4
 East Sea Dokdo	4
 Eater	4
-EB Garamond	i;45678;wght: 400..800
+EB Garamond	i;wght:400..800
 Economica	i;47
-Eczar	45678;wght: 400..800
-Edu AU VIC WA NT Arrows	4567;wght: 400..700
-Edu AU VIC WA NT Dots	4567;wght: 400..700
-Edu AU VIC WA NT Guides	4567;wght: 400..700
-Edu AU VIC WA NT Hand	4567;wght: 400..700
-Edu AU VIC WA NT Pre	4567;wght: 400..700
-Edu NSW ACT Foundation	4567;wght: 400..700
-Edu QLD Beginner	4567;wght: 400..700
-Edu SA Beginner	4567;wght: 400..700
-Edu TAS Beginner	4567;wght: 400..700
-Edu VIC WA NT Beginner	4567;wght: 400..700
-El Messiri	4567;wght: 400..700
+Eczar	wght:400..800
+Edu AU VIC WA NT Arrows	wght:400..700
+Edu AU VIC WA NT Dots	wght:400..700
+Edu AU VIC WA NT Guides	wght:400..700
+Edu AU VIC WA NT Hand	wght:400..700
+Edu AU VIC WA NT Pre	wght:400..700
+Edu NSW ACT Foundation	wght:400..700
+Edu QLD Beginner	wght:400..700
+Edu SA Beginner	wght:400..700
+Edu TAS Beginner	wght:400..700
+Edu VIC WA NT Beginner	wght:400..700
+El Messiri	wght:400..700
 Electrolize	4
-Elms Sans	i;123456789;wght: 100..900
+Elms Sans	i;wght:100..900
 Elsie	49
 Elsie Swash Caps	49
 Emblema One	4
 Emilys Candy	4
-Encode Sans	123456789;wdth: 75..125;wght: 100..900
+Encode Sans	wght:100..900
 Encode Sans Condensed	123456789
 Encode Sans Expanded	123456789
-Encode Sans SC	123456789;wdth: 75..125;wght: 100..900
+Encode Sans SC	wght:100..900
 Encode Sans Semi Condensed	123456789
 Encode Sans Semi Expanded	123456789
 Engagement	4
 Englebert	4
 Enriqueta	4567
 Ephesis	4
-Epilogue	i;123456789;wght: 100..900
-Epunda Sans	i;3456789;wght: 300..900
-Epunda Slab	i;3456789;wght: 300..900
+Epilogue	i;wght:100..900
+Epunda Sans	i;wght:300..900
+Epunda Slab	i;wght:300..900
 Erica One	4
 Esteban	4
-Estedad	123456789;wght: 100..900
+Estedad	wght:100..900
 Estonia	4
 Euphoria Script	4
 Ewert	4
 Exile	4
-Exo	i;123456789;wght: 100..900
-Exo 2	i;123456789;wght: 100..900
-Expletus Sans	i;4567;wght: 400..700
+Exo	i;wght:100..900
+Exo 2	i;wght:100..900
+Expletus Sans	i;wght:400..700
 Explora	4
 Faculty Glyphic	4
 Fahkwang	i;234567
-Familjen Grotesk	i;4567;wght: 400..700
+Familjen Grotesk	i;wght:400..700
 Fanwood Text	i;4
 Farro	3457
 Farsan	4
@@ -494,17 +494,17 @@ Fascinate Inline	4
 Faster One	4
 Fasthand	4
 Fauna One	4
-Faustina	i;345678;wght: 300..800
+Faustina	i;wght:300..800
 Federant	4
 Federo	4
 Felipa	4
 Fenix	4
 Festive	4
-Figtree	i;3456789;wght: 300..900
+Figtree	i;wght:300..900
 Finger Paint	4
-Finlandica Headline	i;123456789;wght: 100..900
-Finlandica Text	i;123456789;wght: 100..900
-Fira Code	34567;wght: 300..700
+Finlandica Headline	i;wght:100..900
+Finlandica Text	i;wght:100..900
+Fira Code	wght:300..700
 Fira Mono	457
 Fira Sans	i;123456789
 Fira Sans Condensed	i;123456789
@@ -517,17 +517,17 @@ Fleur De Leah	4
 Flow Block	4
 Flow Circular	4
 Flow Rounded	4
-Foldit	123456789;wght: 100..900
+Foldit	wght:100..900
 Fondamento	i;4
 Fontdiner Swanky	4
 Forum	4
 Fragment Mono	i;4
 Francois One	4
-Frank Ruhl Libre	3456789;wght: 300..900
-Fraunces	i;123456789;SOFT: 0..100;WONK: 0..1;opsz: 9..144;wght: 100..900
+Frank Ruhl Libre	wght:300..900
+Fraunces	i;opsz:9..144;wght:100..900
 Freckle Face	4
 Fredericka the Great	4
-Fredoka	34567;wdth: 75..125;wght: 300..700
+Fredoka	wght:300..700
 Freehand	4
 Freeman	4
 Fresca	4
@@ -535,12 +535,12 @@ Frijole	4
 Fruktur	i;4
 Fugaz One	4
 Fuggles	4
-Funnel Display	345678;wght: 300..800
-Funnel Sans	i;345678;wght: 300..800
-Fustat	2345678;wght: 200..800
+Funnel Display	wght:300..800
+Funnel Sans	i;wght:300..800
+Fustat	wght:200..800
 Fuzzy Bubbles	47
 Ga Maamli	4
-Gabarito	456789;wght: 400..900
+Gabarito	wght:400..900
 Gabriela	4
 Gaegu	347
 Gafata	4
@@ -549,22 +549,22 @@ Galada	4
 Galdeano	4
 Galindo	4
 Gamja Flower	4
-Gantari	i;123456789;wght: 100..900
+Gantari	i;wght:100..900
 Gasoek One	4
 Gayathri	147
-Geist	i;123456789;wght: 100..900
-Geist Mono	i;123456789;wght: 100..900
-Geist Pixel	4;ELSH: 0..100
-Gelasio	i;4567;wght: 400..700
-Gemunu Libre	2345678;wght: 200..800
-Genos	i;123456789;wght: 100..900
+Geist	i;wght:100..900
+Geist Mono	i;wght:100..900
+Geist Pixel	4
+Gelasio	i;wght:400..700
+Gemunu Libre	wght:200..800
+Genos	i;wght:100..900
 Gentium Book Plus	i;47
 Gentium Plus	i;47
 Geo	i;4
-Geologica	123456789;CRSV: 0..1;SHRP: 0..100;slnt: -12..0;wght: 100..900
-Geom	i;3456789;wght: 300..900
-Geomini	2345678;wght: 200..800
-Georama	i;123456789;wdth: 62.5..150;wght: 100..900
+Geologica	wght:100..900
+Geom	i;wght:300..900
+Geomini	wght:200..800
+Georama	i;wght:100..900
 Geostar	4
 Geostar Fill	4
 Germania One	4
@@ -580,13 +580,13 @@ Glass Antiqua	4
 Glegoo	47
 Gloock	4
 Gloria Hallelujah	4
-Glory	i;12345678;wght: 100..800
-Gluten	123456789;slnt: -13..13;wght: 100..900
+Glory	i;wght:100..800
+Gluten	wght:100..900
 Goblin One	4
 Gochi Hand	4
 Goldman	47
-Golos Text	456789;wght: 400..900
-Google Sans Code	i;345678;MONO: 0..1;wght: 300..800
+Golos Text	wght:400..900
+Google Sans Code	i;wght:300..800
 Gorditas	47
 Gothic A1	123456789
 Gotu	4
@@ -596,13 +596,13 @@ Gowun Dodum	4
 Graduate	4
 Grand Hotel	4
 Grandiflora One	4
-Grandstander	i;123456789;wght: 100..900
+Grandstander	i;wght:100..900
 Grape Nuts	4
 Gravitas One	4
 Great Vibes	4
 Grechen Fuemen	4
-Grenze	i;123456789;wght: 100..900
-Grenze Gotisch	123456789;wght: 100..900
+Grenze	i;wght:100..900
+Grenze Gotisch	wght:100..900
 Grey Qo	4
 Griffy	4
 Gruppo	4
@@ -615,23 +615,23 @@ Gveret Levin	4
 Gwendolyn	47
 Habibi	4
 Hachi Maru Pop	4
-Hahmlet	123456789;wght: 100..900
+Hahmlet	wght:100..900
 Halant	34567
 Hammersmith One	4
 Hanalei	4
 Hanalei Fill	4
-Handjet	123456789;ELGR: 1..2;ELSH: 0..16;wght: 100..900
+Handjet	wght:100..900
 Handlee	4
-Hanken Grotesk	i;123456789;wght: 100..900
-Hanuman	123456789;wght: 100..900
+Hanken Grotesk	i;wght:100..900
+Hanuman	wght:100..900
 Happy Monkey	4
 Harmattan	4567
 Headland One	4
 Hedvig Letters Sans	4
-Hedvig Letters Serif	4;opsz: 12..24
-Heebo	123456789;wght: 100..900
+Hedvig Letters Serif	4;opsz:12..24
+Heebo	wght:100..900
 Henny Penny	4
-Hepta Slab	123456789;wght: 1..900
+Hepta Slab	wght:1..900
 Herr Von Muellerhoff	4
 Hi Melody	4
 Hibur Mono	4
@@ -645,16 +645,16 @@ Hind Vadodara	34567
 Holtwood One SC	4
 Homemade Apple	4
 Homenaje	4
-Honk	4;MORF: 0..45;SHLN: 0..100
-Host Grotesk	i;345678;wght: 300..800
+Honk	4
+Host Grotesk	i;wght:300..800
 Hubballi	4
-Hubot Sans	i;23456789;wdth: 75..125;wght: 200..900
+Hubot Sans	i;wght:200..900
 Huninn	4
 Hurricane	4
 Iansui	4
-Ibarra Real Nova	i;4567;wght: 400..700
+Ibarra Real Nova	i;wght:400..700
 IBM Plex Mono	i;1234567
-IBM Plex Sans	i;1234567;wdth: 75..100;wght: 100..700
+IBM Plex Sans	i;wght:100..700
 IBM Plex Sans Arabic	1234567
 IBM Plex Sans Condensed	i;1234567
 IBM Plex Sans Devanagari	1234567
@@ -677,11 +677,11 @@ IM Fell French Canon	i;4
 IM Fell French Canon SC	4
 IM Fell Great Primer	i;4
 IM Fell Great Primer SC	4
-Imbue	123456789;opsz: 10..100;wght: 100..900
+Imbue	opsz:10..100;wght:100..900
 Imperial Script	4
 Imprima	4
-Inclusive Sans	i;34567;wght: 300..700
-Inconsolata	23456789;wdth: 50..200;wght: 200..900
+Inclusive Sans	i;wght:300..700
+Inconsolata	wght:200..900
 Inder	4
 Indie Flower	4
 Ingrid Darling	4
@@ -690,11 +690,11 @@ Inknut Antiqua	3456789
 Inria Sans	i;347
 Inria Serif	i;347
 Inspiration	4
-Instrument Sans	i;4567;wdth: 75..100;wght: 400..700
+Instrument Sans	i;wght:400..700
 Instrument Serif	i;4
-Intel One Mono	i;34567;wght: 300..700
-Inter	i;123456789;opsz: 14..32;wght: 100..900
-Inter Tight	i;123456789;wght: 100..900
+Intel One Mono	i;wght:300..700
+Inter	i;opsz:14..32;wght:100..900
+Inter Tight	i;wght:100..900
 Iosevka Charon	i;3457
 Iosevka Charon Mono	i;3457
 Irish Grover	4
@@ -714,7 +714,7 @@ Jacques Francois Shadow	4
 Jaini	4
 Jaini Purva	4
 Jaldi	47
-Jaro	4;opsz: 6..72
+Jaro	4;opsz:6..72
 Jersey 10	4
 Jersey 10 Charted	4
 Jersey 15	4
@@ -723,42 +723,42 @@ Jersey 20	4
 Jersey 20 Charted	4
 Jersey 25	4
 Jersey 25 Charted	4
-JetBrains Mono	i;12345678;wght: 100..800
+JetBrains Mono	i;wght:100..800
 Jim Nightshade	4
 Joan	4
 Jockey One	4
 Jolly Lodger	4
 Jomhuria	4
 Jomolhari	4
-Josefin Sans	i;1234567;wght: 100..700
-Josefin Slab	i;1234567;wght: 100..700
-Jost	i;123456789;wght: 100..900
+Josefin Sans	i;wght:100..700
+Josefin Slab	i;wght:100..700
+Jost	i;wght:100..900
 Joti One	4
 Jua	4
 Judson	i;47
 Julee	4
 Julius Sans One	4
 Junge	4
-Jura	34567;wght: 300..700
+Jura	wght:300..700
 Just Another Hand	4
 Just Me Again Down Here	4
 K2D	i;12345678
-Kablammo	4;MORF: 0..60
+Kablammo	4
 Kadwa	47
 Kaisei Decol	457
 Kaisei HarunoUmi	457
 Kaisei Opti	457
 Kaisei Tokumin	4578
 Kalam	347
-Kalnia	1234567;wdth: 100..125;wght: 100..700
-Kalnia Glaze	1234567;wdth: 100..125;wght: 100..700
-Kameron	4567;wght: 400..700
+Kalnia	wght:100..700
+Kalnia Glaze	wght:100..700
+Kameron	wght:400..700
 Kanchenjunga	4567
 Kanit	i;123456789
-Kantumruy Pro	i;1234567;wght: 100..700
-Kapakana	34;wght: 300..400
+Kantumruy Pro	i;wght:100..700
+Kapakana	wght:300..400
 Karantina	347
-Karla	i;2345678;wght: 200..800
+Karla	i;wght:200..800
 Karla Tamil Inclined	47
 Karla Tamil Upright	47
 Karma	34567
@@ -782,7 +782,7 @@ Kiwi Maru	345
 Klee One	46
 Knewave	4
 Kodchasan	i;234567
-Kode Mono	4567;wght: 400..700
+Kode Mono	wght:400..700
 Koh Santepheap	13479
 KoHo	i;234567
 Kolker Brush	4
@@ -792,18 +792,18 @@ Kosugi Maru	4
 Kotta One	4
 Koulen	4
 Kranky	4
-Kreon	34567;wght: 300..700
+Kreon	wght:300..700
 Kristi	4
 Krona One	4
 Krub	i;234567
-Kufam	i;456789;wght: 400..900
+Kufam	i;wght:400..900
 Kulim Park	i;23467
 Kumar One	4
 Kumar One Outline	4
-Kumbh Sans	123456789;YOPQ: 40..300;wght: 100..900
+Kumbh Sans	wght:100..900
 Kurale	4
 La Belle Aurore	4
-Labrada	i;123456789;wght: 100..900
+Labrada	i;wght:100..900
 Lacquer	4
 Laila	34567
 Lakki Reddy	4
@@ -813,22 +813,22 @@ Langar	4
 Lateef	2345678
 Lato	i;13479
 Lavishly Yours	4
-League Gothic	4;wdth: 75..100
+League Gothic	4
 League Script	4
-League Spartan	123456789;wght: 100..900
+League Spartan	wght:100..900
 Leckerli One	4
 Ledger	4
 Lekton	i;47
 Lemon	4
-Lemonada	34567;wght: 300..700
-Lexend	123456789;wght: 100..900
-Lexend Deca	123456789;wght: 100..900
-Lexend Exa	123456789;wght: 100..900
-Lexend Giga	123456789;wght: 100..900
-Lexend Mega	123456789;wght: 100..900
-Lexend Peta	123456789;wght: 100..900
-Lexend Tera	123456789;wght: 100..900
-Lexend Zetta	123456789;wght: 100..900
+Lemonada	wght:300..700
+Lexend	wght:100..900
+Lexend Deca	wght:100..900
+Lexend Exa	wght:100..900
+Lexend Giga	wght:100..900
+Lexend Mega	wght:100..900
+Lexend Peta	wght:100..900
+Lexend Tera	wght:100..900
+Lexend Zetta	wght:100..900
 Libertinus Keyboard	4
 Libertinus Math	4
 Libertinus Mono	4
@@ -842,23 +842,23 @@ Libre Barcode 39 Extended	4
 Libre Barcode 39 Extended Text	4
 Libre Barcode 39 Text	4
 Libre Barcode EAN13 Text	4
-Libre Baskerville	i;4567;wght: 400..700
-Libre Bodoni	i;4567;wght: 400..700
+Libre Baskerville	i;wght:400..700
+Libre Bodoni	i;wght:400..700
 Libre Caslon Display	4
 Libre Caslon Text	i;47
-Libre Franklin	i;123456789;wght: 100..900
+Libre Franklin	i;wght:100..900
 Licorice	4
 Life Savers	478
-Lilex	i;1234567;wght: 100..700
+Lilex	i;wght:100..700
 Lilita One	4
 Lily Script One	4
 Limelight	4
 Linden Hill	i;4
 LINE Seed JP	1478
-Linefont	12345678910;wdth: 25..200;wght: 4..1000
+Linefont	wght:4..1000
 Lisu Bosa	i;23456789
 Liter	4
-Literata	i;23456789;opsz: 7..72;wght: 200..900
+Literata	i;opsz:7..72;wght:200..900
 Liu Jian Mao Cao	4
 Livvic	i;12345679
 Lobster	4
@@ -868,7 +868,7 @@ Londrina Shadow	4
 Londrina Sketch	4
 Londrina Solid	1349
 Long Cang	4
-Lora	i;4567;wght: 400..700
+Lora	i;wght:400..700
 Love Light	4
 Love Ya Like A Sister	4
 Loved by the King	4
@@ -884,17 +884,17 @@ Luxurious Script	4
 LXGW Marker Gothic	4
 LXGW WenKai Mono TC	347
 LXGW WenKai TC	347
-M PLUS 1	123456789;wght: 100..900
-M PLUS 1 Code	1234567;wght: 100..700
+M PLUS 1	wght:100..900
+M PLUS 1 Code	wght:100..700
 M PLUS 1p	1345789
-M PLUS 2	123456789;wght: 100..900
-M PLUS Code Latin	1234567;wdth: 100..125;wght: 100..700
+M PLUS 2	wght:100..900
+M PLUS Code Latin	wght:100..700
 M PLUS Rounded 1c	1345789
-M PLUS U	123456789;wght: 100..900
+M PLUS U	wght:100..900
 Ma Shan Zheng	4
 Macondo	4
 Macondo Swash Caps	4
-Mada	23456789;wght: 200..900
+Mada	wght:200..900
 Madimi One	4
 Magra	47
 Maiden Orange	4
@@ -906,27 +906,27 @@ Mallanna	4
 Maname	4
 Mandali	4
 Manjari	147
-Manrope	2345678;wght: 200..800
+Manrope	wght:200..800
 Mansalva	4
-Manuale	i;345678;wght: 300..800
+Manuale	i;wght:300..800
 Manufacturing Consent	4
 Marcellus	4
 Marcellus SC	4
 Marck Script	4
 Margarine	4
-Marhey	34567;wght: 300..700
-Markazi Text	4567;wght: 400..700
+Marhey	wght:300..700
+Markazi Text	wght:400..700
 Marko One	4
 Marmelad	4
 Martel	2346789
 Martel Sans	2346789
-Martian Mono	12345678;wdth: 75..112.5;wght: 100..800
+Martian Mono	wght:100..800
 Marvel	i;47
-Matangi	3456789;wght: 300..900
+Matangi	wght:300..900
 Mate	i;4
 Mate SC	4
 Matemasie	4
-Maven Pro	456789;wght: 400..900
+Maven Pro	wght:400..900
 McLaren	4
 Mea Culpa	4
 Meddon	4
@@ -935,11 +935,11 @@ Medula One	4
 Meera Inimai	4
 Megrim	4
 Meie Script	4
-Menbere	1234567;wght: 100..700
+Menbere	wght:100..700
 Meow Script	4
-Merienda	3456789;wght: 300..900
-Merriweather	i;3456789;opsz: 18..144;wdth: 87..112;wght: 300..900
-Merriweather Sans	i;345678;wght: 300..800
+Merienda	wght:300..900
+Merriweather	i;opsz:18..144;wght:300..900
+Merriweather Sans	i;wght:300..800
 Metal	4
 Metal Mania	4
 Metamorphous	4
@@ -953,8 +953,8 @@ Miltonian Tattoo	4
 Mina	47
 Mingzat	4
 Miniver	4
-Miranda Sans	i;4567;wght: 400..700
-Miriam Libre	4567;wght: 400..700
+Miranda Sans	i;wght:400..700
+Miriam Libre	wght:400..700
 Mirza	4567
 Miss Fajardose	4
 Mitr	234567
@@ -962,30 +962,30 @@ Mochiy Pop One	4
 Mochiy Pop P One	4
 Modak	4
 Modern Antiqua	4
-Moderustic	345678;wght: 300..800
+Moderustic	wght:300..800
 Mogra	4
-Mohave	i;34567;wght: 300..700
+Mohave	i;wght:300..700
 Moirai One	4
 Molengo	4
 Molle	i;4
 Momo Signature	4
 Momo Trust Display	4
-Momo Trust Sans	2345678;wght: 200..800
-Mona Sans	i;23456789;wdth: 75..125;wght: 200..900
-Monda	4567;wght: 400..700
+Momo Trust Sans	wght:200..800
+Mona Sans	i;wght:200..900
+Monda	wght:400..700
 Monofett	4
 Monomakh	4
 Monomaniac One	4
 Monoton	4
 Monsieur La Doulaise	4
 Montaga	4
-Montagu Slab	1234567;opsz: 16..144;wght: 100..700
+Montagu Slab	opsz:16..144;wght:100..700
 MonteCarlo	4
 Montenegrin Gothic One	4
 Montez	4
-Montserrat	i;123456789;wght: 100..900
+Montserrat	i;wght:100..900
 Montserrat Alternates	i;123456789
-Montserrat Underline	i;123456789;wght: 100..900
+Montserrat Underline	i;wght:100..900
 Moo Lah Lah	4
 Mooli	4
 Moon Dance	4
@@ -993,8 +993,8 @@ Moul	4
 Moulpali	4
 Mountains of Christmas	47
 Mouse Memoirs	4
-Mozilla Headline	234567;wdth: 75..125;wght: 200..700
-Mozilla Text	234567;wght: 200..700
+Mozilla Headline	wght:200..700
+Mozilla Text	wght:200..700
 Mr Bedfort	4
 Mr Dafoe	4
 Mr De Haviland	4
@@ -1005,13 +1005,13 @@ Mukta	2345678
 Mukta Mahee	2345678
 Mukta Malar	2345678
 Mukta Vaani	2345678
-Mulish	i;2345678910;wght: 200..1000
-Murecho	123456789;wght: 100..900
-MuseoModerno	i;123456789;wght: 100..900
+Mulish	i;wght:200..1000
+Murecho	wght:100..900
+MuseoModerno	i;wght:100..900
 My Soul	4
 Mynerve	4
 Mystery Quest	4
-Nabla	4;EDPT: 0..200;EHLT: 0..24
+Nabla	4
 Namdhinggo	45678
 Nanum Brush Script	4
 Nanum Gothic	478
@@ -1019,8 +1019,8 @@ Nanum Gothic Coding	47
 Nanum Myeongjo	478
 Nanum Pen Script	4
 Narnoor	45678
-Nata Sans	123456789;wght: 100..900
-National Park	2345678;wght: 200..800
+Nata Sans	wght:100..900
+National Park	wght:200..800
 Neonderthaw	4
 Nerko One	4
 Neucha	4
@@ -1029,124 +1029,124 @@ New Amsterdam	4
 New Rocker	4
 New Tegomin	4
 News Cycle	47
-Newsreader	i;2345678;opsz: 6..72;wght: 200..800
+Newsreader	i;opsz:6..72;wght:200..800
 Niconne	4
 Niramit	i;234567
 Nixie One	4
 Nobile	i;457
-Nokora	123456789;wght: 100..900
+Nokora	wght:100..900
 Norican	4
 Nosifer	4
 Notable	4
 Nothing You Could Do	4
 Noticia Text	i;47
 Noto Color Emoji	4
-Noto Emoji	34567;wght: 300..700
-Noto Kufi Arabic	123456789;wght: 100..900
+Noto Emoji	wght:300..700
+Noto Kufi Arabic	wght:100..900
 Noto Music	4
-Noto Naskh Arabic	4567;wght: 400..700
-Noto Nastaliq Urdu	4567;wght: 400..700
-Noto Rashi Hebrew	123456789;wght: 100..900
-Noto Sans	i;123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Adlam	4567;wght: 400..700
-Noto Sans Adlam Unjoined	4567;wght: 400..700
+Noto Naskh Arabic	wght:400..700
+Noto Nastaliq Urdu	wght:400..700
+Noto Rashi Hebrew	wght:100..900
+Noto Sans	i;wght:100..900
+Noto Sans Adlam	wght:400..700
+Noto Sans Adlam Unjoined	wght:400..700
 Noto Sans Anatolian Hieroglyphs	4
-Noto Sans Arabic	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Armenian	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Arabic	wght:100..900
+Noto Sans Armenian	wght:100..900
 Noto Sans Avestan	4
-Noto Sans Balinese	4567;wght: 400..700
-Noto Sans Bamum	4567;wght: 400..700
-Noto Sans Bassa Vah	4567;wght: 400..700
+Noto Sans Balinese	wght:400..700
+Noto Sans Bamum	wght:400..700
+Noto Sans Bassa Vah	wght:400..700
 Noto Sans Batak	4
-Noto Sans Bengali	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Bengali	wght:100..900
 Noto Sans Bhaiksuki	4
 Noto Sans Brahmi	4
 Noto Sans Buginese	4
 Noto Sans Buhid	4
-Noto Sans Canadian Aboriginal	123456789;wght: 100..900
+Noto Sans Canadian Aboriginal	wght:100..900
 Noto Sans Carian	4
 Noto Sans Caucasian Albanian	4
 Noto Sans Chakma	4
-Noto Sans Cham	123456789;wght: 100..900
-Noto Sans Cherokee	123456789;wght: 100..900
+Noto Sans Cham	wght:100..900
+Noto Sans Cherokee	wght:100..900
 Noto Sans Chorasmian	4
 Noto Sans Coptic	4
 Noto Sans Cuneiform	4
 Noto Sans Cypriot	4
 Noto Sans Cypro Minoan	4
 Noto Sans Deseret	4
-Noto Sans Devanagari	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Display	i;123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Devanagari	wght:100..900
+Noto Sans Display	i;wght:100..900
 Noto Sans Duployan	47
 Noto Sans Egyptian Hieroglyphs	4
 Noto Sans Elbasan	4
 Noto Sans Elymaic	4
-Noto Sans Ethiopic	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Georgian	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Ethiopic	wght:100..900
+Noto Sans Georgian	wght:100..900
 Noto Sans Glagolitic	4
 Noto Sans Gothic	4
 Noto Sans Grantha	4
-Noto Sans Gujarati	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Gunjala Gondi	4567;wght: 400..700
-Noto Sans Gurmukhi	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Hanifi Rohingya	4567;wght: 400..700
+Noto Sans Gujarati	wght:100..900
+Noto Sans Gunjala Gondi	wght:400..700
+Noto Sans Gurmukhi	wght:100..900
+Noto Sans Hanifi Rohingya	wght:400..700
 Noto Sans Hanunoo	4
 Noto Sans Hatran	4
-Noto Sans Hebrew	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans HK	123456789;wght: 100..900
+Noto Sans Hebrew	wght:100..900
+Noto Sans HK	wght:100..900
 Noto Sans Imperial Aramaic	4
 Noto Sans Indic Siyaq Numbers	4
 Noto Sans Inscriptional Pahlavi	4
 Noto Sans Inscriptional Parthian	4
-Noto Sans Javanese	4567;wght: 400..700
-Noto Sans JP	123456789;wght: 100..900
+Noto Sans Javanese	wght:400..700
+Noto Sans JP	wght:100..900
 Noto Sans Kaithi	4
-Noto Sans Kannada	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Kawi	4567;wght: 400..700
-Noto Sans Kayah Li	4567;wght: 400..700
+Noto Sans Kannada	wght:100..900
+Noto Sans Kawi	wght:400..700
+Noto Sans Kayah Li	wght:400..700
 Noto Sans Kharoshthi	4
-Noto Sans Khmer	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Khmer	wght:100..900
 Noto Sans Khojki	4
 Noto Sans Khudawadi	4
-Noto Sans KR	123456789;wght: 100..900
-Noto Sans Lao	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Lao Looped	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans KR	wght:100..900
+Noto Sans Lao	wght:100..900
+Noto Sans Lao Looped	wght:100..900
 Noto Sans Lepcha	4
 Noto Sans Limbu	4
 Noto Sans Linear A	4
 Noto Sans Linear B	4
-Noto Sans Lisu	4567;wght: 400..700
+Noto Sans Lisu	wght:400..700
 Noto Sans Lycian	4
 Noto Sans Lydian	4
 Noto Sans Mahajani	4
-Noto Sans Malayalam	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Malayalam	wght:100..900
 Noto Sans Mandaic	4
 Noto Sans Manichaean	4
 Noto Sans Marchen	4
 Noto Sans Masaram Gondi	4
 Noto Sans Math	4
 Noto Sans Mayan Numerals	4
-Noto Sans Medefaidrin	4567;wght: 400..700
-Noto Sans Meetei Mayek	123456789;wght: 100..900
+Noto Sans Medefaidrin	wght:400..700
+Noto Sans Meetei Mayek	wght:100..900
 Noto Sans Mende Kikakui	4
 Noto Sans Meroitic	4
 Noto Sans Miao	4
 Noto Sans Modi	4
 Noto Sans Mongolian	4
-Noto Sans Mono	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Mono	wght:100..900
 Noto Sans Mro	4
 Noto Sans Multani	4
-Noto Sans Myanmar	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Myanmar	wght:100..900
 Noto Sans Nabataean	4
-Noto Sans Nag Mundari	4567;wght: 400..700
+Noto Sans Nag Mundari	wght:400..700
 Noto Sans Nandinagari	4
-Noto Sans New Tai Lue	4567;wght: 400..700
+Noto Sans New Tai Lue	wght:400..700
 Noto Sans Newa	4
 Noto Sans NKo	4
-Noto Sans NKo Unjoined	4567;wght: 400..700
+Noto Sans NKo Unjoined	wght:400..700
 Noto Sans Nushu	4
 Noto Sans Ogham	4
-Noto Sans Ol Chiki	4567;wght: 400..700
+Noto Sans Ol Chiki	wght:400..700
 Noto Sans Old Hungarian	4
 Noto Sans Old Italic	4
 Noto Sans Old North Arabian	4
@@ -1155,7 +1155,7 @@ Noto Sans Old Persian	4
 Noto Sans Old Sogdian	4
 Noto Sans Old South Arabian	4
 Noto Sans Old Turkic	4
-Noto Sans Oriya	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Oriya	wght:100..900
 Noto Sans Osage	4
 Noto Sans Osmanya	4
 Noto Sans Pahawh Hmong	4
@@ -1168,90 +1168,90 @@ Noto Sans Rejang	4
 Noto Sans Runic	4
 Noto Sans Samaritan	4
 Noto Sans Saurashtra	4
-Noto Sans SC	123456789;wght: 100..900
+Noto Sans SC	wght:100..900
 Noto Sans Sharada	4
 Noto Sans Shavian	4
 Noto Sans Siddham	4
 Noto Sans SignWriting	4
-Noto Sans Sinhala	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Sinhala	wght:100..900
 Noto Sans Sogdian	4
-Noto Sans Sora Sompeng	4567;wght: 400..700
+Noto Sans Sora Sompeng	wght:400..700
 Noto Sans Soyombo	4
-Noto Sans Sundanese	4567;wght: 400..700
+Noto Sans Sundanese	wght:400..700
 Noto Sans Sunuwar	4
 Noto Sans Syloti Nagri	4
-Noto Sans Symbols	123456789;wght: 100..900
+Noto Sans Symbols	wght:100..900
 Noto Sans Symbols 2	4
-Noto Sans Syriac	123456789;wght: 100..900
-Noto Sans Syriac Eastern	123456789;wght: 100..900
-Noto Sans Syriac Western	123456789;wght: 100..900
+Noto Sans Syriac	wght:100..900
+Noto Sans Syriac Eastern	wght:100..900
+Noto Sans Syriac Western	wght:100..900
 Noto Sans Tagalog	4
 Noto Sans Tagbanwa	4
 Noto Sans Tai Le	4
-Noto Sans Tai Tham	4567;wght: 400..700
+Noto Sans Tai Tham	wght:400..700
 Noto Sans Tai Viet	4
 Noto Sans Takri	4
-Noto Sans Tamil	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Tamil	wght:100..900
 Noto Sans Tamil Supplement	4
-Noto Sans Tangsa	4567;wght: 400..700
-Noto Sans TC	123456789;wght: 100..900
-Noto Sans Telugu	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Thaana	123456789;wght: 100..900
-Noto Sans Thai	123456789;wdth: 62.5..100;wght: 100..900
-Noto Sans Thai Looped	123456789;wdth: 62.5..100;wght: 100..900
+Noto Sans Tangsa	wght:400..700
+Noto Sans TC	wght:100..900
+Noto Sans Telugu	wght:100..900
+Noto Sans Thaana	wght:100..900
+Noto Sans Thai	wght:100..900
+Noto Sans Thai Looped	wght:100..900
 Noto Sans Tifinagh	4
 Noto Sans Tirhuta	4
 Noto Sans Ugaritic	4
 Noto Sans Vai	4
-Noto Sans Vithkuqi	4567;wght: 400..700
+Noto Sans Vithkuqi	wght:400..700
 Noto Sans Wancho	4
 Noto Sans Warang Citi	4
 Noto Sans Yi	4
 Noto Sans Zanabazar Square	4
-Noto Serif	i;123456789;wdth: 62.5..100;wght: 100..900
+Noto Serif	i;wght:100..900
 Noto Serif Ahom	4
-Noto Serif Armenian	123456789;wdth: 62.5..100;wght: 100..900
+Noto Serif Armenian	wght:100..900
 Noto Serif Balinese	4
-Noto Serif Bengali	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Devanagari	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Display	i;123456789;wdth: 62.5..100;wght: 100..900
+Noto Serif Bengali	wght:100..900
+Noto Serif Devanagari	wght:100..900
+Noto Serif Display	i;wght:100..900
 Noto Serif Dives Akuru	4
 Noto Serif Dogra	4
-Noto Serif Ethiopic	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Georgian	123456789;wdth: 62.5..100;wght: 100..900
+Noto Serif Ethiopic	wght:100..900
+Noto Serif Georgian	wght:100..900
 Noto Serif Grantha	4
-Noto Serif Gujarati	123456789;wght: 100..900
-Noto Serif Gurmukhi	123456789;wght: 100..900
-Noto Serif Hebrew	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Hentaigana	23456789;wght: 200..900
-Noto Serif HK	23456789;wght: 200..900
-Noto Serif JP	23456789;wght: 200..900
-Noto Serif Kannada	123456789;wght: 100..900
+Noto Serif Gujarati	wght:100..900
+Noto Serif Gurmukhi	wght:100..900
+Noto Serif Hebrew	wght:100..900
+Noto Serif Hentaigana	wght:200..900
+Noto Serif HK	wght:200..900
+Noto Serif JP	wght:200..900
+Noto Serif Kannada	wght:100..900
 Noto Serif Khitan Small Script	4
-Noto Serif Khmer	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Khojki	4567;wght: 400..700
-Noto Serif KR	23456789;wght: 200..900
-Noto Serif Lao	123456789;wdth: 62.5..100;wght: 100..900
+Noto Serif Khmer	wght:100..900
+Noto Serif Khojki	wght:400..700
+Noto Serif KR	wght:200..900
+Noto Serif Lao	wght:100..900
 Noto Serif Makasar	4
-Noto Serif Malayalam	123456789;wght: 100..900
+Noto Serif Malayalam	wght:100..900
 Noto Serif Myanmar	123456789
-Noto Serif NP Hmong	4567;wght: 400..700
+Noto Serif NP Hmong	wght:400..700
 Noto Serif Old Uyghur	4
-Noto Serif Oriya	4567;wght: 400..700
+Noto Serif Oriya	wght:400..700
 Noto Serif Ottoman Siyaq	4
-Noto Serif SC	23456789;wght: 200..900
-Noto Serif Sinhala	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Tamil	i;123456789;wdth: 62.5..100;wght: 100..900
+Noto Serif SC	wght:200..900
+Noto Serif Sinhala	wght:100..900
+Noto Serif Tamil	i;wght:100..900
 Noto Serif Tangut	4
-Noto Serif TC	23456789;wght: 200..900
-Noto Serif Telugu	123456789;wght: 100..900
-Noto Serif Thai	123456789;wdth: 62.5..100;wght: 100..900
-Noto Serif Tibetan	123456789;wght: 100..900
+Noto Serif TC	wght:200..900
+Noto Serif Telugu	wght:100..900
+Noto Serif Thai	wght:100..900
+Noto Serif Tibetan	wght:100..900
 Noto Serif Todhri	4
-Noto Serif Toto	4567;wght: 400..700
-Noto Serif Vithkuqi	4567;wght: 400..700
-Noto Serif Yezidi	4567;wght: 400..700
-Noto Traditional Nushu	34567;wght: 300..700
+Noto Serif Toto	wght:400..700
+Noto Serif Vithkuqi	wght:400..700
+Noto Serif Yezidi	wght:400..700
+Noto Traditional Nushu	wght:300..700
 Noto Znamenny Musical Notation	4
 Nova Cut	4
 Nova Flat	4
@@ -1263,38 +1263,38 @@ Nova Slim	4
 Nova Square	4
 NTR	4
 Numans	4
-Nunito	i;2345678910;wght: 200..1000
-Nunito Sans	i;2345678910;YTLC: 440..540;opsz: 6..12;wdth: 75..125;wght: 200..1000
+Nunito	i;wght:200..1000
+Nunito Sans	i;opsz:6..12;wght:200..1000
 Nuosu SIL	4
 Odibee Sans	4
 Odor Mean Chey	4
 Offside	4
 Oi	4
-Ojuju	2345678;wght: 200..800
+Ojuju	wght:200..800
 Old Standard TT	i;47
 Oldenburg	4
 Ole	4
 Oleo Script	47
 Oleo Script Swash Caps	47
-Onest	123456789;wght: 100..900
+Onest	wght:100..900
 Oooh Baby	4
-Open Sans	i;345678;wdth: 75..100;wght: 300..800
+Open Sans	i;wght:300..800
 Oranienbaum	4
 Orbit	4
-Orbitron	456789;wght: 400..900
+Orbitron	wght:400..900
 Oregano	i;4
 Orelega One	4
 Orienta	4
 Original Surfer	4
-Oswald	234567;wght: 200..700
-Outfit	123456789;wght: 100..900
+Oswald	wght:200..700
+Outfit	wght:100..900
 Over the Rainbow	4
 Overlock	i;479
 Overlock SC	4
-Overpass	i;123456789;wght: 100..900
-Overpass Mono	34567;wght: 300..700
+Overpass	i;wght:100..900
+Overpass Mono	wght:300..700
 Ovo	4
-Oxanium	2345678;wght: 200..800
+Oxanium	wght:200..800
 Oxygen	347
 Oxygen Mono	4
 Pacifico	4
@@ -1305,13 +1305,13 @@ Palanquin Dark	4567
 Palette Mosaic	4
 Pangolin	4
 Paprika	4
-Parastoo	4567;wght: 400..700
+Parastoo	wght:400..700
 Parisienne	4
-Parkinsans	345678;wght: 300..800
+Parkinsans	wght:300..800
 Passero One	4
 Passion One	479
 Passions Conflict	4
-Pathway Extreme	i;123456789;opsz: 8..144;wdth: 75..100;wght: 100..900
+Pathway Extreme	i;opsz:8..144;wght:100..900
 Pathway Gothic One	4
 Patrick Hand	4
 Patrick Hand SC	4
@@ -1324,144 +1324,144 @@ Peralta	4
 Permanent Marker	4
 Petemoss	4
 Petit Formal Script	4
-Petrona	i;123456789;wght: 100..900
+Petrona	i;wght:100..900
 Phetsarath	47
 Philosopher	i;47
-Phudu	3456789;wght: 300..900
-Piazzolla	i;123456789;opsz: 8..30;wght: 100..900
+Phudu	wght:300..900
+Piazzolla	i;opsz:8..30;wght:100..900
 Piedra	4
 Pinyon Script	4
 Pirata One	4
-Pixelify Sans	4567;wght: 400..700
+Pixelify Sans	wght:400..700
 Plaster	4
-Platypi	i;345678;wght: 300..800
+Platypi	i;wght:300..800
 Play	47
 Playball	4
-Playfair	i;3456789;opsz: 5..1200;wdth: 87.5..112.5;wght: 300..900
-Playfair Display	i;456789;wght: 400..900
+Playfair	i;opsz:5..1200;wght:300..900
+Playfair Display	i;wght:400..900
 Playfair Display SC	i;479
-Playpen Sans	12345678;wght: 100..800
-Playpen Sans Arabic	12345678;wght: 100..800
-Playpen Sans Deva	12345678;wght: 100..800
-Playpen Sans Hebrew	12345678;wght: 100..800
-Playpen Sans Thai	12345678;wght: 100..800
-Playwrite AR	1234;wght: 100..400
+Playpen Sans	wght:100..800
+Playpen Sans Arabic	wght:100..800
+Playpen Sans Deva	wght:100..800
+Playpen Sans Hebrew	wght:100..800
+Playpen Sans Thai	wght:100..800
+Playwrite AR	wght:100..400
 Playwrite AR Guides	4
-Playwrite AT	i;1234;wght: 100..400
+Playwrite AT	i;wght:100..400
 Playwrite AT Guides	i;4
-Playwrite AU NSW	1234;wght: 100..400
+Playwrite AU NSW	wght:100..400
 Playwrite AU NSW Guides	4
-Playwrite AU QLD	1234;wght: 100..400
+Playwrite AU QLD	wght:100..400
 Playwrite AU QLD Guides	4
-Playwrite AU SA	1234;wght: 100..400
+Playwrite AU SA	wght:100..400
 Playwrite AU SA Guides	4
-Playwrite AU TAS	1234;wght: 100..400
+Playwrite AU TAS	wght:100..400
 Playwrite AU TAS Guides	4
-Playwrite AU VIC	1234;wght: 100..400
+Playwrite AU VIC	wght:100..400
 Playwrite AU VIC Guides	4
-Playwrite BE VLG	1234;wght: 100..400
+Playwrite BE VLG	wght:100..400
 Playwrite BE VLG Guides	4
-Playwrite BE WAL	1234;wght: 100..400
+Playwrite BE WAL	wght:100..400
 Playwrite BE WAL Guides	4
-Playwrite BR	1234;wght: 100..400
+Playwrite BR	wght:100..400
 Playwrite BR Guides	4
-Playwrite CA	1234;wght: 100..400
+Playwrite CA	wght:100..400
 Playwrite CA Guides	4
-Playwrite CL	1234;wght: 100..400
+Playwrite CL	wght:100..400
 Playwrite CL Guides	4
-Playwrite CO	1234;wght: 100..400
+Playwrite CO	wght:100..400
 Playwrite CO Guides	4
-Playwrite CU	1234;wght: 100..400
+Playwrite CU	wght:100..400
 Playwrite CU Guides	4
-Playwrite CZ	1234;wght: 100..400
+Playwrite CZ	wght:100..400
 Playwrite CZ Guides	4
-Playwrite DE Grund	1234;wght: 100..400
+Playwrite DE Grund	wght:100..400
 Playwrite DE Grund Guides	4
-Playwrite DE LA	1234;wght: 100..400
+Playwrite DE LA	wght:100..400
 Playwrite DE LA Guides	4
-Playwrite DE SAS	1234;wght: 100..400
+Playwrite DE SAS	wght:100..400
 Playwrite DE SAS Guides	4
-Playwrite DE VA	1234;wght: 100..400
+Playwrite DE VA	wght:100..400
 Playwrite DE VA Guides	4
-Playwrite DK Loopet	1234;wght: 100..400
+Playwrite DK Loopet	wght:100..400
 Playwrite DK Loopet Guides	4
-Playwrite DK Uloopet	1234;wght: 100..400
+Playwrite DK Uloopet	wght:100..400
 Playwrite DK Uloopet Guides	4
-Playwrite ES	1234;wght: 100..400
-Playwrite ES Deco	1234;wght: 100..400
+Playwrite ES	wght:100..400
+Playwrite ES Deco	wght:100..400
 Playwrite ES Deco Guides	4
 Playwrite ES Guides	4
-Playwrite FR Moderne	1234;wght: 100..400
+Playwrite FR Moderne	wght:100..400
 Playwrite FR Moderne Guides	4
-Playwrite FR Trad	1234;wght: 100..400
+Playwrite FR Trad	wght:100..400
 Playwrite FR Trad Guides	4
-Playwrite GB J	i;1234;wght: 100..400
+Playwrite GB J	i;wght:100..400
 Playwrite GB J Guides	i;4
-Playwrite GB S	i;1234;wght: 100..400
+Playwrite GB S	i;wght:100..400
 Playwrite GB S Guides	i;4
-Playwrite HR	1234;wght: 100..400
+Playwrite HR	wght:100..400
 Playwrite HR Guides	4
-Playwrite HR Lijeva	1234;wght: 100..400
+Playwrite HR Lijeva	wght:100..400
 Playwrite HR Lijeva Guides	4
-Playwrite HU	1234;wght: 100..400
+Playwrite HU	wght:100..400
 Playwrite HU Guides	4
-Playwrite ID	1234;wght: 100..400
+Playwrite ID	wght:100..400
 Playwrite ID Guides	4
-Playwrite IE	1234;wght: 100..400
+Playwrite IE	wght:100..400
 Playwrite IE Guides	4
-Playwrite IN	1234;wght: 100..400
+Playwrite IN	wght:100..400
 Playwrite IN Guides	4
-Playwrite IS	1234;wght: 100..400
+Playwrite IS	wght:100..400
 Playwrite IS Guides	4
-Playwrite IT Moderna	1234;wght: 100..400
+Playwrite IT Moderna	wght:100..400
 Playwrite IT Moderna Guides	4
-Playwrite IT Trad	1234;wght: 100..400
+Playwrite IT Trad	wght:100..400
 Playwrite IT Trad Guides	4
-Playwrite MX	1234;wght: 100..400
+Playwrite MX	wght:100..400
 Playwrite MX Guides	4
-Playwrite NG Modern	1234;wght: 100..400
+Playwrite NG Modern	wght:100..400
 Playwrite NG Modern Guides	4
-Playwrite NL	1234;wght: 100..400
+Playwrite NL	wght:100..400
 Playwrite NL Guides	4
-Playwrite NO	1234;wght: 100..400
+Playwrite NO	wght:100..400
 Playwrite NO Guides	4
-Playwrite NZ	1234;wght: 100..400
-Playwrite NZ Basic	1234;wght: 100..400
+Playwrite NZ	wght:100..400
+Playwrite NZ Basic	wght:100..400
 Playwrite NZ Basic Guides	4
 Playwrite NZ Guides	4
-Playwrite PE	1234;wght: 100..400
+Playwrite PE	wght:100..400
 Playwrite PE Guides	4
-Playwrite PL	1234;wght: 100..400
+Playwrite PL	wght:100..400
 Playwrite PL Guides	4
-Playwrite PT	1234;wght: 100..400
+Playwrite PT	wght:100..400
 Playwrite PT Guides	4
-Playwrite RO	1234;wght: 100..400
+Playwrite RO	wght:100..400
 Playwrite RO Guides	4
-Playwrite SK	1234;wght: 100..400
+Playwrite SK	wght:100..400
 Playwrite SK Guides	4
-Playwrite TZ	1234;wght: 100..400
+Playwrite TZ	wght:100..400
 Playwrite TZ Guides	4
-Playwrite US Modern	1234;wght: 100..400
+Playwrite US Modern	wght:100..400
 Playwrite US Modern Guides	4
-Playwrite US Trad	1234;wght: 100..400
+Playwrite US Trad	wght:100..400
 Playwrite US Trad Guides	4
-Playwrite VN	1234;wght: 100..400
+Playwrite VN	wght:100..400
 Playwrite VN Guides	4
-Playwrite ZA	1234;wght: 100..400
+Playwrite ZA	wght:100..400
 Playwrite ZA Guides	4
-Pliant	i;123456789;wdth: 100..125;wght: 100..900
-Plus Jakarta Sans	i;2345678;wght: 200..800
+Pliant	i;wght:100..900
+Plus Jakarta Sans	i;wght:200..800
 Pochaevsk	4
-Podkova	45678;wght: 400..800
+Podkova	wght:400..800
 Poetsen One	4
 Poiret One	4
 Poller One	4
-Poltawski Nowy	i;4567;wght: 400..700
+Poltawski Nowy	i;wght:400..700
 Poly	i;4
 Pompiere	4
 Ponnala	4
 Ponomar	4
-Pontano Sans	34567;wght: 300..700
+Pontano Sans	wght:300..700
 Poor Story	4
 Poppins	i;123456789
 Port Lligat Sans	4
@@ -1488,7 +1488,7 @@ PT Sans Caption	47
 PT Sans Narrow	47
 PT Serif	i;47
 PT Serif Caption	i;4
-Public Sans	i;123456789;wght: 100..900
+Public Sans	i;wght:100..900
 Puppies Play	4
 Puritan	i;47
 Purple Purse	4
@@ -1498,17 +1498,17 @@ Quantico	i;47
 Quattrocento	47
 Quattrocento Sans	i;47
 Questrial	4
-Quicksand	34567;wght: 300..700
+Quicksand	wght:300..700
 Quintessential	4
 Qwigley	4
 Qwitcher Grypen	47
 Racing Sans One	4
-Radio Canada	i;34567;wdth: 75..100;wght: 300..700
-Radio Canada Big	i;4567;wght: 400..700
+Radio Canada	i;wght:300..700
+Radio Canada Big	i;wght:400..700
 Radley	i;4
 Rajdhani	34567
 Rakkas	4
-Raleway	i;123456789;wght: 100..900
+Raleway	i;wght:100..900
 Raleway Dots	4
 Ramabhadra	4
 Ramaraja	4
@@ -1519,28 +1519,28 @@ Ramsina	4
 Ranchers	4
 Rancho	4
 Ranga	47
-Rasa	i;34567;wght: 300..700
+Rasa	i;wght:300..700
 Rationale	4
 Ravi Prakash	4
-Readex Pro	234567;HEXP: 0..100;wght: 160..700
-Recursive	345678910;CASL: 0..1;CRSV: 0..1;MONO: 0..1;slnt: -15..0;wght: 300..1000
-Red Hat Display	i;3456789;wght: 300..900
-Red Hat Mono	i;34567;wght: 300..700
-Red Hat Text	i;34567;wght: 300..700
-Red Rose	34567;wght: 300..700
+Readex Pro	wght:160..700
+Recursive	wght:300..1000
+Red Hat Display	i;wght:300..900
+Red Hat Mono	i;wght:300..700
+Red Hat Text	i;wght:300..700
+Red Rose	wght:300..700
 Redacted	4
 Redacted Script	347
-Reddit Mono	23456789;wght: 200..900
-Reddit Sans	i;23456789;wght: 200..900
-Reddit Sans Condensed	23456789;wght: 200..900
+Reddit Mono	wght:200..900
+Reddit Sans	i;wght:200..900
+Reddit Sans Condensed	wght:200..900
 Redressed	4
-Reem Kufi	4567;wght: 400..700
-Reem Kufi Fun	4567;wght: 400..700
+Reem Kufi	wght:400..700
+Reem Kufi Fun	wght:400..700
 Reem Kufi Ink	4
 Reenie Beanie	4
 Reggae One	4
-REM	i;123456789;wght: 100..900
-Rethink Sans	i;45678;wght: 400..800
+REM	i;wght:100..900
+Rethink Sans	i;wght:400..800
 Revalia	4
 Rhodium Libre	4
 Ribeye	4
@@ -1548,25 +1548,25 @@ Ribeye Marrow	4
 Righteous	4
 Risque	4
 Road Rage	4
-Roboto	i;123456789;wdth: 75..100;wght: 100..900
-Roboto Condensed	i;123456789;wght: 100..900
-Roboto Flex	12345678910;GRAD: -200..150;XOPQ: 27..175;XTRA: 323..603;YOPQ: 25..135;YTAS: 649..854;YTDE: -305..-98;YTFI: 560..788;YTLC: 416..570;YTUC: 528..760;opsz: 8..144;slnt: -10..0;wdth: 25..151;wght: 100..1000
-Roboto Mono	i;1234567;wght: 100..700
-Roboto Serif	i;123456789;GRAD: -50..100;opsz: 8..144;wdth: 50..150;wght: 100..900
-Roboto Slab	123456789;wght: 100..900
+Roboto	i;wght:100..900
+Roboto Condensed	i;wght:100..900
+Roboto Flex	opsz:8..144;wght:100..1000
+Roboto Mono	i;wght:100..700
+Roboto Serif	i;opsz:8..144;wght:100..900
+Roboto Slab	wght:100..900
 Rochester	4
 Rock 3D	4
 Rock Salt	4
 RocknRoll One	4
-Rokkitt	i;123456789;wght: 100..900
+Rokkitt	i;wght:100..900
 Romanesco	4
 Ropa Sans	i;4
-Rosario	i;34567;wght: 300..700
+Rosario	i;wght:300..700
 Rosarivo	i;4
 Rouge Script	4
 Rowdies	347
 Rozha One	4
-Rubik	i;3456789;wght: 300..900
+Rubik	i;wght:300..900
 Rubik 80s Fade	4
 Rubik Beastly	4
 Rubik Broken Fax	4
@@ -1594,7 +1594,7 @@ Rubik Spray Paint	4
 Rubik Storm	4
 Rubik Vinyl	4
 Rubik Wet Paint	4
-Ruda	456789;wght: 400..900
+Ruda	wght:400..900
 Rufina	47
 Ruge Boogie	4
 Ruluko	4
@@ -1607,32 +1607,32 @@ Rye	4
 Sacramento	4
 Sahitya	47
 Sail	4
-Saira	i;123456789;wdth: 50..125;wght: 100..900
+Saira	i;wght:100..900
 Saira Condensed	123456789
 Saira Extra Condensed	123456789
 Saira Semi Condensed	123456789
-Saira Stencil	i;123456789;wdth: 50..125;wght: 100..900
+Saira Stencil	i;wght:100..900
 Salsa	4
 Sanchez	i;4
 Sancreek	4
 Sankofa Display	4
 Sansation	i;347
 Sansita	i;4789
-Sansita Swashed	3456789;wght: 300..900
+Sansita Swashed	wght:300..900
 Sarabun	i;12345678
 Sarala	47
 Sarina	4
 Sarpanch	456789
 Sassy Frass	4
 Satisfy	4
-Savate	i;23456789;wght: 200..900
+Savate	i;wght:200..900
 Sawarabi Gothic	4
 Sawarabi Mincho	4
 Scada	i;47
 Scheherazade New	4567
-Schibsted Grotesk	i;456789;wght: 400..900
+Schibsted Grotesk	i;wght:400..900
 Schoolbell	4
-Science Gothic	123456789;CTRS: 0..85;slnt: -10..0;wdth: 50..200;wght: 100..900
+Science Gothic	wght:100..900
 Scope One	4
 Seaweed Script	4
 Secular One	4
@@ -1641,7 +1641,7 @@ Sedan SC	4
 Sedgwick Ave	4
 Sedgwick Ave Display	4
 Sekuya	4
-Sen	45678;wght: 400..800
+Sen	wght:400..800
 Send Flowers	4
 Sevillana	4
 Seymour One	4
@@ -1649,7 +1649,7 @@ Shadows Into Light	4
 Shadows Into Light Two	4
 Shafarik	4
 Shalimar	4
-Shantell Sans	i;345678;BNCE: -100..100;INFM: 0..100;SPAC: 0..100;wght: 300..800
+Shantell Sans	i;wght:300..800
 Shanti	4
 Share	i;47
 Share Tech	4
@@ -1665,8 +1665,8 @@ Shrikhand	4
 Siemreap	4
 Sigmar	4
 Sigmar One	4
-Signika	34567;GRAD: -30..0;wght: 300..700
-Signika Negative	34567;wght: 300..700
+Signika	wght:300..700
+Signika Negative	wght:300..700
 Silkscreen	47
 Simonetta	i;49
 Single Day	4
@@ -1674,8 +1674,8 @@ Sintony	47
 Sirin Stencil	4
 Sirivennela	4
 Six Caps	4
-Sixtyfour	4;BLED: 0..100;SCAN: -53..100
-Sixtyfour Convergence	4;BLED: 0..100;SCAN: -53..100;XELA: -100..100;YELA: -100..100
+Sixtyfour	4
+Sixtyfour Convergence	4
 Skranji	47
 Slabo 13px	4
 Slabo 27px	4
@@ -1683,34 +1683,34 @@ Slackey	4
 Slackside One	4
 Smokum	4
 Smooch	4
-Smooch Sans	123456789;wght: 100..900
+Smooch Sans	wght:100..900
 Smythe	4
-SN Pro	i;23456789;wght: 200..900
+SN Pro	i;wght:200..900
 Sniglet	48
 Snippet	4
 Snowburst One	4
 Sofadi One	4
 Sofia	4
-Sofia Sans	i;12345678910;wght: 1..1000
-Sofia Sans Condensed	i;12345678910;wght: 1..1000
-Sofia Sans Extra Condensed	i;12345678910;wght: 1..1000
-Sofia Sans Semi Condensed	i;12345678910;wght: 1..1000
+Sofia Sans	i;wght:1..1000
+Sofia Sans Condensed	i;wght:1..1000
+Sofia Sans Extra Condensed	i;wght:1..1000
+Sofia Sans Semi Condensed	i;wght:1..1000
 Solitreo	4
 Solway	34578
-Sometype Mono	i;4567;wght: 400..700
+Sometype Mono	i;wght:400..700
 Song Myung	4
-Sono	2345678;MONO: 0..1;wght: 200..800
+Sono	wght:200..800
 Sonsie One	4
-Sora	12345678;wght: 100..800
+Sora	wght:100..800
 Sorts Mill Goudy	i;4
-Sour Gummy	i;123456789;wdth: 100..125;wght: 100..900
-Source Code Pro	i;23456789;wght: 200..900
-Source Sans 3	i;23456789;wght: 200..900
-Source Serif 4	i;23456789;opsz: 8..60;wght: 200..900
-Space Grotesk	34567;wght: 300..700
+Sour Gummy	i;wght:100..900
+Source Code Pro	i;wght:200..900
+Source Sans 3	i;wght:200..900
+Source Serif 4	i;opsz:8..60;wght:200..900
+Space Grotesk	wght:300..700
 Space Mono	i;47
 Special Elite	4
-Special Gothic	4567;wdth: 75..125;wght: 400..700
+Special Gothic	wght:400..700
 Special Gothic Condensed One	4
 Special Gothic Expanded One	4
 Spectral	i;2345678
@@ -1719,30 +1719,30 @@ Spicy Rice	4
 Spinnaker	4
 Spirax	4
 Splash	4
-Spline Sans	34567;wght: 300..700
-Spline Sans Mono	i;34567;wght: 300..700
+Spline Sans	wght:300..700
+Spline Sans Mono	i;wght:300..700
 Squada One	4
 Square Peg	4
 Sree Krushnadevaraya	4
 Sriracha	4
 Srisakdi	47
 Staatliches	4
-Stack Sans Headline	234567;wght: 200..700
-Stack Sans Notch	234567;wght: 200..700
-Stack Sans Text	234567;wght: 200..700
+Stack Sans Headline	wght:200..700
+Stack Sans Notch	wght:200..700
+Stack Sans Text	wght:200..700
 Stalemate	4
 Stalinist One	4
 Stardos Stencil	47
 Stick	4
-Stick No Bills	2345678;wght: 200..800
+Stick No Bills	wght:200..800
 Stint Ultra Condensed	4
 Stint Ultra Expanded	4
 STIX Two Math	4
-STIX Two Text	i;4567;wght: 400..700
+STIX Two Text	i;wght:400..700
 Stoke	34
 Story Script	4
 Strait	4
-Strichpunkt Sans	456789;wdth: 100..200;wght: 400..900
+Strichpunkt Sans	wght:400..900
 Style Script	4
 Stylish	4
 Sue Ellen Francisco	4
@@ -1755,12 +1755,12 @@ Supermercado One	4
 Sura	47
 Suranna	4
 Suravaram	4
-SUSE	i;123456789;wght: 100..900
-SUSE Mono	i;12345678;wght: 100..800
+SUSE	i;wght:100..900
+SUSE Mono	i;wght:100..800
 Suwannaphum	13479
 Swanky and Moo Moo	4
 Syncopate	47
-Syne	45678;wght: 400..800
+Syne	wght:400..800
 Syne Mono	4
 Syne Tactile	4
 Tac One	4
@@ -1770,27 +1770,27 @@ Tajawal	2345789
 Tangerine	47
 Tapestry	4
 Taprom	4
-TASA Explorer	45678;wght: 400..800
-TASA Orbiter	45678;wght: 400..800
+TASA Explorer	wght:400..800
+TASA Orbiter	wght:400..800
 Tauri	4
 Taviraj	i;123456789
-Teachers	i;45678;wght: 400..800
-Teko	34567;wght: 300..700
-Tektur	456789;wdth: 75..100;wght: 400..900
+Teachers	i;wght:400..800
+Teko	wght:300..700
+Tektur	wght:400..900
 Telex	4
 Tenali Ramakrishna	4
 Tenor Sans	4
 Text Me One	4
-Texturina	i;123456789;opsz: 12..72;wght: 100..900
+Texturina	i;opsz:12..72;wght:100..900
 Thasadith	i;47
 The Girl Next Door	4
 The Nautigal	47
 Tienne	479
-TikTok Sans	3456789;opsz: 12..36;slnt: -6..0;wdth: 75..150;wght: 300..900
+TikTok Sans	opsz:12..36;wght:300..900
 Tillana	45678
-Tilt Neon	4;XROT: -45..45;YROT: -45..45
-Tilt Prism	4;XROT: -45..45;YROT: -45..45
-Tilt Warp	4;XROT: -45..45;YROT: -45..45
+Tilt Neon	4
+Tilt Prism	4
+Tilt Warp	4
 Timmana	4
 Tinos	i;47
 Tiny5	4
@@ -1806,15 +1806,15 @@ Tirra	456789
 Titan One	4
 Titillium Web	i;234679
 Tomorrow	i;123456789
-Tourney	i;123456789;wdth: 75..125;wght: 100..900
+Tourney	i;wght:100..900
 Trade Winds	4
 Train One	4
 Triodion	4
 Trirong	i;123456789
-Trispace	12345678;wdth: 75..125;wght: 100..800
+Trispace	wght:100..800
 Trocchi	4
 Trochut	i;47
-Truculenta	123456789;opsz: 12..72;wdth: 75..125;wght: 100..900
+Truculenta	opsz:12..72;wght:100..900
 Trykker	4
 Tsukimi Rounded	34567
 Tuffy	i;47
@@ -1824,11 +1824,11 @@ Twinkle Star	4
 Ubuntu	i;3457
 Ubuntu Condensed	4
 Ubuntu Mono	i;47
-Ubuntu Sans	i;12345678;wdth: 75..100;wght: 100..800
-Ubuntu Sans Mono	i;4567;wght: 400..700
+Ubuntu Sans	i;wght:100..800
+Ubuntu Sans Mono	i;wght:400..700
 Uchen	4
 Ultra	4
-Unbounded	23456789;wght: 200..900
+Unbounded	wght:200..900
 Uncial Antiqua	4
 Underdog	4
 Unica One	4
@@ -1839,25 +1839,25 @@ Unlock	4
 Unna	i;47
 UoqMunThenKhung	4
 Updock	4
-Urbanist	i;123456789;wght: 100..900
+Urbanist	i;wght:100..900
 Vampiro One	4
 Varela	4
 Varela Round	4
-Varta	34567;wght: 300..700
+Varta	wght:300..700
 Vast Shadow	4
-Vazirmatn	123456789;wght: 100..900
-Vend Sans	i;34567;wght: 300..700
+Vazirmatn	wght:100..900
+Vend Sans	i;wght:300..700
 Vesper Libre	4579
 Viaoda Libre	4
 Vibes	4
 Vibur	4
-Victor Mono	i;1234567;wght: 100..700
+Victor Mono	i;wght:100..700
 Vidaloka	4
 Viga	4
 Vina Sans	4
 Voces	4
 Volkhov	i;47
-Vollkorn	i;456789;wght: 400..900
+Vollkorn	i;wght:400..900
 Vollkorn SC	4679
 Voltaire	4
 VT323	4
@@ -1868,7 +1868,7 @@ Walter Turncoat	4
 Warnes	4
 Water Brush	4
 Waterfall	4
-Wavefont	12345678910;ROND: 0..100;YELA: -100..100;wght: 4..1000
+Wavefont	wght:4..1000
 WDXL Lubrifont JP N	4
 WDXL Lubrifont SC	4
 WDXL Lubrifont TC	4
@@ -1876,17 +1876,17 @@ Wellfleet	4
 Wendy One	4
 Whisper	4
 WindSong	45
-Winky Rough	i;3456789;wght: 300..900
-Winky Sans	i;3456789;wght: 300..900
+Winky Rough	i;wght:300..900
+Winky Sans	i;wght:300..900
 Wire One	4
-Wittgenstein	i;456789;wght: 400..900
-Wix Madefor Display	45678;wght: 400..800
-Wix Madefor Text	i;45678;wght: 400..800
-Work Sans	i;123456789;wght: 100..900
-Workbench	4;BLED: 0..100;SCAN: -53..100
+Wittgenstein	i;wght:400..900
+Wix Madefor Display	wght:400..800
+Wix Madefor Text	i;wght:400..800
+Work Sans	i;wght:100..900
+Workbench	4
 Xanh Mono	i;4
-Yaldevi	234567;wght: 200..700
-Yanone Kaffeesatz	234567;wght: 200..700
+Yaldevi	wght:200..700
+Yanone Kaffeesatz	wght:200..700
 Yantramanav	134579
 Yarndings 12	4
 Yarndings 12 Charted	4
@@ -1899,11 +1899,11 @@ Yeseva One	4
 Yesteryear	4
 Yomogi	4
 Young Serif	4
-Yrsa	i;34567;wght: 300..700
-Ysabeau	i;12345678910;wght: 1..1000
-Ysabeau Infant	i;12345678910;wght: 1..1000
-Ysabeau Office	i;12345678910;wght: 1..1000
-Ysabeau SC	12345678910;wght: 1..1000
+Yrsa	i;wght:300..700
+Ysabeau	i;wght:1..1000
+Ysabeau Infant	i;wght:1..1000
+Ysabeau Office	i;wght:1..1000
+Ysabeau SC	wght:1..1000
 Yuji Boku	4
 Yuji Hentaigana Akari	4
 Yuji Hentaigana Akebono	4
@@ -1913,9 +1913,9 @@ Yusei Magic	4
 Yuyu	4
 Yuyu Short	4
 Zain	i;234789
-Zalando Sans	i;23456789;wdth: 75..125;wght: 200..900
-Zalando Sans Expanded	i;23456789;wght: 200..900
-Zalando Sans SemiExpanded	i;23456789;wght: 200..900
+Zalando Sans	i;wght:200..900
+Zalando Sans Expanded	i;wght:200..900
+Zalando Sans SemiExpanded	i;wght:200..900
 ZCOOL KuaiLe	4
 ZCOOL QingKe HuangYou	4
 ZCOOL XiaoWei	4

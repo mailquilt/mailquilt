@@ -8,7 +8,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ledger import SEVERITIES, SWEEP_SEVERITIES, VERIFIED, VERIFY_REQUIRED_SEVERITIES, build, files_by_slice, final_severity, owner, primary, read_ledger, read_scope
+from ledger import SEVERITIES, SWEEP_SEVERITIES, VERIFIED, VERIFY_REQUIRED_SEVERITIES, _parse_file_rest, build, files_by_slice, final_severity, owner, primary, read_ledger, read_scope
 from quotes import check_quote, is_library
 from shared import finding_order, slice_order
 
@@ -144,11 +144,16 @@ def pack_medium_groups(own, spot_files, verify_size, folder=None):
 def verify_plan(args):
     """Plans balanced verifier groups for medium+ findings (and optional low batches with --verify-low)."""
     folder = Path(args.dir)
-    verify_size = max(1, getattr(args, "verify_size", DEFAULT_VERIFY_SIZE))
+    raw_verify_size = getattr(args, "verify_size", None)
     batch_size = max(1, getattr(args, "batch_size", DEFAULT_BATCH_SIZE))
     verify_low = getattr(args, "verify_low", False)
     write_inputs = getattr(args, "write_inputs", False)
     ledger, problems, source = build(folder)
+    if raw_verify_size is None:
+        # 1-slice fast path: keep findings in 1 verifier (up to 24) instead of spawning 2 cold repo re-reads.
+        verify_size = 24 if len(files_by_slice(ledger["rows"])) <= 1 else DEFAULT_VERIFY_SIZE
+    else:
+        verify_size = max(1, raw_verify_size)
     bad = [p for p in problems if p.startswith(("BAD LINE", "DUPLICATE ID"))]
     if bad:
         print("Fix these lines first, or their findings are left out of the plan:")
@@ -161,7 +166,8 @@ def verify_plan(args):
         for item in ledger["cites"].get(fid, []):
             path, line, quote = item[:3]
             end = item[4] if len(item) > 4 else None
-            if check_quote(source, path, line, quote, end_line=end):
+            is_lib = item[5] if len(item) > 5 else None
+            if check_quote(source, path, line, quote, end_line=end, is_lib=is_lib):
                 bad_cites += 1
     if bad_cites:
         print(f"Warning: {bad_cites} unverified CITE line{'s' if bad_cites != 1 else ''} failed quote check — run `audit.py check --pre-verify {folder}` before verifying")
@@ -209,26 +215,43 @@ def write_verifier_inputs(folder, groups, rows=None):
     if rows is None:
         _, rows = read_scope(folder)
     slice_of = {r["path"]: r["slice"] for r in rows if r["slice"] != "excluded"}
+    scope_paths = sorted({r["path"] for r in rows}, key=len, reverse=True)
     entries, _, _ = read_ledger(folder)
     finding_lines = defaultdict(list)
+    assume_defs = {}
+    assume_refs = defaultdict(list)
     file_lines = defaultdict(list)
     for kind, m, where in entries:
         rel, _ = where.rsplit(":", 1)
         rel_parts = Path(rel).parts
         if not ((rel_parts and rel_parts[0] == "notes") or rel == "lead.txt"):
             continue
-        if kind in ("FIND", "CITE", "BARPOINT", "ASSUME_FIND"):
+        if kind == "ASSUME" and m["aid"]:
+            assume_defs[(rel, m["aid"])] = m.string
+            assume_defs.setdefault((None, m["aid"]), m.string)
+        elif kind in ("FIND", "CITE", "BARPOINT", "ASSUME_FIND"):
             finding_lines[m["id"]].append(m.string)
+            if kind == "ASSUME_FIND":
+                assume_refs[m["id"]].append((rel, m["aid"]))
         elif kind == "FILE":
+            fpath, _ = _parse_file_rest(m["rest"], scope_paths)
+            if fpath is None:
+                continue
             who = owner(where)
-            expected_slice = slice_of.get(m["path"])
+            expected_slice = slice_of.get(fpath)
             if expected_slice is None or who == expected_slice:
-                file_lines[m["path"]].append((rel, m.string))
+                file_lines[fpath].append((rel, m.string))
     inputs_dir = folder / "inputs"
     inputs_dir.mkdir(parents=True, exist_ok=True)
     for name, fids, spots_list in groups:
         lines = []
+        emitted_assumes = set()
         for fid in fids:
+            for rel, aid in assume_refs.get(fid, ()):
+                defn = assume_defs.get((rel, aid)) or assume_defs.get((None, aid))
+                if defn and defn not in emitted_assumes:
+                    emitted_assumes.add(defn)
+                    lines.append(defn)
             lines.extend(finding_lines.get(fid, []))
         for path in spots_list:
             notes_for_path = file_lines.get(path, [])
@@ -354,7 +377,8 @@ def dedupe_candidates(args):
         by_ref[find["path"]].append((find["line"], fid))
         for item in ledger["cites"].get(fid, []):
             cpath, cline = item[0], item[1]
-            if not is_library(cpath) and (cpath, cline) not in seen_locs:
+            c_is_lib = item[5] if len(item) > 5 else is_library(cpath)
+            if not c_is_lib and (cpath, cline) not in seen_locs:
                 seen_locs.add((cpath, cline))
                 by_ref[cpath].append((cline, fid))
     cross_groups = []
@@ -409,8 +433,28 @@ def dedupe_candidates(args):
     return 0
 
 
+CHECKLIST_RULES = (
+    ("services.md", re.compile(r"(?:^|/)(?:api|server|routes?|handlers?|controllers?|middleware|webhooks?|auth|oauth|session|workers?|queues?|jobs?|services?|rpc|graphql)/|(?:server|router|handler|controller|middleware|webhook|worker|auth)\.[^/]+$", re.I)),
+    ("data.md", re.compile(r"\.sql$|(?:^|/)(?:db|database|migrations?|schema|models?|repositories?|repo|store|storage|prisma|drizzle|alembic|billing|payments?|ledger|invoices?)/|(?:schema|migration|model|repository|store|ledger|billing)\.[^/]+$", re.I)),
+    ("clients.md", re.compile(r"\.(?:tsx|jsx|vue|svelte|astro|css|scss|html)$|(?:^|/)(?:web|ui|frontend|client|components?|pages?|app|hooks|views?)/", re.I)),
+    ("systems.md", re.compile(r"\.(?:go|rs|c|h|cc|cpp|hpp|java|kt|kts|cs|zig)$", re.I)),
+    ("infrastructure.md", re.compile(r"(?:^|/)(?:\.github/workflows|terraform|k8s|helm|deploy|infra|docker|ops)/|(?:Dockerfile|docker-compose|compose\.ya?ml|\.gitlab-ci\.ya?ml|\.circleci/config\.ya?ml|Makefile|justfile|\.env)", re.I)),
+    ("interfaces.md", re.compile(r"(?:^|/)(?:cli|cmd|bin|sdk|public|exports?|openapi|proto|schemas?)/|(?:^|/)package\.json$|\.(?:proto|graphql|gql|d\.ts)$|(?:cli|index)\.[^/]+$", re.I)),
+    ("ai.md", re.compile(r"(?:^|/)(?:ai|llm|agent|agents|prompts?|rag|embeddings?|mcp|tools?)/|(?:prompt|agent|llm|openai|anthropic|gemini|mcp)\.[^/]+$", re.I)),
+)
+
+
+def _slice_checklists(paths):
+    """Deterministic checklist hints for a slice based on its file paths and extensions."""
+    hints = []
+    for name, pat in CHECKLIST_RULES:
+        if any(pat.search(p) for p in paths):
+            hints.append(name)
+    return hints
+
+
 def slices_cmd(args):
-    """Prints each slice's files, line total, and hotspot tag from scope.tsv (ready for Step 4 briefs/scripts)."""
+    """Prints each slice's files, line total, hotspot tag, and checklist hints from scope.tsv (ready for Step 4 briefs)."""
     _, rows = read_scope(Path(args.dir))
     by_slice = defaultdict(list)
     hot_slices = set()
@@ -427,8 +471,11 @@ def slices_cmd(args):
         members = by_slice[name]
         lines = sum(r["lines"] for r in members)
         tag = " [hotspot]" if name in hot_slices else ""
-        paths = ", ".join(r["path"] for r in members)
-        print(f"{name}{tag} ({len(members)} files, {lines} lines): {paths}")
+        file_paths = [r["path"] for r in members]
+        hints = _slice_checklists(file_paths)
+        hint_tag = f" [checklists: {', '.join(hints)}]" if hints else ""
+        paths = ", ".join(file_paths)
+        print(f"{name}{tag}{hint_tag} ({len(members)} files, {lines} lines): {paths}")
     return 0
 
 

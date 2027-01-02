@@ -40,17 +40,17 @@ Empirical multi-engine benchmarks show AI search is **not** a deterministic ten-
 
 ---
 
-## 2. Six Sequential Pre-Commit Validation Gates
+## 2. Six Sequential Pre-Commit Validation Gates (Archetype-Calibrated)
 
 Never bet a full rebrand, site rebuild, or annual GTM plan on internal consensus. Advance sequentially — **stop and fix** any failing gate before spending money on the next one.
 
-| Gate | Method & Sample Floor | Pass Bar | What It Catches |
+| Gate | Method & Sample Floor (B2B + Non-SaaS Equivalents) | Pass Bar | What It Catches |
 | --- | --- | --- | --- |
 | **Gate 0: Desk Stress-Test** | **Logo-Swap Test** + Qualifier/Determiner Audit + `positioning.py scan` | Zero rivals can drop their logo onto your headline/subhead unchanged; zero unsupported superlatives. | RLHF mode collapse, Point-of-Parity genericism, legal blockers. |
-| **Gate 1: N-Second Comprehension** | **`5s`** (consumer/simple hero) or **`10s`** (dense B2B/technical hero), unprimed ICP respondents (`stats survey` Wilson 95% CI) | **`≥ 80%`** accurately state what it is / who it's for; **`≥ 60%`** identify the next CTA. | Clever/vague taglines, missing category anchor, jargon blindness. |
-| **Gate 2: B2B Message Test (Wynter)** | **`n = 15–30`** verified target buyers per buying-committee role across 7 dimensions (Clarity, Relevance, Value, Differentiation, Believability, Friction, Next Step) | Fix the **lowest failing layer** first (never polish Differentiation if Clarity fails). For A-vs-B preference, exact 2-sided binomial **`≥ 21/30`** or **`≥ 33/50`** (`p < 0.05`). | Misaligned buyer priorities, unproven claims, committee friction. |
-| **Gate 3: Ethical Smoke / Paid-Angle Test** | Controlled landing/ad angle test optimizing for **`Cost / Qualified SQL` (`r = 0.71` correlation)** — **NEVER `CTR` (`r = 0.09`)**. Ban Display Network / cheap IVT bot traffic. | Statistically meaningful SQL/signup-intent signal with honest "Waitlist / Early Access" disclosure (never fake checkout/broken cart traps). | Clickbait hooks that draw curiosity clicks without buying intent. |
-| **Gate 4: Dunford 1-AE First-2-Min Call Test** | Pick **ONE strong AE** to pitch the new positioning narrative in the **first 2 minutes** of **`≥ 10` live qualified discovery calls** (recorded). | Prospects lean in, self-identify with the problem, and ask *how* it works rather than *"Wait, what do you actually do?"* | Sales-floor friction. **Never** run a full sales-team vote and **never** use Customer Advisory Boards (CABs) to validate positioning (friendly-bias trap). |
+| **Gate 1: N-Second Comprehension** | **`3–5s`** (consumer/mobile/D2C shelf/hero) or **`10s`** (dense B2B/technical hero), unprimed ICP respondents (`stats survey five-sec`, `n ≥ 10`, Wilson 95% CI) | **`≥ 80%`** accurately state what it is / who it's for (CI lower `≥ 60%` at `n ≥ 25`); **`≥ 60%`** identify the next CTA. | Clever/vague taglines, missing category anchor, jargon blindness. |
+| **Gate 2: Target-Buyer Message / Pack Test** | **B2B:** Wynter (`n = 15–30`/role across 7 dims). **Consumer / D2C / Mobile / Local:** Preference panel, shelf-findability, or store-screenshot A-vs-B test (`stats survey choice`, `n ≥ 30`). | Fix the **lowest failing layer** first (never polish Differentiation if Clarity fails). For A-vs-B preference, exact 2-sided binomial **`≥ 21/30`** or **`≥ 33/50`** (`p < 0.05`). | Misaligned buyer priorities, unproven claims, weak visual standout. |
+| **Gate 3: Ethical Smoke / Paid-Angle Test** | Controlled landing/ad/store angle test optimizing for **downstream qualified intent** — **B2B:** `Cost / Qualified SQL` (`r = 0.71` vs `CTR r = 0.09`); **D2C/Mobile/Creator:** `Cost / Checkout-Start, App-Install, or Verified Waitlist` (ban Display Network / cheap IVT bot traffic). | Statistically meaningful intent signal with honest "Waitlist / Early Access" disclosure (never fake checkout/broken cart traps). | Clickbait hooks that draw curiosity clicks without buying intent. |
+| **Gate 4: Live Field Conversation Test** | **B2B Sales-Led:** Dunford 1-AE First-2-Min Call Test (`≥ 10` recorded discovery calls). **PLG / Consumer / D2C / Creator / Local:** `≥ 10` live user onboarding/retail/community walkthroughs or `≥ 3` unscripted buyer calls. | Prospects lean in, self-identify with the trigger, and ask *how* it works rather than *"Wait, what is this?"* | Field friction. **Never** run an internal team vote and **never** use friendly Customer Advisory Boards (CABs) to validate positioning. |
 | **Gate 5: Post-Launch Instrumentation** | Lock baseline KPIs *before* shipping so before/after deltas are auditable. | All Dual-Clock metrics below instrumented with frozen pre-launch snapshots. | Post-launch attribution blindness and premature panic reverts. |
 
 ---
@@ -59,14 +59,14 @@ Never bet a full rebrand, site rebuild, or annual GTM plan on internal consensus
 
 Positioning works on **two clocks**: fast **In-Market Conversion** (weeks) and slow **Out-of-Market Mental Availability** (quarters — remember `95%` of B2B buyers are out of market today). Judging a brand repositioning after 14 days causes destructive whiplash.
 
-### Dual-Clock KPI Stack
+### Dual-Clock KPI Stack (Archetype-Matched)
 - **Fast Clock (In-Market Evaluation — 2 to 12 weeks):**
-  - Revenue-weighted **Win Rate** vs named rivals & vs No-Decision/Status Quo (not unweighted deal count).
-  - Average **Discounting Depth** & Sales Cycle Length (strong positioning preserves price realization).
-  - Free-text **"How Did You Hear About Us?" (HDYHAU)** on signup/demo forms (dropdowns hide dark social, podcasts, peer referrals, and AI engines).
+  - **B2B / Enterprise / Advisory:** Revenue-weighted **Win Rate** vs named rivals & No-Decision, average **Discounting Depth**, and Sales Cycle Length.
+  - **PLG / DevTool / Mobile / D2C / Marketplace / Creator:** Activated-user **Day-0 / D7 retention**, store/landing **CVR**, **refund/chargeback rate**, **repeat purchase / D35–D60 RPI**, or **constrained-side match liquidity**.
+  - **Universal:** Free-text **"How Did You Hear About Us?" (HDYHAU)** on signup/checkout/demo forms (dropdowns hide dark social, podcasts, peer referrals, and AI engines).
 - **Slow Clock (Out-of-Market Brand Equity — 2 to 6 quarters):**
   - **Share of Search (SoS) / eSoS** + **Google Search Console Branded Impressions/Clicks** (leading indicator of market share shifts).
-  - **Romaniuk 4 Mental Availability KPIs (`stats ma`):** Mental Market Share (`MMS`), Mental Penetration (`MPen`), Network Size (`NS`), Share of Mind (`SoM`) across `5–8` priority Category Entry Points (CEPs).
+  - **Romaniuk 4 Mental Availability KPIs + ESOV (`positioning.py stats ma`):** Mental Market Share (`MMS`), Mental Penetration (`MPen`), Network Size (`NS`), Share of Mind (`SoM`), and `ESOV` across `5–8` priority Category Entry Points (CEPs).
   - **Multi-Wave AI Visibility Panel (`ai-vis --prev`):** Unbranded Recommendation Share + CPR accuracy vs 3–5 rivals.
 
 ### 4 Observation Windows (Stop Premature Churn)

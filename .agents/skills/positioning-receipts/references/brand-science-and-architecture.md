@@ -21,10 +21,10 @@ Positioning and brand-growth schools govern **different stages of the buying jou
 | **B2B Complex / Enterprise** | Dual-Stage (EBI Stage 1 + Dunford Stage 2) | Build 5–8 CEPs out-of-market; lock 1 shared Buying-Group Consensus Thesis + Dunford pitch in-market. |
 | **B2C Low-Involvement / CPG** | Ehrenberg-Bass Primary | Maximize penetration, Physical Availability, Shape DBAs, and CEP reach; avoid over-investing in rational differentiation claims. |
 | **B2C High-Involvement / Durables** | Binet & Field (`74:26–80:20`) + Dunford + DBAs | Prime emotional memory early; clear concrete trade-offs and proof during active consideration. |
-| **Pre-PMF (`0to1`)** | Loose Dunford Hypothesis + Beachhead (`35:65`) | Do not freeze a brand book; test 2–3 narrow wedges with real customer pull before locking category. |
+| **Pre-PMF (`0to1`)** | Loose Dunford Hypothesis + Beachhead (`35:65`) | Do not freeze a brand book; test 2–3 narrow wedges with real customer pull before locking category. *(Precedence: `0to1` pre-PMF always overrides Emerging Market `65:35–84:16` until retention flattens.)* |
 | **Small Challenger (`<5%` SOM)** | Differentiation + Scoped Beachhead ESOV | Focus budget on a winnable sub-segment where local `ESOV > 0` (Ritson partition) while still recruiting new category buyers. |
 | **Mature Leader** | ESOV ≥ 0 + CEP Expansion + Satisfaction | Leverage the ~3.5× leader ESOV multiplier (Nielsen 2009); expand Network Size to adjacent CEPs once core CEP clears `+10pp` deviation. |
-| **Emerging Market** | Co-Build Awareness + Differentiation (`65:35–84:16`) | Category education and distinctive value must advance together. |
+| **Emerging Market (Post-PMF Funded)** | Co-Build Awareness + Differentiation (`65:35–84:16`) | Applies only to funded `growth`/`scale` brands with proven retention entering an emerging category; category education and distinctive value advance together. |
 
 ## 2. April Dunford's Strict 5-Component Sequence & Sales Pitch
 
@@ -35,7 +35,7 @@ Never use a fill-in-the-blank Geoffrey Moore statement before deriving these 5 c
 4. **Best-Fit Target Customers:** Acute situational triggers and behavioral traits (not vague firmographics) that make buyers care intensely about Step 3.
 5. **Market Category (Last):** The mental frame that makes Step 3 immediately obvious without 20 minutes of explanation.
 
-**Sales Pitch 8-Step Sequence:** *Setup* (1. Market Insight/POV → 2. Honest Pros/Cons of Alternatives incl. inaction → 3. "Perfect World" criteria) → *Follow-Through* (4. Product Intro + Category → 5. Differentiated Value occupying **>50%** of call → 6. Proof → 7. Objections → 8. The Ask). *Audit gate:* Setup must precede UI screenshots in the first 3 slides, and homepage ↔ deck category phrasing must match verbatim.
+**Sales Pitch 8-Step Sequence:** *Setup* (1. Market Insight/POV → 2. Honest Pros/Cons of Alternatives incl. inaction → 3. "Perfect World" criteria) → *Follow-Through* (4. Product Intro + Category → 5. Differentiated Value occupying **>50%** of call → 6. Proof → 7. Objections → 8. The Ask). *Audit gate:* Setup must precede UI screenshots in the first 3 slides, and homepage ↔ deck category framing must stay semantically aligned. *(Deck Arbitration: use **Dunford 8-Step** for in-market discovery/evaluation decks where buyers compare alternatives; use **Andy Raskin 5-Part Strategic Narrative** in `public-launch-and-enterprise.md` for keynote/exec-alignment/category-shift vision pitches — never mash both arcs into one deck.)*
 
 **Neumeier "Onlyness" & Ries/Trout Bounds:** Use Neumeier's 6-slot syntax (`ONLY [what] that [how] for [who] in [where] who [why] during [when]`) strictly as an internal anti-clutter stress test, and Ries/Trout's focus rule to prevent fan-effect dilution — never as a ban on healthy line extensions or multi-CEP expansion.
 
@@ -45,9 +45,9 @@ Never use a fill-in-the-blank Geoffrey Moore statement before deriving these 5 c
 - **Launch Years 1–2:** `35:65` (brand:activation), stepping up to `~57:43` after Year 1.
 - **B2B (IPA directional anchor):** `~50:50` (`46:54` in small UK-skewed IPA sample).
 - **Online / Subscription:** `74:26` | **Financial Services:** `80:20` | **New Category Entry:** `84:16` | **FMCG:** `60:40` | **Retail:** `64:36` | **Non-Fin Services:** `51:49`.
-- **Guardrails:** Keep brand equity spend `≥30%` (except justified Stage 1 `0to1` validation), cap paid search `≤25%`, and alarm if YoY CPC/CPM rises `>30%` at flat CVR. Balanced brand × performance beats performance-only across commercial econometrics (WARC / Analytic Partners 2025).
+- **Guardrails & Precedence:** Keep brand equity spend `≥30%` (except justified Stage 1 `0to1` validation, where `35:65` always takes precedence over the `65:35–84:16` New Category Entry benchmark until PMF/retention is proven), cap paid search `≤25%`, and alarm if YoY CPC/CPM rises `>30%` at flat CVR. Balanced brand × performance beats performance-only across commercial econometrics (WARC / Analytic Partners 2025).
 - **Switching-Cycle In-Market Formula:** Dawes's `95:5` rule is an arithmetic heuristic for a 5-year cycle (`20 quarters`), not a universal constant. Always compute `Quarterly In-Market Share = 1 / T_quarters` (`Out-of-Market = 1 - 1/T`).
-- **Scoped ESOV:** `ESOV = SOV - SOM`, `ΔSOM = α × ESOV` (`α ≈ 0.02` Retail, `0.03` FinServ, `0.04–0.05` FMCG, `0.06` B2C avg, `0.07` B2B). Leaders gain ~3.5× more share per +10pp ESOV than challengers (`+1.4pp` vs `+0.4pp`, Nielsen 2009). Run `positioning.py stats ma` to verify algebraic MA identities (`MMS = L_b/L_cat = MPen × NS × N / L_cat`) and ESOV pooling.
+- **Scoped ESOV:** `ESOV = SOV - SOM`, `ΔSOM = α × ESOV` (`α ≈ 0.02` Retail, `0.03` FinServ, `0.04–0.05` FMCG, `0.06` B2C avg, `0.07` B2B). Leaders gain ~3.5× more share per +10pp ESOV than challengers (`+1.4pp` vs `+0.4pp`, Nielsen 2009). Run `positioning.py stats ma` to verify algebraic MA identities (`MMS = L_b/L_cat = MPen × NS × N / L_cat`, `SoM`) and `ESOV`.
 
 ## 4. Category Strategy & The 5 Mandatory Category-Creation Gates
 
@@ -58,6 +58,8 @@ Empirical survival base rates:
 **Decision Rules:**
 - **Rule C1 (Default):** **Big Fish, Small Pond** (sub-segment/beachhead + 100% Whole Product + adjacent bowling pins) when an entrenched leader exists and 6–10 year patient capital is absent.
 - **Rule C2:** **Head-to-Head / Category Correction** when existing demand/budget is clear and an architectural/value wedge is verifiable (`61%` survival regime).
+- **Competing Against Bundled `$0` Incumbents & Sub-Category Price Anchoring:** When a suite incumbent (Microsoft Teams, HubSpot, AWS native) bundles a "good enough" free rival, never win on feature-parity checklists. Anchor inside a **high-stakes sub-category** where the `$0` default imposes visible operational/compliance/revenue cost (latency, audit failure, missed SLA, cross-cloud lock-in), price against that cost of failure rather than the `$0` line item, and prove coexistence ("runs alongside Teams/AWS") to neutralize rip-and-replace fear.
+- **Multi-Product & Platform Positioning ("1+1=3" Substrate vs. `"AI OS"` Soup):** Never rename a 2-product startup an `"all-in-one platform"` or `"AI OS"`. Earn platform positioning only when products share a verifiable **structural substrate** (one unified data model, permission graph, or workflow trigger that makes Product B measurably better because Product A is installed — a provable `"1+1=3"` mechanic); otherwise keep one flagship wedge hero and position product #2 as a modular expansion.
 - **Rule C3 (Category Creation — ALL 5 Gates Mandatory):** Refuse to recommend category creation (especially below `$50M` ARR) unless ALL 5 pass:
   1. Verifiable exogenous structural shift (regulatory, architectural, platform, or economic).
   2. Proven existing-category trap (existing label triggers fatal buyer misconceptions).
@@ -78,12 +80,14 @@ Empirical survival base rates:
   - **Phased Blend (`S3`, 12–24 mo) / Endorsed:** When transferring high-Fame local equity to a global master brand (`Target Fame > Acquirer Fame`).
   - **Direct Absorb (`S1`):** Same-tier overlap with clear equity leader (dominant redeployment beats awkward concatenated names). Always protect customer satisfaction during integration (Homburg & Bucerius 2005; Umashankar et al. 2022).
 
-## 6. Symptom-First Triage & Cross-Framework Conflict Arbitration
+## 6. Symptom-First Triage (5-Layer Bottom-Up) & Cross-Framework Arbitration
 
-Diagnose the **one-layer misdiagnosis trap** before editing positioning:
-- **Product bottleneck** (cohort retention never flattens, Sean Ellis `<40%`, trials fail in 14d) → do not rebrand a product defect.
-- **Channel/Distribution bottleneck** (strong retention & referral wins when reached, `MMS > Sales Share`, MQL→SQL `<15%`) → fix targeting/physical availability.
-- **Positioning/Messaging bottleneck** (retention plateaus, qualified ICP arrives, yet 5s clarity `<80%`, category misclassified on calls, high No Decision/discounting) → run positioning workflow.
+Diagnose from the **bottom up** before blaming or rewriting positioning (matching `ai-visibility-and-validation.md`):
+1. **Product / Delivery Floor** (cohort retention never flattens, Sean Ellis `<40%`, Vitals/reliability broken) → fix product first.
+2. **Distribution / Targeting Floor** (`MMS > Sales Share`, strong retention when reached, MQL→SQL `<15%`) → fix channel/physical availability.
+3. **Offer / Pricing Friction** (buyers want it, stall on value metric, contract, or security/trust gap) → fix packaging, proof, or Trust Center.
+4. **Messaging / Clarity** (product & ICP fit proven, yet 5–10s comprehension `<80%`) → fix headline, mechanism, and proof hierarchy.
+5. **Core Positioning (Last Resort)** (qualified buyers with proven cohort fit consistently slot you into the wrong category or lose to status quo) → run full positioning workflow.
 
 **Conflict Arbitration Table:**
 - *Dunford vs. Crossing the Chasm:* Never lock Dunford positioning on early visionaries before choosing a pragmatist beachhead — pick the pragmatist segment first, then run Dunford.

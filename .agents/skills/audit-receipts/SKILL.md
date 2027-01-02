@@ -74,9 +74,9 @@ If the user already authorized proceeding, use `gate` on repos >20k LOC (else `s
 
 ### 2. Map the system, invariants, and release bar
 
-Write `<audit-dir>/map.md` (and `<audit-dir>/INVARIANTS.md` for `standard`/`deep`) from the repo's docs, manifests, `HISTORY_SEEDS.md`, and entry points:
+Write `<audit-dir>/map.md` (include `INV-1..n` directly inside `map.md` on 1-slice / `<=4K`-LOC repos; write a separate `<audit-dir>/INVARIANTS.md` only on multi-slice `standard`/`deep` repos) from the repo's docs, manifests, `HISTORY_SEEDS.md`, and entry points:
 - system purpose, entry points, stores, external services, and **trust boundaries**
-- **the bar:** copy the project's release/merge bar into `<audit-dir>/lead.txt` and `map.md` as `BAR B-1: <point> (<path:line>)` lines (or `BAR default` for [references/severity.md](references/severity.md))
+- **the bar:** copy the project's release/merge bar into `<audit-dir>/lead.txt` and `map.md` as `BAR B-1: <point> (<path:line>)` lines (or `BAR default` for [references/severity.md](references/severity.md), which enforces `B-1`..`B-7`)
 - **system invariants (`INV-1..n`):** concrete auth/tenant, money/state-machine, idempotency, and schema invariants derived from docs, ADRs, and `HISTORY_SEEDS.md`
 - **Trust-boundary flows** (0 in `quick` or 1-slice repos; `2–3` in `gate` or 2–4 slices; `3–6` on >4 slices in `standard`/`deep`): write neutral, non-leading `- F1. <open question?>` prompts (see 16-question bank in [references/reviewer.md](references/reviewer.md)).
 
@@ -84,22 +84,25 @@ Write `<audit-dir>/map.md` (and `<audit-dir>/INVARIANTS.md` for `standard`/`deep
 
 Run the project's own checks first (lint, typecheck, tests, dependency audit) plus safe offline categories and consumer/build-surface checks from [references/tools.md](references/tools.md). Record each as `TOOL <name>: <cmd> -> <result>` in `lead.txt` (or `GAP`).
 
-Inspect `cycles.tsv`, `arch_metrics.tsv`, `pkg_metrics.tsv`, `perf_candidates.tsv`, and `inventory.md` (deps, exports, dead files, publint hygiene, route auth-parity outliers, env-var drift, static security leads, and AST/JS/Rust weak tests). Raise real problems as `T-1`, `T-2`; dismiss non-issues with `GAP inventory <row>: <why>`.
+Inspect `prescan.json` (if written — acknowledge any `CRITICAL` hazard via `TOOL prescan:`, `GAP`, or a `FIND`), `cycles.tsv`, `arch_metrics.tsv`, `pkg_metrics.tsv`, `perf_candidates.tsv`, and `inventory.md` (CI workflow failure-masking leads, deps, exports, dead files, publint hygiene, route auth-parity outliers, env-var drift, static security leads, and AST/JS/Rust weak tests). Raise real problems as `T-1`, `T-2`; dismiss non-issues with `GAP inventory <row>: <why>`.
 
 ### 4. Hunt in capped parallel waves
 
 Run reviewers in waves of **8–12 concurrent subagents** (stagger launches ~5s when sharing the byte-identical 6-part prompt prefix for prompt-cache reuse; reap finished subagents after each step; wait natively, never `sleep`-poll). On single-agent hosts, follow [references/solo-mode.md](references/solo-mode.md).
 
-Run `python3 -I -S -B <skill-dir>/scripts/audit.py slices <audit-dir>` to inspect slices and hotspot tags. Give each reviewer a byte-identical prefix followed by its assignment:
+Run `python3 -I -S -B <skill-dir>/scripts/audit.py slices <audit-dir>` to inspect slices, hotspot tags, and deterministic `[checklists: ...]` hints. Give each reviewer a **byte-identical prefix first** and place the variable slice/flow assignment at the **end** (so prompt caching hits across parallel workers):
 
 ```text
-Audit <slice S3: file list from scope.tsv, or flow F2: its question> in <repo path> at commit <commit>.
+You are reviewing <repo path> at commit <commit>.
+Read <skill-dir>/references/reviewer.md and follow its 2-turn protocol (neutral inventory first, then adversarial falsification).
+Rules/decisions/invariants: <paths from map.md>. Map: <audit-dir>/map.md.
+The bar: <BAR lines>.
 <Mode note for Gate/Quick: Raise only bar, high, and medium findings — skip low/nit noise.>
+Write your lines to your assigned notes file (the only file you may write) and return only a count.
+
+Assignment: <slice S3: file list + [checklists: ...] from slices, or flow F2: its question>
 <For Deep hotspot reader a/b: Read files in this order: as listed | reversed.>
-<For flows: Map is at <audit-dir>/map.md.>
-Read <skill-dir>/references/reviewer.md and follow its 2-turn protocol (neutral inventory first, then adversarial falsification). Rules/decisions/invariants: <paths from map.md>.
-The bar: <BAR lines>. Use finding IDs starting <S3-, S3A-, S3B-, F2-, or PEER->.
-Write your lines to <audit-dir>/notes/<S3, S3-a, S3-b, F2, or PEER-n>.txt (the only file you may write) and return only a count.
+Use finding IDs starting <S3-, S3A-, S3B-, F2-, or PEER1-> and write to <audit-dir>/notes/<S3, S3-a, S3-b, F2, or PEER-1>.txt.
 ```
 
 In `deep` mode, also launch `SYS` ([references/system-reviewer.md](references/system-reviewer.md)) with `map.md`, `links.tsv`, `cycles.tsv`, `arch_metrics.tsv`, `pkg_metrics.tsv`, and `perf_candidates.tsv` → `<audit-dir>/notes/SYS.txt` (`SYS-1`, `SYS-2`).
@@ -108,17 +111,20 @@ In `deep` mode, also launch `SYS` ([references/system-reviewer.md](references/sy
 
 1. Run `python3 -I -S -B <skill-dir>/scripts/audit.py check --pre-verify <audit-dir>` to catch missing returns, uncovered files, syntax errors, or bad `CITE` quotes before spending verifier quota.
 2. Run `python3 -I -S -B <skill-dir>/scripts/audit.py dedupe-candidates <audit-dir>` and add `DUP <later> of <first>` to `lead.txt` for true duplicates (never merge `bar`/`high` into a lower-severity or `Refuted` finding).
-3. Plan balanced verification groups (`verify-plan` strips `FIX` prose from verifier inputs to prevent anchoring):
+3. Plan balanced verification groups (`verify-plan` strips `FIX` prose from verifier inputs to prevent anchoring, and auto-packs up to 24 findings into 1 verifier on 1-slice repos to avoid duplicate cold repo reads):
    ```sh
    python3 -I -S -B <skill-dir>/scripts/audit.py verify-plan <audit-dir> --write-inputs
    ```
-4. Launch fresh, independent verifiers in waves of 8–12 (never an agent that raised those findings; pass only `<audit-dir>/inputs/<group>.txt`):
+4. Launch fresh, independent verifiers in waves of 8–12 (never an agent that raised those findings; pass only `<audit-dir>/inputs/<group>.txt`, keeping the shared prefix first and the variable group last for prompt-cache hits):
    ```text
-   Verify the findings in <audit-dir>/inputs/<group>.txt from an audit of <repo path> at commit <commit>.
-   Read <skill-dir>/references/verifier.md and follow it. The bar: <BAR lines>.
-   Write your lines to <audit-dir>/verify/<group>.txt (the only file you may write) and return only a count.
+   You are independently verifying findings from an audit of <repo path> at commit <commit>.
+   Read <skill-dir>/references/verifier.md and follow it strictly.
+   The bar: <BAR lines>.
+   Write your lines to your assigned verify file (the only file you may write) and return only a count.
+
+   Assignment: verify <audit-dir>/inputs/<group>.txt and write to <audit-dir>/verify/<group>.txt.
    ```
-   Verifiers apply Asymmetric Proof Obligations, Anti-ALIBI (comments/type annotations cannot refute runtime bugs), Read-Before-Refute (callee body required to claim a helper guards), and optional `CAUSE` tuples.
+   Verifiers apply Asymmetric Proof Obligations, Anti-ALIBI (comments/type annotations cannot refute runtime bugs), Read-Before-Refute (callee body required to claim a helper guards), No Memory-Only Runtime/External Claims (both `Confirm` and `Refute`), and optional `CAUSE` tuples.
 
 ### 6. Check the ledger
 
@@ -126,16 +132,15 @@ In `deep` mode, also launch `SYS` ([references/system-reviewer.md](references/sy
 python3 -I -S -B <skill-dir>/scripts/audit.py check <audit-dir>
 ```
 
-Fix everything reported (`NO RETURN`, `NOT COVERED`, `BAD CITE`, `BAD REFUTE`, `NO VERDICT`, `NO DISPROOF`, `BAR UNPROVEN`, `BAR UNNAMED`, `NO PRIOR`, `BAD DUP`, `BAD CLUSTER`, `BAD DEPENDS`, `SPOT WRONG`) until it prints `PASS` (except `AREA`/`SUMMARY`/`SWEPT` completed in Step 7). Resume directly from `check`'s missing list if interrupted.
+Fix everything reported (`NO RETURN`, `NOT COVERED`, `BAD CITE`, `BAD REFUTE`, `NO VERDICT`, `DUP VERDICT`, `NO DISPROOF`, `BAR UNPROVEN`, `BAR UNNAMED`, `NO PRIOR`, `BAD DUP`, `BAD CLUSTER`, `BAD DEPENDS`, `PRESCAN CRIT`, `TOOL FAILED`, `SPOT WRONG`) until it prints `PASS` (except `AREA`/`SUMMARY`/`SWEPT` completed in Step 7). Resume directly from `check`'s missing list if interrupted.
 
 ### 7. Cluster, sweep, lessons, area health, and summary
 
 1. **Root-cause clustering (`standard`/`deep` or >5 verified `medium+` findings):** run `python3 -I -S -B <skill-dir>/scripts/audit.py cluster-plan <audit-dir>` to inspect `CAUSE` groupings and add verified `CLUSTER` + `DEPENDS` lines to `lead.txt` ([references/lessons.md](references/lessons.md)).
-2. **Variant sweep (`standard`/`deep` only; skipped in `gate`/`quick`):** for verified `bar` + `high` findings, run:
-   ```sh
-   python3 -I -S -B <skill-dir>/scripts/audit.py sweep-plan <audit-dir> --write-inputs
-   ```
-   Hand each `inputs/SWEEP-<n>.txt` to a fresh agent following [references/lessons.md](references/lessons.md), verify any new `P<n>-` findings, and write `LESSON` (or `NOLESSON`) + `<audit-dir>/lessons.diff` for recurring patterns or `CLUSTER`s.
+2. **Variant sweep (`standard`/`deep` only; skipped in `gate`/`quick`):** for verified `bar` + `high` findings:
+   - **1-slice / small-repo fast path:** run the targeted `rg`/grep pattern sweep directly in the lead and record `SWEPT <id>: <pattern> -> <result>` in `lead.txt` instead of spawning cold sweep subagents (only spawn a verifier if the sweep uncovers a new `P1-` finding).
+   - **Multi-slice repos:** run `python3 -I -S -B <skill-dir>/scripts/audit.py sweep-plan <audit-dir> --write-inputs`, hand each `inputs/SWEEP-<n>.txt` to a fresh agent following [references/lessons.md](references/lessons.md), and verify any new `P<n>-` findings.
+   - Write `LESSON` (or `NOLESSON`) + `<audit-dir>/lessons.diff` for recurring patterns or `CLUSTER`s.
 3. **Area Health & Release Gate** ([references/scoring.md](references/scoring.md)): run `python3 -I -S -B <skill-dir>/scripts/audit.py summary <audit-dir> --sev bar,high,medium`, combine with `arch_metrics.tsv`/`pkg_metrics.tsv`/`inventory.md`, and add one `AREA` line per package/subsystem to `lead.txt`:
    ```text
    AREA <name> <ready|blocked> <strong|solid|debt|risky>: <concise reason; blocked MUST cite verified bar ID(s)>

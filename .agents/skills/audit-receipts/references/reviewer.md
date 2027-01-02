@@ -31,8 +31,9 @@ Now attack every `ASSUME`, trust boundary, and `INVARIANTS.md` rule in your slic
 5. **Siblings & root causes:** compare neighboring handlers/components for missing checks, locks, validation, or a11y. Flag duplicated ad-hoc parsers/regexes/guards as a shared structural flaw.
 6. **Tests (1–3 mutant protocol when reviewing tests):** mentally delete or invert 1–3 guarded lines in the production code under test — if the test would still pass (or mocks the unit under test, skips assertions, or catches `AssertionError`), raise a `tests` finding.
 7. **Decisions:** flag code contradicting a recorded ADR/decision, or a decision whose stated premise is disproved by code.
+8. **AI-written & shortcut failure modes (all repos):** watch for hallucinated APIs/options not present in installed source, suppression creep (`@ts-ignore`, `any`, `as unknown as`, `noqa`), broad fail-open `catch` blocks returning `null`/`[]`/`200 OK`, parallel re-implementations of existing helpers, and comments claiming "constant-time"/"atomic"/"sanitized" that the code contradicts.
 
-Load domain checklists from `checklists/` beside this brief **only for domains your slice/flow actually touches**:
+Load domain checklists from `checklists/` beside this brief **for domains listed in your slice's `[checklists: ...]` hint from `audit.py slices` (or any domain your slice/flow touches)**:
 `services.md` · `data.md` · `clients.md` · `systems.md` · `infrastructure.md` · `interfaces.md` · `ai.md`.
 
 Check library behavior from installed source/types or a temp-copy run (`CITE <id> <pkg>@<ver> <path-inside-pkg>:<line>: <exact code>` — never a `node_modules/...` prefix); if unavailable, mark `"unchecked: <what's needed>"`.

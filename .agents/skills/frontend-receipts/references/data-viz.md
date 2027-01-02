@@ -22,7 +22,7 @@ Load this reference for **Data-Viz** surfaces, analytics dashboards, KPI cards, 
 ## 2. Verified CVD-Safe OKLCH Palettes & Redundant Encoding
 
 Legacy defaults (Okabe-Ito, Tol Bright, Matplotlib Tab10, rainbow/`Jet`/`RdYlGn`, symmetric Plum-Teal) fail WCAG 3:1 or collapse under deuteranopia/protanopia/tritanopia. Always slice prefixes `0..k-1` from `data/dataviz.jsonl`:
-- **Light Categorical-8 (on `#FFFFFF`/`#F8FAFC`):** `#105CA6`, `#BA3E30`, `#1E9B8A`, `#6A1F50`, `#AB871C`, `#2F1D98`, `#E05A81`, `#121C23`
+- **Light Categorical-8 (on `#FFFFFF`/`#F8FAFC`/`--surface-subtle`):** `#105CA6`, `#BA3E30`, `#1B9690`, `#6A1F50`, `#A97E2C`, `#2F1D98`, `#E05A81`, `#121C23`
 - **Dark Categorical-8 (on `#101317`/`#1A1C22`):** `#4885F2`, `#F86C59`, `#62DFE0`, `#B950AC`, `#FEE271`, `#AEADFB`, `#FCA0AA`, `#8A919D`
 - **Text guardrail:** Use categorical slots strictly for **graphical marks** (bars/lines/dots), never `12–14px` text — render direct labels in high-contrast primary ink (`#141A22` light / `#E9EDF2` dark) paired with a mark swatch. Above 8 categories, highlight top 1–3 and group the remainder into muted neutral (`#7E848A` light / `#81868F` dark).
 - **Sequential & Diverging ramps:** Invert luminance polarity between light (`L 0.93→0.30`) and dark (`L 0.28→0.91`), adding a `1px` `gridline` stroke around low-end cells. On diverging ramps (`vermilion-cobalt-7`, `puor-oklch-7`, `brbg-oklch-7`), anchor `stop[3]` strictly at zero/benchmark (drop unused stops on the shorter asymmetric side rather than shifting zero).
@@ -43,3 +43,4 @@ Legacy defaults (Okabe-Ito, Tol Bright, Matplotlib Tab10, rainbow/`Jet`/`RdYlGn`
   2. `<desc>` includes **L1 (chart type & axes) + L2 (extrema/summary stats) + L3 (key trend/outlier)** in plain language (grade ≤9) — **exclude L4 speculative commentary**.
   3. Keyboard navigation (`Tab` enter, `←/→` categories/time, `↑/↓` series, `Esc` exit; lazy HTML focus overlay for `>50` marks + `aria-live="polite"` readout + `2px` focus halo).
   4. Always pair with a collapsible semantic data table (`<details><summary>View data table</summary><table>...</table></details>`) + optional CSV export.
+- **Bundle hygiene:** Import modular chart runtimes (`echarts/core` + explicit chart/component registration; `Chart.register(...)` instead of `chart.js/auto`) so charting bundles stay tree-shaken.

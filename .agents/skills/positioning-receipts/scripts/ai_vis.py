@@ -16,11 +16,28 @@ from typing import Any
 from urllib.parse import urlparse
 
 URL_RE = re.compile(r"https?://[^\s)\]>\"',]+")
+# Unambiguous lowercase bare TLDs (avoids matching English/code tokens like app.build, runner.run, Acme.In, Acme.It)
 DOMAIN_RE = re.compile(
-    r"\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:co\.uk|org\.uk|com\.au|co\.jp|co\.in|com|io|ai|dev|co|org|net|app|so|gg|cloud|tech|sh|xyz))\b",
-    re.IGNORECASE,
+    r"\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:co\.uk|org\.uk|com\.au|co\.jp|co\.in|com|io|ai|dev|org|net|app|gg|cloud|tech|sh|xyz|de|fr|ca|eu|nl|es|se|ch|au|nz|sg|jp|kr|br|mx|uk|pl|dk|fi|ie|pt|tv|pro|biz|info|finance|health|legal|agency|studio|software|digital|solutions|network))\b"
+)
+# Ambiguous word/code TLDs matched only when anchored with www. or a /path
+ANCHORED_DOMAIN_RE = re.compile(
+    r"\b(?:www\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:co|in|it|us|me|at|no|be|so|run|build|tools|design|store|shop|services|systems))|([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:co|in|it|us|me|at|no|be|so|run|build|tools|design|store|shop|services|systems))/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]*)\b"
 )
 _NOT_TLDS = {"node.js", "next.js", "vue.js", "react.js", "main.py", "index.html", "package.json", "robots.txt", "llms.txt"}
+_FOLLOWUP_SENTENCE_RE = re.compile(
+    r"^\s*(?:pricing|plans?|cost(?:s)?|it\s+(?:costs?|starts?|charges?|is|offers?)|they\s+(?:charge|offer|start)|starts?\s+at|their\s+(?:pricing|plans?))\b",
+    re.IGNORECASE,
+)
+_NEGATED_FRAME_PREFIX_RE = re.compile(
+    r"\b(?:not|never|isn't|is\s+not|aren't|are\s+not|unlike|rather\s+than|instead\s+of|no\s+longer)\s+(?:a|an|the)?\s*$",
+    re.IGNORECASE,
+)
+_PRICE_EXTRACT_RE = re.compile(
+    r"[$£€₹]\s?\d+(?:,\d{3})*(?:\.\d+)?(?![\dKMBkmb])(?![.,]\d)(?!\s*(?:million|billion|trillion)\b)"
+    r"(?:\s*(?:/\s*(?:user|seat|member|workspace))?\s*(?:/\s*(?:mo|month|yr|year|wk|week)|per\s+(?:month|year|week)|monthly|yearly|annually))?",
+    re.IGNORECASE,
+)
 
 
 def normalize_domain(raw: str) -> str:
@@ -36,7 +53,19 @@ def _extract_sentence_around(text: str, start: int, end: int) -> str:
     seg_s = left + 1 if left != -1 else 0
     right_c = [i for i in (text.find("\n", end), text.find(". ", end)) if i != -1]
     seg_e = min(right_c) + 1 if right_c else len(text)
-    return re.sub(r"\s+", " ", text[seg_s:seg_e]).strip()
+    sent = re.sub(r"\s+", " ", text[seg_s:seg_e]).strip()
+    # Include immediately adjacent pricing/cost follow-up sentence ("Acme is a CI tool. Pricing starts at $999/mo.")
+    if seg_e < len(text) and text[seg_e - 1 : seg_e] == ".":
+        nxt_start = seg_e
+        while nxt_start < len(text) and text[nxt_start] == " ":
+            nxt_start += 1
+        if nxt_start < len(text) and text[nxt_start] != "\n":
+            nxt_end_c = [i for i in (text.find("\n", nxt_start), text.find(". ", nxt_start)) if i != -1]
+            nxt_end = min(nxt_end_c) + 1 if nxt_end_c else len(text)
+            nxt_sent = re.sub(r"\s+", " ", text[nxt_start:nxt_end]).strip()
+            if _FOLLOWUP_SENTENCE_RE.match(nxt_sent):
+                sent = f"{sent} {nxt_sent}"
+    return sent
 
 
 def _extract_cited_domains(answer: str, explicit_citations: Any = None) -> list[str]:
@@ -58,6 +87,10 @@ def _extract_cited_domains(answer: str, explicit_citations: Any = None) -> list[
     for m in DOMAIN_RE.findall(answer):
         dl = m.lower()
         if dl not in _NOT_TLDS:
+            found.append(dl.removeprefix("www."))
+    for g1, g2 in ANCHORED_DOMAIN_RE.findall(answer):
+        dl = (g1 or g2).lower()
+        if dl and dl not in _NOT_TLDS:
             found.append(dl.removeprefix("www."))
     # Preserve order, deduplicate
     seen: set[str] = set()
@@ -87,14 +120,29 @@ def _detect_brand(answer: str, names: list[str], domain: str) -> tuple[bool, str
     return False, ""
 
 
-def _parse_price_tuple(raw: str) -> tuple[str, float] | None:
-    m = re.search(r"([$£€₹])\s?(\d[\d,.]*)", raw)
+def _normalize_period(raw: str) -> str:
+    rl = raw.lower()
+    if re.search(r"(?:/\s*(?:(?:user|seat|member|workspace)\s*/\s*)?(?:yr|year|annually)|\bper\s+year\b|\bannually\b|\byearly\b)", rl):
+        return "yr"
+    if re.search(r"(?:/\s*(?:(?:user|seat|member|workspace)\s*/\s*)?(?:mo|month|monthly)|\bper\s+month\b|\bmonthly\b)", rl):
+        return "mo"
+    if re.search(r"(?:/\s*(?:(?:user|seat|member|workspace)\s*/\s*)?(?:wk|week)|\bper\s+week\b|\bweekly\b)", rl):
+        return "wk"
+    return ""
+
+
+def _parse_price_tuple(raw: str) -> tuple[str, float, str] | None:
+    m = re.search(r"([$£€₹])\s?(\d+(?:,\d{3})*(?:\.\d+)?)(?![\dKMBkmb])(?![.,]\d)(?!\s*(?:million|billion|trillion)\b)", raw, re.IGNORECASE)
     if not m:
         return None
     try:
-        return (m.group(1), float(m.group(2).replace(",", "")))
+        return (m.group(1), float(m.group(2).replace(",", "")), _normalize_period(raw))
     except ValueError:
         return None
+
+
+def _domain_matches(cited_domain: str, brand_domain: str) -> bool:
+    return bool(brand_domain and (cited_domain == brand_domain or cited_domain.endswith("." + brand_domain)))
 
 
 def _cpr_drift_check(descriptions: list[str], cpr: dict[str, Any]) -> list[dict[str, str]]:
@@ -108,18 +156,28 @@ def _cpr_drift_check(descriptions: list[str], cpr: dict[str, Any]) -> list[dict[
     exp_pt = _parse_price_tuple(expected_price) if expected_price else None
 
     for desc in descriptions:
-        dl = desc.lower()
+        dl = desc.replace("\u2018", "'").replace("\u2019", "'").lower()
         for bad in forbidden_frames:
-            if re.search(rf"(?<![A-Za-z0-9]){re.escape(bad)}(?![A-Za-z0-9])", dl):
+            for m in re.finditer(rf"(?<![A-Za-z0-9]){re.escape(bad)}(?![A-Za-z0-9])", dl):
+                prefix = dl[max(0, m.start() - 40) : m.start()]
+                if _NEGATED_FRAME_PREFIX_RE.search(prefix):
+                    continue
                 drifts.append({"type": "CATEGORY_OR_FRAME_DRIFT", "expected": expected_cat or "canonical positioning", "observed_sentence": desc[:200], "trigger": bad})
+                break
         if expected_price:
-            prices = re.findall(r"[$£€₹]\s?\d[\d,.]*(?:\s*(?:/mo|/month|/yr|/year|per\s+month|per\s+year))?", desc, re.IGNORECASE)
+            prices = _PRICE_EXTRACT_RE.findall(desc)
             if prices:
                 if exp_pt is not None:
-                    matched = any(
-                        (pt := _parse_price_tuple(p)) is not None and pt[0] == exp_pt[0] and abs(pt[1] - exp_pt[1]) < 1e-6
-                        for p in prices
-                    )
+                    matched = False
+                    for p in prices:
+                        pt = _parse_price_tuple(p)
+                        if pt is None:
+                            continue
+                        same_val = pt[0] == exp_pt[0] and abs(pt[1] - exp_pt[1]) < 1e-6
+                        period_ok = (not exp_pt[2]) or (not pt[2]) or (pt[2] == exp_pt[2])
+                        if same_val and period_ok:
+                            matched = True
+                            break
                 else:
                     matched = any(expected_price.lower() == p.lower().strip() for p in prices)
                 if not matched:
@@ -145,7 +203,7 @@ def analyze_ai_visibility(
     brand_names = [str(brand.get("name", ""))] + [str(a) for a in brand.get("aliases", [])]
     brand_names = [n for n in brand_names if n.strip()]
     rivals = brand.get("competitors", [])
-    cpr = brand.get("cpr", brand)
+    cpr = brand.get("cpr") if isinstance(brand.get("cpr"), dict) else brand
 
     issues: list[dict[str, Any]] = []
     valid_records = [r for r in records if isinstance(r, dict) and str(r.get("answer") or "").strip()]
@@ -153,20 +211,22 @@ def analyze_ai_visibility(
     if not valid_records:
         issues.append({"severity": "high", "code": "AIVIS_NO_VALID_ANSWERS", "message": "Zero non-empty AI answers to analyze."})
 
-    # Check runs-per-prompt statistical floor (Report 40: n>=7 for visibility, n>=8 for sources)
-    runs_by_prompt: dict[str, int] = {}
+    # Check runs-per-prompt-per-model statistical floor (Report 40: n>=7 runs/prompt/engine)
+    runs_by_prompt_model: dict[tuple[str, str], int] = {}
     models_seen: set[str] = set()
     prompts_seen: set[str] = set()
     for r in valid_records:
         pid = str(r.get("prompt_id", "default"))
-        runs_by_prompt[pid] = runs_by_prompt.get(pid, 0) + 1
+        mod = str(r.get("model") or "unknown")
+        key = (pid, mod)
+        runs_by_prompt_model[key] = runs_by_prompt_model.get(key, 0) + 1
         prompts_seen.add(pid)
         if r.get("model"):
             models_seen.add(str(r["model"]))
 
-    under_sampled = [pid for pid, cnt in runs_by_prompt.items() if cnt < 7]
+    under_sampled = [k for k, cnt in runs_by_prompt_model.items() if cnt < 7]
     if under_sampled:
-        issues.append({"severity": "medium", "code": "AIVIS_LOW_RUNS_PER_PROMPT", "message": f"{len(under_sampled)}/{len(runs_by_prompt)} prompt(s) have <7 runs (Report 40 floor: n>=7 runs/prompt for SE < 0.10)."})
+        issues.append({"severity": "medium", "code": "AIVIS_LOW_RUNS_PER_PROMPT", "message": f"{len(under_sampled)}/{len(runs_by_prompt_model)} (prompt, model) cell(s) have <7 runs (Report 40 floor: n>=7 runs/prompt per engine for SE < 0.10)."})
 
     # Compute Recommendation Share vs Citation Share & Brand Description extraction
     rec_hits = 0
@@ -186,7 +246,7 @@ def analyze_ai_visibility(
             cited_domain_counts[d] = cited_domain_counts.get(d, 0) + 1
 
         mentioned, desc = _detect_brand(ans, brand_names, brand_domain)
-        cited = bool(brand_domain and brand_domain in cites)
+        cited = any(_domain_matches(d, brand_domain) for d in cites)
         if mentioned:
             rec_hits += 1
             if desc:
