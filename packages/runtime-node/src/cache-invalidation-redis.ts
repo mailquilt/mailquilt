@@ -540,6 +540,10 @@ export const makeRedisCacheInvalidationLayer = (
         },
         getOrLoadOrgTrackingDomain:
           localTrackingCache.getOrLoadOrgTrackingDomain,
+        getOrLoadPublicPagesDomainHost: (hostname, load) =>
+          localTrackingCache.getOrLoadPublicPagesDomainHost === undefined
+            ? load()
+            : localTrackingCache.getOrLoadPublicPagesDomainHost(hostname, load),
         getOrLoadTlsAllowed: localTrackingCache.getOrLoadTlsAllowed,
         getOrLoadTlsAllowedSnapshot:
           localTrackingCache.getOrLoadTlsAllowedSnapshot,
@@ -628,6 +632,7 @@ const noOpImageCache: ImageCacheService = {
 const noOpTrackingDomainCache: TrackingDomainCacheService = {
   clear: Fn.constVoid,
   getOrLoadOrgTrackingDomain: (_orgId, load) => load(),
+  getOrLoadPublicPagesDomainHost: (_host, load) => load(),
   getOrLoadTlsAllowed: (_host, load) => load(),
   getOrLoadTlsAllowedSnapshot: (load) => load(),
   invalidateHost: Fn.constVoid,

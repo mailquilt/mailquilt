@@ -2,6 +2,7 @@ import type { OrganizationId } from "@repo/domain";
 import { Cause, Clock, Context, Deferred, Effect, Exit, Layer } from "effect";
 import type { DateTime, Option } from "effect";
 
+import type { PublicPagesDomainHostLookup } from "../organizations/organizations.ts";
 import { normalizeDnsHostname } from "./tracking-domain-config.ts";
 
 const DEFAULT_ORG_CACHE_MAX_ENTRIES = 10_000;
@@ -181,6 +182,10 @@ export interface TrackingDomainCacheService {
       R
     >
   ) => Effect.Effect<Option.Option<OrganizationTrackingDomainState>, never, R>;
+  readonly getOrLoadPublicPagesDomainHost?: <R>(
+    hostname: string,
+    load: () => Effect.Effect<PublicPagesDomainHostLookup, never, R>
+  ) => Effect.Effect<PublicPagesDomainHostLookup, never, R>;
   readonly getOrLoadTlsAllowed: <R>(
     hostname: string,
     load: () => Effect.Effect<boolean, never, R>
@@ -237,26 +242,38 @@ export const makeTrackingDomainCache = (
     tlsAllowTtlMs
   );
 
+  const publicPagesHostCache = makeTtlLruCache<
+    string,
+    PublicPagesDomainHostLookup
+  >(maxTlsAllowEntries, tlsAllowTtlMs);
+
   return {
     clear: () => {
       orgCache.clear();
       tlsAllowCache.clear();
       tlsAllowSnapshotCache.clear();
+      publicPagesHostCache.clear();
     },
     getOrLoadOrgTrackingDomain: (organizationId, load) =>
       orgCache.getOrLoad(organizationId, load),
+    getOrLoadPublicPagesDomainHost: (hostname, load) =>
+      publicPagesHostCache.getOrLoad(normalizeDnsHostname(hostname), load),
     getOrLoadTlsAllowed: (hostname, load) =>
       tlsAllowCache.getOrLoad(hostname, load),
     getOrLoadTlsAllowedSnapshot: (load) =>
       tlsAllowSnapshotCache.getOrLoad("snapshot", load),
     invalidateHost: (hostname) => {
-      tlsAllowCache.evict(normalizeDnsHostname(hostname));
+      const normalized = normalizeDnsHostname(hostname);
+
+      tlsAllowCache.evict(normalized);
+      publicPagesHostCache.evict(normalized);
       tlsAllowSnapshotCache.clear();
     },
     invalidateOrganization: (organizationId) => {
       orgCache.evict(organizationId);
       tlsAllowCache.clear();
       tlsAllowSnapshotCache.clear();
+      publicPagesHostCache.clear();
     },
   } satisfies TrackingDomainCacheService;
 };

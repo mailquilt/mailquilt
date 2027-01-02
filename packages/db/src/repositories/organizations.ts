@@ -20,11 +20,14 @@ import {
   newMemberId,
   newOrganizationId,
   Organization,
+  OrganizationIdSchema,
   organizationLimitFor,
   OrganizationNotFound,
   OrganizationTwoFactorPolicy,
   PAGE_TOTAL_CAP,
   PlanSchema,
+  PublicPagesDomainMatchesTrackingDomain,
+  PublicPagesDomainUnavailable,
   resolveRecipientLocale,
   RoleSchema,
   SidebarCounts,
@@ -40,6 +43,8 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
+  or,
   sql,
 } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -48,7 +53,10 @@ import { SecureRandom } from "effect/crypto";
 import { Database } from "../database.ts";
 import { deleteOrganizationRows } from "../helpers/delete-organization-rows.ts";
 import { makeJsonbCodec } from "../helpers/jsonb-codec.ts";
-import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
+import {
+  isCheckConstraintViolation,
+  isUniqueConstraintViolation,
+} from "../helpers/pg-errors.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import {
   cacheOrganizationSuppressionHashKey,
@@ -175,6 +183,9 @@ const decodeOrganizationRow = (row: {
   readonly publicArchiveEnabled: boolean;
   readonly publicArchiveSlug: string | null;
   readonly publicArchiveTitle: string | null;
+  readonly publicPagesDomain: string | null;
+  readonly publicPagesDomainLastCheck: unknown;
+  readonly publicPagesDomainVerifiedAt: Date | null;
   readonly recipientLocale: string;
   readonly requireTwoFactor: boolean;
   readonly role: string;
@@ -192,6 +203,11 @@ const decodeOrganizationRow = (row: {
       row.trackingDomainLastCheck === null
         ? null
         : yield* decodeTrackingDomainCheck(row.trackingDomainLastCheck);
+
+    const publicPagesDomainLastCheck =
+      row.publicPagesDomainLastCheck === null
+        ? null
+        : yield* decodeTrackingDomainCheck(row.publicPagesDomainLastCheck);
 
     const brandKit =
       row.brandKit === null ? null : yield* decodeBrandKit(row.brandKit);
@@ -212,6 +228,11 @@ const decodeOrganizationRow = (row: {
       publicArchiveEnabled: row.publicArchiveEnabled,
       publicArchiveSlug: row.publicArchiveSlug,
       publicArchiveTitle: row.publicArchiveTitle,
+      publicPagesDomain: row.publicPagesDomain,
+      publicPagesDomainLastCheck,
+      publicPagesDomainVerifiedAt: toNullableUtc(
+        row.publicPagesDomainVerifiedAt
+      ),
       recipientLocale: resolveRecipientLocale(row.recipientLocale),
       requireTwoFactor: row.requireTwoFactor,
       role: row.role,
@@ -242,6 +263,9 @@ const ORGANIZATION_COLUMNS = {
   publicArchiveEnabled: organizations.publicArchiveEnabled,
   publicArchiveSlug: organizations.publicArchiveSlug,
   publicArchiveTitle: organizations.publicArchiveTitle,
+  publicPagesDomain: organizations.publicPagesDomain,
+  publicPagesDomainLastCheck: organizations.publicPagesDomainLastCheck,
+  publicPagesDomainVerifiedAt: organizations.publicPagesDomainVerifiedAt,
   recipientLocale: organizations.recipientLocale,
   requireTwoFactor: organizations.requireTwoFactor,
   snoozePresetsDays: organizations.snoozePresetsDays,
@@ -341,6 +365,9 @@ export const OrganizationsLive = Layer.effect(
                 publicArchiveEnabled: false,
                 publicArchiveSlug: null,
                 publicArchiveTitle: null,
+                publicPagesDomain: null,
+                publicPagesDomainLastCheck: null,
+                publicPagesDomainVerifiedAt: null,
                 recipientLocale: DEFAULT_RECIPIENT_LOCALE,
                 requireTwoFactor: false,
                 role: "owner",
@@ -901,14 +928,51 @@ export const OrganizationsLive = Layer.effect(
                   "no key update"
                 );
 
+                if (trackingDomain !== null) {
+                  // WARNING: serialize cross-column uniqueness between `tracking_domain` and `public_pages_domain` across all Organizations under READ COMMITTED.
+                  yield* db
+                    .execute(
+                      sql`select pg_advisory_xact_lock(hashtextextended(${`org-domain:${trackingDomain}`}, 0))`
+                    )
+                    .pipe(Effect.orDie);
+                }
+
                 const [existing] = yield* db
-                  .select({ trackingDomain: organizations.trackingDomain })
+                  .select({
+                    publicPagesDomain: organizations.publicPagesDomain,
+                    trackingDomain: organizations.trackingDomain,
+                  })
                   .from(organizations)
                   .where(eq(organizations.id, organizationId))
                   .pipe(Effect.orDie);
 
                 if (existing === undefined) {
                   return yield* new OrganizationNotFound();
+                }
+
+                if (trackingDomain !== null) {
+                  if (existing.publicPagesDomain === trackingDomain) {
+                    return yield* new TrackingDomainUnavailable();
+                  }
+
+                  const [conflict] = yield* db
+                    .select({ id: organizations.id })
+                    .from(organizations)
+                    .where(
+                      and(
+                        ne(organizations.id, organizationId),
+                        or(
+                          eq(organizations.trackingDomain, trackingDomain),
+                          eq(organizations.publicPagesDomain, trackingDomain)
+                        )
+                      )
+                    )
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  if (conflict !== undefined) {
+                    return yield* new TrackingDomainUnavailable();
+                  }
                 }
 
                 const changed =
@@ -934,6 +998,10 @@ export const OrganizationsLive = Layer.effect(
                       isUniqueConstraintViolation(
                         error,
                         "organizations_tracking_domain_unique"
+                      ) ||
+                      isCheckConstraintViolation(
+                        error,
+                        "organizations_public_pages_domain_distinct_check"
                       )
                         ? Effect.fail(new TrackingDomainUnavailable())
                         : Effect.die(error)
@@ -951,6 +1019,219 @@ export const OrganizationsLive = Layer.effect(
 
                 return yield* decodeOrganizationRow({
                   ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updatePublicPagesDomain: (publicPagesDomain) =>
+        Effect.gen(function* updatePublicPagesDomain() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updatePublicPagesDomainInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                if (publicPagesDomain !== null) {
+                  // WARNING: serialize cross-column uniqueness between `tracking_domain` and `public_pages_domain` across all Organizations under READ COMMITTED.
+                  yield* db
+                    .execute(
+                      sql`select pg_advisory_xact_lock(hashtextextended(${`org-domain:${publicPagesDomain}`}, 0))`
+                    )
+                    .pipe(Effect.orDie);
+                }
+
+                const [existing] = yield* db
+                  .select({
+                    publicPagesDomain: organizations.publicPagesDomain,
+                    trackingDomain: organizations.trackingDomain,
+                  })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                if (publicPagesDomain !== null) {
+                  if (existing.trackingDomain === publicPagesDomain) {
+                    return yield* new PublicPagesDomainMatchesTrackingDomain();
+                  }
+
+                  const [conflict] = yield* db
+                    .select({ id: organizations.id })
+                    .from(organizations)
+                    .where(
+                      and(
+                        ne(organizations.id, organizationId),
+                        or(
+                          eq(organizations.trackingDomain, publicPagesDomain),
+                          eq(organizations.publicPagesDomain, publicPagesDomain)
+                        )
+                      )
+                    )
+                    .limit(1)
+                    .pipe(Effect.orDie);
+
+                  if (conflict !== undefined) {
+                    return yield* new PublicPagesDomainUnavailable();
+                  }
+                }
+
+                const changed =
+                  publicPagesDomain === null ||
+                  existing.publicPagesDomain !== publicPagesDomain;
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set(
+                    changed
+                      ? {
+                          publicPagesDomain,
+                          publicPagesDomainLastCheck: null,
+                          publicPagesDomainVerifiedAt: null,
+                          updatedAt: sql`now()`,
+                        }
+                      : { publicPagesDomain, updatedAt: sql`now()` }
+                  )
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(
+                    Effect.catch((error) => {
+                      if (
+                        isCheckConstraintViolation(
+                          error,
+                          "organizations_public_pages_domain_distinct_check"
+                        )
+                      ) {
+                        return Effect.fail<
+                          | PublicPagesDomainMatchesTrackingDomain
+                          | PublicPagesDomainUnavailable
+                        >(new PublicPagesDomainMatchesTrackingDomain());
+                      }
+
+                      if (
+                        isUniqueConstraintViolation(
+                          error,
+                          "organizations_public_pages_domain_unique"
+                        )
+                      ) {
+                        return Effect.fail<
+                          | PublicPagesDomainMatchesTrackingDomain
+                          | PublicPagesDomainUnavailable
+                        >(new PublicPagesDomainUnavailable());
+                      }
+
+                      return Effect.die(error);
+                    })
+                  );
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      savePublicPagesDomainCheck: (expectedDomain, check) =>
+        Effect.gen(function* savePublicPagesDomainCheck() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const encodedCheck = yield* encodeTrackingDomainCheck(check).pipe(
+            Effect.orDie
+          );
+
+          const checkedAt = DateTime.formatIso(check.checkedAt);
+
+          const verifiedAt =
+            check.status === "verified"
+              ? DateTime.toDate(check.checkedAt)
+              : null;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* savePublicPagesCheckInsideTransaction() {
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [updated] = yield* db
+                  .update(organizations)
+                  .set({
+                    publicPagesDomainLastCheck: encodedCheck,
+                    publicPagesDomainVerifiedAt: verifiedAt,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(organizations.id, organizationId),
+                      eq(organizations.publicPagesDomain, expectedDomain),
+                      sql`(${organizations.publicPagesDomainLastCheck} is null or (${organizations.publicPagesDomainLastCheck}->>'checkedAt')::timestamptz <= ${checkedAt}::timestamptz)`
+                    )
+                  )
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (updated !== undefined) {
+                  const ownBillingAccount = yield* isOwnBillingAccount(
+                    updated.billingAccountId,
+                    actorId
+                  );
+
+                  return yield* decodeOrganizationRow({
+                    ...updated,
+                    ownBillingAccount,
+                    role,
+                  }).pipe(Effect.orDie);
+                }
+
+                const [current] = yield* db
+                  .select(ORGANIZATION_COLUMNS)
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (current === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  current.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...current,
                   ownBillingAccount,
                   role,
                 }).pipe(Effect.orDie);
@@ -1047,9 +1328,17 @@ export const OrganizationsLive = Layer.effect(
           .from(organizations)
           .where(
             and(
-              eq(organizations.trackingDomain, hostname),
-              isNotNull(organizations.trackingDomainVerifiedAt),
-              isNull(organizations.suspendedAt)
+              isNull(organizations.suspendedAt),
+              or(
+                and(
+                  eq(organizations.trackingDomain, hostname),
+                  isNotNull(organizations.trackingDomainVerifiedAt)
+                ),
+                and(
+                  eq(organizations.publicPagesDomain, hostname),
+                  isNotNull(organizations.publicPagesDomainVerifiedAt)
+                )
+              )
             )
           )
           .limit(1)
@@ -1060,27 +1349,72 @@ export const OrganizationsLive = Layer.effect(
 
       listVerifiedTrackingDomains: (limit) =>
         db
-          .select({ trackingDomain: organizations.trackingDomain })
+          .execute<{ readonly domain: string }>(sql`
+            select domain from (
+              select ${organizations.trackingDomain} as domain
+              from ${organizations}
+              where ${organizations.trackingDomain} is not null
+                and ${organizations.trackingDomainVerifiedAt} is not null
+                and ${organizations.suspendedAt} is null
+              union all
+              select ${organizations.publicPagesDomain} as domain
+              from ${organizations}
+              where ${organizations.publicPagesDomain} is not null
+                and ${organizations.publicPagesDomainVerifiedAt} is not null
+                and ${organizations.suspendedAt} is null
+            ) as allowed_domains
+            limit ${limit}
+          `)
+          .pipe(
+            Effect.map(({ rows }) => rows.map((row) => row.domain)),
+            Effect.orDie
+          ),
+
+      findActiveOrganizationByPublicPagesDomain: (hostname) =>
+        db
+          .select({ id: organizations.id })
           .from(organizations)
           .where(
             and(
-              isNotNull(organizations.trackingDomain),
-              isNotNull(organizations.trackingDomainVerifiedAt),
+              eq(organizations.publicPagesDomain, hostname),
+              isNotNull(organizations.publicPagesDomainVerifiedAt),
               isNull(organizations.suspendedAt)
             )
           )
-          .limit(limit)
+          .limit(1)
           .pipe(
-            Effect.map((rows) => {
-              const domains: string[] = [];
+            Effect.map(([row]) =>
+              row === undefined
+                ? Option.none()
+                : Option.some(OrganizationIdSchema.make(row.id))
+            ),
+            Effect.orDie
+          ),
 
-              for (const row of rows) {
-                if (row.trackingDomain !== null) {
-                  domains.push(row.trackingDomain);
-                }
+      lookupPublicPagesDomainHost: (hostname) =>
+        db
+          .select({
+            id: organizations.id,
+            suspendedAt: organizations.suspendedAt,
+            verifiedAt: organizations.publicPagesDomainVerifiedAt,
+          })
+          .from(organizations)
+          .where(eq(organizations.publicPagesDomain, hostname))
+          .limit(1)
+          .pipe(
+            Effect.map(([row]) => {
+              if (row === undefined) {
+                return { kind: "none" as const };
               }
 
-              return domains;
+              if (row.verifiedAt === null || row.suspendedAt !== null) {
+                return { kind: "inactive" as const };
+              }
+
+              return {
+                kind: "active" as const,
+                organizationId: OrganizationIdSchema.make(row.id),
+              };
             }),
             Effect.orDie
           ),
@@ -1171,6 +1505,28 @@ export const OrganizationsLive = Layer.effect(
               verifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
             });
       }).pipe(Effect.orDie),
+
+      publicPagesDomain: Effect.gen(
+        function* currentOrganizationPublicPagesDomain() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              publicPagesDomain: organizations.publicPagesDomain,
+              publicPagesDomainVerifiedAt:
+                organizations.publicPagesDomainVerifiedAt,
+            })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId));
+
+          return row === undefined
+            ? Option.none()
+            : Option.some({
+                domain: row.publicPagesDomain,
+                verifiedAt: toNullableUtc(row.publicPagesDomainVerifiedAt),
+              });
+        }
+      ).pipe(Effect.orDie),
 
       isSuspended: Effect.gen(function* currentOrganizationIsSuspended() {
         const organizationId = yield* currentOrganizationId;

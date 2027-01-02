@@ -90,3 +90,19 @@ export const TrackingDomainCloudflareDnsResult = Schema.Union([
   CloudflareDnsPreview,
   TrackingDomainCloudflareDnsApplied,
 ]);
+
+/** Result of applying a non-destructive Public Pages Domain CNAME to Cloudflare DNS and re-checking DNS. */
+export const PublicPagesDomainCloudflareDnsApplied = Schema.Struct({
+  actions: Schema.Array(PlannedDnsAction),
+  appliedCount: Schema.Int,
+  mode: Schema.Literal("apply"),
+  organization: Organization,
+  skippedCount: Schema.Int,
+  zoneName: Schema.String,
+});
+
+/** Response from previewing or applying an ephemeral Cloudflare CNAME record for a Public Pages Domain. */
+export const PublicPagesDomainCloudflareDnsResult = Schema.Union([
+  CloudflareDnsPreview,
+  PublicPagesDomainCloudflareDnsApplied,
+]);

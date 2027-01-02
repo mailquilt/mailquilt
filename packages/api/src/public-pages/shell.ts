@@ -171,6 +171,8 @@ export const PostButton = ({
 export interface PublicPageFooter {
   readonly grievanceOfficerContact?: string | null | undefined;
   readonly hosted: boolean;
+  /** Absolute `${PUBLIC_PAGES_URL}` origin used for instance-level links (`/abuse`, `/legal/*`) when rendered on a custom `public_pages_domain`. */
+  readonly operatorBaseUrl?: string | undefined;
   readonly privacyNoticeUrl?: string | null | undefined;
   readonly showAbuseLink: boolean;
   readonly stylesheet?: string | undefined;
@@ -280,6 +282,10 @@ const renderPageFooter = (
 ) => {
   const isLegalFooter = footerVariant === "legal";
   const isHostedLegal = isLegalFooter && footer?.hosted === true;
+  const operatorBaseUrl = footer?.operatorBaseUrl ?? "";
+
+  const operatorHref = (path: string) =>
+    operatorBaseUrl === "" ? path : `${operatorBaseUrl}${path}`;
 
   return h(
     "footer",
@@ -300,16 +306,22 @@ const renderPageFooter = (
       )
     ),
     footer?.showAbuseLink === true
-      ? h("a", { href: "/abuse" }, "Report abuse")
+      ? h("a", { href: operatorHref("/abuse") }, "Report abuse")
       : null,
-    isLegalFooter ? h("a", { href: "/legal/terms" }, "Terms") : null,
-    h("a", { href: "/legal/privacy" }, "Privacy"),
     isLegalFooter
-      ? h("a", { href: "/legal/acceptable-use" }, "Acceptable use")
+      ? h("a", { href: operatorHref("/legal/terms") }, "Terms")
       : null,
-    isHostedLegal ? h("a", { href: "/legal/dpa" }, "DPA") : null,
+    h("a", { href: operatorHref("/legal/privacy") }, "Privacy"),
+    isLegalFooter
+      ? h(
+          "a",
+          { href: operatorHref("/legal/acceptable-use") },
+          "Acceptable use"
+        )
+      : null,
+    isHostedLegal ? h("a", { href: operatorHref("/legal/dpa") }, "DPA") : null,
     isHostedLegal
-      ? h("a", { href: "/legal/subprocessors" }, "Subprocessors")
+      ? h("a", { href: operatorHref("/legal/subprocessors") }, "Subprocessors")
       : null
   );
 };

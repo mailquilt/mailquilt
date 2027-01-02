@@ -22,9 +22,12 @@ const INTERNAL_PATHS = new Set([
   "/onboarding-unsubscribe",
   "/preferences",
   "/confirm",
+  "/reconfirm",
   "/t/o",
   "/t/c",
 ]);
+
+const ORIGIN_SCOPED_INTERNAL_PATHS = new Set(["/subscribe", "/archive"]);
 
 const TRAILING_TEXT_URL_PUNCTUATION = new Set([
   ".",
@@ -151,6 +154,14 @@ const isInternalSystemUrl = (
       }
 
       if (url.searchParams.has("token")) {
+        return true;
+      }
+    }
+  }
+
+  if (internalOrigins !== undefined && internalOrigins.has(url.origin)) {
+    for (const internalPath of ORIGIN_SCOPED_INTERNAL_PATHS) {
+      if (path === internalPath || path.startsWith(`${internalPath}/`)) {
         return true;
       }
     }

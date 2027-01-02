@@ -1154,6 +1154,151 @@ export const usePublishTrackingDomainCloudflareDns = (
   });
 };
 
+const publicPagesDomainWriteGenerations = new Map<string, number>();
+
+const currentPublicPagesDomainGeneration = (organizationId: OrganizationId) =>
+  publicPagesDomainWriteGenerations.get(organizationId) ?? 0;
+
+const bumpPublicPagesDomainGeneration = (organizationId: OrganizationId) => {
+  const next = currentPublicPagesDomainGeneration(organizationId) + 1;
+  publicPagesDomainWriteGenerations.set(organizationId, next);
+
+  return next;
+};
+
+/**
+ * Saves or clears the custom hostname used for an Organization's public pages,
+ * updating the cached Organization immediately.
+ */
+export const useUpdatePublicPagesDomain = (organizationId: OrganizationId) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (publicPagesDomain: string | null) =>
+      callApi((client) =>
+        client.organizations.updatePublicPagesDomain({
+          params: { organizationId },
+          payload: { publicPagesDomain },
+        })
+      ),
+    onMutate: () => {
+      bumpPublicPagesDomainGeneration(organizationId);
+    },
+    onSuccess: keep,
+  });
+};
+
+/** Removes the Organization's custom public pages domain via `DELETE /public-pages-domain`. */
+export const useRemovePublicPagesDomain = (organizationId: OrganizationId) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.organizations.removePublicPagesDomain({
+          params: { organizationId },
+        })
+      ),
+    onMutate: () => {
+      bumpPublicPagesDomainGeneration(organizationId);
+    },
+    onSuccess: keep,
+  });
+};
+
+/**
+ * Runs live CNAME verification for the Organization's configured Public Pages
+ * Domain and writes the updated Organization into the cached list.
+ */
+export const useVerifyPublicPagesDomain = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+  const queryKey = organizationsQueryKey(useAccount().id);
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.organizations.verifyPublicPagesDomain({
+          params: { organizationId },
+        })
+      ),
+    onMutate: () => ({
+      generation: currentPublicPagesDomainGeneration(organizationId),
+    }),
+    onSuccess: async (verified, _variables, context) => {
+      if (
+        context.generation !==
+        currentPublicPagesDomainGeneration(organizationId)
+      ) {
+        return;
+      }
+
+      await updateQueryData<readonly Organization[]>(
+        queryClient,
+        queryKey,
+        (organizations = []) =>
+          organizations.map((organization) => {
+            if (organization.id !== verified.id) {
+              return organization;
+            }
+
+            if (organization.publicPagesDomain !== verified.publicPagesDomain) {
+              return organization;
+            }
+
+            if (
+              isNewerTrackingDomainCheck(
+                organization.publicPagesDomainLastCheck,
+                verified.publicPagesDomainLastCheck
+              )
+            ) {
+              return organization;
+            }
+
+            return {
+              ...organization,
+              publicPagesDomainLastCheck: verified.publicPagesDomainLastCheck,
+              publicPagesDomainVerifiedAt: verified.publicPagesDomainVerifiedAt,
+            };
+          })
+      );
+    },
+  });
+};
+
+/**
+ * Previews or publishes the Public Pages Domain CNAME record to Cloudflare DNS
+ * using a one-time API token (never stored), and updates the cached
+ * Organization after apply.
+ */
+export const usePublishPublicPagesDomainCloudflareDns = (
+  organizationId: OrganizationId
+) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly apiToken: Redacted.Redacted<string>;
+      readonly mode: "preview" | "apply";
+    }) =>
+      callApi((client) =>
+        client.organizations.publishPublicPagesDomainCloudflareDns({
+          params: { organizationId },
+          payload,
+        })
+      ),
+    onMutate: (payload) => {
+      if (payload.mode === "apply") {
+        bumpPublicPagesDomainGeneration(organizationId);
+      }
+    },
+    onSuccess: async (result) => {
+      if (result.mode === "apply") {
+        await keep(result.organization);
+      }
+    },
+  });
+};
+
 const DOMAIN_CONNECT_STALE_MS = 5 * 60 * 1000;
 
 /** Checks whether Domain Connect Sync UX is available for the Organization's Tracking Domain. */

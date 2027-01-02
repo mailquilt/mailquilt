@@ -50,6 +50,7 @@ export const ptShell = {
   navSuppressions: "Supressões",
   navTags: "Tags",
   navTemplates: "Modelos",
+  navPublicPagesDomain: "Domínio de páginas públicas",
   navTrackingDomain: "Domínio de rastreamento",
   navTransactional: "Transacional",
   openNavigation: "Abrir navegação",

@@ -1,11 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { PublicPagesUrl, PublicUrl } from "@repo/core";
+import { Organizations, PublicPagesUrl, PublicUrl } from "@repo/core";
 import {
   AutomationDraftSchema,
   CampaignDraft,
   CampaignUpdateDraft,
   EMAIL_LOGO_PATH,
   MAX_AUTOMATION_DRAFT_BYTES,
+  OrganizationIdSchema,
 } from "@repo/domain";
 import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -238,6 +239,125 @@ describe("OriginIsolationMiddleware and AppOriginIsolationMiddleware", () => {
           assert.strictEqual(otherRes.status, 404);
         } finally {
           yield* Effect.promise(() => dispose());
+        }
+      })
+  );
+
+  it.effect(
+    "serves shared public static assets on a verified custom public_pages_domain while blocking dashboard SPA, /assets, legal, abuse, and inactive domains",
+    () =>
+      Effect.gen(function* verifyCustomPublicPagesStaticAndSpaIsolation() {
+        const customOrgId = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const orgsLayer = Layer.succeed(Organizations, {
+          addressCheckSettings: Effect.die("unused"),
+          create: () => Effect.die("unused"),
+          current: Effect.die("unused"),
+          isSuspended: Effect.succeed(false),
+          isVerifiedTrackingDomainAllowed: () => Effect.succeed(false),
+          listAll: Effect.die("unused"),
+          listFor: () => Effect.die("unused"),
+          lookupPublicPagesDomainHost: (hostname) => {
+            if (hostname === "pages.brand.example") {
+              return Effect.succeed({
+                kind: "active" as const,
+                organizationId: customOrgId,
+              });
+            }
+
+            if (hostname === "suspended.brand.example") {
+              return Effect.succeed({ kind: "inactive" as const });
+            }
+
+            return Effect.succeed({ kind: "none" as const });
+          },
+          ownerAlertTargetsForUser: () => Effect.die("unused"),
+          ownerEmails: Effect.die("unused"),
+          remove: Effect.die("unused"),
+          roleOf: () => Effect.die("unused"),
+          saveTrackingDomainCheck: () => Effect.die("unused"),
+          sidebarCounts: Effect.die("unused"),
+          suspend: () => Effect.die("unused"),
+          trackingDomain: Effect.die("unused"),
+          unsuspend: () => Effect.die("unused"),
+          updateAddressCheckSettings: () => Effect.die("unused"),
+          updateName: () => Effect.die("unused"),
+          updateOnboardingGoal: () => Effect.die("unused"),
+          updatePostalAddress: () => Effect.die("unused"),
+          updateTrackingDomain: () => Effect.die("unused"),
+        });
+
+        const originHandler = HttpRouter.toWebHandler(
+          makeTestRoutes(OriginIsolationMiddleware).pipe(
+            Layer.provide(Layer.mergeAll(sameOriginLayer, orgsLayer))
+          )
+        );
+
+        const appHandler = HttpRouter.toWebHandler(
+          makeTestRoutes(AppOriginIsolationMiddleware).pipe(
+            Layer.provide(Layer.mergeAll(sameOriginLayer, orgsLayer))
+          )
+        );
+
+        try {
+          for (const assetPath of [
+            "/public-pages.css",
+            "/public-pages.0123456789ab.css",
+            "/public-signup-typo.abcdef012345.js",
+            "/public-signup-altcha.abcdef012345.js",
+            "/public-signup-hcaptcha.abcdef012345.js",
+            "/favicon.svg",
+            "/robots.txt",
+            EMAIL_LOGO_PATH,
+          ]) {
+            const res = yield* Effect.promise(() =>
+              originHandler.handler(
+                new Request(`https://pages.brand.example${assetPath}`)
+              )
+            );
+
+            assert.strictEqual(res.status, 200, assetPath);
+          }
+
+          const suspendedStatic = yield* Effect.promise(() =>
+            originHandler.handler(
+              new Request("https://suspended.brand.example/public-pages.css")
+            )
+          );
+
+          assert.strictEqual(suspendedStatic.status, 404);
+          assert.strictEqual(
+            suspendedStatic.headers.get("cache-control"),
+            "no-store"
+          );
+
+          for (const host of [
+            "pages.brand.example",
+            "suspended.brand.example",
+          ]) {
+            for (const path of ["/", "/sign-in", "/assets/index.js"]) {
+              const res = yield* Effect.promise(() =>
+                appHandler.handler(new Request(`https://${host}${path}`))
+              );
+
+              assert.strictEqual(res.status, 404, `${host}${path}`);
+              assert.strictEqual(res.headers.get("cache-control"), "no-store");
+              assert.strictEqual(
+                res.headers.get("referrer-policy"),
+                "no-referrer"
+              );
+              assert.strictEqual(
+                res.headers.get("content-security-policy"),
+                API_CSP
+              );
+              assert.isNull(res.headers.get("set-cookie"));
+            }
+          }
+        } finally {
+          yield* Effect.promise(() => originHandler.dispose());
+          yield* Effect.promise(() => appHandler.dispose());
         }
       })
   );

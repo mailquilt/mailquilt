@@ -1377,6 +1377,9 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
             postalAddress: organizations.postalAddress,
             preheader: campaigns.preheader,
             providerConnectionId: campaigns.providerConnectionId,
+            publicPagesDomain: organizations.publicPagesDomain,
+            publicPagesDomainVerifiedAt:
+              organizations.publicPagesDomainVerifiedAt,
             replyTo: campaigns.replyTo,
             status: campaigns.status,
             subject: campaigns.subject,
@@ -1498,6 +1501,11 @@ left join ${contacts} ct on ct.id = c.contact_id and coalesce(ct.organization_id
             campaign.providerConnectionId === null
               ? null
               : ProviderConnectionIdSchema.make(campaign.providerConnectionId),
+          publicPagesDomain: campaign.publicPagesDomain,
+          publicPagesDomainVerifiedAt:
+            campaign.publicPagesDomainVerifiedAt === null
+              ? null
+              : DateTime.fromDateUnsafe(campaign.publicPagesDomainVerifiedAt),
           recipientLocale: defaultLocale,
           replyTo: campaign.replyTo,
           status,

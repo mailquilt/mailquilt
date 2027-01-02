@@ -546,6 +546,17 @@ export {
 } from "./delivery/tracking-domain.ts";
 
 export {
+  getPublicPagesDomainStatus,
+  lookupPublicPagesDomainHost,
+  publishPublicPagesDomainToCloudflare,
+  removePublicPagesDomain,
+  updatePublicPagesDomain,
+  verifyPublicPagesDomain,
+} from "./organizations/public-pages-domain.ts";
+
+export type { PublicPagesDomainHostLookup } from "./organizations/organizations.ts";
+
+export {
   AbuseContact,
   DeploymentMode,
   DeploymentModeFromEnv,

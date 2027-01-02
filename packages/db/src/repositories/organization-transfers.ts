@@ -237,6 +237,9 @@ const loadOrganizationForOwner = (
         publicArchiveEnabled: organizations.publicArchiveEnabled,
         publicArchiveSlug: organizations.publicArchiveSlug,
         publicArchiveTitle: organizations.publicArchiveTitle,
+        publicPagesDomain: organizations.publicPagesDomain,
+        publicPagesDomainLastCheck: organizations.publicPagesDomainLastCheck,
+        publicPagesDomainVerifiedAt: organizations.publicPagesDomainVerifiedAt,
         recipientLocale: organizations.recipientLocale,
         requireTwoFactor: organizations.requireTwoFactor,
         suspendedAt: organizations.suspendedAt,
@@ -265,6 +268,13 @@ const loadOrganizationForOwner = (
             Effect.orDie
           );
 
+    const publicPagesDomainLastCheck =
+      org.publicPagesDomainLastCheck === null
+        ? null
+        : yield* decodeTrackingDomainCheck(org.publicPagesDomainLastCheck).pipe(
+            Effect.orDie
+          );
+
     const brandKit =
       org.brandKit === null
         ? null
@@ -274,6 +284,11 @@ const loadOrganizationForOwner = (
       ...org,
       brandKit,
       ownBillingAccount: true,
+      publicPagesDomainLastCheck,
+      publicPagesDomainVerifiedAt:
+        org.publicPagesDomainVerifiedAt === null
+          ? null
+          : DateTime.fromDateUnsafe(org.publicPagesDomainVerifiedAt),
       recipientLocale: resolveRecipientLocale(org.recipientLocale),
       role: "owner",
       suspendedAt:

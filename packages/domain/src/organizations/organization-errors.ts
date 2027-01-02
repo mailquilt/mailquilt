@@ -104,6 +104,34 @@ export class TrackingDomainUnavailable extends Schema.TaggedError<TrackingDomain
   {}
 ) {}
 
+/**
+ * Verifying or publishing DNS for a custom public pages domain requires
+ * configuring a public pages domain first.
+ */
+export class PublicPagesDomainRequired extends Schema.TaggedError<PublicPagesDomainRequired>()(
+  "PublicPagesDomainRequired",
+  {}
+) {}
+
+/**
+ * The requested public pages domain is reserved by this install (`APP_URL`,
+ * `PUBLIC_PAGES_URL`, or CNAME target) or already assigned to another
+ * Organization's tracking or public pages domain.
+ */
+export class PublicPagesDomainUnavailable extends Schema.TaggedError<PublicPagesDomainUnavailable>()(
+  "PublicPagesDomainUnavailable",
+  {}
+) {}
+
+/**
+ * The requested public pages domain matches this Organization's own tracking
+ * domain. Tracking and public pages must use distinct hostnames.
+ */
+export class PublicPagesDomainMatchesTrackingDomain extends Schema.TaggedError<PublicPagesDomainMatchesTrackingDomain>()(
+  "PublicPagesDomainMatchesTrackingDomain",
+  {}
+) {}
+
 /** Enabling an Organization's public web archive requires a URL slug. */
 export class ArchiveSlugRequired extends Schema.TaggedError<ArchiveSlugRequired>()(
   "ArchiveSlugRequired",

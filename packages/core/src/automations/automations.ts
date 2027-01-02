@@ -74,7 +74,11 @@ import {
   renderCompiledAutomationEmail,
 } from "../campaigns/campaign-render.ts";
 import { marketingHeaders, unsubscribeUrl } from "../campaigns/unsubscribe.ts";
-import { DeploymentMode } from "../instance/instance-config.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import {
   newConfirmationClaimId,
   SendConfirmationEmail,
@@ -88,6 +92,10 @@ import {
   Organizations,
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
+import {
+  resolvePublicPagesOrigin,
+  verifiedPublicPagesDomainOf,
+} from "../organizations/public-pages-domain.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
@@ -934,9 +942,36 @@ export const sendAutomationStepTest = (
       fields: {},
     };
 
+    const verifiedCustomPublicPages = verifiedPublicPagesDomainOf(organization);
+    const publicUrlOpt = yield* Effect.serviceOption(PublicUrl);
+    const publicPagesUrlOpt = yield* Effect.serviceOption(PublicPagesUrl);
+    const testSendInternalOrigins = new Set<string>();
+
+    if (Option.isSome(publicUrlOpt)) {
+      testSendInternalOrigins.add(publicUrlOpt.value.origin);
+    }
+
+    if (Option.isSome(publicPagesUrlOpt)) {
+      testSendInternalOrigins.add(publicPagesUrlOpt.value.origin);
+    }
+
+    if (
+      organization.trackingDomain !== null &&
+      organization.trackingDomainVerifiedAt !== null
+    ) {
+      testSendInternalOrigins.add(`https://${organization.trackingDomain}`);
+    }
+
+    if (verifiedCustomPublicPages !== null) {
+      testSendInternalOrigins.add(`https://${verifiedCustomPublicPages}`);
+    }
+
     const renderedBody = applyUtmParametersToHtml(
       renderMergeTagsHtml(rawHtml, mergeContext),
-      utmConfig
+      utmConfig,
+      testSendInternalOrigins.size === 0
+        ? undefined
+        : { internalOrigins: testSendInternalOrigins }
     );
 
     const renderedSubject = renderMergeTagsSubject(rawSubject, mergeContext);
@@ -968,7 +1003,10 @@ export const sendAutomationStepTest = (
         ? plainTextOf(renderedBody)
         : applyUtmParametersToText(
             renderMergeTagsText(rawText, mergeContext),
-            utmConfig
+            utmConfig,
+            testSendInternalOrigins === undefined
+              ? undefined
+              : { internalOrigins: testSendInternalOrigins }
           );
 
     const email: Types.Mutable<OutgoingEmail> = {
@@ -1123,18 +1161,30 @@ const buildAutomationStepEmail = (
 ) =>
   Effect.gen(function* renderAutomationStepEmail() {
     const organizationId = yield* currentOrganizationId;
+    const defaultPublicOrigin = (yield* PublicPagesUrl).origin;
 
-    const unsubscribe = yield* unsubscribeUrl({
-      automationRunId: run.runId,
-      automationStepId: step.id,
-      contactId: run.contactId,
-      organizationId,
-    });
+    const recipientPublicOrigin = resolvePublicPagesOrigin(
+      defaultPublicOrigin,
+      claim
+    );
 
-    const preferences = yield* preferencesUrl({
-      contactId: run.contactId,
-      organizationId,
-    });
+    const unsubscribe = yield* unsubscribeUrl(
+      {
+        automationRunId: run.runId,
+        automationStepId: step.id,
+        contactId: run.contactId,
+        organizationId,
+      },
+      recipientPublicOrigin
+    );
+
+    const preferences = yield* preferencesUrl(
+      {
+        contactId: run.contactId,
+        organizationId,
+      },
+      recipientPublicOrigin
+    );
 
     const addressLine =
       claim.postalAddress === null
@@ -1177,6 +1227,7 @@ const buildAutomationStepEmail = (
       canTrack,
       html: effectiveHtml,
       preheader: step.preheader,
+      publicPagesDomain: verifiedPublicPagesDomainOf(claim),
       subject: step.subject,
       text: step.text,
       trackClicks: step.trackClicks,

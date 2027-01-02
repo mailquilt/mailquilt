@@ -25,6 +25,10 @@ import {
   consentProofFromRequest,
 } from "../client-ip.ts";
 import {
+  customDomainNotFoundResponse,
+  signedTokenMatchesCustomHost,
+} from "../public-pages/custom-domain.ts";
+import {
   formFields,
   htmlPage as page,
   precompressedErrorPage,
@@ -107,6 +111,10 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
   const token = yield* tokenParam;
   const justSnoozed = yield* snoozedQueryParam;
   const footer = yield* publicPageFooter;
+
+  if (!(yield* signedTokenMatchesCustomHost("unsubscribe", token))) {
+    return customDomainNotFoundResponse;
+  }
 
   return yield* unsubscribePage(token).pipe(
     Effect.map((unsubscription) => {
@@ -215,6 +223,10 @@ const act = (step: {
     const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
+    if (!(yield* signedTokenMatchesCustomHost("unsubscribe", token))) {
+      return customDomainNotFoundResponse;
+    }
+
     const ip = Option.getOrNull(
       clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
     );
@@ -308,6 +320,10 @@ export const UnsubscribeRoutes = Layer.mergeAll(
       const authConfig = yield* AuthConfig;
       const footer = yield* publicPageFooter;
       const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+      if (!(yield* signedTokenMatchesCustomHost("unsubscribe", token))) {
+        return customDomainNotFoundResponse;
+      }
 
       const ip = Option.getOrNull(
         clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)

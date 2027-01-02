@@ -286,6 +286,18 @@ const ArchiveFieldNote = ({
   );
 };
 
+const resolveArchiveOrigin = (
+  organization: Pick<
+    Organization,
+    "publicPagesDomain" | "publicPagesDomainVerifiedAt"
+  >,
+  publicPagesOrigin: string | null | undefined
+) =>
+  organization.publicPagesDomain !== null &&
+  organization.publicPagesDomainVerifiedAt !== null
+    ? `https://${organization.publicPagesDomain}`
+    : normalizePublicOrigin(publicPagesOrigin);
+
 /**
  * Organization Settings section configuring the opt-in server-rendered public
  * web archive (`/archive/:orgSlug`) and RSS 2.0 feed (`/archive/:orgSlug/rss.xml`).
@@ -337,7 +349,8 @@ export const PublicArchiveSection = ({
     readonly message: string;
   } | null>(null);
 
-  const origin = normalizePublicOrigin(publicPagesOrigin);
+  const origin = resolveArchiveOrigin(organization, publicPagesOrigin);
+
   const normalizedPreviewSlug = slug.trim().toLowerCase();
 
   const archiveUrl =

@@ -50,6 +50,7 @@ export const frShell = {
   navSuppressions: "Suppressions",
   navTags: "Étiquettes",
   navTemplates: "Modèles",
+  navPublicPagesDomain: "Domaine des pages publiques",
   navTrackingDomain: "Domaine de suivi",
   navTransactional: "Transactionnel",
   openNavigation: "Ouvrir la navigation",

@@ -152,6 +152,9 @@ import {
   TemplateRevisionConflict,
   TemplateVariablesInvalid,
   TemplateVersionNotFound,
+  PublicPagesDomainMatchesTrackingDomain,
+  PublicPagesDomainRequired,
+  PublicPagesDomainUnavailable,
   TrackingDomainRequired,
   TrackingDomainUnavailable,
   TransactionalBodyRedacted,
@@ -526,6 +529,19 @@ export const TrackingDomainRequiredError = TrackingDomainRequired.pipe(
 export const TrackingDomainUnavailableError = TrackingDomainUnavailable.pipe(
   HttpApiSchema.status(409)
 );
+
+/** Verifying or publishing DNS for a public pages domain requires configuring one first. */
+export const PublicPagesDomainRequiredError = PublicPagesDomainRequired.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** The requested public pages domain is reserved by this install or already assigned to another Organization. */
+export const PublicPagesDomainUnavailableError =
+  PublicPagesDomainUnavailable.pipe(HttpApiSchema.status(409));
+
+/** The requested public pages domain matches this Organization's own tracking domain. */
+export const PublicPagesDomainMatchesTrackingDomainError =
+  PublicPagesDomainMatchesTrackingDomain.pipe(HttpApiSchema.status(409));
 
 /** No Tag with this ID exists in the Organization. */
 export const TagNotFoundError = TagNotFound.pipe(HttpApiSchema.status(404));

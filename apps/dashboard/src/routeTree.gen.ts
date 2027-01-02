@@ -48,6 +48,7 @@ import { Route as AppSegmentsIndexRouteImport } from './routes/_app/segments/ind
 import { Route as AppSegmentsSegmentIdRouteImport } from './routes/_app/segments/$segmentId'
 import { Route as AppSegmentsNewRouteImport } from './routes/_app/segments/new'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
+import { Route as AppSettingsPublicPagesDomainRouteImport } from './routes/_app/settings/public-pages-domain'
 import { Route as AppSettingsTrackingDomainRouteImport } from './routes/_app/settings/tracking-domain'
 import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates/index'
 import { Route as AppTemplatesTemplateIdRouteImport } from './routes/_app/templates/$templateId'
@@ -257,6 +258,12 @@ const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   path: '/settings/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsPublicPagesDomainRoute =
+  AppSettingsPublicPagesDomainRouteImport.update({
+    id: '/settings/public-pages-domain',
+    path: '/settings/public-pages-domain',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppSettingsTrackingDomainRoute =
   AppSettingsTrackingDomainRouteImport.update({
     id: '/settings/tracking-domain',
@@ -361,6 +368,7 @@ export interface FileRoutesByFullPath {
   '/providers/new': typeof AppProvidersNewRoute
   '/segments/$segmentId': typeof AppSegmentsSegmentIdRoute
   '/segments/new': typeof AppSegmentsNewRoute
+  '/settings/public-pages-domain': typeof AppSettingsPublicPagesDomainRoute
   '/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
@@ -413,6 +421,7 @@ export interface FileRoutesByTo {
   '/providers/new': typeof AppProvidersNewRoute
   '/segments/$segmentId': typeof AppSegmentsSegmentIdRoute
   '/segments/new': typeof AppSegmentsNewRoute
+  '/settings/public-pages-domain': typeof AppSettingsPublicPagesDomainRoute
   '/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/templates/new': typeof AppTemplatesNewRoute
@@ -467,6 +476,7 @@ export interface FileRoutesById {
   '/_app/providers/new': typeof AppProvidersNewRoute
   '/_app/segments/$segmentId': typeof AppSegmentsSegmentIdRoute
   '/_app/segments/new': typeof AppSegmentsNewRoute
+  '/_app/settings/public-pages-domain': typeof AppSettingsPublicPagesDomainRoute
   '/_app/settings/tracking-domain': typeof AppSettingsTrackingDomainRoute
   '/_app/templates/$templateId': typeof AppTemplatesTemplateIdRoute
   '/_app/templates/new': typeof AppTemplatesNewRoute
@@ -521,6 +531,7 @@ export interface FileRouteTypes {
     | '/providers/new'
     | '/segments/$segmentId'
     | '/segments/new'
+    | '/settings/public-pages-domain'
     | '/settings/tracking-domain'
     | '/templates/$templateId'
     | '/templates/new'
@@ -573,6 +584,7 @@ export interface FileRouteTypes {
     | '/providers/new'
     | '/segments/$segmentId'
     | '/segments/new'
+    | '/settings/public-pages-domain'
     | '/settings/tracking-domain'
     | '/templates/$templateId'
     | '/templates/new'
@@ -626,6 +638,7 @@ export interface FileRouteTypes {
     | '/_app/providers/new'
     | '/_app/segments/$segmentId'
     | '/_app/segments/new'
+    | '/_app/settings/public-pages-domain'
     | '/_app/settings/tracking-domain'
     | '/_app/templates/$templateId'
     | '/_app/templates/new'
@@ -932,6 +945,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/public-pages-domain': {
+      id: '/_app/settings/public-pages-domain'
+      path: '/settings/public-pages-domain'
+      fullPath: '/settings/public-pages-domain'
+      preLoaderRoute: typeof AppSettingsPublicPagesDomainRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/tracking-domain': {
       id: '/_app/settings/tracking-domain'
       path: '/settings/tracking-domain'
@@ -1059,6 +1079,7 @@ interface AppRouteChildren {
   AppProvidersNewRoute: typeof AppProvidersNewRoute
   AppSegmentsSegmentIdRoute: typeof AppSegmentsSegmentIdRoute
   AppSegmentsNewRoute: typeof AppSegmentsNewRoute
+  AppSettingsPublicPagesDomainRoute: typeof AppSettingsPublicPagesDomainRoute
   AppSettingsTrackingDomainRoute: typeof AppSettingsTrackingDomainRoute
   AppTemplatesTemplateIdRoute: typeof AppTemplatesTemplateIdRoute
   AppTemplatesNewRoute: typeof AppTemplatesNewRoute
@@ -1100,6 +1121,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProvidersNewRoute: AppProvidersNewRoute,
   AppSegmentsSegmentIdRoute: AppSegmentsSegmentIdRoute,
   AppSegmentsNewRoute: AppSegmentsNewRoute,
+  AppSettingsPublicPagesDomainRoute: AppSettingsPublicPagesDomainRoute,
   AppSettingsTrackingDomainRoute: AppSettingsTrackingDomainRoute,
   AppTemplatesTemplateIdRoute: AppTemplatesTemplateIdRoute,
   AppTemplatesNewRoute: AppTemplatesNewRoute,

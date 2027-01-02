@@ -370,10 +370,13 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.get",
   "organizations.getAddressCheckSettings",
   "organizations.getConsentManagerSecret",
+  "organizations.getPublicPagesDomain",
   "organizations.getTrackingDomainConnect",
   "organizations.getTwoFactorPolicy",
   "organizations.list",
+  "organizations.publishPublicPagesDomainCloudflareDns",
   "organizations.publishTrackingDomainCloudflareDns",
+  "organizations.removePublicPagesDomain",
   "organizations.rotateConsentManagerSecret",
   "organizations.sidebarCounts",
   "organizations.startTrackingDomainConnect",
@@ -384,11 +387,13 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
   "organizations.updatePreferenceCenterSettings",
+  "organizations.updatePublicPagesDomain",
   "organizations.updateRecipientSettings",
   "organizations.updateTrackingDomain",
   "organizations.updateTransactionalSettings",
   "organizations.updateTwoFactorPolicy",
   "organizations.updateTrackingPrivacyProfile",
+  "organizations.verifyPublicPagesDomain",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
   "providerConnections.configurePostmarkWebhooks",
@@ -1002,6 +1007,46 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Previews or creates the Tracking Domain CNAME record in Cloudflare DNS (`proxied: false`, non-destructive) using a one-time API token that is never stored, then re-checks DNS. Requires admin or owner role and is rate-limited to 10 requests per 10 minutes per user.",
       summary: "Publish tracking domain CNAME to Cloudflare DNS",
+    },
+  ],
+  [
+    "organizations.getPublicPagesDomain",
+    {
+      description:
+        "Reads the Organization's custom public pages domain configuration, verification status, latest DNS diagnostics, and expected CNAME target.",
+      summary: "Get public pages domain status",
+    },
+  ],
+  [
+    "organizations.updatePublicPagesDomain",
+    {
+      description:
+        "Sets or clears the Organization's custom public pages domain (`/subscribe/*`, `/preferences`, `/unsubscribe`, `/confirm`, `/reconfirm`, `/archive/*`), resetting prior DNS verification state when changed. Requires admin or owner role.",
+      summary: "Update public pages domain",
+    },
+  ],
+  [
+    "organizations.removePublicPagesDomain",
+    {
+      description:
+        "Removes the Organization's custom public pages domain and reverts public page URLs back to the install's default public pages origin. Requires admin or owner role.",
+      summary: "Remove public pages domain",
+    },
+  ],
+  [
+    "organizations.verifyPublicPagesDomain",
+    {
+      description:
+        "Resolves live DNS CNAME records for the Organization's configured public pages domain against the install's expected CNAME target and persists verification state. Requires admin or owner role.",
+      summary: "Verify public pages domain CNAME",
+    },
+  ],
+  [
+    "organizations.publishPublicPagesDomainCloudflareDns",
+    {
+      description:
+        "Previews or creates the Public Pages Domain CNAME record in Cloudflare DNS (`proxied: false`, non-destructive) using a one-time API token that is never stored, then re-checks DNS. Requires admin or owner role and is rate-limited to 10 requests per 10 minutes per user.",
+      summary: "Publish public pages domain CNAME to Cloudflare DNS",
     },
   ],
   [

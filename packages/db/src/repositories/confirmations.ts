@@ -20,7 +20,7 @@ import type {
 } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
-import { Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
@@ -421,7 +421,7 @@ const pendingConfirmationQuery = (
   contactId: string
 ) => sql`
 select c.email, c.email_hash, o.name as organization_name, o.postal_address, o.legal_footer, o.privacy_notice_url,
-o.grievance_officer_contact, o.recipient_locale, l.name as list_name,
+o.grievance_officer_contact, o.recipient_locale, o.public_pages_domain, o.public_pages_domain_verified_at, l.name as list_name,
 l.confirmation_subject as subject, l.confirmation_body as body, l.confirmation_button_label as button_label,
 coalesce(l.confirmation_provider_connection_id, (select pc.id from provider_connections pc where pc.organization_id = l.organization_id order by pc.default_for_campaigns desc, pc.created_at asc, pc.id asc limit 1)) as provider_connection_id
 from subscriptions s
@@ -459,6 +459,8 @@ interface PendingConfirmationRow {
   readonly privacy_notice_url: string | null;
   readonly grievance_officer_contact: string | null;
   readonly recipient_locale: string;
+  readonly public_pages_domain: string | null;
+  readonly public_pages_domain_verified_at: Date | null;
   readonly list_name: string;
   readonly subject: string;
   readonly body: string;
@@ -755,6 +757,11 @@ export const ConfirmationsLive = Layer.effect(
               row.provider_connection_id === null
                 ? null
                 : ProviderConnectionIdSchema.make(row.provider_connection_id),
+            publicPagesDomain: row.public_pages_domain,
+            publicPagesDomainVerifiedAt:
+              row.public_pages_domain_verified_at === null
+                ? null
+                : DateTime.fromDateUnsafe(row.public_pages_domain_verified_at),
             recipientLocale: resolveRecipientLocale(row.recipient_locale),
             subject: row.subject,
           });

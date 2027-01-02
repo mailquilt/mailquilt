@@ -28,9 +28,12 @@ export const preferencesPath = (target: PreferencesTarget) =>
   });
 
 /** The full URL of a Contact's preferences page, for an email. */
-export const preferencesUrl = (target: PreferencesTarget) =>
+export const preferencesUrl = (
+  target: PreferencesTarget,
+  customOrigin?: string
+) =>
   Effect.gen(function* preferencesFullUrl() {
-    const { origin } = yield* PublicPagesUrl;
+    const origin = customOrigin ?? (yield* PublicPagesUrl).origin;
 
     return `${origin}${yield* preferencesPath(target)}`;
   });

@@ -29,10 +29,12 @@ type CacheEntry =
       readonly kind: "found";
       readonly organizationId: OrganizationId;
       readonly page: PublicSignupPage;
+      readonly slug: string;
     }
   | {
       readonly expiresAtMs: number;
       readonly kind: "not_found";
+      readonly slug: string;
     };
 
 type InFlightOutcome =
@@ -49,7 +51,8 @@ export interface SignupPageCacheService {
   readonly clear: () => void;
   readonly getOrLoad: <R>(
     slug: string,
-    load: () => Effect.Effect<Option.Option<PublicSignupPage>, never, R>
+    load: () => Effect.Effect<Option.Option<PublicSignupPage>, never, R>,
+    hostKey?: string
   ) => Effect.Effect<Option.Option<PublicSignupPage>, never, R>;
   readonly invalidateOrganization: (organizationId: OrganizationId) => void;
   readonly invalidateSlug: (slug: string) => void;
@@ -62,6 +65,15 @@ export class SignupPageCache extends Context.Service<
 >()("@repo/core/SignupPageCache") {}
 
 const normalizeSlug = (slug: string) => slug.trim().toLowerCase();
+
+const normalizeHostKey = (hostKey?: string) => {
+  const normalized = hostKey?.trim().toLowerCase() ?? "";
+
+  return normalized === "" ? "default" : normalized;
+};
+
+const cacheKeyOf = (slug: string, hostKey?: string) =>
+  `${normalizeHostKey(hostKey)}\0${normalizeSlug(slug)}`;
 
 /** Creates a fresh, isolated `SignupPageCacheService` instance. */
 export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
@@ -100,8 +112,13 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
     entries.set(key, entry);
   };
 
-  const getOrLoad: SignupPageCacheService["getOrLoad"] = (slug, load) => {
-    const key = normalizeSlug(slug);
+  const getOrLoad: SignupPageCacheService["getOrLoad"] = (
+    slug,
+    load,
+    hostKey
+  ) => {
+    const normalizedSlug = normalizeSlug(slug);
+    const key = cacheKeyOf(normalizedSlug, hostKey);
 
     if (maxEntries <= 0 || (ttlMs <= 0 && notFoundTtlMs <= 0)) {
       return load();
@@ -137,7 +154,7 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
           return yield* Effect.failCause(outcome.cause);
         }
 
-        return yield* getOrLoad(slug, load);
+        return yield* getOrLoad(slug, load, hostKey);
       }
 
       const deferred = Deferred.makeUnsafe<InFlightOutcome>();
@@ -165,6 +182,7 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
                       kind: "found",
                       organizationId: orgId,
                       page: exit.value.value,
+                      slug: normalizedSlug,
                     });
                   }
                 } else if (
@@ -174,6 +192,7 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
                   setEntry(key, {
                     expiresAtMs: completedAt + notFoundTtlMs,
                     kind: "not_found",
+                    slug: normalizedSlug,
                   });
                 }
               }
@@ -241,10 +260,20 @@ export const makeSignupPageCache = (options?: SignupPageCacheOptions) => {
       }
     },
     invalidateSlug: (slug) => {
-      const key = normalizeSlug(slug);
+      const normalized = normalizeSlug(slug);
+      const suffix = `\0${normalized}`;
 
-      entries.delete(key);
-      inFlight.delete(key);
+      for (const [key, entry] of entries) {
+        if (entry.slug === normalized) {
+          entries.delete(key);
+        }
+      }
+
+      for (const key of inFlight.keys()) {
+        if (key.endsWith(suffix)) {
+          inFlight.delete(key);
+        }
+      }
 
       if (inFlight.size === 0) {
         orgInvalidatedAt.clear();

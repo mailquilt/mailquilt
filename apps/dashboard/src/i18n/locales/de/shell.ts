@@ -50,6 +50,7 @@ export const deShell = {
   navSuppressions: "Sperrliste",
   navTags: "Tags",
   navTemplates: "Vorlagen",
+  navPublicPagesDomain: "Domain für öffentliche Seiten",
   navTrackingDomain: "Tracking-Domain",
   navTransactional: "Transaktional",
   openNavigation: "Navigation öffnen",

@@ -48,6 +48,7 @@ export const enShell = {
   navSuppressions: "Suppressions",
   navTags: "Tags",
   navTemplates: "Templates",
+  navPublicPagesDomain: "Public pages domain",
   navTrackingDomain: "Tracking domain",
   navTransactional: "Transactional",
   openNavigation: "Open navigation",

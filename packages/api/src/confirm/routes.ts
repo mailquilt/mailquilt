@@ -15,6 +15,10 @@ import {
   consentProofFromRequest,
 } from "../client-ip.ts";
 import {
+  customDomainNotFoundResponse,
+  signedTokenMatchesCustomHost,
+} from "../public-pages/custom-domain.ts";
+import {
   htmlPage,
   precompressedErrorPage,
   publicPageFooter,
@@ -78,6 +82,10 @@ const showPage = Effect.gen(function* showConfirmationPage() {
   const authConfig = yield* AuthConfig;
   const token = yield* tokenParam;
   const footer = yield* publicPageFooter;
+
+  if (!(yield* signedTokenMatchesCustomHost("confirmation", token))) {
+    return customDomainNotFoundResponse;
+  }
 
   return yield* enforceConfirmRateLimit(
     request,
@@ -147,6 +155,10 @@ const confirm = Effect.gen(function* submitConfirmation() {
   const authConfig = yield* AuthConfig;
   const footer = yield* publicPageFooter;
   const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
+
+  if (!(yield* signedTokenMatchesCustomHost("confirmation", token))) {
+    return customDomainNotFoundResponse;
+  }
 
   return yield* enforceConfirmRateLimit(
     request,

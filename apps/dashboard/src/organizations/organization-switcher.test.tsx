@@ -883,6 +883,9 @@ describe("organization switcher", () => {
         "/providers/prv_01h455vb4pex5vsknk084sn02q/bounces"
       ),
       providerNew: parentRouteForOrganizationSwitch("/providers/new"),
+      publicPagesDomain: parentRouteForOrganizationSwitch(
+        "/settings/public-pages-domain"
+      ),
       segment: parentRouteForOrganizationSwitch(
         "/segments/seg_01h455vb4pex5vsknk084sn02q"
       ),
@@ -912,6 +915,7 @@ describe("organization switcher", () => {
       listSignup: { to: "/lists" },
       providerBounces: { to: "/providers" },
       providerNew: null,
+      publicPagesDomain: null,
       segment: { to: "/segments" },
       segmentNew: null,
       settings: null,

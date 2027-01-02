@@ -46,6 +46,7 @@ import {
   currentOrganizationId,
 } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
+import { resolvePublicPagesOrigin } from "../organizations/public-pages-domain.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
@@ -113,6 +114,8 @@ export interface PendingConfirmation {
   readonly buttonLabel: string;
   /** The List's Provider Connection, or the Organization's default, or `null` if the Organization has none. */
   readonly providerConnectionId: ProviderConnectionId | null;
+  readonly publicPagesDomain?: string | null | undefined;
+  readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
 }
 
 /** One sent confirmation email recorded so bounce/complaint webhooks can match it. */
@@ -228,10 +231,10 @@ const Target = Schema.Tuple([
 
 const decodeTarget = Schema.decodeUnknownEffect(Target);
 
-const confirmationUrl = (target: ConfirmationTarget) =>
+const confirmationUrl = (target: ConfirmationTarget, customOrigin?: string) =>
   Effect.gen(function* confirmationLink() {
     const tokens = yield* SignedTokens;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = customOrigin ?? (yield* PublicPagesUrl).origin;
     const now = yield* DateTime.now;
 
     const token = yield* tokens.sign(
@@ -626,12 +629,16 @@ export const sendConfirmationEmail = (
     }
 
     const { active, current } = refreshed.value;
+    const defaultPublicOrigin = (yield* PublicPagesUrl).origin;
 
-    const confirmUrl = yield* confirmationUrl({
-      contactId: message.contactId,
-      listId: message.listId,
-      organizationId: message.organizationId,
-    });
+    const confirmUrl = yield* confirmationUrl(
+      {
+        contactId: message.contactId,
+        listId: message.listId,
+        organizationId: message.organizationId,
+      },
+      resolvePublicPagesOrigin(defaultPublicOrigin, current)
+    );
 
     const addressLine =
       current.postalAddress === null

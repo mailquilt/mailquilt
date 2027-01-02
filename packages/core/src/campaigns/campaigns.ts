@@ -133,7 +133,11 @@ import {
   eventRetentionCutoff,
 } from "../delivery/event-retention.ts";
 import { processProviderFeedback } from "../delivery/provider-feedback-job.ts";
-import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import { sendConfirmationEmail } from "../lists/confirmations.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import type { ApprovalCommitGuard } from "../mcp/mcp-ports.ts";
@@ -155,6 +159,10 @@ import {
   Organizations,
   requireOrganizationNotSuspended,
 } from "../organizations/organizations.ts";
+import {
+  resolvePublicPagesOrigin,
+  verifiedPublicPagesDomainOf,
+} from "../organizations/public-pages-domain.ts";
 import {
   deliverOutboundWebhook,
   enqueueOutboundWebhookEvent,
@@ -316,6 +324,8 @@ export interface CampaignBatch {
   readonly postalAddress: string | null;
   readonly legalFooter?: string | null | undefined;
   readonly recipientLocale?: RecipientLocale | undefined;
+  readonly publicPagesDomain?: string | null | undefined;
+  readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
   readonly trackingDomain: string | null;
   readonly trackingDomainVerifiedAt: DateTime.Utc | null;
   readonly trackingPrivacyProfile?: TrackingPrivacyProfile | undefined;
@@ -1946,6 +1956,46 @@ const resolvePreviewContext = (
     };
   });
 
+const resolveOptionalInternalOrigins = (organization: {
+  readonly publicPagesDomain?: string | null | undefined;
+  readonly publicPagesDomainVerifiedAt?: unknown;
+  readonly trackingDomain?: string | null | undefined;
+  readonly trackingDomainVerifiedAt?: unknown;
+}) =>
+  Effect.gen(function* buildPreviewInternalOrigins() {
+    const publicUrl = yield* Effect.serviceOption(PublicUrl);
+    const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
+    const origins = new Set<string>();
+
+    if (Option.isSome(publicUrl)) {
+      origins.add(publicUrl.value.origin);
+    }
+
+    if (Option.isSome(publicPagesUrl)) {
+      origins.add(publicPagesUrl.value.origin);
+    }
+
+    if (
+      organization.trackingDomain !== undefined &&
+      organization.trackingDomain !== null &&
+      organization.trackingDomainVerifiedAt !== undefined &&
+      organization.trackingDomainVerifiedAt !== null
+    ) {
+      origins.add(`https://${organization.trackingDomain}`);
+    }
+
+    if (
+      organization.publicPagesDomain !== undefined &&
+      organization.publicPagesDomain !== null &&
+      organization.publicPagesDomainVerifiedAt !== undefined &&
+      organization.publicPagesDomainVerifiedAt !== null
+    ) {
+      origins.add(`https://${organization.publicPagesDomain}`);
+    }
+
+    return origins.size > 0 ? origins : undefined;
+  });
+
 const renderPreviewParts = (
   subjectTemplate: string,
   preheaderTemplate: string | null,
@@ -1961,7 +2011,8 @@ const renderPreviewParts = (
     readonly recipientLocale: RecipientLocale;
   },
   utmConfig?: UtmConfig | null,
-  footerLocale?: RecipientLocale
+  footerLocale?: RecipientLocale,
+  internalOrigins?: ReadonlySet<string>
 ) => {
   const subject = renderMergeTagsSubject(subjectTemplate, context);
 
@@ -1973,7 +2024,13 @@ const renderPreviewParts = (
         );
 
   const mergedHtml = renderMergeTagsHtml(htmlTemplate, context);
-  const bodyHtml = applyUtmParametersToHtml(mergedHtml, utmConfig);
+
+  const bodyHtml = applyUtmParametersToHtml(
+    mergedHtml,
+    utmConfig,
+    internalOrigins === undefined ? undefined : { internalOrigins }
+  );
+
   const bodyText = plainTextOf(bodyHtml);
 
   const addressLine =
@@ -2130,6 +2187,9 @@ export const previewCampaign = (
       context.contactLocale
     );
 
+    const previewInternalOrigins =
+      yield* resolveOptionalInternalOrigins(organization);
+
     const rendered = renderPreviewParts(
       request.subject ?? variantBase.subject,
       request.preheader === undefined
@@ -2139,7 +2199,8 @@ export const previewCampaign = (
       context,
       organization,
       campaign.utmConfig,
-      variantBase.locale
+      variantBase.locale,
+      previewInternalOrigins
     );
 
     return new CampaignPreview(rendered);
@@ -2258,7 +2319,7 @@ export const preflightCampaign = (
         : postalAddressLine(organization.name, organization.postalAddress);
 
     const publicPagesOrigin = Option.isSome(publicPages)
-      ? publicPages.value.origin
+      ? resolvePublicPagesOrigin(publicPages.value.origin, organization)
       : null;
 
     const trackingDomain =
@@ -2427,6 +2488,9 @@ export const sendCampaignTest = (
       context.contactLocale
     );
 
+    const testInternalOrigins =
+      yield* resolveOptionalInternalOrigins(organization);
+
     const rendered = renderPreviewParts(
       request.subject ?? variantBase.subject,
       request.preheader === undefined
@@ -2436,7 +2500,8 @@ export const sendCampaignTest = (
       context,
       organization,
       campaign.utmConfig,
-      variantBase.locale
+      variantBase.locale,
+      testInternalOrigins
     );
 
     const subject = rendered.subject.startsWith("[Test]")
@@ -3416,6 +3481,8 @@ const compileBatchTemplate = (
   batch: {
     readonly html: string;
     readonly preheader: string | null;
+    readonly publicPagesDomain?: string | null | undefined;
+    readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
     readonly subject: string;
     readonly trackClicks: boolean;
     readonly trackingDomain: string | null;
@@ -3428,6 +3495,7 @@ const compileBatchTemplate = (
     canTrack,
     html: batch.html,
     preheader: batch.preheader,
+    publicPagesDomain: verifiedPublicPagesDomainOf(batch),
     subject: batch.subject,
     trackClicks: batch.trackClicks,
     trackingDomain: batch.trackingDomain,
@@ -3471,6 +3539,7 @@ const compileBatchVariantTemplates = (
           canTrack,
           html: variantContent.html,
           preheader: variantContent.preheader,
+          publicPagesDomain: verifiedPublicPagesDomainOf(batch),
           subject: variantContent.subject,
           trackClicks: batch.trackClicks,
           trackingDomain: batch.trackingDomain,
@@ -3522,6 +3591,7 @@ const compileBatchLocaleTemplates = (
           canTrack,
           html: variantContent.html,
           preheader: variantContent.preheader,
+          publicPagesDomain: verifiedPublicPagesDomainOf(batch),
           subject: variantContent.subject,
           trackClicks: batch.trackClicks,
           trackingDomain: batch.trackingDomain,
@@ -3874,16 +3944,29 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       currentConnection: Option.Option<ProviderConnectionWithCredentials>
     ) =>
       Effect.gen(function* buildRecipientEmail() {
-        const unsubscribe = yield* unsubscribeUrl({
-          campaignId: message.campaignId,
-          contactId: recipient.contactId,
-          organizationId: message.organizationId,
-        });
+        const defaultPublicOrigin = (yield* PublicPagesUrl).origin;
 
-        const preferences = yield* preferencesUrl({
-          contactId: recipient.contactId,
-          organizationId: message.organizationId,
-        });
+        const recipientPublicOrigin = resolvePublicPagesOrigin(
+          defaultPublicOrigin,
+          batch
+        );
+
+        const unsubscribe = yield* unsubscribeUrl(
+          {
+            campaignId: message.campaignId,
+            contactId: recipient.contactId,
+            organizationId: message.organizationId,
+          },
+          recipientPublicOrigin
+        );
+
+        const preferences = yield* preferencesUrl(
+          {
+            contactId: recipient.contactId,
+            organizationId: message.organizationId,
+          },
+          recipientPublicOrigin
+        );
 
         let templateForRecipient = compiledTemplate;
 

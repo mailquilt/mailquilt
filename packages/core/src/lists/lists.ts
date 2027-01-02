@@ -20,13 +20,14 @@ import {
 import { Context, DateTime, Effect, Option } from "effect";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
-import { DeploymentMode, PublicPagesUrl } from "../instance/instance-config.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentConsentActor } from "../organizations/current-membership.ts";
 import type { MembershipActor } from "../organizations/current-membership.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { requireOrganizationNotSuspended } from "../organizations/organizations.ts";
+import { currentOrganizationPublicPagesOrigin } from "../organizations/public-pages-domain.ts";
 import { Queue } from "../queue/queue.ts";
 import { newConfirmationClaimId, SendConfirmationEmail } from "./list-jobs.ts";
 import { SignupPageCache } from "./signup-page-cache.ts";
@@ -188,7 +189,7 @@ export const createList = (list: NewList) =>
   Effect.gen(function* createOrganizationList() {
     const lists = yield* Lists;
     const { hosted } = yield* DeploymentMode;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = yield* currentOrganizationPublicPagesOrigin;
     const organizationId = yield* currentOrganizationId;
 
     const created = yield* lists.create({
@@ -209,7 +210,7 @@ export const createList = (list: NewList) =>
 export const updateList = (id: ListId, changes: ListChanges) =>
   Effect.gen(function* updateOrganizationList() {
     const lists = yield* Lists;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = yield* currentOrganizationPublicPagesOrigin;
     const organizationId = yield* currentOrganizationId;
     const updated = yield* lists.update(id, changes);
     const signupCache = yield* Effect.serviceOption(SignupPageCache);
@@ -242,7 +243,7 @@ export const deleteList = (id: ListId) =>
 /** Every List in the Organization, oldest first. */
 export const listLists = Effect.gen(function* listOrganizationLists() {
   const lists = yield* Lists;
-  const { origin } = yield* PublicPagesUrl;
+  const origin = yield* currentOrganizationPublicPagesOrigin;
   const saved = yield* lists.all;
 
   return saved.map((item) => toPublicList(item, origin));
@@ -252,7 +253,7 @@ export const listLists = Effect.gen(function* listOrganizationLists() {
 export const getList = (id: ListId) =>
   Effect.gen(function* getOrganizationList() {
     const lists = yield* Lists;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = yield* currentOrganizationPublicPagesOrigin;
     const saved = yield* lists.get(id);
 
     return toPublicList(saved, origin);

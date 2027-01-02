@@ -156,10 +156,13 @@ const decodeCampaignTarget = Schema.decodeUnknownEffect(CampaignTarget);
 const decodeAutomationTarget = Schema.decodeUnknownEffect(AutomationTarget);
 
 /** The URL of a Contact's unsubscribe page, which their mail app also posts to for one-click unsubscribe. */
-export const unsubscribeUrl = (target: UnsubscribeTarget) =>
+export const unsubscribeUrl = (
+  target: UnsubscribeTarget,
+  customOrigin?: string
+) =>
   Effect.gen(function* unsubscribeLink() {
     const tokens = yield* SignedTokens;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = customOrigin ?? (yield* PublicPagesUrl).origin;
 
     const payload =
       "campaignId" in target

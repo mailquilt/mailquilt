@@ -58,6 +58,8 @@ interface ClaimSendSnapshot {
   readonly org_legal_footer: string | null;
   readonly org_name: string;
   readonly org_postal_address: string | null;
+  readonly org_public_pages_domain: string | null;
+  readonly org_public_pages_domain_verified_at: Date | null;
   readonly org_recipient_locale: string;
   readonly org_suspended_at: Date | null;
   readonly org_tracking_domain: string | null;
@@ -233,6 +235,8 @@ export const makeSendMethods = (deps: {
               legal_footer,
               name,
               postal_address,
+              public_pages_domain,
+              public_pages_domain_verified_at,
               recipient_locale,
               suspended_at,
               tracking_domain,
@@ -261,6 +265,8 @@ export const makeSendMethods = (deps: {
             o.legal_footer as org_legal_footer,
             o.name as org_name,
             o.postal_address as org_postal_address,
+            o.public_pages_domain as org_public_pages_domain,
+            o.public_pages_domain_verified_at as org_public_pages_domain_verified_at,
             o.recipient_locale as org_recipient_locale,
             o.suspended_at as org_suspended_at,
             o.tracking_domain as org_tracking_domain,
@@ -589,6 +595,10 @@ export const makeSendMethods = (deps: {
                   readySnapshot.contact_open_pixel_allowed ?? null,
                 organizationName: readySnapshot.org_name,
                 postalAddress: readySnapshot.org_postal_address,
+                publicPagesDomain: readySnapshot.org_public_pages_domain,
+                publicPagesDomainVerifiedAt: toNullableUtc(
+                  readySnapshot.org_public_pages_domain_verified_at
+                ),
                 recipientLocale: resolveRecipientLocale(
                   readySnapshot.org_recipient_locale
                 ),

@@ -46,6 +46,7 @@ import {
 } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { requireOrganizationNotSuspended } from "../organizations/organizations.ts";
+import { resolvePublicPagesOrigin } from "../organizations/public-pages-domain.ts";
 import { enqueueOutboundWebhookEvent } from "../outbound-webhooks/outbound-webhooks.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
 import type { OutgoingEmail } from "../providers/provider-port.ts";
@@ -133,6 +134,8 @@ export interface ReconfirmationEmailData {
   readonly postalAddress: string | null;
   readonly privacyNoticeUrl?: string | null | undefined;
   readonly providerConnectionId: ProviderConnectionId | null;
+  readonly publicPagesDomain?: string | null | undefined;
+  readonly publicPagesDomainVerifiedAt?: DateTime.Utc | null | undefined;
   readonly recipientLocale: RecipientLocale;
   readonly serverNowMicros?: bigint | undefined;
   readonly status: SubscriptionStatus;
@@ -192,10 +195,13 @@ const Target = Schema.Tuple([
 
 const decodeTarget = Schema.decodeUnknownEffect(Target);
 
-const reconfirmationUrl = (target: ReconfirmationTarget) =>
+const reconfirmationUrl = (
+  target: ReconfirmationTarget,
+  customOrigin?: string
+) =>
   Effect.gen(function* buildReconfirmUrl() {
     const tokens = yield* SignedTokens;
-    const { origin } = yield* PublicPagesUrl;
+    const origin = customOrigin ?? (yield* PublicPagesUrl).origin;
     const now = yield* DateTime.now;
 
     const issuedAtMicros =
@@ -600,12 +606,17 @@ export const sendReconfirmationEmail = <R = never>(
         ? yield* recheckTarget
         : { active: opened, current: target };
 
-    const reconfirmUrl = yield* reconfirmationUrl({
-      contactId,
-      issuedAtMicros: current.serverNowMicros,
-      listId,
-      organizationId,
-    });
+    const defaultPublicOrigin = (yield* PublicPagesUrl).origin;
+
+    const reconfirmUrl = yield* reconfirmationUrl(
+      {
+        contactId,
+        issuedAtMicros: current.serverNowMicros,
+        listId,
+        organizationId,
+      },
+      resolvePublicPagesOrigin(defaultPublicOrigin, current)
+    );
 
     const addressLine =
       current.postalAddress === null
