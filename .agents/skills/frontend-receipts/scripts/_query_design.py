@@ -21,6 +21,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from _color_math import parse_css_color, wcag_contrast_rgba
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 NEG_TRIGGERS = {"without", "no", "not", "avoid", "exclude", "skip", "ban", "never"}
@@ -39,12 +41,51 @@ FONT_CLASS_SYNONYMS = {
     "did": "serif didone display luxury",
     "slab": "serif slab editorial",
     "mono": "mono monospace code technical",
-    "neo": "sans sans-serif grotesk",
-    "geo": "sans sans-serif geometric",
+    "ngrot": "sans sans-serif grotesk neo-grotesk",
+    "geom": "sans sans-serif geometric",
     "hum": "sans sans-serif humanist",
-    "gro": "sans sans-serif grotesque",
     "disp": "display sans expressive",
 }
+
+MAPPED_ICON_FAMILIES = {"lucide", "phosphor", "tabler", "heroicons"}
+UNMAPPED_ICON_CUES = {"hugeicons", "radix", "material", "iconoir", "remix"}
+MONO_BRIEF_CUES = {
+    "code", "coding", "dev", "developer", "devtools", "cli", "terminal", "api", "sdk",
+    "data", "analytics", "telemetry", "metrics", "dashboard", "finance", "fintech",
+    "billing", "invoice", "ledger", "table", "grid", "trading", "docs", "documentation",
+}
+NON_LATIN_SCRIPT_CUES = {
+    "arabic": {"arabic", "rtl", "persian", "farsi", "urdu"},
+    "japanese": {"japanese", "jp", "cjk", "kanji", "kana"},
+}
+
+
+def _hue_color_words(pal: dict[str, Any]) -> str:
+    """Derive searchable/excludable color-family words from palette hue & chroma."""
+    accent = (pal.get("light") or {}).get("accent", "")
+    m = re.match(r"oklch\(\s*[0-9.]+\s+([0-9.]+)", accent)
+    if m and float(m.group(1)) < 0.03:
+        return "neutral monochrome gray grey charcoal black white"
+    h = float(pal.get("hue", 0)) % 360.0
+    if h < 15 or h >= 345:
+        return "red crimson rose burgundy"
+    if h < 45:
+        return "red orange coral terracotta vermilion rust"
+    if h < 75:
+        return "orange amber copper brown gold bronze"
+    if h < 110:
+        return "yellow gold ochre chartreuse citron brass"
+    if h < 165:
+        return "green emerald forest sage olive moss jade"
+    if h < 205:
+        return "teal cyan turquoise spruce green blue"
+    if h < 255:
+        return "blue cobalt cerulean navy sapphire harbor"
+    if h < 280:
+        return "blue indigo ultramarine purple violet"
+    if h < 325:
+        return "purple violet lavender magenta"
+    return "pink magenta rose plum purple"
 
 
 def _generic_font_family(cls: str) -> str:
@@ -66,7 +107,7 @@ def _load_jsonl(name: str) -> list[dict[str, Any]]:
 
 
 def parse_brief(brief: str, extra_excludes: list[str] | None = None) -> tuple[list[str], set[str]]:
-    """Linear O(N) negation parser: strips excluded terms while preserving positive nouns & 'no-code'."""
+    """Linear O(N) negation parser: strips excluded terms (incl. comma-separated lists) while preserving positive nouns & 'no-code'."""
     placeholders: list[str] = []
 
     def _stash(m: re.Match[str]) -> str:
@@ -77,18 +118,38 @@ def parse_brief(brief: str, extra_excludes: list[str] | None = None) -> tuple[li
     excluded: set[str] = {t.lower() for t in (extra_excludes or []) for t in TOKEN_RE.findall(t) if len(t) >= 2}
     pos_tokens: list[str] = []
 
+    tokens = re.findall(r"__keep\d+__|[a-z0-9]+|[.,;!?]", cleaned)
     neg_remaining = 0
-    for tok in re.findall(r"__keep\d+__|[a-z0-9]+|[.,;!?]", cleaned):
-        if tok in ".,;!?":
+    in_neg_clause = False
+    for idx, tok in enumerate(tokens):
+        if tok in ".;!?":
             neg_remaining = 0
+            in_neg_clause = False
+            continue
+        if tok == ",":
+            # Continue negation across commas ONLY within the same sentence when part of an "or"/"nor" list
+            # ("no serif, neon, or glassmorphism") or immediately followed by another negation trigger
+            lookahead: list[str] = []
+            for lt in tokens[idx + 1 : idx + 6]:
+                if lt in ".;!?":
+                    break
+                lookahead.append(lt)
+            has_or_list = any(t in ("or", "nor") for t in lookahead)
+            if in_neg_clause and (has_or_list or (lookahead and lookahead[0] in NEG_TRIGGERS)):
+                neg_remaining = max(neg_remaining, 2)
+            else:
+                neg_remaining = 0
+                in_neg_clause = False
             continue
         if tok.startswith("__keep"):
             neg_remaining = 0
-            idx = int(tok[6:-2])
-            pos_tokens.extend(t for t in TOKEN_RE.findall(placeholders[idx]) if len(t) >= 2)
+            in_neg_clause = False
+            pidx = int(tok[6:-2])
+            pos_tokens.extend(t for t in TOKEN_RE.findall(placeholders[pidx]) if len(t) >= 2)
             continue
         if tok in NEG_TRIGGERS:
             neg_remaining = 2
+            in_neg_clause = True
             continue
         if neg_remaining > 0:
             if tok in NEG_CONNECTORS:
@@ -96,6 +157,7 @@ def parse_brief(brief: str, extra_excludes: list[str] | None = None) -> tuple[li
                 continue
             if tok in NEG_STOP_NOUNS:
                 neg_remaining = 0
+                in_neg_clause = False
                 pos_tokens.append(tok)
                 continue
             if len(tok) >= 2:
@@ -154,8 +216,11 @@ def _history_path() -> Path | None:
         return None
 
 
+HIST_KEYS = ("palettes", "fonts", "body_fonts", "mono_fonts", "layouts", "surfaces", "motions", "icons")
+
+
 def _load_history(stateless: bool) -> dict[str, list[str]]:
-    empty: dict[str, list[str]] = {"palettes": [], "fonts": [], "layouts": []}
+    empty: dict[str, list[str]] = {k: [] for k in HIST_KEYS}
     if stateless:
         return empty
     p = _history_path()
@@ -166,7 +231,7 @@ def _load_history(stateless: bool) -> dict[str, list[str]]:
         if isinstance(data, dict):
             return {
                 key: [str(x) for x in data[key]][-10:] if isinstance(data.get(key), list) else []
-                for key in ("palettes", "fonts", "layouts")
+                for key in HIST_KEYS
             }
     except (OSError, ValueError, TypeError):
         pass
@@ -258,41 +323,72 @@ def _pair_fonts(
     surface: str,
     query_tokens: list[str],
     excluded: set[str],
-    recent_fonts: list[str],
+    recent_disp: list[str],
+    recent_body: list[str],
+    recent_mono: list[str],
     seed: int,
     k: int = 3,
 ) -> list[dict[str, Any]]:
-    body_pool = [
-        f for f in fonts
-        if "b" in f["roles"]
-        and (surface in f["modes"] or surface == "experience")
-        and (surface not in ("operate", "dataviz") or (f["tnum"] and f["ap"] >= 2))
-    ] or [f for f in fonts if "b" in f["roles"]]
+    qset = set(query_tokens)
+    want_serif = bool(qset & {"serif", "slab", "editorial", "magazine", "book", "literary", "monograph"})
 
-    disp_pool = [
-        f for f in fonts
-        if "d" in f["roles"] and (surface in f["modes"] or surface == "persuade")
-    ] or [f for f in fonts if "d" in f["roles"]]
+    # Script-aware locking for non-Latin briefs (Arabic/RTL, Japanese/CJK)
+    script_match: str | None = None
+    for script_name, cues in NON_LATIN_SCRIPT_CUES.items():
+        if qset & cues:
+            script_match = script_name
+            break
+
+    if script_match:
+        script_fonts = [f for f in fonts if script_match in f["tags"].lower().split()]
+        if script_fonts:
+            body_pool = [f for f in script_fonts if "b" in f["roles"]] or script_fonts
+            disp_pool = [f for f in script_fonts if "d" in f["roles"]] or body_pool
+        else:
+            body_pool = [f for f in fonts if "b" in f["roles"]]
+            disp_pool = [f for f in fonts if "d" in f["roles"]]
+    else:
+        body_pool = [
+            f for f in fonts
+            if "b" in f["roles"]
+            and (surface in f["modes"] or surface == "experience")
+            and (surface not in ("operate", "dataviz") or (f["tnum"] and f["ap"] >= 2))
+            and (surface not in ("operate", "dataviz") or want_serif or f["cls"] in ("ngrot", "geom", "hum"))
+        ] or [f for f in fonts if "b" in f["roles"]]
+
+        disp_pool = [
+            f for f in fonts
+            if "d" in f["roles"] and (surface in f["modes"] or surface == "persuade")
+        ] or [f for f in fonts if "d" in f["roles"]]
 
     mono_pool = [f for f in fonts if "m" in f["roles"]]
 
     disp_picks, _ = _rank_candidates(
-        disp_pool, _font_doc, query_tokens, excluded, recent_fonts, seed + 11, k=k, diversity_key=lambda r: r["cls"],
+        disp_pool, _font_doc, query_tokens, excluded, recent_disp, seed + 11, k=k, diversity_key=lambda r: r["cls"],
     )
-    # Rank extra body candidates so clash fallback stays filtered, query-ranked, and seeded
     body_picks, _ = _rank_candidates(
-        body_pool, _font_doc, query_tokens, excluded, recent_fonts, seed + 23, k=max(k + 4, 8), diversity_key=lambda r: r["id"],
+        body_pool, _font_doc, query_tokens, excluded, recent_body, seed + 23, k=max(k + 6, 10), diversity_key=lambda r: r["id"],
     )
     mono_picks, _ = _rank_candidates(
-        mono_pool, _font_doc, query_tokens, excluded, [], seed + 37, k=k, diversity_key=lambda r: r["id"],
+        mono_pool, _font_doc, query_tokens, excluded, recent_mono, seed + 37, k=k, diversity_key=lambda r: r["id"],
     )
 
     pairings: list[dict[str, Any]] = []
+    used_bodies: set[str] = set()
     for idx in range(min(k, len(disp_picks), len(body_picks))):
         d = disp_picks[idx]
-        b = body_picks[idx]
-        if d["id"] != b["id"] and d["cls"] == b["cls"] and (d.get("fam") is None or d.get("fam") != b.get("fam")):
-            b = next((cand for cand in body_picks if cand["cls"] != d["cls"] or cand["id"] == d["id"]), b)
+
+        def _good_body(cand: dict[str, Any]) -> bool:
+            if cand["id"] == d["id"]:
+                return True
+            if cand["cls"] == d["cls"] and (d.get("fam") is None or d.get("fam") != cand.get("fam")):
+                return False
+            return abs(float(d.get("xh", 0.52)) - float(cand.get("xh", 0.52))) <= 0.05
+
+        b = next((cand for cand in body_picks if cand["id"] not in used_bodies and _good_body(cand)), None)
+        if b is None:
+            b = next((cand for cand in body_picks if _good_body(cand)), body_picks[idx])
+        used_bodies.add(b["id"])
         m = mono_picks[idx % len(mono_picks)]
         pairings.append({"display": d, "body": b, "mono": m})
     return pairings
@@ -302,8 +398,10 @@ def _fallback_face_css(font: dict[str, Any]) -> tuple[str, str]:
     fb = font["fallback"]
     fb_name = f"{font['family']} Fallback"
     generic = _generic_font_family(font["cls"])
+    tags = set(font.get("tags", "").lower().split())
+    is_non_latin = bool(tags & {"arabic", "japanese", "cjk", "persian", "urdu"})
     locals_list = [f"local('{fb['local']}')"]
-    if generic == "sans-serif" and fb["local"].lower() != "roboto":
+    if generic == "sans-serif" and not is_non_latin and fb["local"].lower() != "roboto":
         locals_list.append("local('Roboto')")
     block = (
         f"@font-face {{ font-family: '{fb_name}'; src: {', '.join(locals_list)}; "
@@ -313,13 +411,44 @@ def _fallback_face_css(font: dict[str, Any]) -> tuple[str, str]:
     return block, stack
 
 
-def _format_css_root(pal: dict[str, Any], fonts: dict[str, Any], sm_surf: dict[str, Any], sm_mot: dict[str, Any]) -> str:
+def _compute_border_control(theme_tokens: dict[str, str], dark: bool) -> str:
+    """Derive a WCAG 1.4.11 (>=3:1) interactive control border matching the palette's neutral hue."""
+    if theme_tokens.get("bctrl"):
+        return theme_tokens["bctrl"]
+    m = re.match(r"oklch\(\s*[0-9.]+\s+([0-9.]+)\s+([0-9.]+)\s*\)", theme_tokens.get("border", ""))
+    c = min(0.015, (float(m.group(1)) if m else 0.008) + 0.004)
+    h = m.group(2) if m else "245"
+    bg_c = parse_css_color(theme_tokens["bg"])
+    sf_c = parse_css_color(theme_tokens["surface"])
+    if not bg_c or not sf_c:
+        return "oklch(0.60 0.012 245)" if dark else "oklch(0.54 0.012 245)"
+    L = 0.52 if dark else 0.60
+    step = 0.01 if dark else -0.01
+    for _ in range(30):
+        cand = f"oklch({L:.2f} {c:.3f} {h})"
+        cc = parse_css_color(cand)
+        if cc and wcag_contrast_rgba(cc, bg_c) >= 3.10 and wcag_contrast_rgba(cc, sf_c) >= 3.10:
+            return cand
+        L += step
+    return f"oklch({L:.2f} {c:.3f} {h})"
+
+
+def _format_css_root(
+    pal: dict[str, Any],
+    fonts: dict[str, Any],
+    sm_surf: dict[str, Any],
+    sm_mot: dict[str, Any],
+    include_mono_font: bool = True,
+) -> str:
     l, d = pal["light"], pal["dark"]
     df, bf, mf = fonts["display"], fonts["body"], fonts["mono"]
     rad = sm_surf["radius"]
     d_fb_rule, d_stack = _fallback_face_css(df)
     b_fb_rule, b_stack = _fallback_face_css(bf)
     fb_rules = [d_fb_rule] if df["id"] == bf["id"] else [d_fb_rule, b_fb_rule]
+    mono_stack = f"'{mf['family']}', ui-monospace, monospace" if include_mono_font else "ui-monospace, SFMono-Regular, Menlo, monospace"
+    l_bctrl = _compute_border_control(l, dark=False)
+    d_bctrl = _compute_border_control(d, dark=True)
     return "\n".join([
         *fb_rules,
         ":root {",
@@ -328,34 +457,37 @@ def _format_css_root(pal: dict[str, Any], fonts: dict[str, Any], sm_surf: dict[s
         f"  --surface: {l['surface']};",
         f"  --surface-subtle: {l['subtle']};",
         f"  --border: {l['border']};",
+        f"  --border-control: {l_bctrl};",
         f"  --ink: {l['ink']};",
         f"  --ink-muted: {l['muted']};",
         f"  --accent: {l['accent']};",
         f"  --on-accent: {l['on_accent']};",
-        f"  --success: {l.get('success', 'oklch(0.46 0.14 152)')};",
-        f"  --warning: {l.get('warning', 'oklch(0.49 0.14 68)')};",
-        f"  --danger: {l.get('danger', 'oklch(0.49 0.19 25)')};",
-        f"  --info: {l.get('info', 'oklch(0.47 0.15 245)')};",
+        f"  --success: {l.get('success', 'oklch(0.46 0.12 152)')};",
+        f"  --warning: {l.get('warning', 'oklch(0.49 0.11 68)')};",
+        f"  --danger: {l.get('danger', 'oklch(0.49 0.18 25)')};",
+        f"  --info: {l.get('info', 'oklch(0.47 0.12 245)')};",
         f"  --font-display: {d_stack};",
         f"  --font-body: {b_stack};",
-        f"  --font-mono: '{mf['family']}', ui-monospace, monospace;",
+        f"  --font-mono: {mono_stack};",
         f"  --radius-sm: {rad[0]}px; --radius-md: {rad[1]}px; --radius-lg: {rad[2]}px;",
-        f"  --motion-enter: {sm_mot['enter_ms']}ms; --motion-exit: {sm_mot['exit_ms']}ms;",
-        f"  --ease-enter: {sm_mot['ease_enter']};",
+        f"  --motion-micro: {sm_mot['micro_ms']}ms; --motion-enter: {sm_mot['enter_ms']}ms; --motion-exit: {sm_mot['exit_ms']}ms;",
+        f"  --ease-enter: {sm_mot['ease_enter']}; --ease-morph: {sm_mot['ease_morph']};",
         "}",
         '.dark, [data-theme="dark"] {',
         f"  --bg: {d['bg']};",
         f"  --surface: {d['surface']};",
         f"  --surface-subtle: {d['subtle']};",
         f"  --border: {d['border']};",
+        f"  --border-control: {d_bctrl};",
+        f"  --surface-rim: {sm_surf['dark_rim']};",
         f"  --ink: {d['ink']};",
         f"  --ink-muted: {d['muted']};",
         f"  --accent: {d['accent']};",
         f"  --on-accent: {d['on_accent']};",
-        f"  --success: {d.get('success', 'oklch(0.76 0.14 152)')};",
-        f"  --warning: {d.get('warning', 'oklch(0.80 0.14 75)')};",
-        f"  --danger: {d.get('danger', 'oklch(0.72 0.17 24)')};",
-        f"  --info: {d.get('info', 'oklch(0.74 0.14 245)')};",
+        f"  --success: {d.get('success', 'oklch(0.82 0.14 152)')};",
+        f"  --warning: {d.get('warning', 'oklch(0.84 0.13 75)')};",
+        f"  --danger: {d.get('danger', 'oklch(0.82 0.1 24)')};",
+        f"  --info: {d.get('info', 'oklch(0.82 0.095 245)')};",
         "}",
     ])
 
@@ -381,22 +513,32 @@ def query_design(
     surfaces_pool = [s for s in sm_all if s["kind"] == "surface" and (surface in s["modes"] or surface == "experience")]
     motions_pool = [s for s in sm_all if s["kind"] == "motion" and (surface in s["modes"] or surface == "experience")]
     icons_all = _load_jsonl("icons.jsonl")
-    icon_fams = [i for i in icons_all if i["kind"] == "family" and i["id"] != "simple-icons" and (surface in i["fit"] or surface == "experience")]
+    explicit_unmapped_icon = bool(set(q_tokens) & UNMAPPED_ICON_CUES)
+    icon_fams = [
+        i for i in icons_all
+        if i["kind"] == "family"
+        and i["id"] != "simple-icons"
+        and (surface in i["fit"] or surface == "experience")
+        and (explicit_unmapped_icon or i["id"] in MAPPED_ICON_FAMILIES)
+    ] or [i for i in icons_all if i["kind"] == "family" and i["id"] in MAPPED_ICON_FAMILIES]
 
     pal_picks, max_p = _rank_candidates(
-        palettes, lambda r: f"{r['id']} {r['name']} {r['temp']} {r['tags']}", q_tokens, excluded, hist["palettes"], seed, k=3,
+        palettes,
+        lambda r: f"{r['id']} {r['name']} {r['temp']} {r['tags']} {_hue_color_words(r)}",
+        q_tokens, excluded, hist["palettes"], seed, k=3,
         diversity_key=lambda r: int(r["hue"] // 45),
     )
     lay_picks, max_l = _rank_candidates(
         layouts, lambda r: f"{r['id']} {r['name']} {r['arch']} {r['tags']}", q_tokens, excluded, hist["layouts"], seed + 5, k=3,
         diversity_key=lambda r: r["arch"],
     )
-    font_pairs = _pair_fonts(fonts, surface, q_tokens, excluded, hist["fonts"], seed, k=3)
-    surf_picks, _ = _rank_candidates(surfaces_pool, lambda r: f"{r['id']} {r['name']} {r['mech']} {r['tags']}", q_tokens, excluded, [], seed + 17, k=3, diversity_key=lambda r: r["mech"])
-    mot_picks, _ = _rank_candidates(motions_pool, lambda r: f"{r['id']} {r['name']} {r['tags']}", q_tokens, excluded, [], seed + 29, k=3, diversity_key=lambda r: r["id"])
-    icon_picks, _ = _rank_candidates(icon_fams, lambda r: f"{r['id']} {r['quirks']}", q_tokens, excluded, [], seed + 41, k=3, diversity_key=lambda r: r["id"])
+    font_pairs = _pair_fonts(fonts, surface, q_tokens, excluded, hist["fonts"], hist["body_fonts"], hist["mono_fonts"], seed, k=3)
+    surf_picks, _ = _rank_candidates(surfaces_pool, lambda r: f"{r['id']} {r['name']} {r['mech']} {r['tags']}", q_tokens, excluded, hist["surfaces"], seed + 17, k=3, diversity_key=lambda r: r["mech"])
+    mot_picks, _ = _rank_candidates(motions_pool, lambda r: f"{r['id']} {r['name']} {r['tags']}", q_tokens, excluded, hist["motions"], seed + 29, k=3, diversity_key=lambda r: r["id"])
+    icon_picks, _ = _rank_candidates(icon_fams, lambda r: f"{r['id']} {r['quirks']}", q_tokens, excluded, hist["icons"], seed + 41, k=3, diversity_key=lambda r: r["id"])
 
     status = "MATCH" if (max_p > 0.4 or max_l > 0.4) else ("PARTIAL" if (max_p > 0 or max_l > 0) else "NO_MATCH_USING_MODE_DEFAULTS")
+    include_mono = surface in ("operate", "dataviz") or bool(set(q_tokens) & MONO_BRIEF_CUES)
 
     slates: list[dict[str, Any]] = []
     for i in range(min(3, len(pal_picks), len(lay_picks), len(font_pairs))):
@@ -406,7 +548,10 @@ def query_design(
         sf = surf_picks[i % len(surf_picks)]
         mt = mot_picks[i % len(mot_picks)]
         ic = icon_picks[i % len(icon_picks)]
-        urls = list(dict.fromkeys([fp["display"]["css_url"], fp["body"]["css_url"], fp["mono"]["css_url"]]))
+        url_list = [fp["display"]["css_url"], fp["body"]["css_url"]]
+        if include_mono:
+            url_list.append(fp["mono"]["css_url"])
+        urls = list(dict.fromkeys(url_list))
         slates.append({
             "rank": i + 1,
             "recommended": i == 0,
@@ -414,14 +559,14 @@ def query_design(
             "fonts": {
                 "display": fp["display"]["family"],
                 "body": fp["body"]["family"],
-                "mono": fp["mono"]["family"],
+                "mono": fp["mono"]["family"] if include_mono else "system-ui-monospace",
                 "googleFontsUrls": urls,
             },
             "layout": {"id": lay["id"], "name": lay["name"], "tracks": lay["tracks"], "c390": lay["c390"], "behavior": lay["behavior"]},
-            "surface": {"id": sf["id"], "name": sf["name"], "mech": sf["mech"], "radius": sf["radius"], "shadowCap": sf["shadow_cap"]},
-            "motion": {"id": mt["id"], "name": mt["name"], "enterMs": mt["enter_ms"], "exitMs": mt["exit_ms"], "easeEnter": mt["ease_enter"]},
+            "surface": {"id": sf["id"], "name": sf["name"], "mech": sf["mech"], "radius": sf["radius"], "shadowCap": sf["shadow_cap"], "darkRim": sf["dark_rim"], "nestMax": sf["nest_max"]},
+            "motion": {"id": mt["id"], "name": mt["name"], "microMs": mt["micro_ms"], "enterMs": mt["enter_ms"], "exitMs": mt["exit_ms"], "easeEnter": mt["ease_enter"], "easeMorph": mt["ease_morph"], "spring": mt["spring"]},
             "iconFamily": {"id": ic["id"], "pkg": ic["pkg"], "grid": ic["grid"], "stroke": ic["stroke"], "quirks": ic["quirks"]},
-            "cssTokens": _format_css_root(pal, fp, sf, mt),
+            "cssTokens": _format_css_root(pal, fp, sf, mt, include_mono_font=include_mono),
         })
 
     dataviz_bundle = None
@@ -430,14 +575,20 @@ def query_design(
         tasks = [r for r in dv_rows if r["kind"] == "task"]
         task_picks, _ = _rank_candidates(tasks, lambda r: f"{r['id']} {r['name']} {r['tags']}", q_tokens, excluded, [], seed, k=3)
         cat8 = next(r for r in dv_rows if r["id"] == "oklch-cat8-cvd")
-        ramps = [r for r in dv_rows if r["kind"] in ("sequential", "diverging")]
+        ramps = [r for r in dv_rows if r.get("scale") in ("sequential", "diverging")]
         chrome = next(r for r in dv_rows if r["kind"] == "chrome")
         dataviz_bundle = {"tasks": task_picks, "categoricalCvd8": cat8, "ramps": ramps, "chrome": chrome}
 
     if slates:
         hist["palettes"].append(slates[0]["palette"]["id"])
         hist["fonts"].append(font_pairs[0]["display"]["id"])
+        hist["body_fonts"].append(font_pairs[0]["body"]["id"])
+        if include_mono:
+            hist["mono_fonts"].append(font_pairs[0]["mono"]["id"])
         hist["layouts"].append(slates[0]["layout"]["id"])
+        hist["surfaces"].append(slates[0]["surface"]["id"])
+        hist["motions"].append(slates[0]["motion"]["id"])
+        hist["icons"].append(slates[0]["iconFamily"]["id"])
         _save_history(hist, stateless)
 
     return {
@@ -466,7 +617,13 @@ def query_icons(query: str, family: str | None = None, limit: int = 12) -> dict[
     ranked = sorted(zip(scores, concepts), key=lambda x: (-x[0], x[1]["id"]))
     matches = [c for sc, c in ranked if sc > 0][:limit]
     fam_info = fams.get(family) if family else None
-    return {"query": query, "family": fam_info, "matches": matches}
+    note = None
+    if family and family not in MAPPED_ICON_FAMILIES:
+        note = (
+            f"Curated concept-to-symbol mappings cover {', '.join(sorted(MAPPED_ICON_FAMILIES))}; "
+            f"showing reference names below alongside '{family}' family metadata."
+        )
+    return {"query": query, "family": fam_info, "note": note, "matches": matches}
 
 
 def format_icons_md(res: dict[str, Any]) -> str:
@@ -474,6 +631,8 @@ def format_icons_md(res: dict[str, Any]) -> str:
     if res["family"]:
         f = res["family"]
         lines.append(f"- **Family:** `{f['id']}` (`{f['pkg']}`, `{f['grid']}px` grid, `{f['stroke']}px` stroke — {f['quirks']})")
+    if res.get("note"):
+        lines.append(f"- **Note:** {res['note']}")
     if not res["matches"]:
         lines.append("- No matching icon concepts found.")
         return "\n".join(lines)
@@ -512,7 +671,7 @@ def format_query_md(res: dict[str, Any]) -> str:
         if dv["categoricalCvd8"].get("dashes"):
             lines.append(f"- **Redundant dashes:** `{', '.join(dv['categoricalCvd8']['dashes'])}`")
         if dv.get("ramps"):
-            lines.append("- **Ramps:** " + "; ".join(f"`{r['id']}` ({r['kind']})" for r in dv["ramps"]))
+            lines.append("- **Ramps:** " + "; ".join(f"`{r['id']}` ({r.get('scale', r['kind'])})" for r in dv["ramps"]))
         if dv["chrome"].get("delta"):
             dl = dv["chrome"]["delta"]
             lines.append(f"- **CVD-safe KPI deltas:** light `{dl['light']}` · dark `{dl['dark']}`")

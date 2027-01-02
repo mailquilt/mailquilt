@@ -37,10 +37,10 @@ Always run `python3 -I -S -B <skill-dir>/scripts/positioning.py aso <meta.json> 
 ### Indexed Metadata & Exact UTF-16 Limits
 - **Title:** **`≤ 30` UTF-16** code units. **Hard Policy Ban:** zero promotional calls (`"Free"`, `"#1"`, `"Best"`, `"Sale"`, `"Download Now"`), zero ALL-CAPS spam, zero emoji/special symbols (`aso_check.py` blocks these).
 - **Short Description:** **`≤ 80` UTF-16** code units. High keyword + above-the-fold conversion weight.
-- **Full Description:** **`≤ 4,000` UTF-16** code units. **Indexed by Play search**, but **keyword stuffing triggers rejection/demotion** — keep target keyword density natural (`~2%–3%`, never repeating one phrase `> 5×`).
+- **Full Description:** **`≤ 4,000` UTF-16** code units. **Indexed by Play search**, but **keyword stuffing triggers rejection/demotion** — keep target keyword density natural (`~2%–3%`; `aso_check.py` flags `> 4%` density with `≥ 8` occurrences as `PLAY_KEYWORD_DENSITY`).
 - **Developer Name:** **WARN `> 50`**, **FAIL `> 64`** chars.
 - **What's New:** `≤ 500` chars | **Review Reply:** `≤ 350` chars | **Tags:** max `5` | **Custom Store Listings (CSLs):** max `50`.
-- **Promotional Content (LiveOps):** Tagline `≤ 80`, Spotlight `≤ 48`, Description `≤ 500`.
+- **Promotional Content (LiveOps, manual checklist):** Tagline `≤ 80`, Spotlight `≤ 48`, Description `≤ 500`.
 
 ### Store Listing Experiments, Android Vitals & Ask Play
 - **Store Listing Experiments:** Maximum **`2` experimental variants** (NOT 3–4) with a **6-month auto-stop** ceiling.
@@ -71,7 +71,7 @@ Always run `python3 -I -S -B <skill-dir>/scripts/positioning.py aso <meta.json> 
 ### Shopify App Store
 - **Strict Limits:** App Name **`≤ 30`**, Card Subtitle **`≤ 62`**, App Intro **`≤ 100`**, App Details **`≤ 500`**, Features max **`5`** (`≤ 80` chars each), Search Terms max **`5`**, Integrations max **`6`**.
 - **Strict Policy Bans:** Zero pricing/discount mentions, customer quotes, percentages, or unverified stats **outside the dedicated Pricing section** (`aso_check.py` flags these).
-- **Economics & Built for Shopify (BFS):** `0%` revenue share applies to the **first `$1M` lifetime** (annual reset ended Jun 2025). **BFS Badge Gates:** `≥ 50` paid installs, `≥ 5` reviews, embedded Admin performance **`LCP ≤ 2.5s`**, **`CLS ≤ 0.1`**, **`INP ≤ 200ms`**.
+- **Economics & Built for Shopify (BFS, manual checklist for CWV/installs):** `0%` revenue share applies to the **first `$1M` lifetime** (annual reset ended Jun 2025). **BFS Badge Gates:** `≥ 50` paid installs, `≥ 5` reviews, embedded Admin performance **`LCP ≤ 2.5s`**, **`CLS ≤ 0.1`**, **`INP ≤ 200ms`**.
 
 ### Chrome Web Store, Slack & VS Code
 - **Chrome Web Store:** **Manifest V3 (`manifest_version: 3`) mandatory**; Name `≤ 75` (warn `> 45`), Short Name `≤ 12`, Description `≤ 132`, Detailed Description `≤ 16,000`. Note: **Featured badge was retired Dec 16, 2026** — do not build GTM plans around applying for it.

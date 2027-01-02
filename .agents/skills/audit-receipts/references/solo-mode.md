@@ -2,11 +2,12 @@
 
 When the host cannot spawn fresh-context subagents, run the full receipted workflow in one thread using **structural anti-anchoring** and **Asymmetric Proof Obligations** so precision stays high without an independent verifier window. Never shell out to nested agent CLIs (`claude -p`, `codex exec`, etc.) inside a session.
 
-## 1. Scope & disclosure
+## 1. Scope, lead.txt setup & disclosure
 
 - Run `python3 -I -S -B <skill-dir>/scripts/audit.py scope --out <audit-dir> ...` normally.
 - If the repo exceeds ~20k LOC or 6 slices in solo mode, default to `gate` (`--runtime-only`) or ask the user to narrow paths so context does not saturate.
-- Record `GAP solo-mode: executed in single-agent context without independent verifier isolation` in `<audit-dir>/lead.txt` so `REPORT.md` states the limitation plainly.
+- Initialize `<audit-dir>/lead.txt` with `MODE gate|quick|standard|deep`, `BAR B-1: ...` (or `BAR default`), and `GAP solo-mode: executed in single-agent context without independent verifier isolation` (`check` skips redundant self-spot-checks when `GAP solo-mode:` is present, and `REPORT.md` states the limitation plainly).
+- Write `<audit-dir>/map.md` with `- F1. <question?>` flows when running `gate`/`standard`/`deep` on 2+ slices (and complete each flow in `notes/F<n>.txt`).
 
 ## 2. Two-turn slice discipline (prevent confirmation bias)
 
@@ -24,4 +25,6 @@ Because you wrote the `FIND` lines yourself, confirmation bias is your main risk
    - Every `Refuted` verdict MUST cite executable disproving code (never a comment, type cast, or bare helper call — open the callee body).
    - Every `bar` finding MUST have a mechanical `PROOF` (temp-copy repro or installed library quote) and a named `BARPOINT`.
    - Every `Confirmed` finding MUST trace the full trigger-to-sink path with nothing assumed.
-4. Write `verify/<group>.txt`, then run `audit.py check <audit-dir>` and `audit.py report <audit-dir>`.
+4. Write `verify/<group>.txt` (all `VERDICT`, `SEVERITY`, `REFUTE`, and `PROOF` lines must live in `verify/`, never `notes/` or `lead.txt`).
+5. In `standard`/`deep` mode, run targeted `rg` sweeps for verified `bar`/`high` findings and record `SWEPT <id>: <pattern> -> <result>` in `lead.txt` (plus `LESSON`/`NOLESSON` for clusters).
+6. Add `AREA <name> <ready|blocked> <strong|solid|debt|risky>: ...` lines and `SUMMARY <one-sentence verdict>` to `lead.txt`, then run `audit.py check <audit-dir>` until `PASS` and `audit.py report <audit-dir>`.

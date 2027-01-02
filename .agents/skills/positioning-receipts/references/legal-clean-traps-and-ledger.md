@@ -1,6 +1,6 @@
 # Legal Floor, Clean Traps, Adversarial Stress-Testing & Readiness Ledger
 
-Load this reference for every **Audit**, high-stakes deliverable, legal/compliance check, Clean-Trap review, or formal `READY / BLOCKED` Readiness Gate report.
+Load this reference for every **Audit**, high-stakes deliverable, legal/compliance check, Clean-Trap review, or formal `READY / NEEDS_WORK / BLOCKED / INCOMPLETE_COVERAGE` Readiness Gate report.
 
 ---
 
@@ -15,9 +15,18 @@ Legal compliance outranks every brand framework and conversion trick. `scripts/f
 | **United Kingdom** | **DMCC Act 2024 Phase 1 (eff. Apr 6, 2025)** — fake reviews + affirmative publisher review policy + drip pricing (fines up to **£300k or 10% global turnover**); **DMCC Subscription Regime (`SI 2026/1365`, eff. Jan 1, 2027)** — pre-contract key info, scheduled renewal reminders, 14-day initial & post-trial/renewal cooling-off, simple online exit; **ASA / CAP Code**. | Fake/incentivized reviews without policy controls; drip pricing excluding unavoidable fees; opaque subscription traps; unsubstantiated superiority claims (`"#1"`, `"fastest"`, `"guaranteed"`). |
 | **India** | **CCPA 13 Dark Patterns Guidelines** elevated into statutory law via **`G.S.R. 789(E)` (`Consumer Protection (E-Commerce) (Amendment) Rules, 2026`, eff. Jan 1, 2027)** — **Rule 4(15)** dark patterns + mandatory annual self-audit & displayed compliance certificate, **Rule 4(13)** 30-day lowest prior-price rule, sponsored-listing separation; **CCPA / ASCI** Greenwashing & Influencer disclosure rules. | All 13 dark patterns (False Urgency, Basket Sneaking, Confirmshaming, Forced Action, Subscription Trap, Interface Interference, Bait & Switch, Drip Pricing, Disguised Ads, Nagging, Trick Question, SaaS Billing, Rogue Malwares); fake prior-price anchors; unsubstantiated environmental claims. |
 
-### Global PPP & Volatile-Currency Pricing Safeguards
-- **Purchasing Power Parity (PPP):** Straight USD FX conversion creates a **3–5× affordability shock** in emerging markets. Either localize tiers via PPP or design dedicated regional product tiers (with localized payment rails like UPI Autopay).
-- **Hyperinflation / Volatile Currencies:** Protect margins with regionalized USD floors + billing-country/payment-rail verification (never silently fall back to US list price on broken geo-detection, and never punish legitimate travelers with surprise price jumps without disclosure).
+### Strict Compliance Grammar & Regulated Verticals Floor
+- **Security & Privacy Grammar (`BLK_COMPLIANCE_FALSEHOOD` in `forensic_scan.py`):**
+  - Never write **`"SOC 2 certified"`** — SOC 2 is an AICPA CPA **attestation/examination** (`"SOC 2 Type II audited / attested"`).
+  - Never display the **ISO logo** directly — state `"ISO/IEC 27001:2022 certified by [accredited registrar]"`.
+  - Never claim **"HIPAA certified"** or **"GDPR certified"** (no general federal/EU government cert exists) → `"HIPAA-compliant architecture with BAA available"`, `"GDPR-ready with EU DPA"`.
+  - Never claim **"Zero Data Retention (ZDR)"** if prompts/logs persist in a 30-day cron or third-party subprocessor buffer.
+- **Regulated Verticals Floor (`hardware-regulated`):**
+  - **Fintech / Investments:** **SEC Marketing Rule (`206(4)-1`)** (substantiated performance, net-of-fees, testimonial disclosures), **SEC AI-washing** enforcement (zero fabricated AI capability claims), **FINRA Rule 2210** (fair/balanced communications, zero promissory return guarantees).
+  - **Health / MedTech / Telehealth:** **FDA** device/drug claim bounds (never imply clinical efficacy or off-label cure without clearance), **HIPAA `45 CFR § 164.508`** (explicit written authorization required before using patient testimonials/PHI in marketing), and **MedTech 3 Pillars of Reimbursement** (Coding CPT Cat I/DRG, Coverage NCD/LCD, Payment margin).
+  - **Legal Services:** **ABA Model Rules 7.1–7.4** (ban false/misleading claims, unjustified result expectations, and unaccredited "specialist/certified" titles).
+
+*(For Global PPP & volatile-currency pricing safeguards, see [cro-pricing-and-monetization.md](cro-pricing-and-monetization.md).)*
 
 ---
 
@@ -36,7 +45,7 @@ Great auditors distinguish real defects from **deliberate, evidence-backed strat
 8. **Not pursuing Wikipedia:** Correct when WP:N third-party notability is unmet (Wikidata + independent press come first).
 
 ### Pricing, Paywall & CRO Clean Traps
-9. **`"Contact Sales"` on `> $50K` ACV Enterprise or Bespoke Advisory (`services-local` 6A):** Valid pricing purity — do not demand self-serve checkout on `$150K` enterprise deals (only check for clear tier/floor guidance).
+9. **`"Contact Sales"` on `> $50K` ACV Enterprise or Bespoke Advisory (`services-local` 6A):** Valid pricing purity — do not demand self-serve checkout on `$150K` enterprise deals. For `>$50K` B2B Enterprise SaaS, check for machine-readable packaging boundaries/starter floors when possible; for **6A Bespoke Advisory**, hiding prices completely is intentional (binary pricing purity — never demand a published starter floor).
 10. **Hard Day-0 paywall / skipping free trial on Consumer / AI Mobile Apps:** Supported by industry conversion & inference-cost economics (`consumer-mobile-app`).
 11. **Zero free plan on a high-COGS AI or Regulated product:** Valid margin protection when unit inference or compliance cost makes permanent free unsustainable.
 12. **Zero exit-intent popups or countdown timers:** Good hygiene — never recommend fake scarcity or nagging overlays.
@@ -96,8 +105,9 @@ Launch a fresh read-only subagent passing **ONLY**: (a) the public page/pitch/li
 
 ### Calibration B — EU/UK SaaS Pricing & Cancel Copy (Legal `BLOCKER` → Compliant Conversion)
 - **Before (`BLOCKED`):** *"Eco-friendly carbon-neutral cloud (powered by verified offsets)! Was $99/mo, now $49/mo — ends in 02:14:09! [x] Include Priority Support ($19/mo). To cancel, call our retention team or explain why you're giving up on growth."*
-  - *Defects:* EU EmpCo `2024/825` offset-carbon-neutral ban, fake urgency + unverified 30-day prior price, pre-ticked paid add-on (`BLK_PRETICKED_CHECKBOX`), phone-only cancel + confirmshaming + mandatory exit reason (violates ROSCA/CA AB 2863/EU Dir `2023/2673`/UK DMCC/India `G.S.R. 789(E)`).
-- **After (`READY`):** *"Hosted in `[NEED: verified regional renewable-energy disclosure without offset-neutrality claim]`. Standard plan: `$49/mo` (or `$490/yr` billed annually). Optional Priority Support (`+$19/mo`) available in billing settings (unchecked by default). Cancel online anytime in 2 clicks from Billing → Subscription; optional 1-click pause available before confirming."*
+  - *Defects:* EU EmpCo `2024/825` offset-carbon-neutral & generic greenwash bans (`BLK_OFFSET_CARBON_NEUTRAL`, `BLK_GENERIC_GREENWASH`), fake urgency (`BLK_FAKE_URGENCY_SCARCITY`) + unverified 30-day prior price (`HI_UNQUALIFIED_SAVINGS_ANCHOR`), pre-ticked paid add-on (`BLK_BASKET_SNEAKING_PRETICKED` / `DOM_PRETICKED_CHECKBOX`), phone-only cancel + confirmshaming + mandatory exit reason (`BLK_SUBSCRIPTION_CANCEL_TRAP`, `BLK_CONFIRMSHAMING` — violates ROSCA/CA AB 2863/EU Dir `2023/2673`/UK DMCC/India `G.S.R. 789(E)`).
+- **After (`READY`):** *"Hosted in `[NEED: verified regional renewable-energy disclosure without offset-neutrality claim]`. Standard plan: `$49/mo` (or `$490/yr` billed annually). Optional Priority Support is available in billing settings for `+$19/mo`. Cancel online anytime in 2 clicks from Billing → Subscription, with an optional 1-click pause."*
+  - *Internal UI Spec (not customer copy):* Keep Priority Support checkbox unticked by default; keep cancel-reason survey strictly optional.
 
 ---
 
@@ -113,6 +123,7 @@ STAGE <0to1|growth|scale-reposition>
 MATURITY <challenger|established|dominant>
 TARGET <domain-or-product>
 SUMMARY <1-2 sentence synthesis with ZERO /100 scores>
+DECISION <optional key strategic trade-off or positioning call>
 COVERAGE <surface> | <what was checked> | <limits or offline fallback>
 GAP <surface_or_check> | <reason not verified & impact>
 CLAIM <ID> <SUPPORTED|THIN|UNSUPPORTED|ASSUMPTION> | <claim text> | <source/date or [NEED: artifact]>
@@ -122,13 +133,15 @@ AREA Brand Equity & Assets | <READY|NEEDS_WORK|BLOCKED|NOT_ASSESSED> | <evidence
 AREA Commercial & Channel Fit | <READY|NEEDS_WORK|BLOCKED|NOT_ASSESSED> | <evidence note>
 AREA Validation & Measurement | <READY|NEEDS_WORK|BLOCKED|NOT_ASSESSED> | <evidence note>
 FINDING <ID> <blocker|high|medium|low|info> <SCRIPT|LIVE|VOC|DATA|CODE|COLD_BUYER|RED_TEAM|INFERRED> <location>: <concise defect>
-RECEIPT <ID>: <exact tool output, file:line, or primary source>
+RECEIPT <ID>: <exact tool output, file:line, or primary source — placeholders like UNVERIFIED/TBD rejected>
 FIX <ID>: <concrete remediation>
 VERIFY <ID>: <re-check command or acceptance check>
 ```
 
 ### Non-Compensatory Gate Rules (Enforced by `ledger_report.py`)
-- **`INCOMPLETE_COVERAGE`:** Triggered automatically when observed surfaces fall below `50%` of material surfaces (`COVERAGE` vs `GAP` ratio) — refuses composite `READY`.
-- **`BLOCKED`:** Triggered by **any** open `blocker` finding (and `blocker` findings are **rejected** if sourced only as `INFERRED`; every `BLOCKED` `AREA` must cite its blocking finding ID).
-- **`READY`:** Requires `≥ 50%` surface coverage, zero open `blocker` findings, and zero `BLOCKED` areas.
-- **Hard Bans:** Zero `/100` composite scores anywhere in `ledger.txt` or final report; every report ends with **Coverage & Not Checked / Fallbacks**.
+- **Required Header & 5 Canonical Areas:** `MODE`, `ARCHETYPE`, `STAGE`, `MATURITY`, `TARGET`, `SUMMARY`, `COVERAGE`, and **all 5 canonical `AREA` rows** are mandatory (mark out-of-scope areas `NOT_ASSESSED` and log a `GAP`). High-stakes modes (`position`, `reposition`, `public-launch`, `cro-pricing`) also require a `RED_TEAM`/`COLD_BUYER` finding, `COVERAGE` row, or explicit `GAP`.
+- **`BLOCKED`:** Triggered by **any** open `blocker` finding or `BLOCKED` area (`blocker` findings are **rejected** if sourced only as `INFERRED`; every `BLOCKED` `AREA` must cite its blocking finding ID).
+- **`INCOMPLETE_COVERAGE`:** Triggered automatically when assessed areas or observed surfaces (`COVERAGE` vs `GAP`) fall below `50%` — refuses composite `READY`.
+- **`NEEDS_WORK`:** Triggered whenever zero blockers exist and coverage is `≥ 50%`, yet any `AREA` is `NEEDS_WORK`, any open `high` finding remains, or any `CLAIM` is `UNSUPPORTED`.
+- **`READY`:** Requires `≥ 50%` coverage, zero open `blocker`/`high` findings, zero `BLOCKED`/`NEEDS_WORK` areas, and zero `UNSUPPORTED` live claims.
+- **Hard Bans:** Zero `/100` composite scores on ANY line in `ledger.txt` or final report; zero placeholder receipts (`UNVERIFIED`, `TBD`, `N/A`); every report ends with **Coverage & Not Checked / Fallbacks**.

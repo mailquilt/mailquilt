@@ -4,7 +4,7 @@ Use `Find` to trigger investigation and `Clear` to avoid false alarms. Flag broa
 
 ## Queries, ORM & indexing
 
-- **Missing FK / composite index & wrong column order:** *Find:* frequent `WHERE`/`JOIN`/`ORDER BY` or foreign-key columns without an index matching the leading equality-then-range prefix. *Clear:* small lookup table (<1k rows) or intentional sequential batch scan.
+- **Missing FK / composite index & wrong column order:** *Find:* frequent `WHERE`/`JOIN`/`ORDER BY` or Postgres/SQLite foreign-key columns without an index matching the leading equality-then-range prefix. *Clear:* small lookup table (<1k rows), MySQL InnoDB (auto-indexes FKs), or intentional sequential batch scan.
 - **Non-sargable predicates:** *Find:* functions/casts on indexed columns (`WHERE LOWER(email) = ...`, `YEAR(created_at) = ...`, string-vs-int implicit casts) defeating B-tree indexes. *Clear:* matching expression/functional index exists in schema.
 - **N+1 queries & fat `SELECT *`:** *Find:* ORM lazy-load or DB query inside a loop over query results; `SELECT *` loading large JSONB/TEXT/BLOB columns in list endpoints. *Clear:* eager `JOIN`/preload, batched `IN (...)` / `DataLoader`, or explicit column projection.
 - **Unbounded pagination & unstable ordering:** *Find:* deep `OFFSET` pagination on growing tables, `SELECT` without `LIMIT` on user-facing endpoints, or `LIMIT` without a deterministic `ORDER BY` tie-breaker (`id`). *Clear:* keyset/cursor pagination or capped internal query.
@@ -15,12 +15,12 @@ Use `Find` to trigger investigation and `Clear` to avoid false alarms. Flag broa
 
 - **Check-then-act / lost update:** *Find:* app-level `SELECT` check followed by `INSERT`/`UPDATE` without a DB `UNIQUE` constraint + `ON CONFLICT`, `SELECT ... FOR UPDATE`, or optimistic `version` check. *Clear:* enforced by DB constraint or single-writer serialized worker.
 - **Locks held across external I/O:** *Find:* open DB transaction wrapping outbound HTTP, webhook, queue, or LLM calls (exhausts pool and holds row locks). *Clear:* transactional outbox pattern or external call moved outside the transaction.
-- **Connection pool & missing timeouts:** *Find:* per-request client creation instead of shared pool, or missing statement/lock/idle-in-transaction timeouts on web paths. *Clear:* pooled client with explicit timeouts configured.
+- **Connection pool & missing timeouts:** *Find:* per-request client creation instead of shared pool in long-lived servers, or missing statement/lock/idle-in-transaction timeouts on web paths. *Clear:* pooled client with explicit timeouts configured, or single-shot CLI/embedded SQLite script.
 - **Unsafe bulk writes:** *Find:* unbounded `DELETE`/`UPDATE` locking huge tables in one transaction, or multi-tenant `UPDATE`/`DELETE` omitting `tenant_id` in `WHERE`. *Clear:* batched chunked writes with explicit tenant predicate.
 
 ## Migrations, money, time & pipelines
 
-- **Lock-blocking DDL & deploy order:** *Find:* `CREATE INDEX` without `CONCURRENTLY`, `ADD CONSTRAINT` without `NOT VALID`, `ALTER COLUMN TYPE`, or non-null column without default breaking zero-downtime rolling deploys (old code vs. new schema). *Clear:* empty/new table, offline maintenance window, or expand-and-contract migration.
+- **Lock-blocking DDL & deploy order:** *Find:* `CREATE INDEX` without `CONCURRENTLY` on live large tables (and note: Postgres `CREATE INDEX CONCURRENTLY` **fails** inside a transaction block — verify migration runners like Prisma/Flyway/Alembic/Django disable transactions for that file!), `ADD CONSTRAINT` without `NOT VALID`, `ALTER COLUMN TYPE`, or non-null column without default breaking zero-downtime rolling deploys (old code vs. new schema). *Clear:* empty/new table, non-transactional migration directive present, offline maintenance window, or expand-and-contract migration.
 - **Non-idempotent backfills & pipelines:** *Find:* backfill/ETL jobs that corrupt or duplicate data on rerun, fail on late/out-of-order events, or silently drop columns on upstream schema drift. *Clear:* idempotent upsert with checkpointing and schema validation.
 - **Money & time representation:** *Find:* binary `FLOAT`/`DOUBLE` storing currency/money; naive timestamps (`TIMESTAMP` without TZ) mixed across timezones or DST boundaries. *Clear:* integer minor units / `NUMERIC`/`DECIMAL` and UTC `TIMESTAMPTZ`.
 - **ML leakage & split mismatch:** *Find:* scalers/encoders/imputers fit on full dataset before train/test split, random splits on time-series/per-user data, or training-vs-serving preprocessing drift. *Clear:* pipeline fit strictly on training fold with matched serving transform.

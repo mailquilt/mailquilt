@@ -28,11 +28,4 @@ Use `Find` to trigger investigation and `Clear` to avoid false alarms.
 
 ## AI-written code failure modes
 
-Check every claim against installed code and versions — never trust comments or familiar-looking APIs.
-
-- **Hallucinated APIs & slopsquatted packages:** *Find:* method names, options, flags, or newly added packages that do not exist in installed source/types or look like typosquats. *Clear:* verified in installed package source/lockfile.
-- **Hollow or self-mocking tests:** *Find:* tests mocking the unit under test, tautological assertions (`assert True`, `expect(true).toBe(true)`), unawaited `.resolves`/`.rejects`, or `try { ... } catch {}` swallowing `AssertionError`. *Clear:* test fails if the guarded production branch is mutated.
-- **Weakened checks & suppression creep:** *Find:* loosened types (`any`, `as unknown as`), added `@ts-ignore`/`noqa`/`eslint-disable`, or widened regexes/validators introduced just to make a check pass. *Clear:* justified narrowing with runtime guard.
-- **Silent failure & fail-open fallbacks:** *Find:* broad `catch` blocks returning `null`/`[]`/`{}`/default values that hide broken dependencies, auth failures, or partial writes. *Clear:* explicit expected error type handled intentionally with telemetry or safe fail-closed behavior.
-- **Parallel re-implementation:** *Find:* a new helper/parser/auth check written when the repo already has a canonical shared utility. *Clear:* genuinely distinct contract or documented replacement.
-- **Lying comments & leftovers:** *Find:* comments claiming "constant-time", "atomic", or "thread-safe" that the code contradicts; debug prints, hardcoded placeholders, or live `TODO` stubs on runtime paths. *Clear:* comment matches executable code.
+Universal AI-written-code checks (hallucinated APIs/slopsquatted packages, hollow/self-mocking tests, weakened checks/suppression creep, silent fail-open `catch` fallbacks, parallel re-implementation, and lying comments/leftovers) apply to **every** PR and are enforced in [hunting.md](hunting.md) Step 3. When reviewing LLM/agent code, pay extra attention to hallucinated SDK parameters/model IDs and unverified MCP server schemas.

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 # ---------------------------------------------------------------------------
-# Git documentation drift checker (shallow-clone and rename aware)
+# Git documentation drift checker (shallow-clone, rename & dirty-tree aware)
 # ---------------------------------------------------------------------------
 
 def _git(repo_dir: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -25,10 +25,11 @@ def _git(repo_dir: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def check_doc_drift(doc_path: Path, code_paths: list[Path]) -> dict[str, Any]:
-    """Compare latest git commits of doc vs. code files using merge-base ancestry.
+    """Compare latest git commits & working-tree state of doc vs. code files.
 
-    Never reports 'CURRENT' when shallow history, untracked files, outside-repo
-    paths, or divergent ancestry make commit ordering indeterminable.
+    Never reports 'CURRENT' when shallow history, untracked files, uncommitted
+    working-tree edits, outside-repo paths, or divergent ancestry make ordering
+    indeterminable or stale.
     """
     doc_abs = doc_path.resolve()
     if not doc_abs.is_file():
@@ -42,11 +43,16 @@ def check_doc_drift(doc_path: Path, code_paths: list[Path]) -> dict[str, Any]:
     shallow_probe = _git(repo_root, "rev-parse", "--is-shallow-repository")
     is_shallow = shallow_probe.stdout.strip() == "true"
 
-    def latest_commit(p: Path) -> tuple[str, str]:
+    def rel_path(p: Path) -> tuple[str, str]:
         try:
-            rel = str(p.resolve().relative_to(repo_root))
+            return str(p.resolve().relative_to(repo_root)), ""
         except ValueError:
             return "", "Path is outside git repository"
+
+    def latest_commit(p: Path) -> tuple[str, str]:
+        rel, err = rel_path(p)
+        if err:
+            return "", err
         args = ["log", "-n", "1"]
         if p.resolve().is_file():
             args.append("--follow")
@@ -56,13 +62,22 @@ def check_doc_drift(doc_path: Path, code_paths: list[Path]) -> dict[str, Any]:
             return "", "No committed git history"
         return r.stdout.strip(), ""
 
+    def is_dirty(p: Path) -> bool:
+        rel, err = rel_path(p)
+        if err:
+            return False
+        r = _git(repo_root, "status", "--porcelain", "--", rel)
+        return r.returncode == 0 and bool(r.stdout.strip())
+
     doc_hash, doc_err = latest_commit(doc_abs)
+    doc_dirty = is_dirty(doc_abs)
     if not doc_hash:
         return {
             "status": "UNKNOWN",
             "reason": f"Doc file unavailable in git: {doc_err}",
             "is_shallow": is_shallow,
             "doc": str(doc_path),
+            "doc_dirty": doc_dirty,
             "code": [],
         }
 
@@ -73,42 +88,90 @@ def check_doc_drift(doc_path: Path, code_paths: list[Path]) -> dict[str, Any]:
         if not sf.is_absolute():
             sf = repo_root / sf
         if sf.exists():
-            shallow_boundaries = set(line.strip() for line in sf.read_text(encoding="utf-8").splitlines() if line.strip())
+            shallow_boundaries = set(line.strip() for line in sf.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip())
 
     code_results: list[dict[str, Any]] = []
     overall = "CURRENT"
     for cp in code_paths:
         c_abs = cp.resolve()
         if not c_abs.exists():
-            code_results.append({"path": str(cp), "status": "UNKNOWN", "reason": "File not found"})
+            code_results.append({"path": str(cp), "status": "UNKNOWN", "dirty": False, "reason": "File not found"})
             if overall == "CURRENT":
                 overall = "UNKNOWN"
             continue
+        c_dirty = is_dirty(c_abs)
         c_hash, c_err = latest_commit(c_abs)
         if not c_hash:
-            code_results.append({"path": str(cp), "status": "UNKNOWN", "reason": c_err})
+            code_results.append({"path": str(cp), "status": "UNKNOWN", "dirty": c_dirty, "reason": c_err})
             if overall == "CURRENT":
                 overall = "UNKNOWN"
             continue
+
+        # Check uncommitted working-tree changes BEFORE comparing committed hashes
+        if c_dirty and not doc_dirty:
+            code_results.append({
+                "path": str(cp),
+                "status": "STALE",
+                "commit": c_hash[:12],
+                "dirty": True,
+                "reason": "Code has uncommitted working-tree edits newer than committed doc",
+            })
+            overall = "STALE"
+            continue
+        if doc_dirty:
+            reason = (
+                "Both doc and code have uncommitted working-tree edits; ordering indeterminable"
+                if c_dirty
+                else "Doc has uncommitted working-tree edits; commit or verify manually before marking CURRENT"
+            )
+            code_results.append({"path": str(cp), "status": "UNKNOWN", "commit": c_hash[:12], "dirty": c_dirty, "reason": reason})
+            if overall == "CURRENT":
+                overall = "UNKNOWN"
+            continue
+
         # Check shallow boundary BEFORE c_hash == doc_hash (depth=1 clones return the same graft commit for both)
         if doc_hash in shallow_boundaries or c_hash in shallow_boundaries:
-            code_results.append({"path": str(cp), "status": "UNKNOWN", "commit": c_hash[:12], "reason": "Shallow clone boundary reached; order indeterminable"})
+            code_results.append({
+                "path": str(cp),
+                "status": "UNKNOWN",
+                "commit": c_hash[:12],
+                "dirty": False,
+                "reason": "Shallow clone boundary reached; order indeterminable",
+            })
             if overall == "CURRENT":
                 overall = "UNKNOWN"
             continue
         if c_hash == doc_hash:
-            code_results.append({"path": str(cp), "status": "CURRENT", "commit": c_hash[:12], "reason": "Updated in same commit"})
+            code_results.append({"path": str(cp), "status": "CURRENT", "commit": c_hash[:12], "dirty": False, "reason": "Updated in same commit"})
             continue
 
         code_older = _git(repo_root, "merge-base", "--is-ancestor", c_hash, doc_hash).returncode == 0
         doc_older = _git(repo_root, "merge-base", "--is-ancestor", doc_hash, c_hash).returncode == 0
         if doc_older and not code_older:
-            code_results.append({"path": str(cp), "status": "STALE", "commit": c_hash[:12], "reason": "Code changed after doc's latest commit"})
+            code_results.append({
+                "path": str(cp),
+                "status": "STALE",
+                "commit": c_hash[:12],
+                "dirty": False,
+                "reason": "Code changed after doc's latest commit",
+            })
             overall = "STALE"
         elif code_older and not doc_older:
-            code_results.append({"path": str(cp), "status": "CURRENT", "commit": c_hash[:12], "reason": "Doc updated after code's latest commit"})
+            code_results.append({
+                "path": str(cp),
+                "status": "CURRENT",
+                "commit": c_hash[:12],
+                "dirty": False,
+                "reason": "Doc updated after code's latest commit",
+            })
         else:
-            code_results.append({"path": str(cp), "status": "UNKNOWN", "commit": c_hash[:12], "reason": "Divergent branch ancestry; order indeterminable"})
+            code_results.append({
+                "path": str(cp),
+                "status": "UNKNOWN",
+                "commit": c_hash[:12],
+                "dirty": False,
+                "reason": "Divergent branch ancestry; order indeterminable",
+            })
             if overall == "CURRENT":
                 overall = "UNKNOWN"
 
@@ -117,6 +180,7 @@ def check_doc_drift(doc_path: Path, code_paths: list[Path]) -> dict[str, Any]:
         "is_shallow": is_shallow,
         "doc": str(doc_path),
         "doc_commit": doc_hash[:12],
+        "doc_dirty": doc_dirty,
         "code": code_results,
     }
 
@@ -135,7 +199,8 @@ VALID_PROVENANCES = {"SCRIPT", "FIDELITY", "DRIFT", "CODE", "SOURCE", "COLD_READ
 VALID_RATINGS = {"EXCEEDS", "MEETS", "PARTLY_MEETS", "DOES_NOT_MEET", "NOT_ASSESSED"}
 VALID_CLAIM_CLASSES = {"MEASURED", "SHOWN", "SOURCED", "OPINION", "UNVERIFIED"}
 
-FINDING_RE = re.compile(r"^FINDING\s+([A-Z0-9_-]+)\s+(\w+)\s+(\w+)\s+(\S+):\s+(.+)$")
+# Supports paths with spaces before `: ` (e.g. `docs/my project/README.md:10: message`)
+FINDING_RE = re.compile(r"^FINDING\s+([A-Z0-9_-]+)\s+(\w+)\s+(\w+)\s+(.+?):\s+(.+)$")
 RECEIPT_RE = re.compile(r"^RECEIPT\s+([A-Z0-9_-]+):\s+(.+)$")
 FIX_RE = re.compile(r"^FIX\s+([A-Z0-9_-]+):\s+(.+)$")
 VERIFY_RE = re.compile(r"^VERIFY\s+([A-Z0-9_-]+):\s+(.+)$")
@@ -149,6 +214,16 @@ def _cites_id(note: str, finding_id: str) -> bool:
 
 def _esc_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _code_span(text: str) -> str:
+    """Wrap text safely in inline Markdown backticks per CommonMark §6.1."""
+    runs = [len(m.group(0)) for m in re.finditer(r"`+", text)]
+    if not runs:
+        return f"`{text}`"
+    fence = "`" * (max(runs) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
 
 
 def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
@@ -172,28 +247,41 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
     findings_by_id: dict[str, dict[str, Any]] = {}
     claim_ids: set[str] = set()
     dim_names: set[str] = set()
+    seen_headers: set[str] = set()
 
-    for ln, raw in enumerate(ledger_path.read_text(encoding="utf-8").splitlines(), start=1):
+    for ln, raw in enumerate(ledger_path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("MODE "):
+        if line == "MODE" or line.startswith("MODE "):
             val = line[5:].strip().lower()
+            if "mode" in seen_headers:
+                errors.append(f"L{ln}: DUPLICATE MODE")
+            seen_headers.add("mode")
             if val not in VALID_MODES:
                 errors.append(f"L{ln}: BAD MODE '{val}' (valid: {sorted(VALID_MODES)})")
             data["mode"] = val
-        elif line.startswith("SURFACE "):
+        elif line == "SURFACE" or line.startswith("SURFACE "):
             val = line[8:].strip().lower()
+            if "surface" in seen_headers:
+                errors.append(f"L{ln}: DUPLICATE SURFACE")
+            seen_headers.add("surface")
             if val not in VALID_SURFACES:
                 errors.append(f"L{ln}: BAD SURFACE '{val}' (valid: {sorted(VALID_SURFACES)})")
             data["surface"] = val
-        elif line.startswith("TARGET "):
+        elif line == "TARGET" or line.startswith("TARGET "):
             val = line[7:].strip()
+            if "target" in seen_headers:
+                errors.append(f"L{ln}: DUPLICATE TARGET")
+            seen_headers.add("target")
             if not val:
                 errors.append(f"L{ln}: EMPTY TARGET")
             data["target"] = val
-        elif line.startswith("SUMMARY "):
+        elif line == "SUMMARY" or line.startswith("SUMMARY "):
             val = line[8:].strip()
+            if "summary" in seen_headers:
+                errors.append(f"L{ln}: DUPLICATE SUMMARY")
+            seen_headers.add("summary")
             if not val:
                 errors.append(f"L{ln}: EMPTY SUMMARY")
             data["summary"] = val
@@ -302,6 +390,8 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
         errors.append("NO COVERAGE")
     if not data["dimensions"]:
         errors.append("NO DIMENSION")
+    elif all(d["rating"] == "NOT_ASSESSED" for d in data["dimensions"]):
+        errors.append("NO ASSESSED DIMENSION: at least one DIMENSION must be assessed (not all NOT_ASSESSED)")
 
     blocker_ids = []
     for f in data["findings"]:
@@ -330,6 +420,18 @@ def parse_ledger(ledger_path: Path) -> tuple[dict[str, Any], list[str]]:
                     f"NON-FAILING DIMENSION CITES BLOCKER: '{d['name']}' rated {d['rating']} cites {cited_blockers}"
                 )
 
+    # Prevent silently shipping UNVERIFIED claims on a READY gate without a citing FINDING or GAP
+    if not blocker_ids and not failing_dims:
+        finding_blobs = " ".join(f"{f['message']} {f['receipt']}" for f in data["findings"])
+        gap_blobs = " ".join(" ".join(g) for g in data["gaps"])
+        for c in data["claims"]:
+            if c["class"] == "UNVERIFIED":
+                cited = _cites_id(finding_blobs, c["id"]) or _cites_id(gap_blobs, c["id"])
+                if not cited:
+                    errors.append(
+                        f"UNRESOLVED UNVERIFIED CLAIM: {c['id']} cannot ship on a READY gate without a citing FINDING or GAP"
+                    )
+
     return data, errors
 
 
@@ -348,7 +450,7 @@ def render_report(audit_dir: Path) -> Path:
     gate = "BLOCKED" if (blockers or failing_dims) else "READY"
 
     lines: list[str] = [
-        f"# Writing Receipts Report — `{data['target']}`",
+        f"# Writing Receipts Report — {_code_span(data['target'])}",
         "",
         f"**Publish Readiness Gate:** `{gate}`  ",
         f"**Mode:** `{data['mode']}` | **Surface:** `{data['surface']}`  ",
@@ -383,13 +485,13 @@ def render_report(audit_dir: Path) -> Path:
         lines.append("✓ Pass — zero defects reported in scope.")
     else:
         for f in sorted_findings:
-            lines.append(f"### [{f['severity'].upper()}] {f['id']} — `{f['location']}` (`{f['provenance']}`)")
+            lines.append(f"### [{f['severity'].upper()}] {f['id']} — {_code_span(f['location'])} (`{f['provenance']}`)")
             lines.append(f"- **Issue:** {f['message']}")
             lines.append(f"- **Receipt:** {f['receipt']}")
             if f["fix"]:
                 lines.append(f"- **Fix:** {f['fix']}")
             if f["verify"]:
-                lines.append(f"- **Verify:** `{f['verify']}`")
+                lines.append(f"- **Verify:** {_code_span(f['verify'])}")
             lines.append("")
 
     lines.extend(["## Coverage & Fallbacks / Not Checked", ""])

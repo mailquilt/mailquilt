@@ -2,8 +2,8 @@
 """Deterministic CLI for writing-receipts (zero external dependencies, Python 3 stdlib only).
 
 Subcommands:
-  scan     <file-or-dir> [--surface hero|copy|script|b2c|ad|exec|crisis|pr|blog|docs|ux|email|social|academic|grant|fiction|general] [--locale en] [--summary] [--out file.json]
-  fidelity <original-file> <revised-file> [--summary] [--out file.json]
+  scan     <file-or-dir> [--surface hero|copy|script|b2c|ad|exec|crisis|pr|blog|docs|ux|email|social|academic|grant|fiction|general] [--locale en] [--summary] [--fail-on blocker|high|medium] [--out file.json]
+  fidelity <original-file> <revised-file> [--summary] [--fail-on blocker|high|medium] [--out file.json]
   drift    <doc-file> <code-path> [<code-path> ...] [--out file.json]
   check    <audit-dir>
   report   <audit-dir>
@@ -24,6 +24,15 @@ if str(SCRIPT_DIR) not in sys.path:
 from ledger_report import check_doc_drift, check_ledger, render_report
 from prose_scan import check_fidelity, scan_path
 
+SEV_RANK = {"blocker": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
+def _should_fail(summary: dict[str, int], fail_on: str | None) -> bool:
+    if not fail_on:
+        return False
+    cutoff = SEV_RANK[fail_on]
+    return any(summary.get(sev, 0) > 0 for sev, rank in SEV_RANK.items() if rank <= cutoff)
+
 
 def _format_scan_summary(payload: dict) -> str:
     lines: list[str] = []
@@ -33,18 +42,22 @@ def _format_scan_summary(payload: dict) -> str:
         spoken_part = f", ~{m['spoken_minutes_145wpm']} min @145wpm" if "spoken_minutes_145wpm" in m else ""
         lines.append(
             f"Metrics: {m['words']}w{spoken_part}, {m['sentences']} sent (mean {m['sentence_words_mean']}w, sd {m['sentence_words_stdev']}w), "
-            f"{m['em_dashes']} em-dashes ({m['em_dashes_per_1k']}/1k), {m['concrete_anchors_per_300w']} anchors/300w"
+            f"{m['em_dashes']} em-dashes ({m['em_dashes_per_1k']}/1k), {m['concrete_anchors_per_300w']} anchors/300w, "
+            f"catalog {m['catalog_pct']}%, artifacts {m['artifacts']}"
         )
     elif "files_scanned" in payload:
         lines.append(f"Files scanned: {payload['files_scanned']}")
 
+    locale = payload.get("locale", "en")
+    if locale and not str(locale).lower().startswith("en"):
+        lines.append(f"Note: English structural/lexical slop heuristics skipped for locale='{locale}'.")
+
     issues = payload.get("issues", [])
     if not issues:
-        lines.append("✓ pass — no mechanical issues flagged.")
+        lines.append("✓ pass — no mechanical issues flagged (verify Tier-3 discourse, narrative depth & reader pull manually or via Cold Reader).")
         return "\n".join(lines)
 
-    sev_rank = {"blocker": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
-    for iss in sorted(issues, key=lambda x: (sev_rank.get(x["severity"], 9), x.get("file", ""), x.get("line", 0))):
+    for iss in sorted(issues, key=lambda x: (SEV_RANK.get(x["severity"], 9), x.get("file", ""), x.get("line", 0))):
         loc = f"{iss.get('file', '-')}:{iss.get('line', 0)}"
         lines.append(f"- [{iss['severity'].upper()}] {iss['code']} ({loc}): {iss['message']}")
     return "\n".join(lines)
@@ -86,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="writing.py", description="Deterministic writing forensics & receipt engine.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_scan = sub.add_parser("scan", help="Code-block-masked forensic prose, legal, hygiene, and rhythm scan.")
+    p_scan = sub.add_parser("scan", help="Markdown/MDX-masked forensic prose, structural, legal, hygiene, and rhythm scan.")
     p_scan.add_argument("target", help="Markdown/text file or directory to scan")
     p_scan.add_argument(
         "--surface",
@@ -98,15 +111,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_scan.add_argument("--locale", default="en")
     p_scan.add_argument("--summary", action="store_true", help="Print concise issue summary to stdout")
+    p_scan.add_argument("--fail-on", choices=["blocker", "high", "medium"], default=None, help="Exit 1 if issues at/above severity exist")
     p_scan.add_argument("--out", default=None, help="Write full JSON output to file")
 
     p_fid = sub.add_parser("fidelity", help="Verify numbers, URLs, citations, quotes, and hedges survived an edit.")
     p_fid.add_argument("original", help="Original draft file")
     p_fid.add_argument("revised", help="Revised draft file")
     p_fid.add_argument("--summary", action="store_true")
+    p_fid.add_argument("--fail-on", choices=["blocker", "high", "medium"], default=None, help="Exit 1 if issues at/above severity exist")
     p_fid.add_argument("--out", default=None)
 
-    p_drift = sub.add_parser("drift", help="Shallow-clone-aware git ancestry check for doc vs. code drift.")
+    p_drift = sub.add_parser("drift", help="Shallow-clone & dirty-tree-aware git ancestry check for doc vs. code drift.")
     p_drift.add_argument("doc", help="Documentation file path")
     p_drift.add_argument("code", nargs="+", help="One or more source code paths documented by <doc>")
     p_drift.add_argument("--out", default=None)
@@ -126,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         payload = scan_path(target, surface=args.surface, locale=args.locale)
         _emit(payload, args.out, _format_scan_summary if args.summary else None)
-        return 0
+        return 1 if _should_fail(payload["summary"], args.fail_on) else 0
 
     if args.cmd == "fidelity":
         orig_p, rev_p = Path(args.original), Path(args.revised)
@@ -141,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             rev_label=str(rev_p),
         )
         _emit(payload, args.out, _format_fidelity_summary if args.summary else None)
-        return 0
+        return 1 if _should_fail(payload["summary"], args.fail_on) else 0
 
     if args.cmd == "drift":
         doc_p = Path(args.doc)

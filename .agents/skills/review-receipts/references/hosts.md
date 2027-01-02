@@ -4,7 +4,7 @@ Rely on runtime capabilities, never static host-name assumptions.
 
 ## Step 0 — Runtime capability probe
 
-1. **Fresh-context spawn check:** inspect visible tools for an isolated non-fork subagent primitive (`Agent` without fork, `spawn_agent` with `fork_turns: "none"`, `subagent`, `Task`, or named subagent tools). If absent, denied, or reviewing a pasted snippet `<150` lines, route directly to [solo-mode.md](solo-mode.md).
+1. **Fresh-context spawn check:** inspect visible tools for an isolated non-fork subagent primitive (`Agent` without fork, `spawn_agent` with `fork_turns: "none"`, `subagent`, `Task`, or named subagent tools). If absent, denied, or reviewing **any** pasted snippet with no repo, route directly to [solo-mode.md](solo-mode.md).
 2. **Scratch-dir check:** prefer `${TMPDIR:-/tmp}/review-receipts-<run-id>/` outside the repo; if blocked by a CWD-only OS sandbox, fall back to `<repo>/.receipts-tmp/<run-id>/` and remove it on clean exit.
 3. **Python 3 check:** run bundled scripts via `python3 -I -S -B`; if `python3` is absent, note `script_gate: skipped` and execute manual checks.
 
@@ -21,6 +21,6 @@ Rely on runtime capabilities, never static host-name assumptions.
 
 ## Prompt-cache & verification hygiene
 
-- **Six-part byte-identical prefixes + 5s stagger:** keep model, effort (default **low** reasoning effort), agent type, tool definitions (cap worker tools to 6–8 read tools), output schema, and `cwd` identical across sibling workers; place diff/focus payloads at the end of the final user message and stagger worker 2..N by ~5s to avoid 1.25× parallel cache-write stampedes.
-- **Verifier sharding:** verify **≤3–4 candidates per verifier** on CLI subagent hosts (or **1 cached call per candidate** on API runners) to prevent cross-item verdict coupling.
+- **Six-part byte-identical prefixes + 5s stagger:** keep model, effort (**medium/default** for verifiers and `FRONTIER_MANDATORY` hunters; `low` only for `CHEAP_LOCALIZED` hunks), agent type, tool definitions (cap worker tools to 6–8 read tools), output schema, and `cwd` identical across sibling workers; place the shared `diff_context.py` payload **above** the pass-specific assignment at the end of the final user message and stagger worker 2..N by ~5s to avoid 1.25× parallel cache-write stampedes.
+- **Verifier sharding & read-only split:** verify **≤6–8 candidates per verifier** on CLI subagent hosts (or **1 cached call per candidate** on API runners). On hosts that enforce read-only verifier tools (`Read, Grep, Glob` / `-s read-only` / `readonly: true`), verifiers perform static verification only; the lead runs any optional Tier 1/2 sandboxed execution, F2P, or mutant probes in a throwaway copy (or fails closed to static tracing).
 - **Lifecycle hooks (optional host enforcement):** wire `check_review.py` into `PostToolUse` / `Stop` hooks (returning non-zero / `deny` with checker output) when your host supports deterministic hooks.

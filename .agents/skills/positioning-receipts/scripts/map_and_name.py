@@ -164,9 +164,12 @@ def normalized_levenshtein(a: str, b: str) -> float:
 
 
 def trigram_similarity(a: str, b: str) -> float:
-    """2-space padded unique letter-trigram Jaccard similarity (Lambert/FDA lookalike screen)."""
+    """2-space padded unique letter-trigram Jaccard similarity (Unicode-aware Lambert/FDA lookalike screen)."""
     def _tris(s: str) -> set[str]:
-        p = f"  {re.sub(r'[^a-z0-9]', '', s.lower())}  "
+        norm = re.sub(r"[\W_]+", "", s.lower(), flags=re.UNICODE)
+        if not norm:
+            return set()
+        p = f"  {norm}  "
         return {p[i:i + 3] for i in range(max(0, len(p) - 2))}
     ta, tb = _tris(a), _tris(b)
     if not ta or not tb:
@@ -204,8 +207,11 @@ def phonetic_key(word: str) -> str:
 
 
 def _http_probe(url: str, timeout: float = 6.0) -> tuple[int, str]:
+    if not url.startswith("https://"):
+        return 0, ""
     req = urllib.request.Request(url, headers={"User-Agent": "positioning-receipts/1.0"})
     try:
+        # safety: hardcoded public HTTPS registry endpoints (rdap/github/npm/pypi) with hardcoded TLD allowlist ("com", "dev", "io")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read(32_768).decode("utf-8", errors="replace")
             return resp.status, body
@@ -253,6 +259,62 @@ def check_live_namespace(name: str, tlds: tuple[str, ...] = ("com", "dev", "io")
     return results
 
 
+_CLEAN_ENGLISH_SUFFIX_EXCEPTIONS: set[str] = {
+    "studio", "flora", "aurora", "portfolio", "ratio", "audio", "radio", "patio", "scenario",
+    "corolla", "family", "daily", "early", "rally", "reply", "ally", "supply", "holly", "lily",
+    "bonsai", "chai", "samurai", "shanghai", "dubai", "hawaii", "masai", "acai", "maitai",
+    "autonomy", "autonomous", "automobile", "automatic", "automate", "automation",
+    "metaphor", "metadata", "metabolism", "metamorphosis", "metabolic", "metaphysics",
+    "supernova", "supermarket", "superior", "supervise", "hyperbole", "neuralgia",
+    "matrix", "helix", "phoenix", "prefix", "suffix", "magician", "magical", "smartness",
+    "verify", "clarify", "simplify", "notify", "amplify", "identify", "modify", "unify",
+}
+_CLEAN_ENGLISH_PREFIX_ROOTS: tuple[str, ...] = (
+    "autonom", "automob", "automat", "metaphor", "metadata", "metabol", "metamorph",
+    "supernov", "superi", "supervis", "hyperbol", "neuralg", "magician",
+)
+
+
+def _has_ai_product_cliche(name: str, clean: str) -> bool:
+    if clean in _CLEAN_ENGLISH_SUFFIX_EXCEPTIONS or any(clean.startswith(r) for r in _CLEAN_ENGLISH_PREFIX_ROOTS):
+        return False
+    stripped = name.strip()
+    nl = stripped.lower()
+    is_all_caps_word = stripped.isupper() and stripped.isalpha()
+    # Prefix check: hyphenated ("AI-Writer"), CamelCase ("SmartDesk"), or lowercase compound ("smartdesk", "autosync")
+    for p in AI_PRODUCT_PREFIXES:
+        p_clean = p.rstrip("-")
+        if p.endswith("-") and nl.startswith(p):
+            return True
+        if nl.startswith(p_clean) and len(nl) > len(p_clean) + 1:
+            rest = stripped[len(p_clean):]
+            if rest.startswith(("-", " ", "_")):
+                return True
+            if not is_all_caps_word and (rest[0].isupper() or stripped.islower()):
+                return True
+    # Suffix check: ("CodePilot", "DocBot", "WriterAI", "writerai", "Mail-AI")
+    for s in AI_PRODUCT_SUFFIXES:
+        if nl.endswith(s) and len(nl) > len(s) + 1:
+            head = stripped[:-len(s)]
+            if s != "ai":
+                return True
+            if head.endswith(("-", " ", "_")) or stripped.endswith("AI") or (stripped.islower() and len(clean) >= 6):
+                return True
+    return False
+
+
+def _parse_strict_bool(v: Any) -> bool:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, float):
+        return (not math.isnan(v)) and v != 0.0
+    if isinstance(v, int):
+        return v != 0
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "1", "yes", "y", "present")
+    return False
+
+
 def lint_names(
     candidates_path: Path,
     check_live: bool = False,
@@ -274,15 +336,16 @@ def lint_names(
         name = item.get("name", "") if isinstance(item, dict) else str(item)
         nl = name.lower().strip()
         clean = re.sub(r"[^a-z0-9]", "", nl)
+        norm_uni = re.sub(r"[\W_]+", "", nl, flags=re.UNICODE)
         c_issues: list[dict[str, Any]] = []
 
         if not nl:
             continue
         if clean in AI_SLOP_NAMES:
             c_issues.append({"severity": "high", "code": "NAM_AI_SLOP_CLICHE", "file": name, "message": f"'{name}' is a high-frequency synthetic AI-slop brand name."})
-        if any(nl.endswith(suf.lstrip("-")) and len(clean) >= 5 for suf in AI_SLOP_SUFFIXES):
+        if clean not in _CLEAN_ENGLISH_SUFFIX_EXCEPTIONS and any(nl.endswith(suf.lstrip("-")) and len(clean) >= 5 for suf in AI_SLOP_SUFFIXES):
             c_issues.append({"severity": "medium", "code": "NAM_SLOP_SUFFIX", "file": name, "message": f"'{name}' uses a heavily saturated startup suffix (-ly/-ify/-ora/-ix/-io/-hub/-labs/-works)."})
-        if any(nl.startswith(p) for p in AI_PRODUCT_PREFIXES) or any(nl.endswith(s) and len(nl) > len(s) + 1 for s in AI_PRODUCT_SUFFIXES):
+        if _has_ai_product_cliche(name, clean):
             c_issues.append({"severity": "medium", "code": "NAM_AI_PRODUCT_CLICHE", "file": name, "message": f"'{name}' uses an AI/tech naming cliché prefix or suffix (AI-/Smart-/Neural-/-pilot/-bot)."})
 
         # Filler compound check (e.g., SmartHub, CloudGuard)
@@ -305,15 +368,18 @@ def lint_names(
         if oss and clean in COMMON_CLI_COMMANDS:
             c_issues.append({"severity": "blocker", "code": "NAM_CLI_SHADOW", "file": name, "message": f"'{name}' shadows a standard CLI command ({clean}) — unacceptable for an OSS/CLI tool."})
 
-        # Rival lookalike & phonetic collision screening
+        # Rival lookalike & phonetic collision screening (Unicode-aware whenever either side has non-ASCII)
         pk = phonetic_key(clean)
         for rival in rivals:
             r_clean = re.sub(r"[^a-z0-9]", "", rival.lower())
-            if not clean or not r_clean:
+            r_uni = re.sub(r"[\W_]+", "", rival.lower(), flags=re.UNICODE)
+            has_non_ascii = (clean != norm_uni) or (r_clean != r_uni)
+            cmp_a, cmp_b = (norm_uni, r_uni) if has_non_ascii else (clean, r_clean)
+            if not cmp_a or not cmp_b:
                 continue
-            lev = normalized_levenshtein(clean, r_clean)
-            tri = trigram_similarity(clean, r_clean)
-            r_pk = phonetic_key(r_clean)
+            lev = normalized_levenshtein(cmp_a, cmp_b)
+            tri = trigram_similarity(cmp_a, cmp_b)
+            r_pk = phonetic_key(r_clean) if r_clean else ""
             if lev >= 0.70:
                 c_issues.append({"severity": "blocker", "code": "NAM_LEVENSHTEIN_COLLISION", "file": name, "message": f"'{name}' has high Levenshtein similarity ({lev:.2f} >= 0.70) to rival '{rival}'."})
             elif lev >= 0.50:
@@ -321,7 +387,7 @@ def lint_names(
             tri_fail = 0.11 if pharma else 0.20
             if tri > tri_fail:
                 c_issues.append({"severity": "high", "code": "NAM_TRIGRAM_LOOKALIKE", "file": name, "message": f"'{name}' exceeds letter-trigram lookalike threshold ({tri:.2f} > {tri_fail}) against '{rival}'."})
-            if pk and pk == r_pk and clean != r_clean:
+            if pk and r_pk and pk == r_pk and clean != r_clean:
                 c_issues.append({"severity": "blocker", "code": "NAM_PHONETIC_COLLISION", "file": name, "message": f"'{name}' shares phonetic key '{pk}' with rival '{rival}'."})
 
         live = check_live_namespace(name) if check_live else None
@@ -471,7 +537,7 @@ def audit_dba_visuals(spec_path: Path) -> dict[str, Any]:
             raw_flags = sku.get("elements", []) if isinstance(sku, dict) else []
             vals = list(raw_flags.values()) if isinstance(raw_flags, dict) else list(raw_flags)
             total_cells += len(vals)
-            present_cells += sum(1 for v in vals if v)
+            present_cells += sum(1 for v in vals if _parse_strict_bool(v))
         if total_cells > 0:
             pbcm_pct = round(present_cells / total_cells * 100.0, 1)
             if pbcm_pct < 65.0:

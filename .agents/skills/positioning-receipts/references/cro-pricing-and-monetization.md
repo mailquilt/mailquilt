@@ -16,14 +16,14 @@ CRO fails when teams run micro-button tweaks on low-traffic sites or apply mobil
 - **Above-the-fold Minimum:** State (1) What it is (category anchor), (2) Who it's for / when they need it, (3) Concrete differentiation or outcome, (4) Single primary CTA + low-friction secondary option (e.g., interactive demo or docs), and (5) Credible, verifiable proof (never unverified logo walls or fabricated numbers).
 
 ### Social Proof & Checkout Ergonomics
-- **Review Sweet Spot (`4.0–4.7★`, industry benchmark):** Empirical review research (Spiegel) shows purchase probability jumps sharply once a product reaches `≥ 5` verified reviews (`+270%` vs zero) and peaks between `4.0★` and `4.7★` — a spotless `5.0★` often triggers skepticism unless review count is very small and clearly authentic.
+- **Review Sweet Spot (`4.0–4.7★`, general e-com/SaaS benchmark):** Empirical review research (Spiegel) shows purchase probability jumps sharply once a product reaches `≥ 5` verified reviews (`+270%` vs zero) and peaks between `4.0★` and `4.7★` — a spotless `5.0★` often triggers skepticism unless review count is very small and clearly authentic. *(Archetype override: for **`services-local` 6B Local**, require **`≥ 4.5★` and `≥ 20` reviews** with `< 3 mo` recency before scaling paid ads.)*
 - **Baymard Checkout Ergonomics:**
   - Cap visible checkout form fields at **`≤ 7–8` fields** (`≤ 14` total form elements).
   - Use a **single Full Name** field (not split First/Last unless shipping carrier strictly requires it).
   - **Collapse** `Address Line 2` and `Coupon / Promo Code` behind a text link so shoppers don't abandon to hunt for coupon codes.
   - Place **Guest Checkout** prominently (never force account creation pre-purchase).
   - Explicitly mark **both required and optional** fields, provide **inline validation** after blur, and write **adaptive error messages** explaining how to fix the exact input.
-  - Never pre-tick optional add-ons, upsells, or recurring newsletters (`BLK_PRETICKED_CHECKBOX`).
+  - Never pre-tick optional add-ons, upsells, or recurring newsletters (`BLK_BASKET_SNEAKING_PRETICKED` / `DOM_PRETICKED_CHECKBOX`).
 
 ---
 
@@ -44,11 +44,15 @@ Route AI features across **Autonomy** (human-in-the-loop vs autonomous execution
   - Mandatory **Unit Price Floor:** `Unit Price ≥ c_unit / (1 - m_target)` (e.g., if variable inference + tool cost `c_unit = $0.18` and target gross margin `m_target = 0.70`, unit floor is `$0.60`).
   - **Per-Seat Cliff:** Under pure flat-rate seat pricing `P_seat`, compute `N_max = P_seat × (1 - m_floor) / c_action`. If heavy users exceed `N_max` actions/month, flat seat pricing turns margin-negative — introduce hybrid usage meters, hard quotas, or tiered credit pools before launch.
 
-### Transparency, Bundling & Annual Discounts
+### Transparency, Packaging Fences, Rollouts & Global Safeguards
 - **ACV Transparency Thresholds:**
   - **`< $10K` ACV (PLG / SMB / Self-Serve):** Publish full transparent pricing on a public `/pricing` page. Gating `< $10K` behind `"Contact Sales"` kills self-serve conversion.
   - **`$10K–$50K` ACV (Mid-Market):** Publish starting floors, tier structure, and clear value-metric ranges even if final enterprise quotes are custom.
-  - **`> $50K` ACV (Enterprise / Bespoke Advisory):** Custom `"Contact Sales"` is a valid Clean Trap — **still publish** machine-readable packaging boundaries, deployment tiers, and starter/platform floor ranges when possible.
+  - **`> $50K` ACV (B2B Enterprise):** Custom `"Contact Sales"` is a valid Clean Trap — **still publish** machine-readable packaging boundaries, deployment tiers, and starter/platform floor ranges when possible. *(Archetype boundary: **`services-local` 6A Bespoke Advisory** hides prices completely for binary pricing purity — never demand a published starter floor there.)*
+- **Good / Better / Best Packaging Fences:** Anchor each tier to a distinct **buyer stage/scale** (not arbitrary feature mutilation). Fence by usage volume, team collaboration/governance, deployment/SLA, or compliance — **never** fence baseline authentication/security (`SSO`, `MFA`, basic audit logs) behind top tiers (`MED_SSO_TAX_SIGNAL`).
+- **Price-Increase Rollout & Grandfathering Comms:** Announce increases **`30–60` days ahead** in plain language (zero fake apology spin), tie the change to concrete shipped value or unit-cost reality, and explicitly choose one legacy policy: **time-boxed grandfathering** (e.g., 12-month legacy lock-in with annual-lock option) or **permanent legacy tier** for early adopters — never silently raise recurring bills.
+- **Archetype-Matched Risk Reversal (FTC Part 239 Compliant):** Match guarantee mechanics to the buyer's real fear with upfront terms: *B2B Enterprise* → paid pilot with clear exit/acceptance criteria or SLA credits; *PLG/DevTool* → zero-card sandbox + usage spend cap; *D2C/Hardware* → 30–60d trial + free return shipping; *Services/Advisory* → fixed-fee paid diagnostic credit applied to engagement.
+- **Global PPP & Volatile-Currency Pricing Safeguards:** Straight USD FX conversion creates a **3–5× affordability shock** in emerging markets. Localize via PPP tiers or regional payment rails (**UPI Autopay** in India/SEA). For volatile/hyperinflation currencies, use regionalized USD floors + billing-country/payment-rail verification (never silently fall back to US list price on broken geo-detection).
 - **AI-Agent Machine-Readable Pricing:** Keep pricing in native server-rendered HTML `<table>` or clean text — never hide core numbers solely inside interactive JS sliders, canvas widgets, or PDF-only rate cards (`surface_inspect.py` flags slider/JS-only pricing).
 - **Feature Bundling Rule:** Unbundle features used by **`< 40%`** of a tier (especially if valued intensely by a distinct subset) into paid add-ons so you neither bloat core price nor leave high WTP unmonetized.
 - **Year-1 Annual Break-Even Discount (`stats pricing`):** Do not copy `"20% off annual"` blindly. Given monthly churn `c`, expected months retained in Year 1 is `(1 - (1 - c)^12) / c`, so the break-even discount is:

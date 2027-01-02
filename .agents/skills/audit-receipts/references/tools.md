@@ -35,3 +35,4 @@ Prefer offline, non-mutating, repo-config-isolated flags when tools are installe
 - **Redact all secrets:** never print, quote, or write raw secret values into context, `lead.txt`, `CITE`, or `REPORT.md`. Quote only the non-secret line prefix (e.g., variable/key name) + redacted placeholder.
 - **Record clean results too:** e.g., `TOOL audit: osv-scanner --offline -> 0 vulnerabilities` — they back up `Area Health`.
 - **Check `inventory.md` & `perf_candidates.tsv` leads against code:** static scripts cannot see framework-loaded plugins or dynamic strings; dismiss false leads with `GAP inventory <row>: <why>`.
+- **Never flag noise from structural metrics:** clean facade/index re-export barrels with zero business logic are not "God hubs"; test fixtures, generated code, and one-off migration scripts are not architectural coupling debt; cold-path style preferences are not defects.

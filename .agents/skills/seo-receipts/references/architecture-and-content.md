@@ -1,8 +1,8 @@
 # Software SEO Architecture, Content Strategy, Docs, pSEO & Compliance
 
-## 1. Target Selection When AI Absorbs "What Is X"
+## 1. Target Selection, Search Intent & Authority Reality
 
-Seer Interactive's Apr 2026 intent breakdown (2.43B organic impressions): AI Overviews trigger on **95.4%** of comparison queries, **85.9%** of question queries, and **36.0%** of informational queries — but only **8.0%** of commercial and **5.0%** of transactional queries. Allocate engineering and content effort toward bottom-of-funnel capture, product-led utility, and multi-constraint grounding:
+Seer Interactive's Apr 2026 intent breakdown (2.43B organic impressions): AI Overviews trigger on **95.4%** of comparison queries, **85.9%** of question queries, and **36.0%** of informational queries — but only **8.0%** of commercial and **5.0%** of transactional queries. Before recommending on-page copy tweaks, check **search intent format** (does the live SERP reward interactive tools, category hubs, docs, or long-form guides?) and **competitive authority fit** (if page 1 is locked by DR 85+ incumbents, target narrower multi-constraint JTBD queries and product-led utility instead of broad head terms):
 
 | Query Class | AIO Exposure | Primary Goal | Defensible Page Architecture |
 | --- | --- | --- | --- |
@@ -13,15 +13,21 @@ Seer Interactive's Apr 2026 intent breakdown (2.43B organic impressions): AI Ove
 | **Migration & Error-Code Docs** (`migrate from X`, `ERR_...`) | High AIO / ChatGPT | Developer trust + grounded attribution | 79% of developers verify source attribution for AI answers. Own canonical error-code and upgrade docs with exact stack traces, root causes, tested patches, and version scope. |
 | **Generic Glossaries (`what is [term]`)** | Very High | Deprioritize | Never mass-publish localized glossaries (Fortinet's 5,760 localized glossary pages dropped -50.6% in 9 days). Keep only tightly linked product-specific definitions. |
 
-## 2. Software-Unique Surfaces
+## 2. Software, E-Commerce & Marketplace Surfaces
 
 - **Versioned Docs & API References:** Serve the latest stable release at an unversioned canonical path (`/docs/...`) so GitHub/Stack Overflow links compound permanently. Put unreleased docs at `/docs/next/...` with `noindex`. Keep old published versions tight (2–3 majors); **do not** force cross-version canonicals to `/docs/` when API behavior diverges (Google ignores mismatched canonicals) — apply `noindex` to archived versions while keeping the version switcher usable. Pre-render OpenAPI/Swagger endpoints as individual SSG/ISR pages rather than one CSR bundle (avoids AI JS blindness and 2MB HTML bloat).
 - **Changelogs & Interactive Tools:** Indexable changelogs with ISO dates and breaking-change details feed AI recency preference (65% of AI bot hits hit pages <1 year old in Seer data). Interactive calculators/tools convert strongly — wrap client-side widgets inside SSR explanatory HTML so non-JS crawlers can index what the tool does.
 - **Enterprise Evaluation Surfaces:** Explicitly verify limits, security, compliance, self-hosting, and migration pages — they rarely rank high in raw traffic reports yet carry disproportionate B2B purchase weight.
+- **E-Commerce & Marketplace Inventory:**
+  - *Temporarily out-of-stock:* keep HTTP `200` with clear availability status, restock ETA/notify-me, and links to in-stock alternatives.
+  - *Permanently discontinued with a close successor:* `301` redirect to the successor SKU or parent category.
+  - *Discontinued with no successor & no backlink equity:* return HTTP `404`/`410` (never bulk-`301` dead SKUs to `/`).
+  - *Variants:* group color/size SKUs cleanly (`ProductGroup` + `hasVariant`) rather than spinning up near-duplicate thin pages.
 
-## 3. Subdomain vs. Subfolder Tradeoffs
+## 3. Internal Linking, Crawl Depth & Subdomain vs. Subfolder Tradeoffs
 
-Default to **subfolders** for marketing and public documentation (pools link equity, host-level `Q*`, `robots.txt`, and crawl signals onto the apex domain; Yandex treats subdomains strictly as separate sites):
+- **Internal link graph & crawl budget:** Keep priority commercial, template, and docs pages within **≤3 clicks** of `/` via crawlable `<a href>` links (never `#hash` catalog traps or `div onclick`). Separate **body contextual in-links** from boilerplate `<nav>`/`<header>`/`<footer>` links — pages with `0` body in-links are weak topical signals. Crawl budget rarely constrains clean sites under ~10K URLs unless wasted on infinite faceted parameters, soft-404s, or redirect chains.
+- **Subfolder default:** Default to **subfolders** for marketing and public documentation (pools link equity, host-level `Q*`, `robots.txt`, and crawl signals onto the apex domain; Yandex treats subdomains strictly as separate sites):
 
 | Surface | Default | Valid Subdomain Exception |
 | --- | --- | --- |
@@ -51,12 +57,12 @@ First adjust trailing 12-month GSC baselines for the **Sep 12, 2025 `&num=100` i
 
 - **Keep & Refresh:** retains relevance, positions 5–20, or backlinks.
 - **Consolidate (`301`):** cannibalizing URLs with equity worth merging.
-- **Remove (`410`/`noindex`):** **only** when all four gates fail simultaneously.
+- **Remove (`410`/`noindex`):** **only** when all four gates fail simultaneously (never auto-prune 0-click URLs from a GSC CSV without checking referring domains, conversions, and page age).
 
 ### Pagination Rules (Google Official)
-- Give every page a unique URL (`?page=2` or `/page/2`, never `#page=2`).
+- Give every page a unique URL (`?page=2` or `/page/2` or `/page-2`, never `#page=2`).
 - Link sequentially with native `<a href>` tags (crawlers do not click JS "Load More").
-- Give **every paginated page a self-referencing canonical** — **never** canonicalize Page 2+ to Page 1 (orphans deeper items).
+- Give **every paginated page (page 2+) a self-referencing canonical** — **never** canonicalize Page 2+ to Page 1 (orphans deeper items). Canonicalizing `?page=1` to the clean root (`/blog`) is fine.
 - Return HTTP `404` on out-of-range page numbers. Ignore deprecated `rel="prev/next"` (dropped by Google in 2019).
 
 ### Faceted Navigation & The Sequence Rule
@@ -70,7 +76,7 @@ Classify every filter parameter:
 ### International & `hreflang` Hard Rules
 - Every localized URL must **self-canonicalize** (canonicalizing `/de/` to `/en/` deletes `/de/` from search).
 - Bidirectional return links are mandatory (one-way `hreflang` is ignored).
-- Use valid ISO 639-1 language + optional ISO 3166-1 Alpha-2 region (`en-GB`, never `en-UK`, `EU`, `UN`) plus `x-default`.
+- Use valid BCP 47 ISO 639-1 2-letter language + optional ISO 15924 script + optional ISO 3166-1 Alpha-2 region (case-insensitive, e.g., `en-gb` or `en-GB`; never `en-UK`, `EU`, `UN`, or numeric UN M.49 regions like `es-419`; note `LA` is Laos, not Latin America) plus `x-default`.
 - Every `hreflang` target must return HTTP `200` (no `301`/`404`/`noindex`).
 - Never use Geo-IP auto-redirects that trap US-based Googlebot; use non-blocking locale banners.
 - For large locale × version trees, emit `hreflang` via XML sitemaps to avoid hundreds of `<head>` tags.

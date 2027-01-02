@@ -24,15 +24,20 @@ EMOJI_RE = re.compile(
 )
 HTML_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
 PLAY_TITLE_BANNED_RE = re.compile(
-    r"(?:#1\b|\bno\.?\s*1\b|\bbest\b|\btop\s+\d+\b|\bfree\b|\d+%\s*off\b|\bsale\b|\bdiscount\b|\bdownload\s+now\b|!!+)",
+    r"(?:#1\b|\bno\.?\s*1\b|\bbest\b|\btop\s+\d+\b|(?<!-)\bfree\b|\d+%\s*off\b|\bsale\b|\bdiscount\b|\bdownload\s+now\b|!!+)",
     re.IGNORECASE,
 )
 SHOPIFY_OUTSIDE_PRICING_CLAIMS_RE = re.compile(
-    r"(?:[$£€₹]\d|\b\d+%\s+(?:more|higher|faster|increase|lift|off|discount)\b|(?<!\w)#1\b|\b(?:best|rated\s+\d(?:\.\d)?\s*stars?)\b|\b\d[\d,]*\+?\s+(?:merchants|stores|users|reviews)\b)",
+    r"(?:[$£€₹]\d|\b\d+%\s+(?:more|higher|faster|increase|lift|off|discount)\b|(?<!\w)#1\b|\b(?:best(?!\s+sellers?\b)|rated\s+\d(?:\.\d)?\s*stars?)\b|\b\d[\d,]*\+?\s+(?:merchants|stores|users|reviews)\b)",
     re.IGNORECASE,
 )
 PLACEHOLDER_RE = re.compile(r"(?:\{\{[^}]+\}\}|\[TBD\]|\[INSERT[^\]]*\]|<TODO[^>]*>)", re.IGNORECASE)
 AMAZON_TITLE_BANNED_CHARS_RE = re.compile(r"[!$?_{}^¬¦]")
+_CJK_RUN_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+")
+_TOKEN_SPLIT_RE = re.compile(
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+|[^\W_\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+",
+    re.UNICODE,
+)
 
 
 def _utf16_len(s: str) -> int:
@@ -44,7 +49,29 @@ def _utf8_bytes(s: str) -> int:
 
 
 def _tokenize_words(s: str) -> list[str]:
-    return [w.lower() for w in re.findall(r"[A-Za-z0-9]+", s)]
+    """Unicode-aware tokenizer splitting CJK runs separately from Latin/other words without diluting density."""
+    return [tok.lower() for tok in _TOKEN_SPLIT_RE.findall(s)]
+
+
+def _expand_apple_overlap_tokens(tokens: list[str]) -> set[str]:
+    """Expand CJK compounds (>=3 chars) into 2- and 3-char substrings for Apple cross-field overlap checks."""
+    out: set[str] = set()
+    for tl in tokens:
+        out.add(tl)
+        if _CJK_RUN_RE.fullmatch(tl) and len(tl) >= 3:
+            for i in range(0, len(tl) - 1):
+                out.add(tl[i : i + 2])
+            if len(tl) >= 4:
+                for i in range(0, len(tl) - 2):
+                    out.add(tl[i : i + 3])
+    return out
+
+
+def _is_all_caps_spam(title: str) -> bool:
+    letters = [ch for ch in title if ch.isalpha()]
+    if len(letters) < 6:
+        return False
+    return all(ch.isupper() for ch in letters)
 
 
 def _english_stem_pair(tokens: list[str]) -> list[tuple[str, str]]:
@@ -123,15 +150,21 @@ def _check_apple(meta: dict[str, Any], storefront: str = "US") -> list[dict[str,
                 issues.append({"severity": "blocker", "code": "ASO_UNRESOLVED_PLACEHOLDER", "file": f"{loc_prefix}.{fname}", "message": f"Unresolved placeholder token in {fname}."})
 
         # Keyword waste: cross-field repeats, fillers, <=2-char English tokens, singular/plural
-        t_toks = set(_tokenize_words(title))
-        s_toks = set(_tokenize_words(subtitle))
+        t_toks = _expand_apple_overlap_tokens(_tokenize_words(title))
+        s_toks = _expand_apple_overlap_tokens(_tokenize_words(subtitle))
         kw_raw = [k.strip() for k in keywords.split(",") if k.strip()] if keywords else []
         kw_toks = [w for item in kw_raw for w in _tokenize_words(item)]
-        kw_set = set(kw_toks)
+        kw_set = _expand_apple_overlap_tokens(kw_toks)
 
         dup_ts = sorted(t_toks & s_toks)
         if dup_ts:
             issues.append({"severity": "medium", "code": "APPLE_DUP_TITLE_SUBTITLE", "file": loc_prefix, "message": f"Subtitle repeats App Name tokens (zero ranking boost): {dup_ts}."})
+        kw_tok_counts: dict[str, int] = {}
+        for w in kw_toks:
+            kw_tok_counts[w] = kw_tok_counts.get(w, 0) + 1
+        dup_kw_internal = sorted(w for w, cnt in kw_tok_counts.items() if cnt > 1)
+        if dup_kw_internal:
+            issues.append({"severity": "high", "code": "APPLE_KW_INTERNAL_DUP", "file": loc_prefix, "message": f"Keywords field repeats terms within itself: {dup_kw_internal}."})
         dup_kw = sorted(kw_set & (t_toks | s_toks))
         if dup_kw:
             issues.append({"severity": "high", "code": "APPLE_DUP_KW_VISIBLE", "file": loc_prefix, "message": f"Keywords field repeats Title/Subtitle tokens (wasted indexed slots): {dup_kw}."})
@@ -165,7 +198,7 @@ def _check_apple(meta: dict[str, Any], storefront: str = "US") -> list[dict[str,
             issues.append({"severity": "medium", "code": "APPLE_CROSS_LOCALE_DUP", "file": f"apple:{storefront}", "message": f"Duplicate keywords repeated across storefront-indexed locales ({storefront}): {cross_dups[:8]}."})
 
     # CPPs, PPO, In-App Events, API deprecation
-    cpps = meta.get("cpps", [])
+    cpps = meta.get("cpps") or []
     if len(cpps) > lim["cpp_max"]:
         issues.append({"severity": "blocker", "code": "APPLE_CPP_COUNT", "file": "apple:cpps", "message": f"{len(cpps)} CPPs exceed Apple's cap of {lim['cpp_max']}."})
     # Organic CPP keywords must come from existing keyword field & be unique across CPPs
@@ -178,7 +211,7 @@ def _check_apple(meta: dict[str, Any], storefront: str = "US") -> list[dict[str,
         if not isinstance(cpp, dict):
             continue
         cid = str(cpp.get("id") or f"cpp_{idx+1}")
-        for okw in cpp.get("organic_keywords", []):
+        for okw in cpp.get("organic_keywords") or []:
             okw_l = str(okw).strip().lower()
             if okw_l and okw_l not in all_kw_pool:
                 issues.append({"severity": "high", "code": "APPLE_CPP_KW_NOT_IN_FIELD", "file": f"apple:cpp:{cid}", "message": f"Organic CPP keyword '{okw}' is not present in the Keyword Field (Apple restricts organic CPP routing to Keyword Field terms)."})
@@ -196,7 +229,7 @@ def _check_apple(meta: dict[str, Any], storefront: str = "US") -> list[dict[str,
         if ppo.get("tests_text"):
             issues.append({"severity": "blocker", "code": "APPLE_PPO_NO_TEXT", "file": "apple:ppo", "message": "Apple PPO cannot test text fields (icon, screenshots, previews, and Creative Assets only)."})
 
-    events = meta.get("in_app_events", [])
+    events = meta.get("in_app_events") or []
     live_events = [e for e in events if isinstance(e, dict) and e.get("status", "published") == "published"]
     if len(live_events) > lim["event_max_live"]:
         issues.append({"severity": "blocker", "code": "APPLE_EVENT_LIVE_CAP", "file": "apple:events", "message": f"{len(live_events)} published In-App Events exceed max {lim['event_max_live']}."})
@@ -216,6 +249,21 @@ def _check_apple(meta: dict[str, Any], storefront: str = "US") -> list[dict[str,
             issues.append({"severity": "blocker", "code": "APPLE_EVENT_DURATION", "file": eid, "message": f"Event duration exceeds {lim['event_max_days']} days."})
         if float(ev.get("advance_promo_days", 0)) > lim["event_advance_promo_days"]:
             issues.append({"severity": "blocker", "code": "APPLE_EVENT_ADVANCE", "file": eid, "message": f"Event advance promotion exceeds {lim['event_advance_promo_days']} days."})
+
+    # IAP Display Name & Description limits
+    for idx, iap in enumerate(meta.get("iaps") or [], 1):
+        if not isinstance(iap, dict):
+            continue
+        iname = str(iap.get("display_name") or "")
+        idesc = str(iap.get("description") or "")
+        if iname and (len(iname) < lim["iap_display_name_min"] or len(iname) > lim["iap_display_name_max"]):
+            issues.append({"severity": "blocker", "code": "APPLE_IAP_NAME_LEN", "file": f"apple:iap:{idx}", "message": f"IAP display name is {len(iname)} chars (allowed {lim['iap_display_name_min']}-{lim['iap_display_name_max']})."})
+        elif len(iname) > lim["iap_display_name_warn"]:
+            issues.append({"severity": "medium", "code": "APPLE_IAP_NAME_WARN", "file": f"apple:iap:{idx}", "message": f"IAP display name is {len(iname)} chars (warn > {lim['iap_display_name_warn']})."})
+        if len(idesc) > lim["iap_description_max"]:
+            issues.append({"severity": "blocker", "code": "APPLE_IAP_DESC_LEN", "file": f"apple:iap:{idx}", "message": f"IAP description is {len(idesc)} chars (max {lim['iap_description_max']})."})
+        elif len(idesc) > lim["iap_description_warn"]:
+            issues.append({"severity": "medium", "code": "APPLE_IAP_DESC_WARN", "file": f"apple:iap:{idx}", "message": f"IAP description is {len(idesc)} chars (warn > {lim['iap_description_warn']})."})
 
     # Deprecated SKStoreReviewController check
     if str(meta.get("review_prompt_api", "")).startswith("SKStoreReviewController"):
@@ -243,6 +291,11 @@ def _check_google_play(meta: dict[str, Any]) -> list[dict[str, Any]]:
             issues.append({"severity": "blocker", "code": "PLAY_TITLE_LEN", "file": p, "message": f"Play Title is {_utf16_len(title)} UTF-16 units (max {lim['title_max_utf16']})."})
         if PLAY_TITLE_BANNED_RE.search(title) or EMOJI_RE.search(title):
             issues.append({"severity": "blocker", "code": "PLAY_TITLE_POLICY", "file": p, "message": f"Play Title violates metadata policy (promo/ranking/price claim or emoji): '{title}'."})
+        if _is_all_caps_spam(title):
+            issues.append({"severity": "blocker", "code": "PLAY_TITLE_ALL_CAPS", "file": p, "message": f"Play Title uses ALL-CAPS spam (violates Google Play Metadata Policy): '{title}'."})
+        review_reply = str(data.get("review_reply") or "")
+        if len(review_reply) > lim["review_reply_max"]:
+            issues.append({"severity": "blocker", "code": "PLAY_REVIEW_REPLY_LEN", "file": p, "message": f"Play review reply is {len(review_reply)} chars (max {lim['review_reply_max']})."})
         if _utf16_len(short_desc) > lim["short_description_max_utf16"]:
             issues.append({"severity": "blocker", "code": "PLAY_SHORT_LEN", "file": p, "message": f"Play Short Description is {_utf16_len(short_desc)} UTF-16 units (max {lim['short_description_max_utf16']})."})
         if _utf16_len(full_desc) > lim["full_description_max_utf16"]:
@@ -273,10 +326,10 @@ def _check_google_play(meta: dict[str, Any]) -> list[dict[str, Any]]:
             if PLACEHOLDER_RE.search(fval):
                 issues.append({"severity": "blocker", "code": "ASO_UNRESOLVED_PLACEHOLDER", "file": f"{p}.{fname}", "message": f"Unresolved placeholder in {fname}."})
 
-    if len(meta.get("tags", [])) > lim["tags_max"]:
-        issues.append({"severity": "blocker", "code": "PLAY_TAGS_MAX", "file": "play:tags", "message": f"{len(meta['tags'])} tags exceed Google Play max of {lim['tags_max']}."})
-    if len(meta.get("csls", [])) > lim["csl_max"]:
-        issues.append({"severity": "blocker", "code": "PLAY_CSL_MAX", "file": "play:csls", "message": f"{len(meta['csls'])} Custom Store Listings exceed max {lim['csl_max']}."})
+    if len(meta.get("tags") or []) > lim["tags_max"]:
+        issues.append({"severity": "blocker", "code": "PLAY_TAGS_MAX", "file": "play:tags", "message": f"{len(meta.get('tags') or [])} tags exceed Google Play max of {lim['tags_max']}."})
+    if len(meta.get("csls") or []) > lim["csl_max"]:
+        issues.append({"severity": "blocker", "code": "PLAY_CSL_MAX", "file": "play:csls", "message": f"{len(meta.get('csls') or [])} Custom Store Listings exceed max {lim['csl_max']}."})
 
     exp = meta.get("experiment")
     if isinstance(exp, dict):
@@ -319,15 +372,20 @@ def _check_marketplace(meta: dict[str, Any], store: str) -> list[dict[str, Any]]
         highlights = str(meta.get("item_highlights") or "")
         if len(highlights) > lim["item_highlights_max"]:
             issues.append({"severity": "blocker", "code": "AMZ_HIGHLIGHTS_LEN", "file": "amazon:highlights", "message": f"Amazon Item Highlights is {len(highlights)} chars (max {lim['item_highlights_max']})."})
-        bullets = meta.get("bullets", [])
+        bullets = meta.get("bullets") or []
         if bullets:
             combined_b = sum(_utf8_bytes(str(b)) for b in bullets)
             for idx, b in enumerate(bullets, 1):
                 bs = str(b)
                 if len(bs) > lim["bullet_max"]:
                     issues.append({"severity": "blocker", "code": "AMZ_BULLET_LEN", "file": f"amazon:bullet:{idx}", "message": f"Bullet {idx} is {len(bs)} chars (max {lim['bullet_max']})."})
+                elif bs.strip() and len(bs.strip()) < lim["bullet_min"]:
+                    issues.append({"severity": "medium", "code": "AMZ_BULLET_MIN", "file": f"amazon:bullet:{idx}", "message": f"Bullet {idx} is {len(bs.strip())} chars (min {lim['bullet_min']})."})
             if combined_b > lim["bullets_combined_warn_bytes"]:
                 issues.append({"severity": "medium", "code": "AMZ_BULLETS_INDEX_BYTES", "file": "amazon:bullets", "message": f"Combined bullets are {combined_b} UTF-8 bytes (first ~{lim['bullets_combined_warn_bytes']} bytes observed indexed)."})
+        desc_amz = str(meta.get("description") or "")
+        if len(desc_amz) > lim["description_max"]:
+            issues.append({"severity": "blocker", "code": "AMZ_DESC_LEN", "file": "amazon:description", "message": f"Amazon description is {len(desc_amz)} chars (max {lim['description_max']})."})
         backend = str(meta.get("backend_keywords") or "")
         region = str(meta.get("region", "US")).upper()
         bcap = lim["backend_bytes_jp"] if region == "JP" else (lim["backend_bytes_in"] if region == "IN" else lim["backend_bytes_us_uk_eu"])
@@ -348,20 +406,30 @@ def _check_marketplace(meta: dict[str, Any], store: str) -> list[dict[str, Any]]
                 issues.append({"severity": "blocker", "code": f"SHOPIFY_{field.upper()}_LEN", "file": f"shopify:{field}", "message": f"Shopify {field} is {len(val)} chars (max {mx})."})
             if val and SHOPIFY_OUTSIDE_PRICING_CLAIMS_RE.search(val):
                 issues.append({"severity": "blocker", "code": "SHOPIFY_CLAIMS_OUTSIDE_PRICING", "file": f"shopify:{field}", "message": f"Shopify prohibits prices, stats, review counts, and superlative claims outside the Pricing section (found in {field})."})
-        for idx, feat in enumerate(meta.get("features", []), 1):
+        features = meta.get("features") or []
+        for idx, feat in enumerate(features, 1):
             if len(str(feat)) > lim["feature_max_chars"]:
                 issues.append({"severity": "blocker", "code": "SHOPIFY_FEATURE_LEN", "file": f"shopify:feature:{idx}", "message": f"Shopify feature {idx} exceeds {lim['feature_max_chars']} chars."})
+        if len(features) > lim["features_max_count"]:
+            issues.append({"severity": "blocker", "code": "SHOPIFY_FEATURES_MAX", "file": "shopify:features", "message": f"Shopify allows max {lim['features_max_count']} features."})
+        if len(meta.get("search_terms") or []) > lim["search_terms_max"]:
+            issues.append({"severity": "blocker", "code": "SHOPIFY_SEARCH_TERMS_MAX", "file": "shopify:search_terms", "message": f"Shopify allows max {lim['search_terms_max']} search terms."})
+        if len(meta.get("integrations") or []) > lim["integrations_max"]:
+            issues.append({"severity": "blocker", "code": "SHOPIFY_INTEGRATIONS_MAX", "file": "shopify:integrations", "message": f"Shopify allows max {lim['integrations_max']} integrations."})
 
     elif store == "slack":
         lim = PLATFORM_LIMITS["slack"]
         name = str(meta.get("name") or "")
         short_d = str(meta.get("short_description") or "")
+        long_d = str(meta.get("long_description") or "")
         if len(name) > lim["name_max"]:
             issues.append({"severity": "blocker", "code": "SLACK_NAME_LEN", "file": "slack:name", "message": f"Slack app name is {len(name)} chars (max {lim['name_max']})."})
         if re.search(r"\bslack(?:bot)?\b", name, re.IGNORECASE):
             issues.append({"severity": "blocker", "code": "SLACK_TRADEMARK_NAME", "file": "slack:name", "message": "Slack Marketplace forbids 'Slack'/'Slackbot' in app names."})
         if len(short_d.split()) > lim["short_desc_max_words"] or len(short_d) > lim["short_desc_max_chars"]:
             issues.append({"severity": "blocker", "code": "SLACK_SHORT_LEN", "file": "slack:short_description", "message": f"Slack short description must be <= {lim['short_desc_max_words']} words and <= {lim['short_desc_max_chars']} chars."})
+        if len(long_d) > lim["long_desc_max"]:
+            issues.append({"severity": "blocker", "code": "SLACK_LONG_LEN", "file": "slack:long_description", "message": f"Slack long description exceeds {lim['long_desc_max']} chars."})
         if meta.get("mcp_only"):
             issues.append({"severity": "blocker", "code": "SLACK_MCP_ONLY_BAN", "file": "slack:listing", "message": "Slack Marketplace (Jul 2026) prohibits MCP-only listings."})
         if "active_workspaces_28d" in meta and int(meta["active_workspaces_28d"]) < lim["min_active_workspaces_28d"]:
@@ -374,7 +442,7 @@ def _check_marketplace(meta: dict[str, Any], store: str) -> list[dict[str, Any]]
             issues.append({"severity": "blocker", "code": "MCP_NAME_FORMAT", "file": "mcp:name", "message": f"Invalid MCP server.json name format: '{name}'."})
         if len(str(meta.get("description") or "")) > lim["description_max"]:
             issues.append({"severity": "blocker", "code": "MCP_DESC_LEN", "file": "mcp:description", "message": f"MCP server description exceeds {lim['description_max']} chars."})
-        tools = meta.get("tools", [])
+        tools = meta.get("tools") or []
         if len(tools) > lim["tool_count_hard_warn"]:
             issues.append({"severity": "high", "code": "MCP_TOOL_BLOAT", "file": "mcp:tools", "message": f"{len(tools)} MCP tools severely degrade LLM selection accuracy (target <= {lim['tool_count_warn']} focused tools)."})
         elif len(tools) > lim["tool_count_warn"]:
@@ -389,15 +457,28 @@ def _check_marketplace(meta: dict[str, Any], store: str) -> list[dict[str, Any]]
             issues.append({"severity": "blocker", "code": "CHATGPT_BANNED_SUFFIX", "file": "chatgpt:displayName", "message": "ChatGPT Apps/Plugins prohibit appending 'MCP', 'MCP Server', or 'Plugin' to displayName."})
         if len(str(meta.get("shortDescription") or "")) > lim["short_description_max"]:
             issues.append({"severity": "blocker", "code": "CHATGPT_SHORT_LEN", "file": "chatgpt:shortDescription", "message": f"ChatGPT shortDescription exceeds {lim['short_description_max']} chars."})
+        dprompts = meta.get("defaultPrompts") or []
+        if len(dprompts) > lim["default_prompt_max_count"]:
+            issues.append({"severity": "blocker", "code": "CHATGPT_PROMPTS_MAX", "file": "chatgpt:defaultPrompts", "message": f"ChatGPT defaultPrompts exceeds max {lim['default_prompt_max_count']}."})
+        for idx, dp in enumerate(dprompts, 1):
+            if len(str(dp)) > lim["default_prompt_max_chars"]:
+                issues.append({"severity": "blocker", "code": "CHATGPT_PROMPT_LEN", "file": f"chatgpt:defaultPrompt:{idx}", "message": f"ChatGPT default prompt {idx} exceeds {lim['default_prompt_max_chars']} chars."})
 
     elif store == "chrome":
         lim = PLATFORM_LIMITS["chrome_web_store"]
         if int(meta.get("manifest_version", 3)) != 3:
             issues.append({"severity": "blocker", "code": "CHROME_MV3_REQUIRED", "file": "chrome:manifest", "message": "Chrome Web Store requires Manifest V3 (MV2 removed)."})
-        if len(str(meta.get("name") or "")) > lim["name_max"]:
+        cname = str(meta.get("name") or "")
+        if len(cname) > lim["name_max"]:
             issues.append({"severity": "blocker", "code": "CHROME_NAME_LEN", "file": "chrome:name", "message": f"Chrome extension name exceeds {lim['name_max']} chars."})
+        elif len(cname) > lim["name_warn"]:
+            issues.append({"severity": "info", "code": "CHROME_NAME_WARN", "file": "chrome:name", "message": f"Chrome extension name is {len(cname)} chars (truncates visually past ~{lim['name_warn']} chars)."})
+        if len(str(meta.get("short_name") or "")) > lim["short_name_max"]:
+            issues.append({"severity": "blocker", "code": "CHROME_SHORT_NAME_LEN", "file": "chrome:short_name", "message": f"Chrome short_name exceeds {lim['short_name_max']} chars."})
         if len(str(meta.get("description") or "")) > lim["description_max"]:
             issues.append({"severity": "blocker", "code": "CHROME_DESC_LEN", "file": "chrome:description", "message": f"Chrome description exceeds {lim['description_max']} chars."})
+        if len(str(meta.get("detailed_description") or "")) > lim["detailed_description_max"]:
+            issues.append({"severity": "blocker", "code": "CHROME_DETAILED_DESC_LEN", "file": "chrome:detailed_description", "message": f"Chrome detailed_description exceeds {lim['detailed_description_max']} chars."})
 
     return issues
 
@@ -434,6 +515,13 @@ def run_aso_audit(meta_path: Path, store: str = "both", storefront: str = "US") 
         issues.extend(_check_marketplace(raw.get(st, raw), st))
 
     cov = check_scorecard_coverage(raw["scorecard"]) if isinstance(raw.get("scorecard"), list) else None
+    if cov and not cov["verdict_allowed"]:
+        issues.append({
+            "severity": "high",
+            "code": "ASO_INSUFFICIENT_COVERAGE",
+            "file": str(meta_path),
+            "message": f"Scorecard assessed only {cov['coverage_pct']}% of listing weight (<50% floor) — composite rating refused (INCOMPLETE_COVERAGE).",
+        })
     sev = {"blocker": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
     for it in issues:
         sev[it["severity"]] = sev.get(it["severity"], 0) + 1

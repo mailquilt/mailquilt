@@ -53,7 +53,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     if args.format == "json":
         print(json.dumps(fp, separators=(",", ":")))
     else:
-        print(format_fingerprint_md(fp))
+        print(format_fingerprint_md(fp, summary=args.summary))
     return 0
 
 
@@ -82,12 +82,23 @@ def cmd_icons(args: argparse.Namespace) -> int:
     return 0
 
 
+def _find_repo_root(start: Path) -> Path:
+    cur = start if start.is_dir() else start.parent
+    for _ in range(8):
+        if (cur / ".git").exists() or (cur / "package.json").is_file():
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return start if start.is_dir() else start.parent
+
+
 def cmd_lint(args: argparse.Namespace) -> int:
     bf = None
     try:
         if args.brownfield == "AUTO":
             tpath = Path(args.target).resolve()
-            bf = inspect_repo(tpath if tpath.is_dir() else tpath.parent)
+            bf = inspect_repo(_find_repo_root(tpath))
         elif args.brownfield:
             bf = json.loads(Path(args.brownfield).read_text("utf-8"))
         res = lint_path(args.target, brownfield_fp=bf, git_diff_base=args.git_diff)
@@ -106,8 +117,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
     node = shutil.which("node")
     verifier = SCRIPTS_DIR / "verify_browser.mjs"
     out_dir_str = args.out
+    out_file_str: str | None = None
     if out_dir_str and out_dir_str.endswith(".json"):
-        out_dir_str = str(Path(out_dir_str).parent)
+        out_file_str = out_dir_str
+        out_dir_str = None
+
+    if args.studio and not out_dir_str:
+        print("FAIL --studio requires a directory --out <dir> (not omitted or a .json file)", file=sys.stderr)
+        return 2
 
     if not node or not verifier.exists():
         payload = {
@@ -116,7 +133,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
             "gate": "COULD_NOT_LOOK",
             "reason": "node runtime or verify_browser.mjs not found; fall back to L1 static lint and log browser verification in GAP",
         }
-        if out_dir_str:
+        if out_file_str:
+            of = Path(out_file_str)
+            of.parent.mkdir(parents=True, exist_ok=True)
+            of.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        elif out_dir_str:
             out_dir = Path(out_dir_str)
             out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / "verify.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -128,8 +149,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         cmd.append("--deep")
     if args.summary:
         cmd.append("--summary")
+    if args.allow_mutations:
+        cmd.append("--allow-mutations")
     if out_dir_str:
         cmd.extend(["--out", out_dir_str])
+    if out_file_str:
+        cmd.extend(["--out-file", out_file_str])
     if args.state:
         cmd.extend(["--state", args.state])
     for s in args.step:
@@ -260,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     sp_v.add_argument("--viewports", default="1440,390")
     sp_v.add_argument("--themes", default="light,dark")
     sp_v.add_argument("--deep", action="store_true")
+    sp_v.add_argument("--allow-mutations", action="store_true", help="Allow non-GET HTTP mutations during --step actions (blocked by default)")
     sp_v.add_argument("--summary", action="store_true")
     sp_v.add_argument("--out", default=None)
     sp_v.add_argument("--state", default="default", help="Label for single-state capture")

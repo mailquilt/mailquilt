@@ -39,7 +39,9 @@ PY_PATCH_CALL = re.compile(r"""\b(?:mock\.patch|patch)(?:\.object)?\(\s*(['"])([
 JS_SKIP_CALL = re.compile(r"""\b(?:(?:test|it|describe)\.skip|xit|xtest)\s*\(\s*(['"`])((?:(?!\1).)*)\1""")
 PY_SKIP_DECORATOR = re.compile(r"^\s*@(?:pytest\.mark\.skip|unittest\.skip)\b", re.MULTILINE)
 JS_ASSERTION = re.compile(
-    r"\b(?:expect\w*|assert\w*|should|rejects|resolves|toThrow\w*|toEqual\w*|toBe\w*|toContain\w*|toMatch\w*|strictEqual|deepStrictEqual|throws|fail)\b",
+    r"\bexpect\s*\(|\bassert(?:\.\w+)?\s*\(|\.\s*should\b|\.\s*(?:rejects|resolves)\b"
+    r"|\.\s*(?:toThrow\w*|toEqual\w*|toBe\w*|toContain\w*|toMatch\w*|toHave\w*)\s*\("
+    r"|\b(?:strictEqual|deepStrictEqual|notStrictEqual|throws|doesNotThrow|rejects|fail)\s*\(",
     re.IGNORECASE,
 )
 PY_ASSERTION = re.compile(
@@ -124,7 +126,18 @@ def write_inventory(out, commit, root, paths, listed, edges, test_paths=None):
     write_perf_candidates(out, commit, root, paths)
     entries = sum(1 for kind, *_, users in surface if kind == "entry" and not users)
     others = sum(1 for kind, *_ in surface if kind != "entry")
-    return len(deps), entries + others, len(dups), len(dead), len(weak)
+    return (
+        len(deps),
+        entries + others,
+        len(dups),
+        len(dead),
+        len(weak),
+        len(ci_leads),
+        len(sec_leads),
+        len(route_outliers),
+        len(env_drift),
+        len(pub_hygiene),
+    )
 
 
 def _md_cell(text):
@@ -634,9 +647,14 @@ def unimported(root, paths, listed, edges):
         stem, base = posixpath.splitext(path)[0], posixpath.basename(path)
         if base.startswith(ENTRY_NAMES) or ENTRY_PATH.search(path):
             continue
-        if posixpath.basename(stem) in named or path in named:
+        stem_base = posixpath.basename(stem)
+        word = re.escape(stem_base)
+        if path in named:
             continue
-        word = re.escape(posixpath.basename(stem))
+        if len(stem_base) > 3 and re.search(rf"""(?:['"`/\s:]){word}(?:\.[\w]+)?(?:['"`\s,;\]]|$)""", named):
+            continue
+        if len(stem_base) <= 3 and re.search(rf"""['"`/]{word}(?:\.[\w]+)?['"`]""", named):
+            continue
         quoted_pat = re.compile(rf"""['"`/]{word}(\.[\w]+)?['"`]""")
         if any(quoted_pat.search(text) for other, text in source_texts.items() if other != path):
             continue
@@ -778,7 +796,7 @@ def weak_tests(root, paths):
                     leads.append(("no-assert", path, line, f'"{m.group(2)[:60]}" has no assertion call'))
                 elif raw_body and re.search(r"\bexpect\s*\(\s*true\s*\)\.toBe\s*\(\s*true\s*\)", raw_body):
                     leads.append(("tautology", path, line, f'"{m.group(2)[:60]}" asserts tautological expect(true).toBe(true)'))
-                elif raw_body and re.search(r"(?<!await\s)(?<!return\s)expect\s*\([^)]*\)\.(?:resolves|rejects)\.", raw_body):
+                elif raw_body and re.search(r"(?<!await\s)(?<!return\s)\bexpect\s*\([^\n;]*\)\.(?:resolves|rejects)\.", raw_body):
                     leads.append(("unawaited-assert", path, line, f'"{m.group(2)[:60]}" has un-awaited .resolves/.rejects assertion'))
     # Python AST tautology, unawaited async test & swallowed-AssertionError checks (DET-01 / DET-03 / DET-05)
     for path in paths:
@@ -841,7 +859,11 @@ ROUTE_DEF_RE = re.compile(
     r"""(?:\b(?:app|router|r)\.(post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]([^\n]*))|@(?:app|router)\.(post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]([^\n]*)""",
     re.IGNORECASE,
 )
-AUTH_TOKEN_RE = re.compile(r"\b(?:auth|requireAuth|authenticate|authorize|guard|session|jwt|verifyToken|Depends|current_user|login_required|permission)\b", re.IGNORECASE)
+AUTH_TOKEN_RE = re.compile(
+    r"\b(?:auth|requireAuth|authenticate|authorize|guard|session|jwt|verifyToken|current_user|login_required|permission|require_admin|require_role)\b"
+    r"|\bDepends\s*\([^)]*(?:auth|user|admin|role|perm|token|session|guard|tenant|verify|jwt|login|acl)",
+    re.IGNORECASE,
+)
 PUBLIC_ROUTE_RE = re.compile(r"/(?:health|ready|live|ping|login|signin|signup|register|logout|oauth|callback|webhook|public)\b", re.IGNORECASE)
 
 
@@ -904,7 +926,11 @@ def env_var_drift(root, paths, listed):
     return drift
 
 
-PREFIX_SECRET_RE = re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{20,})\b")
+PREFIX_SECRET_RE = re.compile(
+    r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})\b"
+    r"|-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----"
+    r"|\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^:/@\s]{1,40}:[^@\s]{6,80}@[^\s'\"]+"
+)
 UNSAFE_SINK_RE = re.compile(r"(?:\bpickle\.loads\s*\(|\byaml\.load\s*\([^)]*\)|\bchild_process\.execSync\s*\(\s*`[^`]*\$\{|\bsubprocess\.(?:run|Popen|call)\s*\([^)]*shell\s*=\s*True)")
 SQL_INTERP_RE = re.compile(
     r"""\.(?:query|execute|raw)\s*\(\s*(?:`[^`\n]{0,160}\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`\n]*\$\{|f['"][^'"\n]{0,160}\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^'"\n]*\{)""",
@@ -915,20 +941,24 @@ NESTED_QUANT_RE = re.compile(r"\([^()]*[+*][^()]*\)[+*]")
 
 
 def static_security_leads(root, paths):
-    """High-precision zero-LLM security & agent-silence leads (redacts all secrets; skips Go/Rust for ReDoS)."""
+    """High-precision zero-LLM security & agent-silence leads (redacts all secrets; strips comments before sink scans)."""
     leads = []
     for path in paths:
         if TEST_PATH.search(path) or not path.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".rb", ".php")):
             continue
         ext = posixpath.splitext(path.lower())[1]
-        if ext not in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java"):
+        raw = read_text(root / path, root=root)
+        if not raw:
             continue
-        txt = read_text(root / path)
-        if not txt:
-            continue
-        for m in PREFIX_SECRET_RE.finditer(txt):
-            prefix = m.group(0)[:8] + "...[REDACTED]"
-            leads.append(("SECRET_PREFIX", path, txt.count("\n", 0, m.start()) + 1, f"prefixed secret literal `{prefix}`"))
+        for m in PREFIX_SECRET_RE.finditer(raw):
+            prefix = m.group(0)[:12] + "...[REDACTED]"
+            leads.append(("SECRET_PREFIX", path, raw.count("\n", 0, m.start()) + 1, f"prefixed secret literal `{prefix}`"))
+        if ext == ".py":
+            txt = _strip_py_comments_preserve_lines(raw)
+        elif ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".php"):
+            txt = strip_js_comments_preserve_lines(raw)
+        else:
+            txt = _strip_py_comments_preserve_lines(raw)
         for m in UNSAFE_SINK_RE.finditer(txt):
             if "yaml.load" in m.group(0) and "SafeLoader" in m.group(0):
                 continue
@@ -937,7 +967,7 @@ def static_security_leads(root, paths):
             leads.append(("SQL_INTERP", path, txt.count("\n", 0, m.start()) + 1, "interpolated SQL string passed directly to query/execute"))
         for m in SILENT_CATCH_RE.finditer(txt):
             leads.append(("AGENT_SILENT_CATCH", path, txt.count("\n", 0, m.start()) + 1, f"silent promise handler `{m.group(0)[:45]}`"))
-        if ext in (".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".py", ".java"):
+        if ext in (".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".py", ".java", ".kt", ".rb", ".php"):
             for m in re.finditer(r"""(?:re\.compile|new\s+RegExp)\s*\(\s*r?['"]([^'"\n]{4,120})['"]""", txt):
                 pat = m.group(1)
                 if NESTED_QUANT_RE.search(pat):
@@ -954,10 +984,13 @@ CI_CHECK_CMD_RE = re.compile(
     re.IGNORECASE,
 )
 CI_CHECK_STEP_NAME_RE = re.compile(r"\b(?:test|tests|lint|typecheck|check|verify|security)\b", re.IGNORECASE)
-CI_PIPE_CONSUMER_RE = re.compile(r"(?<!\|)\|(?!\|)\s*(?:tee|grep|tail|head|awk|sed|cat|cut|tr|wc|sort|uniq)\b")
-CI_PIPEFAIL_GUARD_RE = re.compile(r"\b(?:pipefail|PIPESTATUS)\b")
-CI_ERROR_MASK_RE = re.compile(r"""(?:\|\|\s*(?:true|:)(?:\s|[;)'"]|$)|;\s*true\s*['"]?$)""")
-CI_BLOCK_SCALAR_RE = re.compile(r"^[|>](?:[+-]?[1-9]?|[1-9][+-]?)$")
+CI_PIPE_CONSUMER_RE = re.compile(r"(?<!\|)\|(?:\&|(?![|&]))\s*[A-Za-z0-9_./-]+")
+CI_PIPEFAIL_ENABLE_RE = re.compile(r"\bset\s+(?:-[a-zA-Z]*o\s+pipefail|-[a-zA-Z]+\s+-o\s+pipefail)\b|\bPIPESTATUS\b")
+CI_PIPEFAIL_DISABLE_RE = re.compile(r"\bset\s+\+[a-zA-Z]*o\s+pipefail\b")
+CI_SET_PLUS_E_RE = re.compile(r"\bset\s+\+[a-zA-Z]*e\b")
+CI_SET_MINUS_E_RE = re.compile(r"\bset\s+-[a-zA-Z]*e\b")
+CI_ERROR_MASK_RE = re.compile(r"""(?:\|\|\s*(?:true|:|exit\s+0)(?:\s|[;)'"]|$)|;\s*(?:true|:)\s*['"]?$)""")
+CI_BLOCK_SCALAR_RE = re.compile(r"^([|>])(?:[+-]?[1-9]?|[1-9][+-]?)$")
 CI_NON_CHECK_UTIL_RE = re.compile(r"^(?:echo|printf|git|rm|mkdir|pkill|cat|ls|env|export|cp|mv|touch|curl|wget)\b")
 
 
@@ -974,7 +1007,7 @@ def _strip_yaml_comment(line):
     return line.rstrip()
 
 
-def _parse_block_scalar(lines, start_idx, parent_indent):
+def _parse_block_scalar(lines, start_idx, parent_indent, folded=False):
     """Consume a YAML block scalar starting after start_idx; return (next_idx, list[(lineno, text)])."""
     n = len(lines)
     block_indent = None
@@ -994,7 +1027,31 @@ def _parse_block_scalar(lines, start_idx, parent_indent):
             break
         collected.append((j + 1, nxt[block_indent:]))
         j += 1
+    if folded and collected:
+        return j, [(collected[0][0], " ".join(text.strip() for _, text in collected))]
     return j, collected
+
+
+def _strip_shell_quotes(cmd):
+    """Replace single- and double-quoted shell arguments so regex alternations like `pytest -k \"a|b\"` aren't parsed as pipes."""
+    return re.sub(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*""" + '"', " ", cmd)
+
+
+def _join_shell_continuations(run_lines):
+    """Join trailing odd-backslash shell continuations into logical commands preserving start line number."""
+    joined = []
+    i = 0
+    n = len(run_lines)
+    while i < n:
+        lineno, cmd = run_lines[i]
+        buf = _strip_yaml_comment(cmd).strip()
+        while buf.endswith("\\") and (len(buf) - len(buf.rstrip("\\"))) % 2 == 1 and i + 1 < n:
+            i += 1
+            buf = buf[:-1].rstrip() + " " + _strip_yaml_comment(run_lines[i][1]).strip()
+        if buf:
+            joined.append((lineno, buf))
+        i += 1
+    return joined
 
 
 def _parse_gha_steps(lines):
@@ -1004,9 +1061,12 @@ def _parse_gha_steps(lines):
     wf_defaults_run_indent = None
     in_jobs = False
     job_indent = None
+    job_name = ""
     job_runs_on = ""
     runs_on_indent = None
     job_default_shell = None
+    job_continue_on_error = False
+    job_continue_line = None
     in_job_defaults = False
     job_defaults_run_indent = None
     in_steps = False
@@ -1032,8 +1092,9 @@ def _parse_gha_steps(lines):
             step_obj["continue_line"] = lineno
         elif key == "run":
             step_obj["run_line"] = lineno
-            if CI_BLOCK_SCALAR_RE.match(val_clean):
-                next_idx, collected = _parse_block_scalar(lines, idx, parent_indent)
+            m_blk = CI_BLOCK_SCALAR_RE.match(val_clean)
+            if m_blk:
+                next_idx, collected = _parse_block_scalar(lines, idx, parent_indent, folded=(m_blk.group(1) == ">"))
                 step_obj["run_lines"].extend(collected)
                 return next_idx
             if unquoted:
@@ -1077,9 +1138,12 @@ def _parse_gha_steps(lines):
             job_indent = indent
         if indent == job_indent and clean_stripped.endswith(":"):
             flush()
+            job_name = clean_stripped[:-1].strip()
             job_runs_on = ""
             runs_on_indent = None
             job_default_shell = None
+            job_continue_on_error = False
+            job_continue_line = None
             in_job_defaults = False
             job_defaults_run_indent = None
             in_steps = False
@@ -1100,6 +1164,11 @@ def _parse_gha_steps(lines):
                         job_runs_on = val
                     else:
                         runs_on_indent = indent
+                elif clean_stripped.startswith("continue-on-error:"):
+                    val = _strip_yaml_quotes(clean_stripped.partition(":")[2].strip()).lower()
+                    if val == "true":
+                        job_continue_on_error = True
+                        job_continue_line = i + 1
                 elif clean_stripped == "defaults:":
                     in_job_defaults = True
                     job_defaults_run_indent = None
@@ -1126,6 +1195,9 @@ def _parse_gha_steps(lines):
                 cur = {
                     "indent": indent,
                     "key_indent": None,
+                    "job_name": job_name,
+                    "job_continue_on_error": job_continue_on_error,
+                    "job_continue_line": job_continue_line,
                     "name": "",
                     "shell": None,
                     "continue_on_error": False,
@@ -1135,9 +1207,9 @@ def _parse_gha_steps(lines):
                     "runs_on": job_runs_on,
                     "default_shell": job_default_shell or wf_default_shell,
                 }
-                rest = stripped[2:].strip()
+                rest = stripped[1:].lstrip(" ")
                 if rest:
-                    cur["key_indent"] = indent + 2
+                    cur["key_indent"] = indent + (len(stripped) - len(rest))
                     key, sep, val = rest.partition(":")
                     if sep:
                         i = apply_step_kv(cur, key.strip(), val, i + 1, indent, i)
@@ -1161,58 +1233,88 @@ def ci_hygiene_leads(root, listed):
     """Zero-LLM CI workflow leads where test/check steps can silently pass on failure."""
     leads = []
     for path in sorted(p for p in listed if CI_WORKFLOW_RE.search(p)):
-        raw = read_text(root / path)
+        raw = read_text(root / path, root=root)
         if not raw:
             continue
         lines = raw.splitlines()
         if "/.github/workflows/" in f"/{path}":
+            flagged_job_coe = set()
             for step in _parse_gha_steps(lines):
                 step_is_check = bool(CI_CHECK_STEP_NAME_RE.search(step["name"])) or any(
                     CI_CHECK_CMD_RE.search(_strip_yaml_comment(cmd)) for _, cmd in step["run_lines"]
                 )
+                job_is_check = step_is_check or bool(CI_CHECK_STEP_NAME_RE.search(step.get("job_name", "")))
+                if job_is_check and step.get("job_continue_on_error") and step.get("job_continue_line") and step["job_continue_line"] not in flagged_job_coe:
+                    flagged_job_coe.add(step["job_continue_line"])
+                    leads.append(("CI_ERROR_MASKED", path, step["job_continue_line"], f'job "{step.get("job_name") or "check"}" sets `continue-on-error: true`, masking check failures'))
                 if not step_is_check:
                     continue
                 if step["continue_on_error"] and step["continue_line"]:
                     leads.append(("CI_ERROR_MASKED", path, step["continue_line"], f'step "{step["name"] or "test"}" sets `continue-on-error: true`, masking check failures'))
-                clean_run_lines = [(lineno, _strip_yaml_comment(cmd).strip()) for lineno, cmd in step["run_lines"]]
-                full_run = "\n".join(cmd for _, cmd in clean_run_lines if cmd)
-                has_pipefail_guard = bool(CI_PIPEFAIL_GUARD_RE.search(full_run))
+                clean_run_lines = _join_shell_continuations(step["run_lines"])
                 effective_shell = (step["shell"] or step["default_shell"] or "").strip().lower()
                 shell_has_pipefail = effective_shell in ("bash", "pwsh", "powershell") or "pipefail" in effective_shell
                 is_windows = "windows" in step["runs_on"]
+                pipefail_on = shell_has_pipefail
+                errexit_disabled = False
                 for lineno, clean_cmd in clean_run_lines:
-                    if not clean_cmd:
+                    if CI_PIPEFAIL_DISABLE_RE.search(clean_cmd):
+                        pipefail_on = False
+                    elif CI_PIPEFAIL_ENABLE_RE.search(clean_cmd):
+                        pipefail_on = True
+                    if CI_SET_PLUS_E_RE.search(clean_cmd):
+                        errexit_disabled = True
+                    elif CI_SET_MINUS_E_RE.search(clean_cmd):
+                        errexit_disabled = False
+                    # Only skip pure standalone echo/printf/set lines without compound chaining (`&&`, `||`, `;`).
+                    if re.match(r"^(?:echo|printf|set)\b", clean_cmd) and not re.search(r"&&|\|\||;", _strip_shell_quotes(clean_cmd)):
                         continue
-                    if re.match(r"^(?:echo|printf)\b", clean_cmd):
-                        continue
+                    unquoted_cmd = _strip_shell_quotes(clean_cmd)
                     is_check_line = bool(CI_CHECK_CMD_RE.search(clean_cmd)) or (
                         bool(CI_CHECK_STEP_NAME_RE.search(step["name"])) and not CI_NON_CHECK_UTIL_RE.match(clean_cmd)
                     )
                     if not is_check_line:
                         continue
-                    if CI_ERROR_MASK_RE.search(clean_cmd):
+                    if CI_ERROR_MASK_RE.search(unquoted_cmd):
                         leads.append(("CI_ERROR_MASKED", path, lineno, f'check command masks non-zero exit (`{clean_cmd[:70]}`)'))
+                    elif errexit_disabled:
+                        leads.append(("CI_ERROR_MASKED", path, lineno, f'check command runs after `set +e`, masking non-zero exit (`{clean_cmd[:70]}`)'))
                     if (
                         not is_windows
-                        and not shell_has_pipefail
-                        and not has_pipefail_guard
-                        and CI_PIPE_CONSUMER_RE.search(clean_cmd)
+                        and not pipefail_on
+                        and CI_PIPE_CONSUMER_RE.search(unquoted_cmd)
                     ):
                         leads.append(
                             (
                                 "CI_PIPEFAIL_MASKED",
                                 path,
                                 lineno,
-                                f'piped check command with omitted `shell: bash` and no `set -o pipefail` (GitHub Actions only enables `-eo pipefail` when `shell: bash` is explicit; omitted `shell:` runs `bash -e {{0}}` and masks test failure): `{clean_cmd[:70]}`',
+                                f'piped check command without active `pipefail` (GitHub Actions only enables `-eo pipefail` when `shell: bash` is explicit; omitted `shell:` runs `bash -e {{0}}` and masks test failure): `{clean_cmd[:70]}`',
                             )
                         )
         else:
+            pipefail_on = False
             for idx, line in enumerate(lines, 1):
+                indent = len(line) - len(line.lstrip(" "))
                 clean = _strip_yaml_comment(line).strip()
+                if indent == 0 and clean.endswith(":"):
+                    pipefail_on = False
+                    continue
+                if re.match(r"^allow_failure\s*:\s*true\b", clean, re.I):
+                    leads.append(("CI_ERROR_MASKED", path, idx, "CI job sets `allow_failure: true`, masking failures"))
+                    continue
                 if clean.startswith("- "):
                     clean = _strip_yaml_quotes(clean[2:].strip())
-                if not re.match(r"^(?:echo|printf)\b", clean) and CI_CHECK_CMD_RE.search(clean) and CI_ERROR_MASK_RE.search(clean):
-                    leads.append(("CI_ERROR_MASKED", path, idx, f'CI check command masks non-zero exit (`{clean[:70]}`)'))
+                if CI_PIPEFAIL_DISABLE_RE.search(clean):
+                    pipefail_on = False
+                elif CI_PIPEFAIL_ENABLE_RE.search(clean):
+                    pipefail_on = True
+                unquoted = _strip_shell_quotes(clean)
+                if (not re.match(r"^(?:echo|printf)\b", clean) or re.search(r"&&|\|\||;", unquoted)) and CI_CHECK_CMD_RE.search(clean):
+                    if CI_ERROR_MASK_RE.search(unquoted):
+                        leads.append(("CI_ERROR_MASKED", path, idx, f'CI check command masks non-zero exit (`{clean[:70]}`)'))
+                    elif not pipefail_on and CI_PIPE_CONSUMER_RE.search(unquoted):
+                        leads.append(("CI_PIPEFAIL_MASKED", path, idx, f'piped CI check command without `set -o pipefail` (`{clean[:70]}`)'))
     return leads
 
 
@@ -1220,7 +1322,7 @@ PERF_PATTERNS = (
     ("PERF-EVENTLOOP", 3, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"\b(?:readFileSync|writeFileSync|pbkdf2Sync|scryptSync|gzipSync|spawnSync|execSync)\s*\("), "synchronous blocking call on Node event loop"),
     ("PERF-TIMEOUT", 3, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"(?m)^(?:export\s+)?const\s+\w+\s*=\s*AbortSignal\.timeout\s*\("), "module-level AbortSignal.timeout() expires once for all requests"),
     ("PERF-SSR-BLOAT", 2, (".tsx", ".jsx"), re.compile(r"""^['"]use client['"]"""), "root/layout 'use client' boundary (check leaf scoping)"),
-    ("PERF-QUADRATIC", 2, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"\.reduce\s*\(\s*\([^)]*\)\s*=>\s*\[\s*\.\.\."), "O(N^2) array spread inside .reduce() accumulator"),
+    ("PERF-QUADRATIC", 2, (".ts", ".tsx", ".js", ".mjs", ".cjs"), re.compile(r"\.reduce\s*\(\s*\([^)]*\)\s*=>\s*(?:\[\s*\.\.\.|\(\s*\{\s*\.\.\.)"), "O(N^2) array/object spread inside .reduce() accumulator"),
     ("PERF-POOL-STARVE", 3, (".ts", ".tsx", ".js", ".mjs", ".cjs", ".py"), re.compile(r"\bPromise\.all\s*\(\s*\w+\.map\s*\(\s*async\b"), "unbounded Promise.all(items.map(async ...)) concurrency fan-out"),
 )
 
@@ -1271,7 +1373,17 @@ def write_perf_candidates(out, commit, root, paths):
                         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                             for dec in item.decorator_list:
                                 dtxt = ast.unparse(dec) if hasattr(ast, "unparse") else ""
-                                if "lru_cache" in dtxt or dtxt.endswith("cache"):
+                                is_unbounded = False
+                                if re.search(r"(?:^|\.)cache(?:\(\))?$", dtxt):
+                                    is_unbounded = True
+                                elif "lru_cache" in dtxt and isinstance(dec, ast.Call):
+                                    pos_none = bool(dec.args) and isinstance(dec.args[0], ast.Constant) and dec.args[0].value is None
+                                    kw_none = any(
+                                        kw.arg == "maxsize" and isinstance(kw.value, ast.Constant) and kw.value.value is None
+                                        for kw in dec.keywords
+                                    )
+                                    is_unbounded = pos_none or kw_none
+                                if is_unbounded:
                                     hits.append((3, "PERF-UNBOUNDED-CACHE", path, item.lineno, f"unbounded @{dtxt} on class method retains self"))
     hits.sort(key=lambda h: (-h[0], h[2], h[3]))
     top = hits[:30]

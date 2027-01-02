@@ -16,9 +16,9 @@ Where the project has none (`BAR default`), a finding is at the bar if, in reali
 
 - **B-1:** a security hole someone can reach, such as reading or changing another user's or tenant's data, running code, or getting a secret
 - **B-2:** lost or corrupted data
-- **B-3:** money charged, paid or recorded wrongly, or wrong results that people make decisions from, such as a report, an export or a calculation. A wrong figure that's only displayed, while the right one is charged or stored, is `high` at most
-- **B-4:** an action done to someone who mustn't get it, such as a message, a charge, or a deletion, or done twice
-- **B-5:** a crash or failure in a main workflow, or a deployment or upgrade that fails
+- **B-3:** money charged, paid or recorded wrongly, or wrong results that people make decisions from, such as a report, an export, a checkout/approval display driving user consent, or a calculation. A cosmetic display discrepancy where the right figure is charged, stored, and confirmed accurately elsewhere is `high` at most
+- **B-4:** an irreversible or harmful action done to someone who mustn't get it, or done twice (such as a double charge, duplicate mutation/deletion, or duplicate message to an external recipient)
+- **B-5:** a crash or failure in a main workflow, or a deployment or upgrade that fails. A contained single-request HTTP 500 on malformed input that does not crash the process or break the main workflow is `high` or `medium` — never inflate a recovered 500 error into a `B-1` security/limit bypass without proof
 - **B-6:** code that does something other than what its docs, API or UI promise, where the gap itself causes one of the harms above, such as a permission check the docs promise that the code never makes. A default or limit that differs from the docs is `medium`, or `high` if users will rely on it
 - **B-7:** a main workflow that keyboard or screen reader users can't complete
 
@@ -65,6 +65,6 @@ The line is whether the planned work has to change this code anyway. If building
 
 Models differ in how readily they call something serious. These rules keep the line between severities the same, whoever rates:
 
-- A finding is `bar` only when you can write its `BARPOINT`: the point's number and the harm, in one sentence, for a user or system on a real path today. If the sentence needs "could", "might", or "if someone later", it isn't `bar`. The harm must be what the point's own words describe, not a neighbour of it. A slow report isn't lost data, and a duplicate notification isn't a wrong one. If the point has to be read more widely to fit, the finding isn't `bar`.
+- A finding is `bar` only when you can write its `BARPOINT`: the point's number and the harm, in one sentence, for a user or system on a real path today. If the sentence needs "could", "might", or "if someone later", it isn't `bar`. The harm must be what the point's own words describe, not a neighbour of it. A slow report isn't lost data, and a duplicate benign UI toast or internal log isn't a double charge or external action. If the point has to be read more widely to fit, the finding isn't `bar`.
 - In a typical audit, most findings are `medium` or below. If more than a few of yours are at the bar, reread each against the point you named.
 - Never lower a finding because the fix is small, or raise one because the code looks careless. Severity is about what happens, not about the diff.

@@ -27,9 +27,9 @@ Gather raw, verbatim buyer phrasing from six primary streams before drafting con
 9. *"What felt hardest during migration and setup, and how long until the team actually trusted it in production?"* (Anti-Puffery Reality)
 10. *"What specific number changed — and if you can't share the exact figure, can you share a percentage, a range, or the daily task that vanished?"* (Verifiable Outcomes)
 
-## 2. First-Party Evidence Packet & Single-Page Job Map
+## 2. First-Party Evidence Packet & Conversion Job Map
 
-Compile both artifacts *before* writing sentence one of any commercial page or flagship article:
+Compile an **Evidence Packet** before drafting any commercial page, flagship article, or claim-bearing report. Use the **5-Line Single-Page Job Map** specifically for **commercial conversion surfaces** (`hero`, `copy`, `b2c`, `ad`, `email`); for editorial, docs, exec, academic, or creative pieces, use the matching Step 1 Surface Contract in `SKILL.md`.
 
 ### Evidence Packet (5 Required Components)
 | Component | Contents | Verification Bar |
@@ -40,7 +40,7 @@ Compile both artifacts *before* writing sentence one of any commercial page or f
 | **Customer Receipts** | Before→after numbers cross-checked against CRM/usage, verbatim VoC quotes, written permission | No invented numbers; typicality/disclaimers checked |
 | **Honest Constraints** | ≥2 explicit limitations (`"Don't use this if..."`, `"Trades write throughput for read speed"`) | Approved by engineering without PR dilution |
 
-### 5-Line Single-Page Job Map
+### 5-Line Single-Page Job Map *(Conversion Surfaces Only)*
 1. **Who lands here & upstream source:** Exact persona (champion/evaluator/approver) + exact ad, SERP query, or social hook clicked (**Message Match**).
 2. **Arrival state of mind:** Schwartz Awareness level (1–5), Market Sophistication (1–5), top skepticism, and incumbent/workaround being replaced.
 3. **Three required beliefs:** Exact mental shifts needed before action.
@@ -68,16 +68,16 @@ Compile both artifacts *before* writing sentence one of any commercial page or f
   - *T4–T5 (Reject as sole proof):* SEO listicles, undated blog recaps, content mills.
   - **Echo-Cluster Rule:** Five blog posts summarizing one upstream study equal **one** source, not five — always trace to the primary origin.
   - **Unreachable Sources:** Never fabricate or infer content from a paywalled/404 URL; mark `UNVERIFIED (could not fetch: reason)`.
-- **Refuse Folklore Statistics:** Never recycle uncited internet stats (e.g., *"8-second goldfish attention span"*, *"62% of top repos have GIF demos"*, *"red buttons convert best"*).
+- **Refuse Folklore Statistics:** Never recycle uncited internet stats (e.g., *"62% of top repos have GIF demos"*, *"red buttons convert best"*, or the fabricated *"8-second goldfish attention span"* debunked in `scripts-b2c-and-ads.md`).
 
 ## 4. Legal, Compliance & Copyright Safety
 
 Advertising law judges the published claim — there is **no AI exception**:
 - **FTC Act § 5 (Claims Substantiation):** Every objective performance claim (`"10x faster"`, `"cuts support costs 40%"`, `"replaces analysts"`) requires a documented **reasonable basis of substantiation** *before* publication (Operation AI Comply enforcement: DoNotPay, Evolv Technologies).
-- **FTC Endorsement Guides (16 CFR Part 255):** You are liable for unsubstantiated performance claims inside customer testimonials unless the result is typical or clearly disclaimed right beside the claim.
+- **FTC Endorsement Guides (16 CFR Part 255):** You are liable for unsubstantiated performance claims inside customer testimonials unless the result is typical or clearly disclaimed right beside the claim. **Shared customer reviews legally count as brand claims.**
 - **FTC Consumer Reviews & Testimonials Rule (16 CFR Part 465):** Strictly bans fake or AI-generated testimonials, undisclosed employee/insider reviews, incentivized positive reviews, and review suppression (civil penalties up to **$53,088 per violation**).
 - **Lanham Act § 43(a) (15 U.S.C. § 1125(a)(1)(B)):** Competitor comparisons must be factually accurate, dated, and substantiated; literally false claims bypass consumer-survey proof and can trigger federal injunctions.
 - **Two High-Frequency Compliance Traps (caught automatically by `writing.py scan`):**
-  - Never write `"SOC 2 certified"` → write **`"SOC 2 Type II audited"`** or **`"SOC 2 Type II attested"`** (AICPA AT-C 105/205; register with AICPA before displaying SOC logos).
-  - Never write `"HIPAA certified"` → write **`"supports HIPAA compliance with a signed Business Associate Agreement (BAA)"`** (HHS OCR does not certify software).
+  - Never write `"SOC 2 certified"` / `"SOC 2 certification"` → write **`"SOC 2 Type II audited"`** or **`"SOC 2 Type II attested"`** (AICPA AT-C 105/205; register with AICPA before displaying SOC logos).
+  - Never write `"HIPAA certified"` / `"HIPAA certification"` → write **`"supports HIPAA compliance with a signed Business Associate Agreement (BAA)"`** (HHS OCR does not certify software).
 - **Copyright, Attribution & Licenses:** Credit every borrowed framework, dataset, CC-licensed guide, and open-source snippet verbatim; respect GPL vs. MIT/Apache terms; never mimic a creator in a deceptive way.

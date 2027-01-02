@@ -29,15 +29,40 @@ BOT_PROFILES: list[dict[str, str]] = [
     {"token": "Applebot-Extended", "category": "ai-training", "owner": "Apple", "note": "Control token only (never crawls); opts out of Apple model training"},
 ]
 
-ASSET_BLOCK_PATTERNS = (
-    "/_next/",
-    "/static/",
-    "/assets/",
-    "/*.js",
-    "/*.css",
-    ".js",
-    ".css",
+ASSET_BLOCK_RE = re.compile(
+    r"(?:^/_next/|^/static/|^/assets/|\.(?:js|css|mjs)(?:$|\?|\*))",
+    re.I,
 )
+RENDERING_BOT_TOKENS = {"*", "googlebot", "bingbot", "applebot", "yandex", "yandexbot"}
+SENSITIVE_HEADERS = {"authorization", "cookie", "proxy-authorization"}
+WAF_ALERT_BOTS = {"Googlebot", "Bingbot", "OAI-SearchBot", "Claude-SearchBot", "PerplexityBot"}
+PRIVATE_PATH_RE = re.compile(
+    r"^/(?:app|admin|private|internal|api|auth|login|signin|signup|account|dashboard|checkout|cart|billing|settings|wp-admin|cgi-bin)(?:/|$)",
+    re.I,
+)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip sensitive auth/cookie headers on cross-origin/downgrade redirects and block non-HTTP(S) schemes."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_sp = urllib.parse.urlsplit(newurl)
+        if new_sp.scheme.lower() not in ("http", "https"):
+            return None
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        old_sp = urllib.parse.urlsplit(req.full_url)
+        same_host = old_sp.netloc.lower() == new_sp.netloc.lower()
+        downgraded = old_sp.scheme.lower() == "https" and new_sp.scheme.lower() != "https"
+        if not same_host or downgraded:
+            for hdr_name in list(new_req.headers.keys()):
+                if hdr_name.lower() in SENSITIVE_HEADERS:
+                    del new_req.headers[hdr_name]
+            for hdr_name in list(new_req.unredirected_hdrs.keys()):
+                if hdr_name.lower() in SENSITIVE_HEADERS:
+                    del new_req.unredirected_hdrs[hdr_name]
+        return new_req
 
 
 @dataclass
@@ -58,6 +83,7 @@ class RobotGroup:
 
 def parse_robots_txt(text: str) -> dict:
     """Parse robots.txt per RFC 9309 grouping semantics."""
+    text = text.lstrip("\ufeff")
     groups: list[RobotGroup] = []
     sitemaps: list[dict] = []
     current: RobotGroup | None = None
@@ -88,14 +114,13 @@ def parse_robots_txt(text: str) -> dict:
         if current is None:
             continue
 
+        # Any non-User-agent directive inside a group ends the User-agent header block (RFC 9309 §2.2.1).
+        seen_non_ua_in_group = True
         if key_l in ("allow", "disallow"):
-            seen_non_ua_in_group = True
             current.rules.append(RobotRule(directive=key_l, pattern=val, line=lineno))
         elif key_l == "crawl-delay":
-            seen_non_ua_in_group = True
             current.crawl_delay = val
         elif key_l == "clean-param":
-            seen_non_ua_in_group = True
             current.clean_params.append(val)
 
     return {"groups": groups, "sitemaps": sitemaps}
@@ -176,72 +201,123 @@ def analyze_robots_text(text: str, test_paths: list[str] | None = None) -> dict:
     parsed = parse_robots_txt(text)
     groups: list[RobotGroup] = parsed["groups"]
     sitemaps: list[dict] = parsed["sitemaps"]
-    paths = test_paths or ["/"]
+    paths = [p if p.startswith("/") else "/" + p for p in (test_paths or ["/"])]
 
     bot_matrix: list[dict] = []
+    per_bot_path_details: dict[str, dict[str, dict]] = {}
     for bot in BOT_PROFILES:
-        res_root = evaluate_path(groups, bot["token"], paths[0])
-        per_path = {p: evaluate_path(groups, bot["token"], p)["allowed"] for p in paths}
+        res_root = evaluate_path(groups, bot["token"], "/")
+        res_sub = evaluate_path(groups, bot["token"], "/__seo-subpath-probe")
+        detail_map = {p: evaluate_path(groups, bot["token"], p) for p in paths}
+        per_bot_path_details[bot["token"]] = detail_map
         bot_matrix.append({
             **bot,
             "root_allowed": res_root["allowed"],
+            "subpaths_allowed": res_sub["allowed"],
             "matched_via": res_root["matched_via"],
             "matched_rule": res_root["matched_rule"],
             "matched_line": res_root["matched_line"],
-            "paths": per_path,
+            "paths": {p: d["allowed"] for p, d in detail_map.items()},
         })
 
     issues: list[dict] = []
 
-    # 1. Classic search engines blocked at root
+    # 1. Classic search engines blocked at root or across all non-root subpaths
     for row in bot_matrix:
-        if row["category"] == "search" and not row["root_allowed"]:
+        if row["category"] != "search":
+            continue
+        if not row["root_allowed"]:
+            # Explicit Yandex opt-out is a regional policy choice (info); wildcard or major search engine block is blocker.
+            sev = "info" if (row["token"] == "YandexBot" and row["matched_via"] != "wildcard:*") else "blocker"
             issues.append({
-                "severity": "blocker",
+                "severity": sev,
                 "code": "ROBOTS_BLOCKS_SEARCH_ENGINE",
                 "message": f"{row['token']} ({row['owner']}) is blocked at '/' via {row['matched_via']} ({row['matched_rule']} at line {row['matched_line']}).",
             })
+        elif not row["subpaths_allowed"]:
+            res_sub = evaluate_path(groups, row["token"], "/__seo-subpath-probe")
+            sev = "info" if (row["token"] == "YandexBot" and res_sub["matched_via"] != "wildcard:*") else "blocker"
+            issues.append({
+                "severity": sev,
+                "code": "ROBOTS_BLOCKS_ALL_NON_ROOT",
+                "message": f"{row['token']} ({row['owner']}) is allowed at '/' but blocked on all subpaths via {res_sub['matched_via']} ({res_sub['matched_rule']} at line {res_sub['matched_line']}).",
+            })
+
+    # 1b. Tested non-root paths blocked for primary search engines (when user passes --path /pricing, etc.)
+    for p in paths:
+        if p == "/":
+            continue
+        blocked_details: list[str] = []
+        for row in bot_matrix:
+            if row["category"] != "search" or row["token"] == "YandexBot":
+                continue
+            if not row["root_allowed"] or not row["subpaths_allowed"]:
+                continue
+            det = per_bot_path_details[row["token"]][p]
+            if not det["allowed"]:
+                blocked_details.append(f"{row['token']} ({det['matched_via']}: {det['matched_rule']} L{det['matched_line']})")
+        if blocked_details:
+            is_private = bool(PRIVATE_PATH_RE.match(p))
+            issues.append({
+                "severity": "info" if is_private else "high",
+                "code": "ROBOTS_BLOCKS_TESTED_PATH",
+                "target": p,
+                "message": (
+                    f"Tested private path '{p}' is blocked for search engine(s): {', '.join(blocked_details)}."
+                    if is_private
+                    else f"Tested path '{p}' is blocked for search engine(s): {', '.join(blocked_details)}. Confirm whether intentional."
+                ),
+            })
 
     # 2. AI search/grounding crawlers blocked at root
-    blocked_ai_search = [r for r in bot_matrix if r["category"] == "ai-search" and not r["root_allowed"]]
+    blocked_ai_search = [r for r in bot_matrix if r["category"] == "ai-search" and (not r["root_allowed"] or not r["subpaths_allowed"])]
     if blocked_ai_search:
         names = ", ".join(f"{r['token']} ({r['matched_via']})" for r in blocked_ai_search)
         sev = "high" if any(r["matched_via"] == "wildcard:*" for r in blocked_ai_search) else "info"
         issues.append({
             "severity": sev,
             "code": "ROBOTS_BLOCKS_AI_SEARCH",
-            "message": f"AI search/grounding crawlers blocked at '/': {names}. Confirm whether this is intentional; blocking training bots (GPTBot, ClaudeBot, Google-Extended) does not require blocking AI search crawlers.",
+            "message": f"AI search/grounding crawlers blocked: {names}. Confirm whether this is intentional; blocking training bots (GPTBot, ClaudeBot, Google-Extended) does not require blocking AI search crawlers.",
         })
 
-    # 3. RFC 9309 named-group private-path omission trap
+    # 3. RFC 9309 named-group private-path omission trap (merged across split groups per agent per RFC 9309 §2.2.1)
     wildcard_disallows = {
         r.pattern
         for g in groups
         if any(a == "*" for a in g.agents)
         for r in g.rules
-        if r.directive == "disallow" and r.pattern and r.pattern != "/"
+        if r.directive == "disallow" and r.pattern and r.pattern not in ("/", "/*")
     }
     if wildcard_disallows:
+        named_agent_rules: dict[str, dict] = {}
         for g in groups:
-            named = [a for a in g.agents if a != "*"]
-            if not named:
+            for a in g.agents:
+                if a == "*":
+                    continue
+                al = a.lower()
+                rec = named_agent_rules.setdefault(al, {"label": a, "line": g.start_line, "disallows": set(), "root_disallow": False})
+                for r in g.rules:
+                    if r.directive == "disallow" and r.pattern:
+                        rec["disallows"].add(r.pattern)
+                        if r.pattern in ("/", "/*"):
+                            rec["root_disallow"] = True
+        for rec in named_agent_rules.values():
+            if rec["root_disallow"]:
                 continue
-            has_root_disallow = any(r.directive == "disallow" and r.pattern == "/" for r in g.rules)
-            if has_root_disallow:
-                continue
-            grp_disallows = {r.pattern for r in g.rules if r.directive == "disallow" and r.pattern}
-            missing = sorted(wildcard_disallows - grp_disallows)
+            missing = sorted(wildcard_disallows - rec["disallows"])
             if missing:
                 issues.append({
                     "severity": "medium",
                     "code": "RFC9309_NAMED_GROUP_DROPS_WILDCARD_DISALLOWS",
-                    "message": f"Named group {', '.join(named)} (line {g.start_line}) overrides User-agent: * under RFC 9309 and does not repeat private disallows: {', '.join(missing[:6])}.",
+                    "message": f"Named group {rec['label']} (line {rec['line']}) overrides User-agent: * under RFC 9309 and does not repeat private disallows: {', '.join(missing[:6])}.",
                 })
 
-    # 4. Rendering assets (CSS/JS/_next/static) blocked
+    # 4. Rendering assets (CSS/JS/_next/static) blocked for wildcard or rendering search bots
     for g in groups:
+        if not any(a.lower() in RENDERING_BOT_TOKENS for a in g.agents):
+            continue
         for r in g.rules:
-            if r.directive == "disallow" and any(pat in r.pattern.lower() for pat in ASSET_BLOCK_PATTERNS):
+            if r.directive == "disallow" and ASSET_BLOCK_RE.search(r.pattern):
                 issues.append({
                     "severity": "high",
                     "code": "ROBOTS_BLOCKS_RENDER_ASSETS",
@@ -277,10 +353,11 @@ def fetch_robots(origin_or_file: str, timeout: int = 12, extra_headers: dict[str
     """Fetch robots.txt from a URL/domain or read from a local file path."""
     path_obj = Path(origin_or_file)
     if path_obj.is_file():
-        text = path_obj.read_text(encoding="utf-8", errors="replace")
+        text = path_obj.read_text(encoding="utf-8-sig", errors="replace")
         return {
             "source": str(path_obj),
             "status": 200,
+            "content_type": "text/plain",
             "final_url": str(path_obj),
             "rfc9309_policy": "parsed",
             "text": text,
@@ -296,23 +373,33 @@ def fetch_robots(origin_or_file: str, timeout: int = 12, extra_headers: dict[str
     if extra_headers:
         hdrs.update(extra_headers)
     req = urllib.request.Request(robots_url, headers=hdrs)
+    opener = urllib.request.build_opener(urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(), _SafeRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             status = resp.getcode()
-            body = resp.read(512 * 1024).decode("utf-8", errors="replace")
+            ctype = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            body = resp.read(512 * 1024).decode("utf-8", errors="replace").lstrip("\ufeff")
             return {
                 "source": robots_url,
                 "status": status,
+                "content_type": ctype,
                 "final_url": resp.geturl(),
                 "rfc9309_policy": "parsed",
                 "text": body,
             }
     except urllib.error.HTTPError as exc:
         code = exc.code
-        policy = "allow-all (RFC 9309 4xx)" if 400 <= code < 500 else "disallow-all (RFC 9309 5xx)"
+        if 400 <= code < 500:
+            policy = "allow-all (RFC 9309 4xx)"
+        elif 300 <= code < 400:
+            policy = f"redirect-error (HTTP {code})"
+        else:
+            policy = "disallow-all (RFC 9309 5xx)"
+        exc.close()
         return {
             "source": robots_url,
             "status": code,
+            "content_type": "",
             "final_url": robots_url,
             "rfc9309_policy": policy,
             "text": "",
@@ -322,6 +409,7 @@ def fetch_robots(origin_or_file: str, timeout: int = 12, extra_headers: dict[str
         return {
             "source": robots_url,
             "status": 0,
+            "content_type": "",
             "final_url": robots_url,
             "rfc9309_policy": "unreachable",
             "text": "",
@@ -348,8 +436,9 @@ def probe_waf_for_bots(url: str, timeout: int = 6, extra_headers: dict[str, str]
         if extra_headers:
             hdrs.update(extra_headers)
         req = urllib.request.Request(url, headers=hdrs)
+        opener = urllib.request.build_opener(urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(), _SafeRedirectHandler())
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener.open(req, timeout=timeout) as resp:
                 chunk = resp.read(32768).decode("utf-8", errors="replace")
                 cf_challenge = "cf-browser-verification" in chunk.lower() or "just a moment..." in chunk.lower()
                 return {
@@ -360,11 +449,13 @@ def probe_waf_for_bots(url: str, timeout: int = 6, extra_headers: dict[str, str]
                     "note": "Local IP probe; IP-verifying CDNs may treat real verified bot IPs differently.",
                 }
         except urllib.error.HTTPError as exc:
+            code = exc.code
+            exc.close()
             return {
                 "bot": name,
-                "status": exc.code,
+                "status": code,
                 "final_url": url,
-                "challenge_suspected": exc.code in (403, 429, 503),
+                "challenge_suspected": code in (403, 429, 503),
                 "note": "HTTP error on UA probe; confirm CDN/WAF bot rules.",
             }
         except Exception as exc:
@@ -387,7 +478,25 @@ def run_robots_command(
     extra_headers: dict[str, str] | None = None,
 ) -> dict:
     fetched = fetch_robots(target, extra_headers=extra_headers)
-    if fetched["status"] == 200:
+    is_html_shell = (
+        fetched["status"] == 200
+        and (
+            "html" in fetched.get("content_type", "")
+            or fetched["text"].lstrip().lower().startswith(("<!doctype html", "<html"))
+        )
+    )
+    if is_html_shell:
+        analysis = {
+            "group_count": 0,
+            "sitemaps": [],
+            "bots": [],
+            "issues": [{
+                "severity": "high",
+                "code": "ROBOTS_RETURNS_HTML",
+                "message": f"robots.txt at {fetched['source']} returned HTTP 200 HTML ({fetched.get('content_type') or 'html body'}) instead of text/plain; likely a catch-all SPA fallback masking missing robots.txt.",
+            }],
+        }
+    elif fetched["status"] == 200:
         analysis = analyze_robots_text(fetched["text"], test_paths=test_paths)
     else:
         analysis = {
@@ -403,11 +512,28 @@ def run_robots_command(
     out = {
         "source": fetched["source"],
         "status": fetched["status"],
+        "content_type": fetched.get("content_type", ""),
         "rfc9309_policy": fetched["rfc9309_policy"],
         **analysis,
     }
     if probe_url:
-        out["waf_probe"] = probe_waf_for_bots(probe_url, extra_headers=extra_headers)
+        waf_rows = probe_waf_for_bots(probe_url, extra_headers=extra_headers)
+        out["waf_probe"] = waf_rows
+        blocked_waf = [
+            f"{r['bot']} (HTTP {r['status']})"
+            for r in waf_rows
+            if r["bot"] in WAF_ALERT_BOTS and (r["status"] in (403, 429, 503) or r.get("challenge_suspected"))
+        ]
+        if blocked_waf:
+            out["issues"].append({
+                "severity": "medium",
+                "code": "WAF_BLOCKS_BOT",
+                "url": probe_url,
+                "message": (
+                    f"WAF/CDN UA probe returned block/challenge on {probe_url} for: {', '.join(blocked_waf)}. "
+                    "Local IP probe caveat: verify CDN/WAF rules for real verified bot IPs."
+                ),
+            })
     return out
 
 

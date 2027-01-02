@@ -19,14 +19,14 @@ In 2026, generative AI drove the marginal cost of fluent prose and tidy 3-pillar
 
 ## 2. Surface-by-Surface Operational Playbooks
 
-*Meta-failure:* **Genre mismatch** (fundraising hype in a board pack, marketing adjectives in an SOW, slide bullets in a strategy memo).
+*Meta-failure:* **Genre mismatch** (fundraising hype in a board pack, marketing adjectives in an SOW, slide bullets in a strategy memo, or 6-part Type 1 bureaucracy forced onto a small reversible call).
 
-### 2.1 Executive Strategy Memos & Decision Docs
-- **Reversibility Sizing (Bezos 2015/2016):**
-  - **Type 2 (Two-Way Door, reversible):** Single owner decides fast at `~70%` information via a **1-page BLUF Brief**.
+### 2.1 Executive Strategy Memos & Decision Docs (`--surface exec`)
+- **Reversibility Sizing (Bezos 2015/2016 — Anti-Over-Scaffolding Guard):**
+  - **Type 2 (Two-Way Door, reversible):** Single owner decides fast at `~70%` information via a **1-Page BLUF Brief** (`<=400` words: 1-line Decision + Owner + Reversibility check → 3-line Context & Cost → 1 Key Trade-off & Rollback Path → Next Step & Date). **Never bloat a Type 2 brief with RAPID matrices, 4-option scorecards, or formal pre-mortems.**
   - **Type 1 (One-Way Door, irreversible / high switching cost):** **3–6 page Narrative Strategy Memo** with full prose, steelmanned alternatives, and team pre-mortem.
-- **Exact 6-Part Anatomy:**
-  1. **Decision Header Block (Top 10% of Page 1):** 1-sentence concrete decision; `Type 1` vs `Type 2`; **RAPID or DACI with strictly one Decider/Approver**; hard deadline + *why that date is real* (contract notice window, fiscal cutoff); status (`Draft / In Review / Decided`).
+- **Exact 6-Part Anatomy (Type 1 Decisions Only):**
+  1. **Decision Header Block (Top 10% of Page 1):** 1-sentence concrete decision; `Type 1`; **RAPID or DACI with strictly one Decider/Approver**; hard deadline + *why that date is real* (contract notice window, fiscal cutoff); status (`Draft / In Review / Decided`).
   2. **SCQA Opening & Governing Thought (`150–250` words):** *Situation* (uncontroversial shared facts) → *Complication* (causal trigger, not vague symptom) → *Question* (`"Should we do X or Y by Date Z?"`) → *Answer* (specific action + quantified cost, benefit, and opportunity cost — never a topic label like `"Q4 Pricing Review"`). Use Direct (`A->S->C`) for aligned leaders; Indirect (`S->C->Q->Criteria->A`) for strong opposition.
   3. **MECE Logic Tree & Supporting Pillars (Pages 1–3):** `2–4` parallel **inductive** MECE pillars (avoid brittle A→B→C deductive chains at the key-line level; siblings must share exact logical kind and explicit ordering: chronological, structural, or degree/impact).
   4. **Options Matrix + Steelmanned `"Do Nothing"` Baseline (Pages 3–4):** `2–3` genuinely distinct options (5 options = unfinished analysis). Cost and steelman **Status Quo / Do Nothing**; score on pre-agreed criteria; actively refute the runner-up's best case.
@@ -60,7 +60,7 @@ In 2026, generative AI drove the marginal cost of fluent prose and tidy 3-pillar
 
 ### 2.4 Sales Proposals, SOWs, Business Cases & RFP Responses
 - **Buying telemetry:** Enterprise committees average `11–13` stakeholders, `79%` require CFO sign-off, `67%` prefer rep-free research, and `79%` of RFP teams now use generative AI (flooding buyers with generic `"holistic, best-in-class"` fluff).
-- **Strict legal split:** Never sign a persuasive **Proposal / Business Case** as a binding **SOW** (which must sit subordinate to an MSA).
+- **Strict legal split & punctuation hygiene:** Never sign a persuasive **Proposal / Business Case** as a binding **SOW** (which must sit subordinate to an MSA). **Always use the Oxford comma in SOWs, contracts, and legal memos** to prevent scope-interpretation ambiguity.
 - **1-Page CFO & Legal-Forwardable Proposal Exec Summary:**
   1. **Shared Committee Problem & Buyer-Verified Cost of Inaction:** Frame around **shared group goals** (not conflicting departmental pitches) using the *buyer's audited baseline numbers* (hours, dispute counts, lost discounts), never unexamined vendor ROI averages.
   2. **Conservative CFO Financial Model:** Full Year-1 TCO (license + implementation + internal IT/admin labor) vs conservative downside-tested savings, payback in months, NPV — auditable in 60s.
@@ -73,13 +73,13 @@ In 2026, generative AI drove the marginal cost of fluent prose and tidy 3-pillar
   4. **Objective Acceptance Criteria, Payment Triggers & Change Orders:** Binary pass/fail gates, fixed review window (e.g., 5 business days), milestone billing, 2-line written Change Order required *before* out-of-scope work starts.
 - **RFP differentiation:** Replace adjectives with scorable proof — named phases/owners/handoffs, comparable past performance with verified scale/outcomes, named key personnel credentials, and restated operational constraint diagnosis.
 
-### 2.5 Press Releases, Media Pitches & Crisis Communications
+### 2.5 Press Releases, Media Pitches & Crisis Communications (`--surface pr` / `crisis`)
 - **AP 7-Block Press Release (`300–500` words, 1 page):**
   1. `FOR IMMEDIATE RELEASE` (or exact embargo + timezone).
   2. Sentence-case Headline + Subhead (**`<10` words / `<70` chars**; newsrooms cut `~55` chars), active verb, zero hype (`"revolutionary"`, `"disruptive"`).
   3. AP Dateline + `40–75` word neutral third-person Lead (`CITY, Feb. 12, 2026 —` Who/What/When/Where/Why).
-  4. `2–3` short supporting paragraphs (`2–3` sentences each, 1 verifiable datapoint/para, inline primary links, AP mechanics: past-tense `"said"`, spell out `"million"`, no Oxford comma in simple series).
-  5. Two verifiable quotes: 1 executive *why* (no self-praise) + 1 named, Googleable external validator.
+  4. `2–3` short supporting paragraphs (`2–3` sentences each, 1 verifiable datapoint/para, inline primary links; **AP press-release mechanics ONLY:** past-tense `"said"`, spell out `"million"`, no Oxford comma in simple series — keep the Oxford comma in SOWs/contracts).
+  5. Two verifiable quotes: 1 executive *why* + 1 named, Googleable external validator. **Ban hollow PR quote slop** (`"We are thrilled/excited/proud to announce..."` or `"This marks a transformative milestone"`): an executive quote must state a concrete operational judgment, customer friction, or architectural trade-off a reporter could actually print.
   6. Factual boilerplate (`<100` words, zero keyword stuffing).
   7. Named media contact, press-kit link, and `###`.
 - **Media Pitches (2026 Journalist Telemetry — Muck Rack `n=1,044`, Cision `n=1,899`, Propel Q1 2026):**
@@ -87,8 +87,9 @@ In 2026, generative AI drove the marginal cost of fluent prose and tidy 3-pillar
   - **Optimal specs:** **`1–30` char subject line** (`7.64%` response rate, `~2x` avg; `"[Exclusive]"` tags add no lift and `%`-led subjects underperform), **`50–150` word body** (`51–100` words peaked at `11.79%`; use `300+` words *only* for original-data pitches detailing headline stats, `N`, dates, and methodology). **Never open a cold pitch with `"Loved your recent piece on X"`** — now a known AI-pitch spam tell.
 - **Crisis Comms & Non-Defensive Apology (Coombs SCCT + Lewicki + Cloudflare/Airbnb Standard):**
   - Map *Deny / Diminish / Rebuild* to *Victim / Accidental / Preventable* crisis clusters (Ma & Zhan 2016 meta-analysis: attributed responsibility `r=-0.54`, matched response `r=+0.23`, proactive `"stealing thunder"` softens damage). **Never mix Deny + Rebuild.**
+  - **Stakeholder Sequencing:** Notify (1) **employees/support** first (so staff don't learn from news or give conflicting answers), (2) **affected customers** (exact scope, automatic remedy, direct contact), (3) **unaffected customers** (plain reassurance they weren't impacted), and (4) **board/press/regulators** in parallel with aligned facts.
   - **4-Stage Non-Defensive Anatomy:**
-    1. **Own the Harm Plainly (Zero Euphemisms / Zero Victim-Blaming):** Name what failed and human/operational impact (`"We failed you today"`). Ban `"service anomaly"`, `"re-accommodating"`, `"apologize for any inconvenience"`, `"worked tirelessly around the clock"`.
+    1. **Own the Harm Plainly (Zero Euphemisms / Zero Corporate-Therapy Non-Apologies):** Name what failed and human/operational impact (`"We failed you today"`). Ban `"service anomaly"`, `"re-accommodating"`, `"apologize for any inconvenience"`, `"worked tirelessly around the clock"`, and hollow therapy phrasing (`"We hear you, we're listening, we're on a journey"` without concrete repair).
     2. **Exact Knowns vs Explicit Unknowns (UTC Timestamps):** Minute-by-minute UTC timeline, affected numerator + denominator (`1,840 of 14,200 tenants`), rule out non-causes (`"not a security breach"`), admit missteps candidly (Cloudflare Nov 2025 benchmark), and name the exact next-update UTC timestamp.
     3. **Concrete, Proportional Remedy (No Token Vouchers, No Stealth Waivers):** Match remedy to harm, test fulfillment beforehand (avoid CrowdStrike's fraud-blocked `$10` voucher), make credits automatic, and **explicitly preserve customer legal rights** (avoid United's waiver backlash).
     4. **Verifiable Systemic Fixes (Never `"Better Training"`):** Dated architectural/CI/deployment gates outsiders can verify.

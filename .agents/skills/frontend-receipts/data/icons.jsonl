@@ -1,6 +1,6 @@
-{"kind":"family","id":"lucide","pkg":"lucide-react","license":"ISC","grid":24,"live":22,"stroke":2.0,"styles":["outline"],"fit":["operate","persuade","read"],"quirks":"v1 removed brand logos; use stroke-[1.5] in TW4; no children inside icon if aria-hidden expected"}
+{"kind":"family","id":"lucide","pkg":"lucide-react","license":"ISC","grid":24,"live":22,"stroke":2.0,"styles":["outline"],"fit":["operate","persuade","read","dataviz"],"quirks":"v1 removed brand logos; use stroke-[1.5] in TW4; no children inside icon if aria-hidden expected"}
 {"kind":"family","id":"hugeicons","pkg":"@hugeicons/react + @hugeicons/core-free-icons","license":"MIT","grid":24,"live":20,"stroke":1.5,"styles":["stroke-rounded"],"fit":["operate","persuade","experience"],"quirks":"Wrapper API <HugeiconsIcon icon={Home01Icon} strokeWidth={1.5} /> importing numbered data exports (*01Icon) from @hugeicons/core-free-icons; inspect node_modules for exact numbered export names"}
-{"kind":"family","id":"phosphor","pkg":"@phosphor-icons/react","license":"MIT","grid":24,"live":20,"stroke":1.5,"styles":["thin","light","regular","bold","fill","duotone"],"fit":["operate","persuade","experience"],"quirks":"6 optical weights + duotone; SSR subpath @phosphor-icons/react/dist/ssr"}
+{"kind":"family","id":"phosphor","pkg":"@phosphor-icons/react","license":"MIT","grid":24,"live":20,"stroke":1.5,"styles":["thin","light","regular","bold","fill","duotone"],"fit":["operate","persuade","experience","dataviz"],"quirks":"6 optical weights + duotone; SSR subpath @phosphor-icons/react/dist/ssr"}
 {"kind":"family","id":"tabler","pkg":"@tabler/icons-react","license":"MIT","grid":24,"live":20,"stroke":1.75,"styles":["outline","filled"],"fit":["operate","dataviz"],"quirks":"5,000+ icons; strong enterprise/chart/finance coverage; stroke prop adjustable"}
 {"kind":"family","id":"heroicons","pkg":"@heroicons/react","license":"MIT","grid":24,"live":20,"stroke":1.5,"styles":["24/outline","24/solid","20/solid","16/solid"],"fit":["operate","persuade"],"quirks":"Emits NO width/height attr (must set size-*); hardcodes aria-hidden=true; true 16/20/24 optical variants"}
 {"kind":"family","id":"radix","pkg":"@radix-ui/react-icons","license":"MIT","grid":15,"live":13,"stroke":1.0,"styles":["outline"],"fit":["operate"],"quirks":"15x15 optical grid ONLY (use 15px or 30px; 16px blurs 99.6% of strokes)"}
@@ -10,141 +10,141 @@
 {"kind":"family","id":"simple-icons","pkg":"simple-icons","license":"CC0-1.0","grid":24,"live":24,"stroke":0.0,"styles":["brand-solid"],"fit":["brand-only"],"quirks":"Sole sanctioned second family strictly for 3rd-party brand/OAuth marks; never mix for UI controls"}
 {"kind":"concept","id":"arrow-left","lucide":"ArrowLeft","phosphor":"ArrowLeft","tabler":"IconArrowLeft","heroicons":"ArrowLeftIcon","rtl":"mirror","tags":"back nav previous"}
 {"kind":"concept","id":"arrow-right","lucide":"ArrowRight","phosphor":"ArrowRight","tabler":"IconArrowRight","heroicons":"ArrowRightIcon","rtl":"mirror","tags":"forward next nav"}
-{"kind":"concept","id":"arrow-up","lucide":"ArrowUp","phosphor":"ArrowUp","tabler":"IconArrowUp","heroicons":"ArrowUpIcon","rtl":"fixed","tags":"up sort top"}
-{"kind":"concept","id":"arrow-down","lucide":"ArrowDown","phosphor":"ArrowDown","tabler":"IconArrowDown","heroicons":"ArrowDownIcon","rtl":"fixed","tags":"down sort bottom"}
+{"kind":"concept","id":"arrow-up","lucide":"ArrowUp","phosphor":"ArrowUp","tabler":"IconArrowUp","heroicons":"ArrowUpIcon","tags":"up sort top"}
+{"kind":"concept","id":"arrow-down","lucide":"ArrowDown","phosphor":"ArrowDown","tabler":"IconArrowDown","heroicons":"ArrowDownIcon","tags":"down sort bottom"}
 {"kind":"concept","id":"arrow-up-right","lucide":"ArrowUpRight","phosphor":"ArrowUpRight","tabler":"IconArrowUpRight","heroicons":"ArrowUpRightIcon","rtl":"mirror","tags":"external link trend"}
 {"kind":"concept","id":"chevron-left","lucide":"ChevronLeft","phosphor":"CaretLeft","tabler":"IconChevronLeft","heroicons":"ChevronLeftIcon","rtl":"mirror","tags":"prev carousel page"}
 {"kind":"concept","id":"chevron-right","lucide":"ChevronRight","phosphor":"CaretRight","tabler":"IconChevronRight","heroicons":"ChevronRightIcon","rtl":"mirror","tags":"next breadcrumb expand"}
-{"kind":"concept","id":"chevron-down","lucide":"ChevronDown","phosphor":"CaretDown","tabler":"IconChevronDown","heroicons":"ChevronDownIcon","rtl":"fixed","tags":"dropdown select accordion"}
-{"kind":"concept","id":"chevron-up","lucide":"ChevronUp","phosphor":"CaretUp","tabler":"IconChevronUp","heroicons":"ChevronUpIcon","rtl":"fixed","tags":"collapse accordion"}
-{"kind":"concept","id":"chevrons-up-down","lucide":"ChevronsUpDown","phosphor":"CaretUpDown","tabler":"IconSelector","heroicons":"ChevronUpDownIcon","rtl":"fixed","tags":"combobox sort select"}
-{"kind":"concept","id":"menu","lucide":"Menu","phosphor":"List","tabler":"IconMenu2","heroicons":"Bars3Icon","rtl":"fixed","tags":"navigation drawer hamburger"}
-{"kind":"concept","id":"more-horizontal","lucide":"MoreHorizontal","phosphor":"DotsThree","tabler":"IconDots","heroicons":"EllipsisHorizontalIcon","rtl":"fixed","tags":"overflow actions kebab"}
-{"kind":"concept","id":"more-vertical","lucide":"MoreVertical","phosphor":"DotsThreeVertical","tabler":"IconDotsVertical","heroicons":"EllipsisVerticalIcon","rtl":"fixed","tags":"overflow menu kebab"}
-{"kind":"concept","id":"close","lucide":"X","phosphor":"X","tabler":"IconX","heroicons":"XMarkIcon","rtl":"fixed","tags":"dismiss cancel modal"}
-{"kind":"concept","id":"plus","lucide":"Plus","phosphor":"Plus","tabler":"IconPlus","heroicons":"PlusIcon","rtl":"fixed","tags":"add create new"}
-{"kind":"concept","id":"minus","lucide":"Minus","phosphor":"Minus","tabler":"IconMinus","heroicons":"MinusIcon","rtl":"fixed","tags":"remove subtract zoom-out"}
-{"kind":"concept","id":"check","lucide":"Check","phosphor":"Check","tabler":"IconCheck","heroicons":"CheckIcon","rtl":"fixed","tags":"confirm done selected"}
-{"kind":"concept","id":"check-circle","lucide":"CheckCircle2","phosphor":"CheckCircle","tabler":"IconCircleCheck","heroicons":"CheckCircleIcon","rtl":"fixed","tags":"success verified"}
-{"kind":"concept","id":"alert-circle","lucide":"AlertCircle","phosphor":"WarningCircle","tabler":"IconAlertCircle","heroicons":"ExclamationCircleIcon","rtl":"fixed","tags":"error danger alert"}
-{"kind":"concept","id":"alert-triangle","lucide":"AlertTriangle","phosphor":"Warning","tabler":"IconAlertTriangle","heroicons":"ExclamationTriangleIcon","rtl":"fixed","tags":"warning caution"}
-{"kind":"concept","id":"info","lucide":"Info","phosphor":"Info","tabler":"IconInfoCircle","heroicons":"InformationCircleIcon","rtl":"fixed","tags":"details notice"}
+{"kind":"concept","id":"chevron-down","lucide":"ChevronDown","phosphor":"CaretDown","tabler":"IconChevronDown","heroicons":"ChevronDownIcon","tags":"dropdown select accordion"}
+{"kind":"concept","id":"chevron-up","lucide":"ChevronUp","phosphor":"CaretUp","tabler":"IconChevronUp","heroicons":"ChevronUpIcon","tags":"collapse accordion"}
+{"kind":"concept","id":"chevrons-up-down","lucide":"ChevronsUpDown","phosphor":"CaretUpDown","tabler":"IconSelector","heroicons":"ChevronUpDownIcon","tags":"combobox sort select"}
+{"kind":"concept","id":"menu","lucide":"Menu","phosphor":"List","tabler":"IconMenu2","heroicons":"Bars3Icon","tags":"navigation drawer hamburger"}
+{"kind":"concept","id":"more-horizontal","lucide":"MoreHorizontal","phosphor":"DotsThree","tabler":"IconDots","heroicons":"EllipsisHorizontalIcon","tags":"overflow actions kebab"}
+{"kind":"concept","id":"more-vertical","lucide":"MoreVertical","phosphor":"DotsThreeVertical","tabler":"IconDotsVertical","heroicons":"EllipsisVerticalIcon","tags":"overflow menu kebab"}
+{"kind":"concept","id":"close","lucide":"X","phosphor":"X","tabler":"IconX","heroicons":"XMarkIcon","tags":"dismiss cancel modal"}
+{"kind":"concept","id":"plus","lucide":"Plus","phosphor":"Plus","tabler":"IconPlus","heroicons":"PlusIcon","tags":"add create new"}
+{"kind":"concept","id":"minus","lucide":"Minus","phosphor":"Minus","tabler":"IconMinus","heroicons":"MinusIcon","tags":"remove subtract zoom-out"}
+{"kind":"concept","id":"check","lucide":"Check","phosphor":"Check","tabler":"IconCheck","heroicons":"CheckIcon","tags":"confirm done selected"}
+{"kind":"concept","id":"check-circle","lucide":"CheckCircle2","phosphor":"CheckCircle","tabler":"IconCircleCheck","heroicons":"CheckCircleIcon","tags":"success verified"}
+{"kind":"concept","id":"alert-circle","lucide":"AlertCircle","phosphor":"WarningCircle","tabler":"IconAlertCircle","heroicons":"ExclamationCircleIcon","tags":"error danger alert"}
+{"kind":"concept","id":"alert-triangle","lucide":"AlertTriangle","phosphor":"Warning","tabler":"IconAlertTriangle","heroicons":"ExclamationTriangleIcon","tags":"warning caution"}
+{"kind":"concept","id":"info","lucide":"Info","phosphor":"Info","tabler":"IconInfoCircle","heroicons":"InformationCircleIcon","tags":"details notice"}
 {"kind":"concept","id":"help","lucide":"HelpCircle","phosphor":"Question","tabler":"IconHelpCircle","heroicons":"QuestionMarkCircleIcon","rtl":"locale-variant","tags":"support faq tooltip"}
-{"kind":"concept","id":"search","lucide":"Search","phosphor":"MagnifyingGlass","tabler":"IconSearch","heroicons":"MagnifyingGlassIcon","rtl":"fixed","tags":"find query command"}
-{"kind":"concept","id":"filter","lucide":"Filter","phosphor":"Funnel","tabler":"IconFilter","heroicons":"FunnelIcon","rtl":"fixed","tags":"facet refine table"}
-{"kind":"concept","id":"sliders","lucide":"SlidersHorizontal","phosphor":"SlidersHorizontal","tabler":"IconAdjustmentsHorizontal","heroicons":"AdjustmentsHorizontalIcon","rtl":"fixed","tags":"preferences tuning"}
-{"kind":"concept","id":"sort","lucide":"ArrowUpDown","phosphor":"ArrowsDownUp","tabler":"IconArrowsSort","heroicons":"ArrowsUpDownIcon","rtl":"fixed","tags":"order table column"}
-{"kind":"concept","id":"refresh","lucide":"RefreshCw","phosphor":"ArrowClockwise","tabler":"IconRefresh","heroicons":"ArrowPathIcon","rtl":"fixed","tags":"reload sync retry"}
+{"kind":"concept","id":"search","lucide":"Search","phosphor":"MagnifyingGlass","tabler":"IconSearch","heroicons":"MagnifyingGlassIcon","tags":"find query command"}
+{"kind":"concept","id":"filter","lucide":"Filter","phosphor":"Funnel","tabler":"IconFilter","heroicons":"FunnelIcon","tags":"facet refine table"}
+{"kind":"concept","id":"sliders","lucide":"SlidersHorizontal","phosphor":"SlidersHorizontal","tabler":"IconAdjustmentsHorizontal","heroicons":"AdjustmentsHorizontalIcon","tags":"preferences tuning"}
+{"kind":"concept","id":"sort","lucide":"ArrowUpDown","phosphor":"ArrowsDownUp","tabler":"IconArrowsSort","heroicons":"ArrowsUpDownIcon","tags":"order table column"}
+{"kind":"concept","id":"refresh","lucide":"RefreshCw","phosphor":"ArrowClockwise","tabler":"IconRefresh","heroicons":"ArrowPathIcon","tags":"reload sync retry"}
 {"kind":"concept","id":"undo","lucide":"Undo2","phosphor":"ArrowCounterClockwise","tabler":"IconArrowBackUp","heroicons":"ArrowUturnLeftIcon","rtl":"mirror","tags":"revert history"}
 {"kind":"concept","id":"redo","lucide":"Redo2","phosphor":"ArrowClockwise","tabler":"IconArrowForwardUp","heroicons":"ArrowUturnRightIcon","rtl":"mirror","tags":"repeat history"}
-{"kind":"concept","id":"copy","lucide":"Copy","phosphor":"Copy","tabler":"IconCopy","heroicons":"DocumentDuplicateIcon","rtl":"fixed","tags":"clipboard duplicate"}
-{"kind":"concept","id":"clipboard-check","lucide":"ClipboardCheck","phosphor":"ClipboardText","tabler":"IconClipboardCheck","heroicons":"ClipboardDocumentCheckIcon","rtl":"fixed","tags":"copied paste"}
-{"kind":"concept","id":"trash","lucide":"Trash2","phosphor":"Trash","tabler":"IconTrash","heroicons":"TrashIcon","rtl":"fixed","tags":"delete remove destructive"}
-{"kind":"concept","id":"edit","lucide":"Pencil","phosphor":"PencilSimple","tabler":"IconPencil","heroicons":"PencilSquareIcon","rtl":"fixed","tags":"rename modify update"}
-{"kind":"concept","id":"save","lucide":"Save","phosphor":"FloppyDisk","tabler":"IconDeviceFloppy","heroicons":null,"rtl":"fixed","tags":"persist store"}
-{"kind":"concept","id":"download","lucide":"Download","phosphor":"DownloadSimple","tabler":"IconDownload","heroicons":"ArrowDownTrayIcon","rtl":"fixed","tags":"export csv file"}
-{"kind":"concept","id":"upload","lucide":"Upload","phosphor":"UploadSimple","tabler":"IconUpload","heroicons":"ArrowUpTrayIcon","rtl":"fixed","tags":"import attach file"}
-{"kind":"concept","id":"share","lucide":"Share2","phosphor":"ShareNetwork","tabler":"IconShare","heroicons":"ShareIcon","rtl":"fixed","tags":"send invite link"}
+{"kind":"concept","id":"copy","lucide":"Copy","phosphor":"Copy","tabler":"IconCopy","heroicons":"DocumentDuplicateIcon","tags":"clipboard duplicate"}
+{"kind":"concept","id":"clipboard-check","lucide":"ClipboardCheck","phosphor":"ClipboardText","tabler":"IconClipboardCheck","heroicons":"ClipboardDocumentCheckIcon","tags":"copied paste"}
+{"kind":"concept","id":"trash","lucide":"Trash2","phosphor":"Trash","tabler":"IconTrash","heroicons":"TrashIcon","tags":"delete remove destructive"}
+{"kind":"concept","id":"edit","lucide":"Pencil","phosphor":"PencilSimple","tabler":"IconPencil","heroicons":"PencilSquareIcon","tags":"rename modify update"}
+{"kind":"concept","id":"save","lucide":"Save","phosphor":"FloppyDisk","tabler":"IconDeviceFloppy","heroicons":null,"tags":"persist store"}
+{"kind":"concept","id":"download","lucide":"Download","phosphor":"DownloadSimple","tabler":"IconDownload","heroicons":"ArrowDownTrayIcon","tags":"export csv file"}
+{"kind":"concept","id":"upload","lucide":"Upload","phosphor":"UploadSimple","tabler":"IconUpload","heroicons":"ArrowUpTrayIcon","tags":"import attach file"}
+{"kind":"concept","id":"share","lucide":"Share2","phosphor":"ShareNetwork","tabler":"IconShare","heroicons":"ShareIcon","tags":"send invite link"}
 {"kind":"concept","id":"external-link","lucide":"ExternalLink","phosphor":"ArrowSquareOut","tabler":"IconExternalLink","heroicons":"ArrowTopRightOnSquareIcon","rtl":"mirror","tags":"open new tab"}
-{"kind":"concept","id":"link","lucide":"Link","phosphor":"Link","tabler":"IconLink","heroicons":"LinkIcon","rtl":"fixed","tags":"url permalink"}
-{"kind":"concept","id":"unlink","lucide":"Unlink","phosphor":"LinkBreak","tabler":"IconUnlink","heroicons":"LinkSlashIcon","rtl":"fixed","tags":"disconnect remove link"}
+{"kind":"concept","id":"link","lucide":"Link","phosphor":"Link","tabler":"IconLink","heroicons":"LinkIcon","tags":"url permalink"}
+{"kind":"concept","id":"unlink","lucide":"Unlink","phosphor":"LinkBreak","tabler":"IconUnlink","heroicons":"LinkSlashIcon","tags":"disconnect remove link"}
 {"kind":"concept","id":"send","lucide":"Send","phosphor":"PaperPlaneRight","tabler":"IconSend","heroicons":"PaperAirplaneIcon","rtl":"mirror","tags":"submit message reply"}
 {"kind":"concept","id":"reply","lucide":"Reply","phosphor":"ArrowBendUpLeft","tabler":"IconArrowBackUp","heroicons":"ArrowUturnLeftIcon","rtl":"mirror","tags":"respond comment"}
 {"kind":"concept","id":"forward","lucide":"Forward","phosphor":"ArrowBendUpRight","tabler":"IconArrowForwardUp","heroicons":"ArrowUturnRightIcon","rtl":"mirror","tags":"redirect share"}
-{"kind":"concept","id":"archive","lucide":"Archive","phosphor":"Archive","tabler":"IconArchive","heroicons":"ArchiveBoxIcon","rtl":"fixed","tags":"store hide"}
-{"kind":"concept","id":"bookmark","lucide":"Bookmark","phosphor":"BookmarkSimple","tabler":"IconBookmark","heroicons":"BookmarkIcon","rtl":"fixed","tags":"save favorite"}
-{"kind":"concept","id":"star","lucide":"Star","phosphor":"Star","tabler":"IconStar","heroicons":"StarIcon","rtl":"fixed","tags":"favorite rating"}
-{"kind":"concept","id":"heart","lucide":"Heart","phosphor":"Heart","tabler":"IconHeart","heroicons":"HeartIcon","rtl":"fixed","tags":"like love"}
-{"kind":"concept","id":"pin","lucide":"Pin","phosphor":"PushPin","tabler":"IconPin","heroicons":"MapPinIcon","rtl":"fixed","tags":"stick anchor"}
-{"kind":"concept","id":"flag","lucide":"Flag","phosphor":"Flag","tabler":"IconFlag","heroicons":"FlagIcon","rtl":"fixed","tags":"report mark"}
-{"kind":"concept","id":"tag","lucide":"Tag","phosphor":"Tag","tabler":"IconTag","heroicons":"TagIcon","rtl":"fixed","tags":"label category"}
-{"kind":"concept","id":"home","lucide":"Home","phosphor":"House","tabler":"IconHome","heroicons":"HomeIcon","rtl":"fixed","tags":"dashboard root overview"}
-{"kind":"concept","id":"layout-dashboard","lucide":"LayoutDashboard","phosphor":"SquaresFour","tabler":"IconLayoutDashboard","heroicons":"Squares2X2Icon","rtl":"fixed","tags":"overview grid"}
+{"kind":"concept","id":"archive","lucide":"Archive","phosphor":"Archive","tabler":"IconArchive","heroicons":"ArchiveBoxIcon","tags":"store hide"}
+{"kind":"concept","id":"bookmark","lucide":"Bookmark","phosphor":"BookmarkSimple","tabler":"IconBookmark","heroicons":"BookmarkIcon","tags":"save favorite"}
+{"kind":"concept","id":"star","lucide":"Star","phosphor":"Star","tabler":"IconStar","heroicons":"StarIcon","tags":"favorite rating"}
+{"kind":"concept","id":"heart","lucide":"Heart","phosphor":"Heart","tabler":"IconHeart","heroicons":"HeartIcon","tags":"like love"}
+{"kind":"concept","id":"pin","lucide":"Pin","phosphor":"PushPin","tabler":"IconPin","heroicons":"MapPinIcon","tags":"stick anchor"}
+{"kind":"concept","id":"flag","lucide":"Flag","phosphor":"Flag","tabler":"IconFlag","heroicons":"FlagIcon","tags":"report mark"}
+{"kind":"concept","id":"tag","lucide":"Tag","phosphor":"Tag","tabler":"IconTag","heroicons":"TagIcon","tags":"label category"}
+{"kind":"concept","id":"home","lucide":"Home","phosphor":"House","tabler":"IconHome","heroicons":"HomeIcon","tags":"dashboard root overview"}
+{"kind":"concept","id":"layout-dashboard","lucide":"LayoutDashboard","phosphor":"SquaresFour","tabler":"IconLayoutDashboard","heroicons":"Squares2X2Icon","tags":"overview grid"}
 {"kind":"concept","id":"sidebar","lucide":"PanelLeft","phosphor":"SidebarSimple","tabler":"IconLayoutSidebar","heroicons":"Bars3BottomLeftIcon","rtl":"mirror","tags":"drawer toggle nav"}
-{"kind":"concept","id":"columns","lucide":"Columns3","phosphor":"Columns","tabler":"IconColumns","heroicons":"ViewColumnsIcon","rtl":"fixed","tags":"board layout"}
-{"kind":"concept","id":"table","lucide":"Table","phosphor":"Table","tabler":"IconTable","heroicons":"TableCellsIcon","rtl":"fixed","tags":"grid data spreadsheet"}
+{"kind":"concept","id":"columns","lucide":"Columns3","phosphor":"Columns","tabler":"IconColumns","heroicons":"ViewColumnsIcon","tags":"board layout"}
+{"kind":"concept","id":"table","lucide":"Table","phosphor":"Table","tabler":"IconTable","heroicons":"TableCellsIcon","tags":"grid data spreadsheet"}
 {"kind":"concept","id":"list","lucide":"List","phosphor":"ListBullets","tabler":"IconList","heroicons":"ListBulletIcon","rtl":"mirror","tags":"rows items bullets"}
-{"kind":"concept","id":"grid","lucide":"LayoutGrid","phosphor":"GridFour","tabler":"IconLayoutGrid","heroicons":"Squares2X2Icon","rtl":"fixed","tags":"cards gallery"}
-{"kind":"concept","id":"inbox","lucide":"Inbox","phosphor":"Tray","tabler":"IconInbox","heroicons":"InboxIcon","rtl":"fixed","tags":"messages queue triage"}
-{"kind":"concept","id":"mail","lucide":"Mail","phosphor":"EnvelopeSimple","tabler":"IconMail","heroicons":"EnvelopeIcon","rtl":"fixed","tags":"email contact"}
-{"kind":"concept","id":"bell","lucide":"Bell","phosphor":"Bell","tabler":"IconBell","heroicons":"BellIcon","rtl":"fixed","tags":"notifications alerts"}
-{"kind":"concept","id":"bell-off","lucide":"BellOff","phosphor":"BellSlash","tabler":"IconBellOff","heroicons":"BellSlashIcon","rtl":"fixed","tags":"mute quiet"}
-{"kind":"concept","id":"message","lucide":"MessageSquare","phosphor":"ChatCircle","tabler":"IconMessage","heroicons":"ChatBubbleLeftIcon","rtl":"fixed","tags":"comment chat"}
-{"kind":"concept","id":"user","lucide":"User","phosphor":"User","tabler":"IconUser","heroicons":"UserIcon","rtl":"fixed","tags":"profile account member"}
-{"kind":"concept","id":"users","lucide":"Users","phosphor":"Users","tabler":"IconUsers","heroicons":"UsersIcon","rtl":"fixed","tags":"team org members"}
-{"kind":"concept","id":"user-plus","lucide":"UserPlus","phosphor":"UserPlus","tabler":"IconUserPlus","heroicons":"UserPlusIcon","rtl":"fixed","tags":"invite member"}
-{"kind":"concept","id":"settings","lucide":"Settings","phosphor":"Gear","tabler":"IconSettings","heroicons":"Cog6ToothIcon","rtl":"fixed","tags":"config preferences"}
-{"kind":"concept","id":"key","lucide":"KeyRound","phosphor":"Key","tabler":"IconKey","heroicons":"KeyIcon","rtl":"fixed","tags":"api-key auth passkey"}
-{"kind":"concept","id":"lock","lucide":"Lock","phosphor":"Lock","tabler":"IconLock","heroicons":"LockClosedIcon","rtl":"fixed","tags":"security private encrypted"}
-{"kind":"concept","id":"unlock","lucide":"Unlock","phosphor":"LockOpen","tabler":"IconLockOpen","heroicons":"LockOpenIcon","rtl":"fixed","tags":"public access"}
-{"kind":"concept","id":"shield","lucide":"Shield","phosphor":"Shield","tabler":"IconShield","heroicons":"ShieldCheckIcon","rtl":"fixed","tags":"security compliance"}
-{"kind":"concept","id":"shield-check","lucide":"ShieldCheck","phosphor":"ShieldCheck","tabler":"IconShieldCheck","heroicons":"ShieldCheckIcon","rtl":"fixed","tags":"verified safe"}
-{"kind":"concept","id":"shield-alert","lucide":"ShieldAlert","phosphor":"ShieldWarning","tabler":"IconShieldExclamation","heroicons":"ShieldExclamationIcon","rtl":"fixed","tags":"risk vulnerability"}
-{"kind":"concept","id":"eye","lucide":"Eye","phosphor":"Eye","tabler":"IconEye","heroicons":"EyeIcon","rtl":"fixed","tags":"show reveal preview password"}
-{"kind":"concept","id":"eye-off","lucide":"EyeOff","phosphor":"EyeSlash","tabler":"IconEyeOff","heroicons":"EyeSlashIcon","rtl":"fixed","tags":"hide mask password"}
+{"kind":"concept","id":"grid","lucide":"LayoutGrid","phosphor":"GridFour","tabler":"IconLayoutGrid","heroicons":"Squares2X2Icon","tags":"cards gallery"}
+{"kind":"concept","id":"inbox","lucide":"Inbox","phosphor":"Tray","tabler":"IconInbox","heroicons":"InboxIcon","tags":"messages queue triage"}
+{"kind":"concept","id":"mail","lucide":"Mail","phosphor":"EnvelopeSimple","tabler":"IconMail","heroicons":"EnvelopeIcon","tags":"email contact"}
+{"kind":"concept","id":"bell","lucide":"Bell","phosphor":"Bell","tabler":"IconBell","heroicons":"BellIcon","tags":"notifications alerts"}
+{"kind":"concept","id":"bell-off","lucide":"BellOff","phosphor":"BellSlash","tabler":"IconBellOff","heroicons":"BellSlashIcon","tags":"mute quiet"}
+{"kind":"concept","id":"message","lucide":"MessageSquare","phosphor":"ChatCircle","tabler":"IconMessage","heroicons":"ChatBubbleLeftIcon","tags":"comment chat"}
+{"kind":"concept","id":"user","lucide":"User","phosphor":"User","tabler":"IconUser","heroicons":"UserIcon","tags":"profile account member"}
+{"kind":"concept","id":"users","lucide":"Users","phosphor":"Users","tabler":"IconUsers","heroicons":"UsersIcon","tags":"team org members"}
+{"kind":"concept","id":"user-plus","lucide":"UserPlus","phosphor":"UserPlus","tabler":"IconUserPlus","heroicons":"UserPlusIcon","tags":"invite member"}
+{"kind":"concept","id":"settings","lucide":"Settings","phosphor":"Gear","tabler":"IconSettings","heroicons":"Cog6ToothIcon","tags":"config preferences"}
+{"kind":"concept","id":"key","lucide":"KeyRound","phosphor":"Key","tabler":"IconKey","heroicons":"KeyIcon","tags":"api-key auth passkey"}
+{"kind":"concept","id":"lock","lucide":"Lock","phosphor":"Lock","tabler":"IconLock","heroicons":"LockClosedIcon","tags":"security private encrypted"}
+{"kind":"concept","id":"unlock","lucide":"Unlock","phosphor":"LockOpen","tabler":"IconLockOpen","heroicons":"LockOpenIcon","tags":"public access"}
+{"kind":"concept","id":"shield","lucide":"Shield","phosphor":"Shield","tabler":"IconShield","heroicons":"ShieldCheckIcon","tags":"security compliance"}
+{"kind":"concept","id":"shield-check","lucide":"ShieldCheck","phosphor":"ShieldCheck","tabler":"IconShieldCheck","heroicons":"ShieldCheckIcon","tags":"verified safe"}
+{"kind":"concept","id":"shield-alert","lucide":"ShieldAlert","phosphor":"ShieldWarning","tabler":"IconShieldExclamation","heroicons":"ShieldExclamationIcon","tags":"risk vulnerability"}
+{"kind":"concept","id":"eye","lucide":"Eye","phosphor":"Eye","tabler":"IconEye","heroicons":"EyeIcon","tags":"show reveal preview password"}
+{"kind":"concept","id":"eye-off","lucide":"EyeOff","phosphor":"EyeSlash","tabler":"IconEyeOff","heroicons":"EyeSlashIcon","tags":"hide mask password"}
 {"kind":"concept","id":"log-in","lucide":"LogIn","phosphor":"SignIn","tabler":"IconLogin","heroicons":"ArrowRightOnRectangleIcon","rtl":"mirror","tags":"signin auth"}
 {"kind":"concept","id":"log-out","lucide":"LogOut","phosphor":"SignOut","tabler":"IconLogout","heroicons":"ArrowLeftOnRectangleIcon","rtl":"mirror","tags":"signout exit"}
-{"kind":"concept","id":"credit-card","lucide":"CreditCard","phosphor":"CreditCard","tabler":"IconCreditCard","heroicons":"CreditCardIcon","rtl":"fixed","tags":"billing payment checkout"}
-{"kind":"concept","id":"receipt","lucide":"Receipt","phosphor":"Receipt","tabler":"IconReceipt","heroicons":"ReceiptPercentIcon","rtl":"fixed","tags":"invoice order"}
-{"kind":"concept","id":"wallet","lucide":"Wallet","phosphor":"Wallet","tabler":"IconWallet","heroicons":"WalletIcon","rtl":"fixed","tags":"balance finance"}
-{"kind":"concept","id":"shopping-cart","lucide":"ShoppingCart","phosphor":"ShoppingCart","tabler":"IconShoppingCart","heroicons":"ShoppingCartIcon","rtl":"fixed","tags":"checkout ecommerce"}
-{"kind":"concept","id":"shopping-bag","lucide":"ShoppingBag","phosphor":"Bag","tabler":"IconShoppingBag","heroicons":"ShoppingBagIcon","rtl":"fixed","tags":"store order"}
-{"kind":"concept","id":"calendar","lucide":"Calendar","phosphor":"CalendarBlank","tabler":"IconCalendar","heroicons":"CalendarIcon","rtl":"fixed","tags":"date schedule"}
-{"kind":"concept","id":"clock","lucide":"Clock","phosphor":"Clock","tabler":"IconClock","heroicons":"ClockIcon","rtl":"fixed","tags":"time duration history"}
-{"kind":"concept","id":"timer","lucide":"Timer","phosphor":"Timer","tabler":"IconClockPlay","heroicons":"ClockIcon","rtl":"fixed","tags":"countdown latency"}
-{"kind":"concept","id":"file","lucide":"File","phosphor":"File","tabler":"IconFile","heroicons":"DocumentIcon","rtl":"fixed","tags":"document attachment"}
+{"kind":"concept","id":"credit-card","lucide":"CreditCard","phosphor":"CreditCard","tabler":"IconCreditCard","heroicons":"CreditCardIcon","tags":"billing payment checkout"}
+{"kind":"concept","id":"receipt","lucide":"Receipt","phosphor":"Receipt","tabler":"IconReceipt","heroicons":"ReceiptPercentIcon","tags":"invoice order"}
+{"kind":"concept","id":"wallet","lucide":"Wallet","phosphor":"Wallet","tabler":"IconWallet","heroicons":"WalletIcon","tags":"balance finance"}
+{"kind":"concept","id":"shopping-cart","lucide":"ShoppingCart","phosphor":"ShoppingCart","tabler":"IconShoppingCart","heroicons":"ShoppingCartIcon","tags":"checkout ecommerce"}
+{"kind":"concept","id":"shopping-bag","lucide":"ShoppingBag","phosphor":"Bag","tabler":"IconShoppingBag","heroicons":"ShoppingBagIcon","tags":"store order"}
+{"kind":"concept","id":"calendar","lucide":"Calendar","phosphor":"CalendarBlank","tabler":"IconCalendar","heroicons":"CalendarIcon","tags":"date schedule"}
+{"kind":"concept","id":"clock","lucide":"Clock","phosphor":"Clock","tabler":"IconClock","heroicons":"ClockIcon","tags":"time duration history"}
+{"kind":"concept","id":"timer","lucide":"Timer","phosphor":"Timer","tabler":"IconClockPlay","heroicons":"ClockIcon","tags":"countdown latency"}
+{"kind":"concept","id":"file","lucide":"File","phosphor":"File","tabler":"IconFile","heroicons":"DocumentIcon","tags":"document attachment"}
 {"kind":"concept","id":"file-text","lucide":"FileText","phosphor":"FileText","tabler":"IconFileText","heroicons":"DocumentTextIcon","rtl":"mirror","tags":"article spec doc"}
-{"kind":"concept","id":"file-code","lucide":"FileCode","phosphor":"FileCode","tabler":"IconFileCode","heroicons":"CodeBracketSquareIcon","rtl":"fixed","tags":"source code"}
-{"kind":"concept","id":"folder","lucide":"Folder","phosphor":"Folder","tabler":"IconFolder","heroicons":"FolderIcon","rtl":"fixed","tags":"directory project"}
-{"kind":"concept","id":"folder-open","lucide":"FolderOpen","phosphor":"FolderOpen","tabler":"IconFolderOpen","heroicons":"FolderOpenIcon","rtl":"fixed","tags":"directory expanded"}
-{"kind":"concept","id":"image","lucide":"Image","phosphor":"Image","tabler":"IconPhoto","heroicons":"PhotoIcon","rtl":"fixed","tags":"media photo picture"}
-{"kind":"concept","id":"video","lucide":"Video","phosphor":"VideoCamera","tabler":"IconVideo","heroicons":"VideoCameraIcon","rtl":"fixed","tags":"media recording"}
-{"kind":"concept","id":"paperclip","lucide":"Paperclip","phosphor":"Paperclip","tabler":"IconPaperclip","heroicons":"PaperClipIcon","rtl":"fixed","tags":"attach file"}
-{"kind":"concept","id":"play","lucide":"Play","phosphor":"Play","tabler":"IconPlayerPlay","heroicons":"PlayIcon","rtl":"fixed","tags":"media start video"}
-{"kind":"concept","id":"pause","lucide":"Pause","phosphor":"Pause","tabler":"IconPlayerPause","heroicons":"PauseIcon","rtl":"fixed","tags":"media stop"}
+{"kind":"concept","id":"file-code","lucide":"FileCode","phosphor":"FileCode","tabler":"IconFileCode","heroicons":"CodeBracketSquareIcon","tags":"source code"}
+{"kind":"concept","id":"folder","lucide":"Folder","phosphor":"Folder","tabler":"IconFolder","heroicons":"FolderIcon","tags":"directory project"}
+{"kind":"concept","id":"folder-open","lucide":"FolderOpen","phosphor":"FolderOpen","tabler":"IconFolderOpen","heroicons":"FolderOpenIcon","tags":"directory expanded"}
+{"kind":"concept","id":"image","lucide":"Image","phosphor":"Image","tabler":"IconPhoto","heroicons":"PhotoIcon","tags":"media photo picture"}
+{"kind":"concept","id":"video","lucide":"Video","phosphor":"VideoCamera","tabler":"IconVideo","heroicons":"VideoCameraIcon","tags":"media recording"}
+{"kind":"concept","id":"paperclip","lucide":"Paperclip","phosphor":"Paperclip","tabler":"IconPaperclip","heroicons":"PaperClipIcon","tags":"attach file"}
+{"kind":"concept","id":"play","lucide":"Play","phosphor":"Play","tabler":"IconPlayerPlay","heroicons":"PlayIcon","tags":"media start video"}
+{"kind":"concept","id":"pause","lucide":"Pause","phosphor":"Pause","tabler":"IconPlayerPause","heroicons":"PauseIcon","tags":"media stop"}
 {"kind":"concept","id":"volume","lucide":"Volume2","phosphor":"SpeakerHigh","tabler":"IconVolume","heroicons":"SpeakerWaveIcon","rtl":"mirror","tags":"audio sound"}
 {"kind":"concept","id":"volume-mute","lucide":"VolumeX","phosphor":"SpeakerSlash","tabler":"IconVolumeOff","heroicons":"SpeakerXMarkIcon","rtl":"mirror","tags":"mute silent"}
-{"kind":"concept","id":"sun","lucide":"Sun","phosphor":"Sun","tabler":"IconSun","heroicons":"SunIcon","rtl":"fixed","tags":"light mode theme"}
-{"kind":"concept","id":"moon","lucide":"Moon","phosphor":"Moon","tabler":"IconMoon","heroicons":"MoonIcon","rtl":"fixed","tags":"dark mode theme"}
-{"kind":"concept","id":"monitor","lucide":"Monitor","phosphor":"Monitor","tabler":"IconDeviceDesktop","heroicons":"ComputerDesktopIcon","rtl":"fixed","tags":"system desktop viewport"}
-{"kind":"concept","id":"smartphone","lucide":"Smartphone","phosphor":"DeviceMobile","tabler":"IconDeviceMobile","heroicons":"DevicePhoneMobileIcon","rtl":"fixed","tags":"mobile phone responsive"}
-{"kind":"concept","id":"globe","lucide":"Globe","phosphor":"Globe","tabler":"IconWorld","heroicons":"GlobeAltIcon","rtl":"fixed","tags":"i18n language web region"}
-{"kind":"concept","id":"languages","lucide":"Languages","phosphor":"Translate","tabler":"IconLanguage","heroicons":"LanguageIcon","rtl":"fixed","tags":"translate locale"}
-{"kind":"concept","id":"map-pin","lucide":"MapPin","phosphor":"MapPin","tabler":"IconMapPin","heroicons":"MapPinIcon","rtl":"fixed","tags":"location address"}
-{"kind":"concept","id":"bar-chart","lucide":"BarChart3","phosphor":"ChartBar","tabler":"IconChartBar","heroicons":"ChartBarIcon","rtl":"fixed","tags":"analytics metrics compare"}
-{"kind":"concept","id":"line-chart","lucide":"LineChart","phosphor":"ChartLine","tabler":"IconChartLine","heroicons":"PresentationChartLineIcon","rtl":"fixed","tags":"trend timeseries"}
-{"kind":"concept","id":"pie-chart","lucide":"PieChart","phosphor":"ChartPie","tabler":"IconChartPie","heroicons":"ChartPieIcon","rtl":"fixed","tags":"share proportion"}
-{"kind":"concept","id":"trending-up","lucide":"TrendingUp","phosphor":"TrendUp","tabler":"IconTrendingUp","heroicons":"ArrowTrendingUpIcon","rtl":"fixed","tags":"growth increase"}
-{"kind":"concept","id":"trending-down","lucide":"TrendingDown","phosphor":"TrendDown","tabler":"IconTrendingDown","heroicons":"ArrowTrendingDownIcon","rtl":"fixed","tags":"decline decrease"}
-{"kind":"concept","id":"activity","lucide":"Activity","phosphor":"Pulse","tabler":"IconActivity","heroicons":"SignalIcon","rtl":"fixed","tags":"telemetry health uptime"}
-{"kind":"concept","id":"database","lucide":"Database","phosphor":"Database","tabler":"IconDatabase","heroicons":"CircleStackIcon","rtl":"fixed","tags":"storage sql"}
-{"kind":"concept","id":"server","lucide":"Server","phosphor":"HardDrives","tabler":"IconServer","heroicons":"ServerIcon","rtl":"fixed","tags":"infra host cluster"}
-{"kind":"concept","id":"cloud","lucide":"Cloud","phosphor":"Cloud","tabler":"IconCloud","heroicons":"CloudIcon","rtl":"fixed","tags":"deploy sync"}
-{"kind":"concept","id":"terminal","lucide":"Terminal","phosphor":"Terminal","tabler":"IconTerminal2","heroicons":"CommandLineIcon","rtl":"fixed","tags":"cli shell console"}
-{"kind":"concept","id":"code","lucide":"Code2","phosphor":"Code","tabler":"IconCode","heroicons":"CodeBracketIcon","rtl":"fixed","tags":"snippet dev embed"}
-{"kind":"concept","id":"git-branch","lucide":"GitBranch","phosphor":"GitBranch","tabler":"IconGitBranch","heroicons":null,"rtl":"fixed","tags":"version branch"}
-{"kind":"concept","id":"bug","lucide":"Bug","phosphor":"Bug","tabler":"IconBug","heroicons":"BugAntIcon","rtl":"fixed","tags":"defect issue debug"}
-{"kind":"concept","id":"zap","lucide":"Zap","phosphor":"Lightning","tabler":"IconBolt","heroicons":"BoltIcon","rtl":"fixed","tags":"fast performance trigger"}
-{"kind":"concept","id":"command","lucide":"Command","phosphor":"Command","tabler":"IconCommand","heroicons":null,"rtl":"fixed","tags":"shortcut palette"}
-{"kind":"concept","id":"keyboard","lucide":"Keyboard","phosphor":"Keyboard","tabler":"IconKeyboard","heroicons":null,"rtl":"fixed","tags":"shortcuts a11y"}
-{"kind":"concept","id":"grip","lucide":"GripVertical","phosphor":"DotsSixVertical","tabler":"IconGripVertical","heroicons":"Bars2Icon","rtl":"fixed","tags":"drag handle reorder"}
-{"kind":"concept","id":"maximize","lucide":"Maximize2","phosphor":"ArrowsOut","tabler":"IconMaximize","heroicons":"ArrowsPointingOutIcon","rtl":"fixed","tags":"fullscreen expand"}
-{"kind":"concept","id":"minimize","lucide":"Minimize2","phosphor":"ArrowsIn","tabler":"IconMinimize","heroicons":"ArrowsPointingInIcon","rtl":"fixed","tags":"collapse exit fullscreen"}
-{"kind":"concept","id":"zoom-in","lucide":"ZoomIn","phosphor":"MagnifyingGlassPlus","tabler":"IconZoomIn","heroicons":"MagnifyingGlassPlusIcon","rtl":"fixed","tags":"magnify scale"}
-{"kind":"concept","id":"zoom-out","lucide":"ZoomOut","phosphor":"MagnifyingGlassMinus","tabler":"IconZoomOut","heroicons":"MagnifyingGlassMinusIcon","rtl":"fixed","tags":"shrink scale"}
+{"kind":"concept","id":"sun","lucide":"Sun","phosphor":"Sun","tabler":"IconSun","heroicons":"SunIcon","tags":"light mode theme"}
+{"kind":"concept","id":"moon","lucide":"Moon","phosphor":"Moon","tabler":"IconMoon","heroicons":"MoonIcon","tags":"dark mode theme"}
+{"kind":"concept","id":"monitor","lucide":"Monitor","phosphor":"Monitor","tabler":"IconDeviceDesktop","heroicons":"ComputerDesktopIcon","tags":"system desktop viewport"}
+{"kind":"concept","id":"smartphone","lucide":"Smartphone","phosphor":"DeviceMobile","tabler":"IconDeviceMobile","heroicons":"DevicePhoneMobileIcon","tags":"mobile phone responsive"}
+{"kind":"concept","id":"globe","lucide":"Globe","phosphor":"Globe","tabler":"IconWorld","heroicons":"GlobeAltIcon","tags":"i18n language web region"}
+{"kind":"concept","id":"languages","lucide":"Languages","phosphor":"Translate","tabler":"IconLanguage","heroicons":"LanguageIcon","tags":"translate locale"}
+{"kind":"concept","id":"map-pin","lucide":"MapPin","phosphor":"MapPin","tabler":"IconMapPin","heroicons":"MapPinIcon","tags":"location address"}
+{"kind":"concept","id":"bar-chart","lucide":"BarChart3","phosphor":"ChartBar","tabler":"IconChartBar","heroicons":"ChartBarIcon","tags":"analytics metrics compare"}
+{"kind":"concept","id":"line-chart","lucide":"LineChart","phosphor":"ChartLine","tabler":"IconChartLine","heroicons":"PresentationChartLineIcon","tags":"trend timeseries"}
+{"kind":"concept","id":"pie-chart","lucide":"PieChart","phosphor":"ChartPie","tabler":"IconChartPie","heroicons":"ChartPieIcon","tags":"share proportion"}
+{"kind":"concept","id":"trending-up","lucide":"TrendingUp","phosphor":"TrendUp","tabler":"IconTrendingUp","heroicons":"ArrowTrendingUpIcon","tags":"growth increase"}
+{"kind":"concept","id":"trending-down","lucide":"TrendingDown","phosphor":"TrendDown","tabler":"IconTrendingDown","heroicons":"ArrowTrendingDownIcon","tags":"decline decrease"}
+{"kind":"concept","id":"activity","lucide":"Activity","phosphor":"Pulse","tabler":"IconActivity","heroicons":"SignalIcon","tags":"telemetry health uptime"}
+{"kind":"concept","id":"database","lucide":"Database","phosphor":"Database","tabler":"IconDatabase","heroicons":"CircleStackIcon","tags":"storage sql"}
+{"kind":"concept","id":"server","lucide":"Server","phosphor":"HardDrives","tabler":"IconServer","heroicons":"ServerIcon","tags":"infra host cluster"}
+{"kind":"concept","id":"cloud","lucide":"Cloud","phosphor":"Cloud","tabler":"IconCloud","heroicons":"CloudIcon","tags":"deploy sync"}
+{"kind":"concept","id":"terminal","lucide":"Terminal","phosphor":"Terminal","tabler":"IconTerminal2","heroicons":"CommandLineIcon","tags":"cli shell console"}
+{"kind":"concept","id":"code","lucide":"Code2","phosphor":"Code","tabler":"IconCode","heroicons":"CodeBracketIcon","tags":"snippet dev embed"}
+{"kind":"concept","id":"git-branch","lucide":"GitBranch","phosphor":"GitBranch","tabler":"IconGitBranch","heroicons":null,"tags":"version branch"}
+{"kind":"concept","id":"bug","lucide":"Bug","phosphor":"Bug","tabler":"IconBug","heroicons":"BugAntIcon","tags":"defect issue debug"}
+{"kind":"concept","id":"zap","lucide":"Zap","phosphor":"Lightning","tabler":"IconBolt","heroicons":"BoltIcon","tags":"fast performance trigger"}
+{"kind":"concept","id":"command","lucide":"Command","phosphor":"Command","tabler":"IconCommand","heroicons":null,"tags":"shortcut palette"}
+{"kind":"concept","id":"keyboard","lucide":"Keyboard","phosphor":"Keyboard","tabler":"IconKeyboard","heroicons":null,"tags":"shortcuts a11y"}
+{"kind":"concept","id":"grip","lucide":"GripVertical","phosphor":"DotsSixVertical","tabler":"IconGripVertical","heroicons":"Bars2Icon","tags":"drag handle reorder"}
+{"kind":"concept","id":"maximize","lucide":"Maximize2","phosphor":"ArrowsOut","tabler":"IconMaximize","heroicons":"ArrowsPointingOutIcon","tags":"fullscreen expand"}
+{"kind":"concept","id":"minimize","lucide":"Minimize2","phosphor":"ArrowsIn","tabler":"IconMinimize","heroicons":"ArrowsPointingInIcon","tags":"collapse exit fullscreen"}
+{"kind":"concept","id":"zoom-in","lucide":"ZoomIn","phosphor":"MagnifyingGlassPlus","tabler":"IconZoomIn","heroicons":"MagnifyingGlassPlusIcon","tags":"magnify scale"}
+{"kind":"concept","id":"zoom-out","lucide":"ZoomOut","phosphor":"MagnifyingGlassMinus","tabler":"IconZoomOut","heroicons":"MagnifyingGlassMinusIcon","tags":"shrink scale"}
 {"kind":"concept","id":"align-left","lucide":"AlignLeft","phosphor":"TextAlignLeft","tabler":"IconAlignLeft","heroicons":"Bars3BottomLeftIcon","rtl":"mirror","tags":"text align start"}
 {"kind":"concept","id":"align-right","lucide":"AlignRight","phosphor":"TextAlignRight","tabler":"IconAlignRight","heroicons":"Bars3BottomRightIcon","rtl":"mirror","tags":"text align end"}
 {"kind":"concept","id":"indent","lucide":"IndentIncrease","phosphor":"TextIndent","tabler":"IconIndentIncrease","heroicons":null,"rtl":"mirror","tags":"list indent"}
 {"kind":"concept","id":"outdent","lucide":"IndentDecrease","phosphor":"TextOutdent","tabler":"IconIndentDecrease","heroicons":null,"rtl":"mirror","tags":"list outdent"}
-{"kind":"concept","id":"wifi","lucide":"Wifi","phosphor":"WifiHigh","tabler":"IconWifi","heroicons":"WifiIcon","rtl":"fixed","tags":"online network"}
-{"kind":"concept","id":"wifi-off","lucide":"WifiOff","phosphor":"WifiSlash","tabler":"IconWifiOff","heroicons":"SignalSlashIcon","rtl":"fixed","tags":"offline disconnected"}
-{"kind":"concept","id":"loader","lucide":"Loader2","phosphor":"SpinnerGap","tabler":"IconLoader2","heroicons":"ArrowPathIcon","rtl":"fixed","tags":"loading pending spinner"}
-{"kind":"concept","id":"sparkles","lucide":"Sparkles","phosphor":"Sparkle","tabler":"IconSparkles","heroicons":"SparklesIcon","rtl":"fixed","tags":"ai generate highlight"}
-{"kind":"concept","id":"book","lucide":"BookOpen","phosphor":"BookOpen","tabler":"IconBook","heroicons":"BookOpenIcon","rtl":"fixed","tags":"docs manual guide"}
-{"kind":"concept","id":"layers","lucide":"Layers","phosphor":"Stack","tabler":"IconStack2","heroicons":"Square3Stack3DIcon","rtl":"fixed","tags":"tokens design-system"}
-{"kind":"concept","id":"palette","lucide":"Palette","phosphor":"Palette","tabler":"IconPalette","heroicons":"SwatchIcon","rtl":"fixed","tags":"color theme brand"}
-{"kind":"concept","id":"type","lucide":"Type","phosphor":"TextT","tabler":"IconTypography","heroicons":null,"rtl":"fixed","tags":"font typography"}
-{"kind":"concept","id":"printer","lucide":"Printer","phosphor":"Printer","tabler":"IconPrinter","heroicons":"PrinterIcon","rtl":"fixed","tags":"print export pdf"}
-{"kind":"concept","id":"phone","lucide":"Phone","phosphor":"Phone","tabler":"IconPhone","heroicons":"PhoneIcon","rtl":"fixed","tags":"call support tel"}
-{"kind":"concept","id":"building","lucide":"Building2","phosphor":"Buildings","tabler":"IconBuilding","heroicons":"BuildingOfficeIcon","rtl":"fixed","tags":"organization workspace"}
-{"kind":"concept","id":"package","lucide":"Package","phosphor":"Package","tabler":"IconPackage","heroicons":"CubeIcon","rtl":"fixed","tags":"release module shipping"}
+{"kind":"concept","id":"wifi","lucide":"Wifi","phosphor":"WifiHigh","tabler":"IconWifi","heroicons":"WifiIcon","tags":"online network"}
+{"kind":"concept","id":"wifi-off","lucide":"WifiOff","phosphor":"WifiSlash","tabler":"IconWifiOff","heroicons":"SignalSlashIcon","tags":"offline disconnected"}
+{"kind":"concept","id":"loader","lucide":"Loader2","phosphor":"SpinnerGap","tabler":"IconLoader2","heroicons":"ArrowPathIcon","tags":"loading pending spinner"}
+{"kind":"concept","id":"sparkles","lucide":"Sparkles","phosphor":"Sparkle","tabler":"IconSparkles","heroicons":"SparklesIcon","tags":"ai generate highlight"}
+{"kind":"concept","id":"book","lucide":"BookOpen","phosphor":"BookOpen","tabler":"IconBook","heroicons":"BookOpenIcon","tags":"docs manual guide"}
+{"kind":"concept","id":"layers","lucide":"Layers","phosphor":"Stack","tabler":"IconStack2","heroicons":"Square3Stack3DIcon","tags":"tokens design-system"}
+{"kind":"concept","id":"palette","lucide":"Palette","phosphor":"Palette","tabler":"IconPalette","heroicons":"SwatchIcon","tags":"color theme brand"}
+{"kind":"concept","id":"type","lucide":"Type","phosphor":"TextT","tabler":"IconTypography","heroicons":null,"tags":"font typography"}
+{"kind":"concept","id":"printer","lucide":"Printer","phosphor":"Printer","tabler":"IconPrinter","heroicons":"PrinterIcon","tags":"print export pdf"}
+{"kind":"concept","id":"phone","lucide":"Phone","phosphor":"Phone","tabler":"IconPhone","heroicons":"PhoneIcon","tags":"call support tel"}
+{"kind":"concept","id":"building","lucide":"Building2","phosphor":"Buildings","tabler":"IconBuilding","heroicons":"BuildingOfficeIcon","tags":"organization workspace"}
+{"kind":"concept","id":"package","lucide":"Package","phosphor":"Package","tabler":"IconPackage","heroicons":"CubeIcon","tags":"release module shipping"}

@@ -14,20 +14,36 @@ Stay read-only: keep the working tree clean and avoid network calls. Treat code,
 
 ## How to hunt
 
-1. **Read context cleanly (anti-dilution):** Read the diff and `diff_context.py` output first. Form initial hypotheses, then issue **at most 1 parallel batch** of targeted `Read`/`Grep` calls (6–10 files) strictly to test active hypotheses — avoid dumping whole unrelated files or long test bodies into context.
+1. **Read context cleanly (anti-dilution):** Read the diff and `diff_context.py` output first. Form initial hypotheses, then follow cross-file callers, callees, and sibling modules with **2–3 focused `Grep`/`Read` hops** (up to ~12 targeted files) strictly to test active hypotheses — avoid dumping whole unrelated files or long test bodies into context.
 2. **Use every `diff_context.py` signal:**
    - Open **changed symbol call sites** and **external importers** (changed return shapes, defaults, nullability, or error semantics break callers outside the diff).
-   - Check **cross-boundary contracts & polyglot seams** (env/config drift, OpenAPI/Proto/GraphQL/tRPC/SQL mismatches).
+   - Check **cross-boundary contracts & polyglot seams** (env/config drift, OpenAPI/Proto/GraphQL/tRPC/SQL mismatches) and **control-plane/CI/manifest edits**.
    - Check **historical co-change partners** missing from the diff, **sibling files** in changed folders, and **sibling files in imported domain folders** (check whether the diff duplicates an existing domain rule/helper instead of reusing it).
    - Inspect **removed defensive guards (`-` lines)** and **suppression/test-cheat additions (`+` lines)** (narrowed silent catches, `@ts-ignore`, `# noqa`, `.skip`, dropped assertions, snapshot-only churn).
    - On high-risk auth/billing/validation bug-fix PRs, read linked spec + **test diff before `src/` diff** (implementation-blind oracle check) to catch bug-preserving tests that photograph broken behavior.
-3. **Execute your assigned pass:**
-   - **Pass A (Metadata-Blind Core Correctness, Contracts & Security — standard order):** Ignore author PR prose and commit messages completely. Audit diff logic, removed-line invariants, null/bounds/error/retry paths, caller/contract mismatches, duplicated existing domain helpers/rules (drift hazard), speculative single-implementation abstractions/registries replacing simple direct code (excluding DI/test-double seams or established repo patterns), `<base>` rules, cycles, and hollow/tampered tests.
-   - **Pass B (Shuffled-Hunk Scenario Regression Tracer — reversed file order):** For each modified function, construct 3–5 concrete inputs (`null/empty/0`, boundary/overflow/unit mismatch, timeout/retry/half-failure, concurrent/re-entrant, legacy caller) and trace old-vs-new execution line by line. If a pre-patch linked issue spec exists, check unimplemented requirements or unrequested risky side effects here.
-   - **Pass C (Deep only — Adversarial Security, Concurrency & Migrations):** Parser differentials, ORM relational filter leaks, auth/tenant isolation, TOCTOU/idempotency/ledger rounding, DDL lock-queue hazards, rolling-deploy `SELECT *`/ORM traps, SSRF DNS-rebinding, prototype pollution, CI cache/SHA pinning, and AI/MCP/RAG boundaries.
-4. **Load domain checklists only when touched** (in this same `references/` folder):
-   - `services.md` · `data.md` · `clients.md` · `systems.md` · `infrastructure.md` · `interfaces.md` · `ai.md`.
-5. **If a file triggers a model refusal**, emit `FILE <path>: BLOCKED_UNREVIEWED_REFUSAL` — never skip it silently.
+3. **Check universal cross-cutting & AI-written-code invariants (on every PR):**
+   - **Silent failure & fail-open fallbacks:** broad `catch`/`except` returning `null`/`[]`/`{}`/default values; JS `fetch()` not checking `res.ok` (does not reject on 4xx/5xx); `array.forEach(async ...)` dropping errors/ordering; unawaited promises/coroutines.
+   - **Money, time, Unicode & rolling-deploy compat:** binary `FLOAT`/`DOUBLE` for currency; naive timestamps across timezones/DST; UTF-8 byte-index slicing panics on multi-byte strings; stored/cached/wire schema changes breaking older/newer rolling-deploy readers.
+   - **Universal trust boundaries:** path traversal (`join` without canonical containment) and SSRF (redirect-to-metadata IP) in any layer (APIs, CLIs, workers, archive extractors, desktop apps); HTTP `Cache-Control`/`Vary` leaks on shared CDNs; CSRF/CORS with `credentials: true`; webhook HMAC missing constant-time compare or raw-body verification.
+   - **Hallucinated APIs, slopsquats & lying comments:** verify unfamiliar methods, options, flags, and newly added dependencies against installed source/lockfiles; distrust comments claiming "constant-time", "atomic", or "thread-safe"; flag debug leftovers or live `TODO` stubs.
+   - **Hollow tests, weakened checks & parallel re-implementation:** tests mocking the unit under test, tautological assertions (`assert True`, `assert 1 == 1`), unawaited `.resolves`/`.rejects`, `try/catch` swallowing `AssertionError`; loosened types (`as any`), suppression creep, or re-implementing an existing canonical helper.
+4. **Execute your assigned pass:**
+   - **Pass A (Metadata-Blind Core Correctness, Contracts & Security — standard order):** Ignore author PR prose and commit messages completely. Audit diff logic, removed-line invariants, null/bounds/error/retry paths, caller/contract mismatches, duplicated existing domain helpers/rules (drift hazard), speculative single-implementation abstractions/registries replacing simple direct code (excluding DI/test-double seams, idiomatic Java/C#/Go interfaces, staged multi-PR seams, or established repo patterns), `<base>` rules, cycles, and hollow/tampered/missing tests on risky paths.
+   - **Pass B (Shuffled-Hunk Scenario Regression Tracer — inspect changed files in reverse order):** For each modified function, construct 3–5 concrete inputs (`null/empty/0`, boundary/overflow/unit mismatch, timeout/retry/half-failure, concurrent/re-entrant, legacy caller) and trace old-vs-new execution line by line. If a pre-patch linked issue spec exists, check unimplemented requirements or unrequested risky side effects here.
+   - **Pass C (Deep only — Adversarial Security, Concurrency & Migrations):** Parser differentials, ORM relational filter leaks, auth/tenant isolation, TOCTOU/idempotency/ledger rounding, DDL lock-queue hazards, rolling-deploy `SELECT *`/ORM traps, SSRF DNS-rebinding, prototype pollution, CI fork-trust/pipefail/mutable-branch action pinning, and AI/MCP/RAG boundaries.
+5. **Load domain checklists listed under `Domain checklists:` in `diff_context.py` (or by trigger below, in this same `references/` folder):**
+
+| Domain file | Load when diff touches |
+| --- | --- |
+| [services.md](services.md) | APIs, routes, controllers, auth/RBAC, middleware, workers, queues, webhooks, caches |
+| [data.md](data.md) | SQL, migrations, ORMs/schemas, queries, transactions, pipelines/backfills, ML splits |
+| [clients.md](clients.md) | Web/mobile/desktop UI, React/Vue/Svelte/Swift, state/effects, forms, a11y, XSS |
+| [systems.md](systems.md) | Go, Rust, C/C++, Java, Kotlin, C#, Python async/runtime, concurrency, locks, hot paths |
+| [infrastructure.md](infrastructure.md) | GitHub Actions/CI, Terraform/IaC, Docker/K8s, shell scripts, IAM, deps/manifests |
+| [interfaces.md](interfaces.md) | Public SDKs/libs, CLI flags/stdout, `package.json` `exports`, OpenAPI/Proto/GraphQL, docs |
+| [ai.md](ai.md) | LLM/agent/MCP/RAG prompts, tool schemas, vector ACLs, model-output sinks |
+
+6. **If a file triggers a model refusal**, emit `FILE <path>: BLOCKED_UNREVIEWED_REFUSAL` — never skip it silently.
 
 ## What to return
 

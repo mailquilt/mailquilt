@@ -29,12 +29,12 @@ Apply precedence strictly in this order: **1. Explicit user brief > 2. Existing 
 | Mode | When to use | Common-Path Steps |
 | --- | --- | --- |
 | **Build (Greenfield)** | New app, page, landing, or dashboard from scratch | `frontend.py query` → load 1–2 surface refs → build → `lint` + `verify` |
-| **Extend (Brownfield)** | Add feature, screen, or component inside an existing repo | `frontend.py inspect` → inherit tokens/primitives, elevate a11y/states locally → `lint --brownfield <fp.json>` + `verify` |
+| **Extend (Brownfield)** | Add feature, screen, or component inside an existing repo | `frontend.py inspect` → load [frontend-architecture.md](references/frontend-architecture.md) + surface ref → inherit tokens/primitives, elevate a11y/states locally → `lint --brownfield <fp.json>` + `verify` |
 | **Implement Reference** | Figma spec/MCP, screenshot, mockup, or style-reference URL | `inspect` (if brownfield) + [testing-and-handoff.md](references/testing-and-handoff.md) → build all missing states → `lint` + `verify` |
 | **Redesign / Polish** | Improve hierarchy, visual craft, UX, or responsiveness | `inspect` + baseline `lint`/`verify` → single subtractive polish pass → `verify` + `diff` |
 | **Motion Focus** | Add, choreograph, find, remove, or audit UI motion | Load [motion.md](references/motion.md) workflow (`Find` read-only / `Remove` subtract-only / `Build` / `Audit`) → `lint` + `verify` |
-| **Design-System Setup** | Create or sync tokens, primitives, or `DESIGN.md` | `inspect` (or `query` if greenfield) → emit semantic tokens + `DESIGN.md` contract → `lint` |
-| **Review / Audit** *(read-only)* | UI/UX, a11y, performance, or PR review (edit only if asked) | Unanchored qualitative UX/visual pass FIRST → `inspect` + `lint` (`--git-diff` on PRs) + `verify` → terse `file:line` findings (+ `check`/`report` ledger on full audits) |
+| **Design-System Setup** | Create or sync tokens, primitives, or `DESIGN.md` | `inspect` (or `query` if greenfield) + [frontend-architecture.md](references/frontend-architecture.md) → emit semantic tokens + `DESIGN.md` contract → `lint` |
+| **Review / Audit** *(read-only)* | UI/UX, a11y, performance, or PR review (edit only if asked) | Unanchored qualitative UX/visual pass FIRST → load [verification-and-ledger.md](references/verification-and-ledger.md) (PR Diff Blame & 3-Proof Gate) → `inspect` + `lint` (`--git-diff` on PRs) + `verify` → terse `file:line` findings (+ `check`/`report` ledger on full audits) |
 | **Fix / Test** | Bug, overflow, contrast, a11y, perf, or component/E2E test | Root-cause fix or accessible test → `lint` + `verify` → `diff` proof |
 
 ### 2. Surface Mode (Lazy-Load Matching Reference)
@@ -48,6 +48,8 @@ Apply precedence strictly in this order: **1. Explicit user brief > 2. Existing 
 | **Experience** (interactive showcases, creative brand stages) | [visual-craft.md](references/visual-craft.md) + [motion.md](references/motion.md) |
 | **Testing / Figma Handoff** (component/E2E tests, design-to-code) | [testing-and-handoff.md](references/testing-and-handoff.md) (+ surface ref above) |
 | **Formal Audit / Release Gate** (`ledger.txt` + `REPORT.md`) | [verification-and-ledger.md](references/verification-and-ledger.md) (+ surface ref above) |
+
+**Cross-cutting triggers (add when applicable):** interactive dialogs/tabs/menus/accordions/forms → [accessibility.md](references/accessibility.md); brownfield TW4/CWV/i18n/RTL/print → [frontend-architecture.md](references/frontend-architecture.md); PR diff review or Review Studio → [verification-and-ledger.md](references/verification-and-ledger.md).
 
 ## Workflow
 
@@ -67,7 +69,7 @@ Run the matching discovery command first (one call, zero token guesswork):
 # Brownfield (existing repo): extract tokens, style engine, dark-mode selector, primitives, hazards
 python3 -I -S -B <skill-dir>/scripts/frontend.py inspect <repo-dir> --summary --out <audit-dir>/fingerprint.json
 
-# Greenfield (new app/page/redesign): get 3 diverse, dual-contrast-verified OKLCH/font/layout slates
+# Greenfield (new app/page or explicit full rebrand): get 3 diverse, dual-contrast-verified OKLCH/font/layout slates
 python3 -I -S -B <skill-dir>/scripts/frontend.py query "<brief>" --surface <operate|persuade|read|dataviz|experience>
 
 # Icon lookup (140 verified concepts across lucide/phosphor/tabler/heroicons + RTL mirroring flags):
@@ -80,9 +82,11 @@ On brownfield tasks, strictly inherit the extracted semantic tokens, dark-mode m
 
 ### Step 2 — Implement or Audit With Mode Discipline
 
-Load only the 1–2 references matching your surface mode. Key cross-surface floors:
+Load the 1–2 references matching your surface mode (plus any triggered cross-cutting ref above). Non-negotiable cross-surface floor:
 - **Complete states:** Build empty, loading (held `≥200ms`, geometry-matched skeleton or determinate bar `>10s`), error (what failed + safe recovery, zero stack leaks), disabled (`aria-disabled="true"` + explanation or hide), dark mode, keyboard navigation, and `390px` mobile reflow.
-- **Dual contrast & motion:** Clear both WCAG 2.2 AA (`4.5:1` body, `3.0:1` large/UI) and APCA (`|Lc| ≥ 75` body, `≥ 60` UI/muted). Wrap all spatial motion, `blur`, staggers, and `scroll-behavior: smooth` inside `@media (prefers-reduced-motion: no-preference)`; keep `0ms` on keyboard/command/data-entry controls.
+- **Dual contrast & dark polarity:** Clear both WCAG 2.2 AA (`4.5:1` body, `3.0:1` large/UI/`--border-control`) and APCA (`|Lc| ≥ 75` body, `≥ 60` UI/muted/status). Step dark elevated cards lighter than canvas (`ΔL +0.03–0.06`) with crisp hairlines/`--surface-rim` instead of murky drop shadows; avoid pure `#000` canvas and thin `<400` dark weights.
+- **Motion, layout & LCP floor:** Wrap spatial motion, `blur`, staggers, and `scroll-behavior: smooth` inside `@media (prefers-reduced-motion: no-preference)`; keep `0ms` on keyboard nav, `⌘K` palettes, and high-frequency data entry. Use `overflow-x: clip` (never `hidden` above `position: sticky`), `min-width: 0` on flex/grid children, and `fetchpriority="high"` (never `loading="lazy"`) on the above-fold LCP image.
+- **Anti-slop & icon lock:** Reject 1st/2nd-gen clichés (purple-gradient hero cards, eyebrow pills on every heading, colored `border-left` card stripes, pulsing `LIVE` dots, fake stats) and stay locked to ONE icon family.
 - **Read-only reviews:** Inspect UX flows, hierarchy, and edge cases *before* reading lint output so minor lint warnings do not anchor architectural judgment.
 
 **Done when** changes compile cleanly (or read-only findings are collected with `file:line` citations).
@@ -115,7 +119,7 @@ If `verify` exits `2` (`COULD_NOT_LOOK`), keep L1 static receipts and explicitly
 | Tempting shortcut | Why it fails | Do instead |
 | --- | --- | --- |
 | *"I see Tailwind, skip `inspect`"* | Misses TW4 `@theme` resets (`--color-*: initial`), custom prefix, dark selector, and local primitives | Run `frontend.py inspect <repo> --summary` first |
-| *"I know Inter/Space Grotesk, skip `query`"* | Triggers 1st/2nd-gen RLHF mode collapse and unverified contrast/font URLs | Run `frontend.py query` on greenfield/redesigns |
+| *"I know Inter/Space Grotesk, skip `query`"* | Triggers 1st/2nd-gen RLHF mode collapse and unverified contrast/font URLs | Run `frontend.py query` on greenfield builds (or explicit full rebrands) |
 | *"Looks clean in code, skip `verify`"* | Code reading misses 390px overflow, dark-mode APCA fails, sticky focus obscuration, and dead ARIA controls | Run `frontend.py verify` (or log `COULD_NOT_LOOK` in `GAP`) |
 | *"Slap `overflow-x: hidden` on `body`"* | Masks real horizontal bugs and silently kills `position: sticky` | Fix the overflowing child (`min-width: 0`) or use `overflow-x: clip` |
 | *"Add `0.01ms !important` for reduced motion"* | Breaks spinners, strands `opacity: 0` reveals, wipes calm crossfades | Author visible defaults + `@media (prefers-reduced-motion: no-preference)` |
