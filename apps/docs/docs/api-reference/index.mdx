@@ -9,7 +9,7 @@ Mailquilt exposes a typed HTTP API under `/api` backed by an OpenAPI 3.1 documen
 
 <CardGroup cols={2}>
   <Card title="Browse API Endpoints" href="/reference" icon="code">
-    Explore all 291 operations, parameters, request/response schemas, error
+    Explore all 299 operations, parameters, request/response schemas, error
     types, and generated cURL, JavaScript, and Python code samples.
   </Card>
   <Card
@@ -34,15 +34,15 @@ Jump straight to the interactive reference for the most frequently integrated AP
 
 ## OpenAPI specification & code generation
 
-You can retrieve Mailquilt’s machine-readable OpenAPI 3.1 schema (291 operations across 225 paths) from either location:
+You can retrieve Mailquilt’s machine-readable OpenAPI 3.1 schema (299 operations across 232 paths) from either location:
 
 - **Live per-instance schema:** `GET /api/openapi.json` on your Mailquilt deployment
 - **Static Product schema:** [https://mailquilt.com/specs/openapi.json](https://mailquilt.com/specs/openapi.json)
 
 Use either document with OpenAPI code generators, Postman, or Insomnia to generate typed clients and inspect exact request, response, and error schemas—or install the official MIT-licensed [`@mailquilt/sdk`](/guides/sdk).
 
-- **Authentication in OpenAPI:** API-key-compatible operations (143 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (143 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
-- **Webhook ingestion routes:** Signed webhook ingestion endpoints under `/api/webhooks/*` (Incoming Webhooks at `/api/webhooks/incoming/:token`, provider webhooks at `/api/webhooks/ses`, `/api/webhooks/lettermint`, `/api/webhooks/mailgun`, `/api/webhooks/postmark`, `/api/webhooks/sendgrid`, `/api/webhooks/smtp`, and hosted billing webhooks at `/api/webhooks/creem`) are transport-level ingestion routes and live outside `/api/openapi.json`. See [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) and [Providers](/providers).
+- **Authentication in OpenAPI:** API-key-compatible operations (145 operations) declare `security: [{ bearerAuth: [] }]`. Session-only dashboard endpoints (149 operations) declare `security: [{ cookieAuth: [] }]` (signed browser session cookie, not `bearerAuth`) and reject API keys with `401 SignInRequired`. Public endpoints (5 operations) declare `security: []`.
+- **Webhook ingestion routes:** Signed webhook ingestion endpoints under `/api/webhooks/*` (Incoming Webhooks at `/api/webhooks/incoming/:token`, provider webhooks at `/api/webhooks/ses`, `/api/webhooks/lettermint`, `/api/webhooks/mailgun`, `/api/webhooks/postmark`, `/api/webhooks/sendgrid`, `/api/webhooks/smtp`, and hosted billing webhooks at `/api/webhooks/creem`) plus the DPDPA Consent Manager withdrawal endpoint (`POST /api/organizations/:organizationId/consent/withdrawals`) are transport-level ingestion routes and live outside `/api/openapi.json`. See [Events API & Incoming Webhooks](/guides/events-and-incoming-webhooks) and [Providers](/providers).
 
 ## Authentication
 
@@ -71,7 +71,7 @@ Each API key only accesses operations whose required scopes it holds. Operations
 | Scope | Grants access to |
 | --- | --- |
 | `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`; filtering by `tagId` also requires `tags:read`), Contact consent history, Contact custom fields, Contact imports, pre-import verification estimates, and import skipped rows; required alongside `events:read` for single-Contact GDPR JSON exports (`contacts.exportContact`), alongside `campaigns:read` for Campaign issues (`campaigns.issues`) and Contact-based Campaign previews (`contactId`), alongside `segments:read` for Segment Contact listings (`segments.contacts`) and previews (`segments.preview`), and alongside `automations:read` for Automation Runs (`automations.listRuns`) and simulations (`automations.simulate`) |
-| `contacts:write` | Create, update, delete (`contacts.remove`), and unsubscribe (`contacts.unsubscribe`) Contacts (passing non-empty `listIds` on create also requires `lists:write`), attach/detach existing Tags on Contacts (individually or in bulk), create/update/remove Contact custom fields, upload, start, and discard (`contactImports.discard`) Contact imports (passing non-empty `listIds` on start also requires `lists:write`) |
+| `contacts:write` | Create, update, delete (`contacts.remove`), and unsubscribe (`contacts.unsubscribe`) Contacts (passing non-empty `listIds` on create also requires `lists:write`), update CASL subscription consent (`contacts.updateSubscriptionConsent`) and send re-confirmation emails (`contacts.sendReconfirmation`), attach/detach existing Tags on Contacts (individually or in bulk), create/update/remove Contact custom fields, upload, start, and discard (`contactImports.discard`) Contact imports (passing non-empty `listIds` on start also requires `lists:write`) |
 | `lists:read` | List and read Lists and List signup forms; also required alongside `contacts:read` when filtering Contacts by `listId` |
 | `lists:write` | Create, update, and delete Lists, add Contacts to Lists (including via `listIds` when creating Contacts or starting Contact imports), resend double opt-in confirmations (`lists.resendConfirmation`), and update List signup forms |
 | `segments:read` | List and read saved Segments; combined with `contacts:read`, evaluate saved Segments (`GET /segments/:segmentId/contacts`) and preview unsaved Segment rules (`POST /segments/preview`) |
@@ -106,11 +106,11 @@ Each API key only accesses operations whose required scopes it holds. Operations
 
 ### Session-only endpoints
 
-The following 143 dashboard operations require a signed-in browser session (`cookieAuth`, not `bearerAuth`) and reject API keys with `401 SignInRequired`:
+The following 149 dashboard operations require a signed-in browser session (`cookieAuth`, not `bearerAuth`) and reject API keys with `401 SignInRequired`:
 
 - **Account**: Reading step-up re-authentication methods, confirming password step-up re-authentication, and reading or updating hosted onboarding email preferences.
 - **Contacts and Campaigns**: Bulk CSV Contact exports (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
-- **Organizations**: Listing, creating, reading, and deleting Organizations, reading sidebar counts (`organizations.sidebarCounts`), updating Organization name (`organizations.updateName`), onboarding goal (`organizations.updateOnboardingGoal`), postal address, or Tracking Domain (`organizations.updateTrackingDomain`, `organizations.verifyTrackingDomain`, `organizations.publishTrackingDomainCloudflareDns`), reading or updating built-in address check settings, and initiating, previewing, cancelling, or accepting hosted Organization ownership transfers (`organizationTransfers.{getPending,create,cancel,preview,accept}`).
+- **Organizations**: Listing, creating, reading, and deleting Organizations, reading sidebar counts (`organizations.sidebarCounts`), updating Organization name (`organizations.updateName`), onboarding goal (`organizations.updateOnboardingGoal`), postal address, tracking privacy profile (`organizations.updateTrackingPrivacyProfile`), 2FA security policy (`organizations.getTwoFactorPolicy`, `organizations.updateTwoFactorPolicy`), Consent Manager webhook signing secrets (`organizations.getConsentManagerSecret`, `organizations.rotateConsentManagerSecret`), or Tracking Domain (`organizations.updateTrackingDomain`, `organizations.verifyTrackingDomain`, `organizations.publishTrackingDomainCloudflareDns`), reading or updating built-in address check settings, and initiating, previewing, cancelling, or accepting hosted Organization ownership transfers (`organizationTransfers.{getPending,create,cancel,preview,accept}`).
 - **Cross-Organization Cloning**: Cloning Templates (`templates.clone`), Segments (`segments.clone`), and Automations (`automations.clone`) into another Organization where the caller is an admin or owner.
 - **Billing**: Reading Organization billing status and monthly usage (`billing.get`), inspecting multi-Organization deliverability health (`billing.organizationsHealth`), setting optional per-Organization monthly send quotas (`billing.setOrganizationQuota`), submitting hosted workspace feedback (`billing.submitFeedback`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, requesting `>10M/month` high-volume verification, and claiming a one-time 7-day trial extension (`billing.extendTrial`).
 - **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST .../provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
@@ -118,7 +118,7 @@ The following 143 dashboard operations require a signed-in browser session (`coo
 - **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, listing captured samples, and listing delivery diagnostic logs (`incomingWebhooks.listDeliveries`) for Incoming Webhooks.
 - **Operations (admin/owner UI only)**: Listing and retrying Incoming Provider Webhook deliveries (`operations.listIncomingWebhooks`, `operations.retryIncomingWebhook`), and listing and safely retrying failed or paused Organization jobs (`operations.listFailedJobs`, `operations.retryFailedJob`). These `operations.*` endpoints are session-only for signed-in human admins and owners and reject API keys with `401 SignInRequired`.
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.
-- **Members and Invitations**: Listing Members, changing roles, removing Members, and listing, creating, resending, revoking, or accepting invitations as a signed-in user (`invitations.accept`, `invitations.listPending`, `invitations.acceptPending`).
+- **Members and Invitations**: Listing Members, changing roles, leaving an Organization (`members.leave`), removing Members, and listing, creating, resending, revoking, or accepting invitations as a signed-in user (`invitations.accept`, `invitations.listPending`, `invitations.acceptPending`).
 - **API Keys and Security Events**: Listing, creating, and revoking API keys, and viewing Organization security events.
 - **Instance Administration**: Viewing and updating instance settings, sign-up policy, System Mailer, telemetry, update checks, listing, suspending, or unsuspending Organizations, and listing hosted Billing Accounts or toggling `beta` and `>10M/month` high-volume verification.
 

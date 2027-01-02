@@ -360,6 +360,7 @@ describe("code-first blog loader helpers", () => {
 
     expect(allIssues).toStrictEqual([]);
     expect(orderedSlugs).toStrictEqual([
+      "v0-13-global-privacy-and-compliance",
       "v0-12-agency-multi-org-suite",
       "email-cost-across-16-platforms",
       "v0-11-campaign-studio-ab-testing-stripe",

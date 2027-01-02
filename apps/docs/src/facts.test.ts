@@ -328,7 +328,7 @@ describe("marketing JSON-LD schema graph", () => {
         "https://mailquilt.com/images/blog/campaign-report.webp",
         "https://mailquilt.com/images/blog/transactional-inspector.webp",
       ],
-      softwareVersion: "0.12.0",
+      softwareVersion: "0.13.0",
       offers: [
         {
           "@type": "Offer",

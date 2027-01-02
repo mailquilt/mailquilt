@@ -7,9 +7,9 @@ Dittofeed Cloud shut down on **October 31, 2026** (with customer data exports op
 
 ## What maps cleanly (and what works differently)
 
-Before migrating, check how Dittofeed’s concepts map to Mailquilt `v0.12.0`:
+Before migrating, check how Dittofeed’s concepts map to Mailquilt `v0.13.0`:
 
-| Dittofeed concept | Mailquilt equivalent (`v0.12.0`) | Notes |
+| Dittofeed concept | Mailquilt equivalent (`v0.13.0`) | Notes |
 | --- | --- | --- |
 | Workspace | **Organization** (`org_…`) | Strict tenant isolation across Contacts, Lists, Templates, Campaigns, Automations, and Provider Connections. |
 | User + User Properties (traits) | **Contact** (`cnt_…`) + typed **Custom Fields** (`text`, `number`, `date`, `boolean`, up to 100 per Organization) | Identified by unique case-insensitive email address. |
@@ -19,7 +19,7 @@ Before migrating, check how Dittofeed’s concepts map to Mailquilt `v0.12.0`:
 | Journeys | **Core Automations** (`aut_…`) | Immutable versioned acyclic DAG (up to 50 Steps), `event.*` merge tags, `wait`, `wait_for_event`, `branch`, `ab_split`, list/tag/field steps, and Exit-on-Event `goal`. |
 | Email Templates (Liquid / MJML) | **Templates** (Visual, Markdown, MJML, or raw HTML) + safe bounded Liquid (`{% if %}`, `{% for %}`, date/currency filters) & Draft/Published versioning | Supports `{{ first_name \| default: "there" }}`, `{{ event.* }}`, nested transactional variables, `requiredVariables` validation, and rollback. |
 | Sending Providers (SES, SendGrid, Postmark, Mailgun, SMTP) | **Provider Connections** (native Amazon SES, EU-sovereign Lettermint, Mailgun, Postmark, SendGrid, plus SMTP) | Built-in bounce/complaint webhooks, live DKIM/DMARC send gate, and `2.0%` / `0.08%` Auto-pause. |
-| Non-email channels (SMS, mobile push, webhook steps) | Email-first today | Mailquilt `v0.12.0` focuses strictly on email. Generic Automation webhook Action steps and BYO-SMS webhooks (Twilio/Vonage/Sinch) are planned in Phase 3. |
+| Non-email channels (SMS, mobile push, webhook steps) | Email-first today | Mailquilt `v0.13.0` focuses strictly on email. Generic Automation webhook Action steps and BYO-SMS webhooks (Twilio/Vonage/Sinch) are planned in Phase 3. |
 
 ## Step 1: Import users, traits, and subscription states
 

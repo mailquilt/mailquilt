@@ -4,6 +4,53 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2027-01-02
+
+Phase 2b Wave 3 Global Privacy & Statutory Compliance release across 18 pull requests (**299 OpenAPI operations**: +8 added, 0 removed; **10 database migrations**; **1 new ADR**: [0049](docs/adr/0049-keyed-hash-suppressions.md)): per-Contact default-off open/click tracking for Quebec Law 25 and French CNIL, CASL implied-consent expiry timers with cookieless re-confirmation and automatic marketing exclusion, India DPDPA Rules 2025 readiness (365-day default security/consent log retention, Consent Manager withdrawal webhook, and privacy notice / Grievance Officer disclosures), GDPR-erased keyed HMAC-SHA256 Suppression retention with automatic `ENCRYPTION_KEYS` in-place boot re-sealing, durable downstream BYO-provider Suppression sync across Amazon SES, Mailgun, Postmark, and SendGrid, Organization-required two-factor authentication policy enforcement, hCaptcha spam protection alongside self-hosted ALTCHA and Turnstile, and a full pre-release security, database, Redis, and dashboard hardening sweep.
+
+### Added
+
+- **Per-Contact default-off tracking for Quebec Law 25 & French CNIL (#858, #1078, #1084, #1087, #1088)**
+  - Added Organization tracking privacy profiles (`organizations.tracking_privacy_profile`: `'standard'` or `'strict_default_off'`, `PUT /api/organizations/:organizationId/tracking-privacy`) plus per-Contact `open_pixel_allowed` and `click_profiling_allowed` flags (`20270101094304_contact_tracking_privacy`) that govern open-pixel and click-profiling behavior at send time (`campaign_recipients.open_tracking_enabled`, `click_tracking_enabled`).
+  - Added optional signup-form tracking opt-in checkboxes (`lists.signup_form_show_tracking_opt_in`), Preference Center tracking toggles, `tracking_consent_updated` consent events with structured JSON `metadata`, and separate `tracked_delivered` vs. `untracked_delivered` report counters (`20270101133312_v013_schema_foundations`).
+
+- **CASL implied-consent expiry, re-confirmation & automatic exclusion (#859, #1082, #1083, #1086, #1089, #1092)**
+  - Added `legal_basis` (`express`, `implied_purchase`, `implied_inquiry`, `legitimate_interest`) and `consent_expires_at` on `subscriptions` (`20270101113714_casl_consent_expiry`), defaulting `implied_purchase` to +24 months and `implied_inquiry` to +6 months, enforcing monotonic consent rules on CSV imports, and excluding expired implied subscriptions from Campaign counts, snapshots, batch claims, Automations, and Growth Analytics while leaving Transactional Messages unaffected.
+  - Added bearer-authenticated consent management (`PUT .../contacts/:contactId/subscriptions/:listId/consent`, `POST .../contacts/:contactId/lists/:listId/reconfirm`), cookieless `GET`/`POST /reconfirm` public pages (`en`, `fr`, `fr-CA`) backed by a 22nd HKDF-isolated signed-token purpose, automatic upgrade to `express` consent on DOI or preference resubscribe, and a bounded idempotent `consent_expired` retention audit sweep.
+
+- **India DPDPA Rules 2025 readiness (#860, #1080, #1083, #1084, #1090, #1093)**
+  - Raised default security and consent log retention to **365 days** (`SECURITY_LOG_RETENTION_DAYS`, configurable `90`–`3650` days) and added `privacy_notice_url` and `grievance_officer_contact` disclosures on Organizations (`20270101105439_dpdpa_readiness`), surfaced automatically in `consent_artifacts`, signup forms, confirmation emails, the Preference Center, and per-Contact GDPR/DPDPA JSON exports.
+  - Added an extensible DPDPA Rule 4 Consent Manager withdrawal endpoint (`POST /api/organizations/:organizationId/consent/withdrawals`) accepting HMAC-SHA256 (`x-mailquilt-signature` + `x-mailquilt-timestamp`, managed via `GET/POST .../consent-manager/secret[/rotate]`) or a scoped `contacts:write` API key, with atomic deduplication in `consent_manager_withdrawals`, `consent_manager_linked` consent events (`20270101151829_consent_manager_linked_action`), and newer-opt-in protection.
+
+- **GDPR keyed-hash Suppression retention ([ADR 0049](docs/adr/0049-keyed-hash-suppressions.md); #861, #1079, #1084, #1085, #1088, #1090, #1091, #1093)**
+  - Replaced plaintext email retention on GDPR-erased Suppressions with a per-Organization random 32-byte key sealed under `CredentialCipher` (`organizations.suppression_hash_key_ciphertext`, row-bound AAD `organizations_suppression_hash_key:<organizationId>`) and 64-char hex HMAC-SHA256 digests in `suppressions.email_hash` (`email = NULL`), `contacts.email_hash`, and `campaign_recipients.email_hash` (`20270101103735_keyed_hash_suppressions`, `20270101133312_v013_schema_foundations`, `20270101163543_v013_followup_indexes`).
+  - Added automatic, idempotent, batched startup `ENCRYPTION_KEYS` in-place re-sealing (`resealEncryptionKeysOnBoot`, #1090) across all 11 sealed columns so rotating `ENCRYPTION_KEYS` preserves erased-contact hash matching without changing the underlying HMAC key, plus Redis Pub/Sub cache invalidation for suppression hash keys (#1093) and non-removable redacted display (`hmac:<6 hex>…<4 hex>`).
+
+- **Durable downstream BYO-provider Suppression sync (#861b, #1081, #1091, #1093)**
+  - Added opt-in per-connection durable downstream Suppression sync (`20270101112329_provider_suppression_sync`, `suppressionSync.enabled` and `includeUnsubscribes`) pushing Mailquilt bounces, complaints, manual suppressions, and optional unsubscribes/opt-outs to **Amazon SES**, **Mailgun**, **Postmark**, and **SendGrid** via `SyncProviderSuppression` background jobs with retry tracking and dashboard status reporting.
+
+- **Organization-required two-factor authentication policy (#866, #1076, #1085, #1086, #1092)**
+  - Added `organizations.require_two_factor` (`20270101081302_organization_require_two_factor`, `GET`/`PUT .../security-policy`) with owner lockout guards, cross-Organization session gating, Member self-leave (`DELETE .../members/me`), MCP OAuth grant revocation on policy mismatch, security audit events, and dedicated dashboard 2FA enforcement and billing UX.
+
+- **hCaptcha spam-protection adapter alongside ALTCHA & Turnstile (#867, #1077, #1086, #1087)**
+  - Added multi-provider CAPTCHA verification supporting **hCaptcha** (`AUTH_CAPTCHA_PROVIDER`, `HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET_KEY`) alongside **self-hosted ALTCHA** and **Cloudflare Turnstile** on auth routes (`x-captcha-token` with backward-compatible `x-turnstile-token`) and per-List Signup Forms (`20270101092223_hcaptcha_spam_protection`), routed through `OutboundGuard` (`5s` fail-closed timeout) with active-provider-only CSP directives and dark/light theme sync across all Compose overlays and 6 PaaS templates.
+
+### Security & Hardening
+
+- **Pre-release security, privacy, database, Redis & dashboard hardening (#1083–#1093)**
+  - Hardened cross-org 2FA enforcement, owner lockout guards, MCP OAuth token revocation and code burn, and suppression hash key eviction and Redis Pub/Sub invalidation (`#1085`, `#1093`).
+  - Hardened public signup privacy, hCaptcha routing, double opt-in confirmation state (`subscriptions.pending_signup_state`), tracking consent enforcement, report caching, and retention locks (`#1084`, `#1087`, `#1088`).
+  - Hardened CASL re-confirmation sends, monotonic CSV imports, expiry triggers, list lock ordering, Consent Manager withdrawal deduplication and Postgres `now()` timestamps, legacy hash backfills, ascending suppression lock ordering, and MCP diagnostics (`#1089`–`#1091`, `#1093`).
+  - Polished dashboard 2FA billing/error UX, Command Palette gating, re-confirmation cache invalidation, unassigned segment field summaries, hCaptcha embed errors, CASL consent views, and DPDPA/CASL docs parity (`#1083`, `#1086`, `#1092`).
+
+### Changed
+
+- **Compatibility & upgrade notes**
+  - **Mandatory stop-before-migrate upgrade (`v0.12.0` → `v0.13.0`):** Stop all `v0.12.0` `app`, `api`, and `worker` replicas **before** running the `v0.13.0` migrations rather than performing a mixed-version `v0.12.0`/`v0.13.0` rolling deploy. Migration `20270101103735_keyed_hash_suppressions` drops `NOT NULL` on `suppressions.email` and writes `email = NULL` for GDPR-erased keyed-hash rows, which draining `v0.12.0` replicas reject.
+  - **Database migrations:** 10 migrations run automatically on boot (`20270101081302_organization_require_two_factor`, `20270101092223_hcaptcha_spam_protection`, `20270101094304_contact_tracking_privacy`, `20270101103735_keyed_hash_suppressions`, `20270101105439_dpdpa_readiness`, `20270101112329_provider_suppression_sync`, `20270101113714_casl_consent_expiry`, `20270101133312_v013_schema_foundations`, `20270101151829_consent_manager_linked_action`, and `20270101163543_v013_followup_indexes`).
+  - **New optional environment variables:** `SECURITY_LOG_RETENTION_DAYS` (default `365`, range `90`–`3650`), `AUTH_CAPTCHA_PROVIDER` (`turnstile` or `hcaptcha`), `HCAPTCHA_SITE_KEY`, and `HCAPTCHA_SECRET_KEY`. When rotating `ENCRYPTION_KEYS` on multi-replica installs, stop all `v1`-only replicas before booting with `2:<NEW>,1:<OLD>` so startup re-sealing (`resealEncryptionKeysOnBoot`) does not break running `v1`-only replicas.
+  - **OpenAPI & SDK:** **299 operations across 232 paths** (`+8` added, `0` removed; `145` `bearerAuth`, `149` `cookieAuth`, `5` public). `@mailquilt/sdk` (`0.13.0`) covers all `145` `bearerAuth` operations across 16 namespaces (`314` exported types and schemas). All new fields and endpoints are strictly additive.
+
 ## [0.12.0] - 2027-01-01
 
 Phase 2b Agency Multi-Org Suite release across 56 pull requests (**291 OpenAPI operations**: +25 added, 0 removed; **7 database migrations**; **1 new ADR**: [0048](docs/adr/0048-revocable-public-share-tokens-and-client-proofing.md)): AWS SES Tenant Isolation with per-tenant suppressions and EventBridge status handling, unified Multi-Org Health Dashboard and configurable per-Organization monthly send quotas, zero-seat canvas Client Proofing links and signed live Campaign report links, cross-Organization cloning with locked brand regions, first-class Multilingual Template and Campaign variants across 50 locales with RTL `<bdi>` isolation, self-serve Organization ownership transfer across Billing Accounts, A/B sample-power & copy-clarity preflight guardrails, zero-setup transactional sandbox onboarding, fenced campaign dispatch consent plans and inlined ISP totals, free client-side deliverability/cost/clip tools, 9 new migration guides, 2 new competitor comparisons, and a full pre-release backend and dashboard hardening sweep.

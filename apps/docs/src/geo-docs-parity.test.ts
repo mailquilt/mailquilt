@@ -682,9 +682,10 @@ describe("GEO and machine-readable markdown parity", () => {
       "Stripe",
       "AWS SES Tenant Isolation",
       "Multi-Org Health Dashboard",
+      "DPDPA",
     ];
 
-    const wave3PlannedCapabilities = ["DPDPA"];
+    const wave3PlannedCapabilities = ["Snooze"];
 
     const phase3PlannedCapabilities = [
       "WooCommerce",
@@ -759,7 +760,8 @@ describe("GEO and machine-readable markdown parity", () => {
         { issued: true, staleLiveToolsInPlanned: [], title: "v0.1 to v0.10" },
         { issued: true, staleLiveToolsInPlanned: [], title: "v0.11" },
         { issued: true, staleLiveToolsInPlanned: [], title: "v0.12" },
-        { issued: false, staleLiveToolsInPlanned: [], title: "v0.13 to v1.0" },
+        { issued: true, staleLiveToolsInPlanned: [], title: "v0.13" },
+        { issued: false, staleLiveToolsInPlanned: [], title: "v0.14 to v1.0" },
         { issued: false, staleLiveToolsInPlanned: [], title: "v1.1 to v1.4" },
       ],
       leakedIntoPublicShipped: [],

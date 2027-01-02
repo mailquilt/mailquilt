@@ -4,11 +4,11 @@ Mailquilt is an open-source, flat-price email platform for SaaS teams, newslette
 
 Try the visual email builder with no sign-up in the [live playground](https://editor.mailquilt.com/playground), or browse the [documentation](https://mailquilt.com/docs) and [comparisons](https://mailquilt.com/compare).
 
-## What ships in v0.12.0
+## What ships in v0.13.0
 
-See [CHANGELOG.md](CHANGELOG.md) for tagged release history and [ROADMAP.md](ROADMAP.md) for upcoming milestones (`v0.13.0` Global Privacy → `v0.14.0` Retention & i18n → `v1.0.0` Cloud GA).
+See [CHANGELOG.md](CHANGELOG.md) for tagged release history and [ROADMAP.md](ROADMAP.md) for upcoming milestones (`v0.14.0` Retention & i18n → `v1.0.0` Cloud GA).
 
-| Area | Shipped capabilities (`v0.12.0`) |
+| Area | Shipped capabilities (`v0.13.0`) |
 | --- | --- |
 | **Writing & Templates** | Writing-first visual Campaign Studio (`simple` sheet + `studio` mode) with autosave, Markdown, MJML, and raw HTML editors, living Brand Kit guardrails, locked brand regions, synced reusable blocks, first-class Multilingual Template & Campaign Variants (50 locales, RTL `<bdi>` isolation), Draft/Published versioning, `102 KiB` Gmail clip meter, Apple Intelligence opening lint, and optional BYO-API-key AI writing. |
 | **Campaigns & A/B Tests** | Live-SQL Segments v2, Lists, Tags, Verified-Human-Click A/B testing with auto-winner selection, time-zone scheduling, progressive warm-up ramps, 50 recipient locales (4 RTL), customizable legal footers (`§ 5 DDG`), Growth Analytics, and a sandboxed Public Web Archive with RSS 2.0. |
@@ -17,8 +17,8 @@ See [CHANGELOG.md](CHANGELOG.md) for tagged release history and [ROADMAP.md](ROA
 | **Automations & Events** | Acyclic immutable DAG journeys (`event.*` merge tags, `wait_for_event`, Exit-on-Event Goals, A/B splits, dry-run simulator), Contact Events API (`/identify` & `/track`), 13 signed Incoming Webhook provider presets + 3 open standards (including 1-click Stripe sync + SaaS blueprints), and signed Outbound Webhooks with retry UI. |
 | **Transactional & SMTP** | Priority `202 Accepted` Transactional Messages API with 24h idempotency, attachments/CID, CC/BCC, batch sends, scheduling, replay, sandbox mode, configurable `0–365 day` body redaction, and an opt-in authenticated STARTTLS SMTP relay. |
 | **Providers & Migration** | Native Amazon SES (1-click CloudFormation + SNS + health polling), EU Lettermint, Mailgun, Postmark, SendGrid, and SMTP (RFC 3463 `5xx`, IMAP DSN/ARF, signed feedback webhooks). Importers for Mailchimp, Klaviyo, Beehiiv, Brevo, Kit, Substack, Sendy, listmonk, and CSV, plus built-in MX/disposable checks and BYO ZeroBounce, MillionVerifier, or Bouncer. |
-| **Developers & AI Agents** | Scoped `mq_…` API keys, OpenAPI 3.1 spec (291 operations across 225 paths), MIT `@mailquilt/sdk`, standalone `mailquilt` CLI, four Agent Skills, and a remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human browser approval before sending. |
-| **Operations & Security** | Two containers (Bun app + PostgreSQL 18) with local disk image storage (no Redis required), optional horizontal `api`/`worker` split with PgBouncer/Valkey/S3, row-bound AES-256-GCM credentials, self-hosted ALTCHA, immutable `consent_artifacts`, and 1-click Coolify, Dokploy, Openship, Cloudron, Railway, and PikaPods templates. |
+| **Developers & AI Agents** | Scoped `mq_…` API keys, OpenAPI 3.1 spec (299 operations across 232 paths), MIT `@mailquilt/sdk`, standalone `mailquilt` CLI, four Agent Skills, and a remote OAuth 2.1 CIMD MCP server (`/mcp`) with mandatory human browser approval before sending. |
+| **Global Privacy & Security** | Per-Contact default-off tracking (Quebec Law 25 & CNIL), CASL implied-consent expiry & cookieless `/reconfirm`, India DPDPA readiness (365-day default security/consent logs, Consent Manager withdrawal webhook, notice/grievance disclosures), GDPR keyed-hash Suppressions (ADR 0049) & downstream SES/Mailgun/Postmark/SendGrid suppression sync, Org-required 2FA, hCaptcha alongside self-hosted ALTCHA & Turnstile, row-bound AES-256-GCM credentials with automatic boot re-sealing, and 1-click Coolify, Dokploy, Openship, Cloudron, Railway, and PikaPods templates. |
 
 ## Run it with Docker
 
@@ -27,8 +27,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.12.0 in production (defaults to latest, Bun JIT;
-# append -aot such as latest-aot / 0.12.0-aot for the experimental low-RAM AOT image)
+# Pin a release tag such as 0.13.0 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.13.0-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=

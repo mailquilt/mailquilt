@@ -17,7 +17,7 @@
   "tagline": "Flat-price open-source email marketing and transactional email",
   "tags": ["email", "newsletter", "marketing", "transactional", "smtp", "ses"],
   "title": "Mailquilt",
-  "upstreamVersion": "0.12.0",
-  "version": "0.12.0",
+  "upstreamVersion": "0.13.0",
+  "version": "0.13.0",
   "website": "https://mailquilt.com"
 }
